@@ -137,6 +137,43 @@ func TestIntegration(t *testing.T) {
 	if status, out := request("POST", "/sync/push", one, orphan); status != 409 {
 		t.Fatalf("essay missing book %d %+v", status, out)
 	}
+	// V21 책 태그(text[]) · 감상 사진(jsonb): 보낸 그대로 받고, 빈 목록 · 없는 칸은 null
+	tagged := map[string]any{
+		"books":  []any{map[string]any{"id": "book_tags", "editionId": "ed1", "status": "reading", "tags": []any{"소설", "다시 읽기"}, "updatedAt": at}},
+		"essays": []any{map[string]any{"id": "essay_photo", "myBookId": "book_tags", "body": "사진 감상", "photos": []any{map[string]any{"fileId": "essay_a.jpg", "ratio": 0.75}, map[string]any{"fileId": "essay_b.png"}}, "updatedAt": at}},
+	}
+	if status, out := request("POST", "/sync/push", one, tagged); status != 200 || out["applied"] != float64(2) {
+		t.Fatalf("tags/photos push %d %+v", status, out)
+	}
+	if _, out := request("GET", "/sync/pull", one, nil); true {
+		var book, photoEssay, plain map[string]any
+		for _, x := range out["books"].([]any) {
+			if m := x.(map[string]any); m["id"] == "book_tags" {
+				book = m
+			}
+		}
+		for _, x := range out["essays"].([]any) {
+			switch m := x.(map[string]any); m["id"] {
+			case "essay_photo":
+				photoEssay = m
+			case "essay1":
+				plain = m
+			}
+		}
+		if book == nil || fmt.Sprint(book["tags"]) != "[소설 다시 읽기]" {
+			t.Fatalf("tags pull %+v", book)
+		}
+		if photoEssay == nil || fmt.Sprint(photoEssay["photos"]) != "[map[fileId:essay_a.jpg ratio:0.75] map[fileId:essay_b.png]]" {
+			t.Fatalf("photos pull %+v", photoEssay)
+		}
+		if plain == nil || plain["photos"] != nil {
+			t.Fatalf("essay without photos must be null %+v", plain)
+		}
+	}
+	badTags := map[string]any{"books": []any{map[string]any{"id": "book_tags", "editionId": "ed1", "status": "reading", "tags": []any{""}, "updatedAt": at}}}
+	if status, _ := request("POST", "/sync/push", one, badTags); status != 400 {
+		t.Fatalf("empty tag name must be rejected %d", status)
+	}
 
 	extended := map[string]any{
 		"bindings": []any{map[string]any{"id": "binding1", "myBookId": "book1", "spineColor": "#abcdef", "motif": "leaf", "material": "linen", "coverArtId": "cover1", "source": "custom", "status": "ready", "seed": 12, "updatedAt": at}},

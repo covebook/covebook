@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type field struct {
@@ -24,13 +25,14 @@ type kind struct {
 var common = []field{{"createdAt", "created_at", "time", false}, {"updatedAt", "updated_at", "time", true}}
 var kinds = []kind{
 	{"editions", "editions", []field{{"isbn13", "isbn13", "string", false}, {"title", "title", "string", true}, {"publisher", "publisher", "string", false}, {"publishedAt", "published_at", "string", false}, {"pageCount", "page_count", "number", false}, {"widthMm", "width_mm", "number", false}, {"heightMm", "height_mm", "number", false}, {"category", "category", "string", false}, {"seriesTitle", "series_title", "string", false}, {"coverUrl", "cover_url", "string", false}, {"coverFileId", "cover_file_id", "string", false}, {"coverSource", "cover_source", "string", false}, {"source", "source", "string", true}, {"sourceName", "source_name", "string", false}, {"productId", "product_id", "string", false}, {"link", "link", "string", false}, {"art.baseColor", "art_base_color", "string", false}, {"art.inkColor", "art_ink_color", "string", false}, {"art.accentColor", "art_accent_color", "string", false}, {"art.motifId", "art_motif_id", "string", false}, {"art.layoutVariant", "art_layout", "string", false}, {"art.version", "art_version", "number", false}, {"art.generatedAt", "art_generated_at", "time", false}}},
-	{"books", "my_books", []field{{"editionId", "edition_id", "string", true}, {"status", "status", "string", true}, {"rating", "rating", "number", false}, {"note", "note", "string", false}, {"ribbonColor", "ribbon_color", "string", false}, {"currentPage", "current_page", "number", false}, {"bindingId", "binding_id", "string", false}, {"hiddenAt", "hidden_at", "time", false}}},
+	{"books", "my_books", []field{{"editionId", "edition_id", "string", true}, {"status", "status", "string", true}, {"rating", "rating", "number", false}, {"note", "note", "string", false}, {"ribbonColor", "ribbon_color", "string", false}, {"currentPage", "current_page", "number", false}, {"bindingId", "binding_id", "string", false}, {"hiddenAt", "hidden_at", "time", false}, {"tags", "tags", "tags", false}}},
 	{"bindings", "bindings", []field{{"myBookId", "my_book_id", "string", true}, {"spineColor", "spine_color", "string", true}, {"inkColor", "ink_color", "string", false}, {"accentColor", "accent_color", "string", false}, {"motif", "motif", "string", true}, {"layout", "layout", "string", false}, {"material", "material", "string", false}, {"coverArtId", "cover_art_id", "string", false}, {"source", "source", "string", true}, {"status", "status", "string", true}, {"seed", "seed", "seed", false}, {"coverArtFileId", "cover_art_file_id", "string", false}, {"spineArtFileId", "spine_art_file_id", "string", false}}},
 	{"rounds", "rounds", []field{{"myBookId", "my_book_id", "string", true}, {"index", "idx", "number", true}, {"startedAt", "started_on", "date", false}, {"finishedAt", "finished_on", "date", false}, {"paused", "paused", "bool", false}}},
 	{"sessions", "sessions", []field{{"myBookId", "my_book_id", "string", false}, {"roundId", "round_id", "string", false}, {"startedAt", "started_at", "time", true}, {"endedAt", "ended_at", "time", true}, {"durationMs", "duration_ms", "number", true}, {"startPage", "start_page", "number", false}, {"pagesRead", "pages_read", "number", false}, {"memo", "memo", "string", false}}},
 	{"bookmarks", "bookmarks", []field{{"myBookId", "my_book_id", "string", true}, {"text", "body", "text", false}, {"page", "page", "number", false}, {"memo", "memo", "string", false}, {"photoFileId", "photo_file_id", "string", false}, {"photoRatio", "photo_ratio", "number", false}, {"sessionId", "session_id", "string", false}, {"savedAt", "saved_at", "time", false}, {"boardX", "board_x", "number", false}, {"boardY", "board_y", "number", false}, {"boardRot", "board_rot", "number", false}, {"boardW", "board_w", "number", false}}},
 	// 긴 감상(V19). 받기 응답에 늘 'essays' 목록이 있어 앱이 이 서버가 감상을 아는지 안다(모르는 서버에는 앱이 감상을 보내지 않고 남겨 둔다)
-	{"essays", "essays", []field{{"myBookId", "my_book_id", "string", true}, {"title", "title", "string", false}, {"body", "body", "text", false}}},
+	// 태그(V21)는 글자 목록, 감상 사진(V21)은 [{fileId, ratio}]. 옛 앱은 이 칸을 보내지 않아 비어 있게 된다(앱은 받은 칸이 없으면 기기 값을 지킨다)
+	{"essays", "essays", []field{{"myBookId", "my_book_id", "string", true}, {"title", "title", "string", false}, {"body", "body", "text", false}, {"photos", "photos", "photos", false}}},
 }
 
 func fields(k kind) []field { out := append([]field{}, k.fields...); return append(out, common...) }
@@ -99,8 +101,74 @@ func parseField(v any, f field) (any, error) {
 			return nil, bad
 		}
 		return b, nil
+	case "tags":
+		return parseTags(v)
+	case "photos":
+		return parsePhotos(v)
 	}
 	return nil, bad
+}
+
+// 책 하나의 태그 수와 태그 한 개의 글자 수(앱은 30개 · 20자로 자른다. 서버는 조금 넉넉히 막는다)
+const maxTags, maxTagRunes = 50, 40
+
+// parseTags는 글자 목록을 text[]로 받는다. 빈 목록은 NULL, 빈 이름 · 너무 긴 이름 · 글자 아닌 값은 거절한다
+func parseTags(v any) (any, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) > maxTags {
+		return nil, bad
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		s, ok := x.(string)
+		if !ok || strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > maxTagRunes {
+			return nil, bad
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// 감상 한 편의 사진 수(앱은 10장)
+const maxEssayPhotos = 20
+
+// parsePhotos는 [{fileId, ratio}]를 JSONB로 받는다. 파일 id는 파일 올리기와 같은 모양(files.go fileID), 비율은 0보다 큰 수(없어도 된다)
+func parsePhotos(v any) (any, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) > maxEssayPhotos {
+		return nil, bad
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, x := range list {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return nil, bad
+		}
+		id, ok := m["fileId"].(string)
+		if !ok || !fileID.MatchString(id) {
+			return nil, bad
+		}
+		p := map[string]any{"fileId": id}
+		if r, has := m["ratio"]; has && r != nil {
+			n, ok := r.(float64)
+			if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n <= 0 {
+				return nil, bad
+			}
+			p["ratio"] = n
+		}
+		out = append(out, p)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, bad
+	}
+	return string(b), nil
 }
 func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 	user, err := s.user(r)
