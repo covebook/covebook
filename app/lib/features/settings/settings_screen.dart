@@ -1,4 +1,4 @@
-// 내 정보(지금 앱 app/settings.tsx, 책장 머리 프로필에서 연다): 독서 환경(진동·움직임 줄이기) / 내 기록(계정 및 동기화·책 목록 가져오기·커뮤니티 공개 프로필) /
+// 내 정보(지금 앱 app/settings.tsx, 책장 머리 프로필에서 연다): 독서 환경(진동·움직임 줄이기·글씨체) / 내 기록(계정 및 동기화·책 목록 가져오기·커뮤니티 공개 프로필) /
 // 앱 안내(문의·이용약관·개인정보·앱 정보). 흰 바탕, 줄 사이 선 없음, 묶음 사이 내용 폭 안 옅은 선.
 // 다른 화면이나 시트로 넘어가는 줄에만 꺾쇠(2026-11-19 공통 규칙). 서버 주소가 없는 빌드는 '이 기기에만 저장' 쪽 문구를 쓴다(지금 앱도 서버를 못 쓰면 같은 문구)
 library;
@@ -30,6 +30,12 @@ const _motion = [
   (id: 'system', label: '기기 설정 따르기', short: '기기 설정'),
   (id: 'on', label: '켜기', short: '켬'),
   (id: 'off', label: '끄기', short: '끔'),
+];
+
+// 글씨체(2026-11-30 사용자 '휴대폰 설정 폰트로 변경 기능'): 고르면 바로 앱 전체가 바뀐다(app/font_choice.dart)
+const _fonts = [
+  (id: 'app', label: '책장 한켠 글꼴', short: '책장 한켠'),
+  (id: 'system', label: '휴대폰 글꼴', short: '휴대폰'),
 ];
 
 /// 서버 동기화를 쓸 수 있는지(서버 주소가 있는 빌드)
@@ -94,6 +100,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       );
 
+  void _fontSheet() => showSheet<void>(
+        context,
+        title: '글씨체',
+        description: '휴대폰 글꼴을 고르면 휴대폰 설정에서 정한 글꼴로 보여요. 갈피 문장과 감상 본문은 책 글꼴 그대로예요.',
+        builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          for (final f in _fonts)
+            FilterOption(
+              label: f.label,
+              selected: _s.font == f.id,
+              onPress: () {
+                _s.set({'font': f.id});
+                Navigator.pop(ctx);
+              },
+            ),
+        ]),
+      );
+
   // 실제 동작과 맞춘 안내(2026-11-16 QA 현우 F3): 글자 인식·바코드는 기기 안, 검색은 책장 한켠 서버 → Google Books → Open Library,
   // 백업은 다운로드/책장한켠에 바로 저장하거나 공유로 보낸다, 계정 삭제는 서버를 쓰는 빌드에서만, 공개되는 것이 있는지.
   // 웹 전문(노션)에 맞출 문구 초안은 docs/legal/privacy-draft-2026-11-16.md
@@ -119,6 +142,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ListGroup(title: '독서 환경', children: [
           ListItem(label: '진동', right: Toggle(label: '진동', value: _s.haptics, onChange: (v) => _s.set({'haptics': v}))),
           ListItem(label: '움직임 줄이기', value: _motion.where((m) => m.id == _s.reduceMotion).firstOrNull?.short, chevron: true, onPress: _motionSheet),
+          ListItem(label: '글씨체', value: _fonts.where((f) => f.id == _s.font).firstOrNull?.short, chevron: true, onPress: _fontSheet),
         ]),
         // 줄 아래 설명 없이 이름만, 묶음 사이는 내용 폭 안 옅은 선, 바닥은 가운데 '책장 한켠'(2026-11-17 사용자 시안)
         const SectionBand(inset: true),

@@ -180,12 +180,19 @@ class WordWrap extends StatelessWidget {
 /// 말줄임 결과 기억(글·폭·글자 배율·줄 수가 같으면 다시 재지 않는다)
 final _fitMemo = <String, String>{};
 
-TextStyle _t(String family, double size, double lh, Color color, {double spacing = 0}) =>
-    TextStyle(fontFamily: family, fontSize: size, height: lh / size, color: color, letterSpacing: spacing, leadingDistribution: TextLeadingDistribution.even);
+TextStyle _t(String family, double size, double lh, Color color, {double spacing = 0}) => TextStyle(
+    fontFamily: AppFonts.family(family),
+    fontWeight: AppFonts.weight(family),
+    fontSize: size,
+    height: lh / size,
+    color: color,
+    letterSpacing: spacing,
+    leadingDistribution: TextLeadingDistribution.even);
 
-final _pageTop = _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
-final _srcTitle = _t(AppFonts.uiBold, 15, 21, AppColors.ink);
-final _meta = _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
+// 화면 글꼴은 그릴 때마다 읽는다(휴대폰 글꼴로 바꾸면 바로 따라가게)
+TextStyle get _pageTop => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
+TextStyle get _srcTitle => _t(AppFonts.uiBold, 15, 21, AppColors.ink);
+TextStyle get _meta => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 
 class BookmarkCard extends StatelessWidget {
   const BookmarkCard({super.key, required this.data, required this.width, required this.seed, this.showMemo = false, this.compact = false, this.onOpen, this.saved = false, this.onToggleSaved, this.onBook});

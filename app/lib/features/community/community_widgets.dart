@@ -32,7 +32,7 @@ class Avatar extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(color: hexColor(_palette[id.abs() % _palette.length]), shape: BoxShape.circle),
         alignment: Alignment.center,
-        child: Text(initial, style: TextStyle(fontFamily: AppFonts.uiBold, fontSize: (size * 0.42).roundToDouble(), height: 1.2, color: AppColors.onAccent)),
+        child: Text(initial, style: AppFonts.style(AppFonts.uiBold).copyWith(fontSize: (size * 0.42).roundToDouble(), height: 1.2, color: AppColors.onAccent)),
       ),
     );
   }

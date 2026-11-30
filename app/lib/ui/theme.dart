@@ -148,6 +148,21 @@ abstract final class AppFonts {
   /// 갈피 문장·책 표지 같은 내용 글꼴(본명조 Noto Serif KR)
   static const reading = 'ReadingSerif';
   static const serif = 'ReadingSerif';
+
+  /// 휴대폰 글꼴(내 정보 › 글씨체, 2026-11-30 사용자 '휴대폰 설정 폰트로 변경 기능'): 켜면 화면 글자(위 Pretendard 네 굵기)를
+  /// 기기 기본 글꼴로 그린다(가족 이름 없이 굵기만). 갈피 문장 · 감상 본문 같은 명조 내용 글꼴과 책 그림 글자는 그대로.
+  /// 바꾸면 앱 전체를 다시 그린다(main.dart applyFontChoice)
+  static bool system = false;
+  static const _weights = {ui: FontWeight.w400, uiMedium: FontWeight.w500, uiBold: FontWeight.w600, uiTitle: FontWeight.w700};
+
+  /// 지금 쓸 글꼴 가족: 휴대폰 글꼴이면 화면 글꼴은 null(기기 기본), 내용 글꼴은 그대로
+  static String? family(String name) => system && _weights.containsKey(name) ? null : name;
+
+  /// 화면 글꼴의 굵기(파일마다 한 굵기라 앱 글꼴에서는 그 파일 굵기와 같다. 휴대폰 글꼴은 이것으로만 굵기가 갈린다)
+  static FontWeight? weight(String name) => _weights[name];
+
+  /// 글꼴 하나만 정한 글자 모양(그 밖의 값은 덧붙여 쓴다)
+  static TextStyle style(String name) => TextStyle(fontFamily: family(name), fontWeight: weight(name));
 }
 
 /// 지금 앱(RN Android) 글자 화소 맞춤: 글자 크기는 화소로 올리고(TextAttributeProps: ceil(sp × 밀도)), 줄 높이도 줄마다 화소로 올린다
@@ -190,8 +205,13 @@ class RnTextScaler extends TextScaler {
   int get hashCode => Object.hash(base, dpr);
 }
 
-TextStyle _text(String family, double size, double line, Color color) =>
-    TextStyle(fontFamily: family, fontSize: size, height: rnPx(line) / rnPx(size), color: color, leadingDistribution: TextLeadingDistribution.even);
+TextStyle _text(String family, double size, double line, Color color) => TextStyle(
+    fontFamily: AppFonts.family(family),
+    fontWeight: AppFonts.weight(family),
+    fontSize: size,
+    height: rnPx(line) / rnPx(size),
+    color: color,
+    leadingDistribution: TextLeadingDistribution.even);
 
 const _tab = [FontFeature.tabularFigures()];
 
@@ -453,7 +473,7 @@ abstract final class AppType {
   static TextStyle get recordDuration => TypeSpecs.recordDuration.style;
 
   /// 입력창(줄 높이는 플랫폼에 맡긴다). TextField 글자 크기는 공식 글에 없음 → 우리 값 16
-  static const input = TextStyle(fontFamily: AppFonts.ui, fontSize: 16, color: AppColors.ink);
+  static TextStyle get input => AppFonts.style(AppFonts.ui).copyWith(fontSize: 16, color: AppColors.ink);
 }
 
 /// 탭 첫 화면 머리줄 = TDS Top: upperGap 24 · lowerGap 24(Top 절 기본값). 양옆은 ListRow horizontalPadding medium 24와 같은 24
@@ -532,7 +552,10 @@ extension AppTypeMods on TextStyle {
   TextStyle get tnum => copyWith(fontFeatures: _tab);
 
   /// 고른 칸만 굵게
-  TextStyle get strong => copyWith(fontFamily: AppFonts.uiBold);
+  TextStyle get strong => face(AppFonts.uiBold);
+
+  /// 화면 글꼴 굵기만 바꾼 사본(앱 글꼴은 그 굵기 파일, 휴대폰 글꼴은 굵기 값)
+  TextStyle face(String name) => copyWith(fontFamily: AppFonts.family(name), fontWeight: AppFonts.weight(name));
 }
 
 /// 지금 앱 boxShadow(CSS: 흐림 반경 = 2σ)를 Flutter 그림자로(Flutter blurRadius r → σ = 0.57735·r + 0.5)

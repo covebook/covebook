@@ -11,6 +11,7 @@ import 'store/skin_store.dart';
 import 'package:flutter/services.dart';
 
 import 'app/app_shell.dart';
+import 'app/font_choice.dart';
 import 'app/net_gate.dart';
 import 'app/startup.dart';
 import 'features/auth/login_screen.dart' show AuthGate;
@@ -62,6 +63,8 @@ Future<void> main() async {
   await _startStep('책 측면', loadSpineLook);
   // 로그인 화면을 띄울지: 이 기기에 남긴 계정 사본을 먼저 읽는다(서버 있는 빌드만)
   await _startStep('계정', SyncService.instance.loadLocalState);
+  // 글씨체(책장 한켠 글꼴 | 휴대폰 글꼴): 앱 화면을 그리기 전에
+  await _startStep('글씨체', loadFontChoice);
   startStep.value = 2;
   runApp(const ChaekjangApp());
 }
@@ -130,10 +133,11 @@ class _KoMaterialDelegate extends LocalizationsDelegate<MaterialLocalizations> {
 
 // 글자 자간: Material 3 기본 글자(bodyMedium 0.25 등)를 Text가 물려받아 모든 글자가 지금 앱보다 약 1.4% 넓었다(줄바꿈이 달라짐).
 // 지금 앱(RN)은 자간을 따로 주지 않으면 0이다 → 테마 글자 전부 0
-final appTheme = (() {
+ThemeData buildAppTheme() {
   final base = ThemeData(
     scaffoldBackgroundColor: AppColors.bg,
-    fontFamily: AppFonts.ui,
+    // 휴대폰 글꼴이면 기본 글꼴도 기기 것(app/font_choice.dart)
+    fontFamily: AppFonts.family(AppFonts.ui),
     colorScheme: ColorScheme.fromSeed(seedColor: AppColors.accent, surface: AppColors.bg),
   );
   TextStyle? flat(TextStyle? s) => s?.copyWith(letterSpacing: 0);
@@ -154,16 +158,16 @@ final appTheme = (() {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Shape.button)),
     ),
   );
-})();
+}
 
 class ChaekjangApp extends StatelessWidget {
   const ChaekjangApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(valueListenable: fontChoice, builder: (context, _, _) => MaterialApp(
         title: '책장 한켠',
         debugShowCheckedModeBanner: false,
-        theme: appTheme,
+        theme: buildAppTheme(),
         localizationsDelegates: const [KoMaterialLocalizations.delegate],
         navigatorKey: appNavigator,
         // _refocusGuard: 돌아온 화면 입력칸이 초점을 되찾아 키보드가 저절로 뜨지 않게(ui/kit.dart, 2026-11-16 QA 영숙 F14)
@@ -198,7 +202,7 @@ class ChaekjangApp extends StatelessWidget {
             ),
           );
         },
-      );
+      ));
 }
 
 /// 시작 준비 한 단계: 실패하면 기록만 남기고 기본값으로 계속한다

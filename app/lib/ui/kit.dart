@@ -118,10 +118,10 @@ class MetaText extends StatelessWidget {
     final parts = text.split(metaSep);
     if (parts.length == 1) return WordText(text, style: style, maxLines: maxLines, overflow: overflow, textAlign: textAlign, softWrap: softWrap);
     final base = DefaultTextStyle.of(context).style.merge(style);
-    const bar = TextStyle(color: AppColors.metaBar, fontFamily: AppFonts.ui);
+    final bar = AppFonts.style(AppFonts.ui).copyWith(color: AppColors.metaBar);
     final spans = <InlineSpan>[];
     for (final (i, p) in parts.indexed) {
-      if (i > 0) spans.add(const TextSpan(text: metaSep, style: bar));
+      if (i > 0) spans.add(TextSpan(text: metaSep, style: bar));
       spans.add(TextSpan(text: keepAll(p)));
     }
     return Text.rich(TextSpan(style: base, children: spans),
@@ -1677,10 +1677,7 @@ class Segmented<T> extends StatelessWidget {
   /// 바탕 안 양옆 여백 · 칸 안 글자 양옆 여백
   static const _trackPad = 3.0, _cellPad = 4.0;
 
-  static TextStyle _label(bool selected) => AppType.bodySmall.copyWith(
-        fontFamily: selected ? AppFonts.uiBold : AppFonts.ui,
-        color: selected ? AppColors.ink : AppColors.inkSoft,
-      );
+  static TextStyle _label(bool selected) => AppType.bodySmall.face(selected ? AppFonts.uiBold : AppFonts.ui).copyWith(color: selected ? AppColors.ink : AppColors.inkSoft);
 
   /// 칸 폭이 모두 같을 때 가장 긴 이름(고른 칸의 굵은 글자)이 잘리지 않는 전체 폭. 기기 글자 크기를 따른다.
   /// 폭을 정해 둔 자리(꾸미기 제목 줄 오른쪽)에서 쓴다: 정해 둔 숫자는 글자를 조금만 키워도 잘렸다
@@ -1784,7 +1781,7 @@ class FilterButton extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Flexible(
               child: Text(label,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: active ? AppType.row.strong : AppType.row.copyWith(fontFamily: AppFonts.uiMedium, color: ink)),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: active ? AppType.row.strong : AppType.row.face(AppFonts.uiMedium).copyWith(color: ink)),
             ),
             const SizedBox(width: Space.xs),
             LucideIcon('ChevronDown', size: 16, color: ink),
@@ -2802,11 +2799,8 @@ class TextLink extends StatelessWidget {
                   // 2026-11-21 사용자 '서브 글씨들 토스랑 다르게 너무 두껍지 않나 크기랑 반영해서'). 갈색 · 본문색 · 주의색 글자 단추는 link 17 굵게
                   child: Align(alignment: bottom ? Alignment.bottomCenter : Alignment.center, widthFactor: 1, child: WordText(label,
                       style: soft && !danger
-                          ? AppType.subLink.copyWith(fontFamily: bold ? AppFonts.uiTitle : null)
-                          : AppType.link.copyWith(
-                              fontFamily: bold ? AppFonts.uiTitle : null,
-                              color: danger ? AppColors.danger : ink ? AppColors.ink : null,
-                            ))),
+                          ? (bold ? AppType.subLink.face(AppFonts.uiTitle) : AppType.subLink)
+                          : (bold ? AppType.link.face(AppFonts.uiTitle) : AppType.link).copyWith(color: danger ? AppColors.danger : ink ? AppColors.ink : null))),
                 ),
               ),
             ),
@@ -3227,8 +3221,7 @@ class _DateBodyState extends State<_DateBody> {
                       decoration: BoxDecoration(shape: BoxShape.circle, color: on ? AppColors.accent : null),
                       alignment: Alignment.center,
                       child: Text('$d',
-                          style: dayStyle.copyWith(
-                            fontFamily: on || k == today ? AppFonts.uiBold : AppFonts.ui,
+                          style: dayStyle.face(on || k == today ? AppFonts.uiBold : AppFonts.ui).copyWith(
                             color: on ? AppColors.onAccent : off ? AppColors.inkFaint : k == today ? AppColors.accent : AppColors.ink,
                           )),
                     )),

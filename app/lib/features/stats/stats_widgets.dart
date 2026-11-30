@@ -103,8 +103,7 @@ class _DayCell extends StatelessWidget {
                   decoration: BoxDecoration(color: selected ? AppColors.accent : null, borderRadius: BorderRadius.circular(_numH / 2)),
                   alignment: Alignment.center,
                   child: Text('$n',
-                      style: _small.copyWith(
-                        fontFamily: selected || today ? AppFonts.uiBold : AppFonts.ui,
+                      style: _small.face(selected || today ? AppFonts.uiBold : AppFonts.ui).copyWith(
                         color: selected ? AppColors.onAccent : today ? AppColors.ink : AppColors.inkSoft,
                       )),
                 ),

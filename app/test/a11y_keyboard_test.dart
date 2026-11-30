@@ -1,6 +1,6 @@
 // 2026-11-16 페르소나 QA(큰 글씨·화면 읽기·키보드) 공통 틀 고침: 키보드 위로 올라오는 화면·시트, 돌아올 때 키보드 안 뜸,
 // 화면 읽기 이름 한 번·버튼 역할, 누르는 자리 48, 낱말 단위 줄바꿈, 시트 덮개 한국어, 알림 줄이 탭 바를 덮지 않음
-import 'package:chaekjang/main.dart' show KoMaterialLocalizations, appTheme;
+import 'package:chaekjang/main.dart' show KoMaterialLocalizations, buildAppTheme;
 import 'package:chaekjang/ui/alert.dart';
 import 'package:chaekjang/ui/kit.dart';
 import 'package:chaekjang/ui/theme.dart';
@@ -413,7 +413,7 @@ void main() {
     phone(t, safeBottom: 24);
     var tapped = false;
     await t.pumpWidget(MaterialApp(
-      theme: appTheme,
+      theme: buildAppTheme(),
       home: Scaffold(
         body: Builder(
           builder: (ctx) => Stack(children: [
