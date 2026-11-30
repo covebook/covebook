@@ -281,8 +281,9 @@ void main() {
     }
 
     testWidgets('오늘 읽은 시간을 모두 더해 알리고, 아래 줄 달력에서 보기는 통계 캘린더의 그날로', (t) async {
+      // 시작 · 끝을 지금으로 둔다(30분 전으로 두면 0시 ~ 0시 30분에는 어제 기록이 되어 '오늘' 합이 달라졌다, 2026-12-01 CI)
       final now = DateTime.now().toUtc();
-      final at = now.subtract(const Duration(minutes: 30)).toIso8601String(), end = now.toIso8601String();
+      final at = now.toIso8601String(), end = now.toIso8601String();
       final l = lib();
       final day = today();
       final withToday = Library(editions: l.editions, books: l.books, sessions: {
