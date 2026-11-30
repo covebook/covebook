@@ -87,11 +87,12 @@ void main() {
         ]),
       ),
     );
-    // 책을 보이는 두 줄: 그린 표지 위 제목 + '책 제목 | 쓴 날' 한 줄(BookRow 둘째 줄. 고쳤으면 고친 날도)
+    // 책을 보이는 두 줄: 그린 표지 위 제목 + '책 제목 | 날짜' 한 줄(BookRow 둘째 줄). 날짜는 마지막으로 고친 날 하나(2026-11-30 사용자 댓글)
     expect(find.text('데미안'), findsNWidgets(2));
     final made = dateShort(t1), changed = dateShort(t2);
-    expect(plain('데미안 | $made | $changed 고침'), findsOneWidget);
+    expect(plain('데미안 | $changed'), findsOneWidget);
     expect(plain('데미안 | $made'), findsOneWidget);
+    expect(plain('데미안 | $made | $changed 고침'), findsNothing);
     expect(find.text('알을 깨는 일'), findsOneWidget);
     expect(find.text('길게 쓴 감상 둘째 문단'), findsOneWidget);
     expect(find.text('제목 없이 쓴 첫 줄'), findsNWidgets(2));

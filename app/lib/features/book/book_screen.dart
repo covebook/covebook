@@ -604,6 +604,8 @@ class _BookScreenState extends State<BookScreen> {
     void toggle() => _togglePage(b);
     // 지금 이 책을 재는 중이면 '읽기 전'이어도 '읽는 중'으로 보인다(기록을 저장하면 그대로 읽는 중이 된다. 시작만 하고 버리면 원래대로)
     final shown = ReadingStore.instance.active?.myBookId == b.id && b.status == ReadStatus.want ? ReadStatus.reading : b.status;
+    // 읽기 전 · 읽는 중은 회색(2026-11-26 읽기 전, 2026-11-30 사용자 댓글 '읽는 중 회색으로 하기로 하지 않았나'), 완독 · 그만 읽음은 갈색
+    final soft = shown == ReadStatus.want || shown == ReadStatus.reading;
     return [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         Semantics(
@@ -616,10 +618,9 @@ class _BookScreenState extends State<BookScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: Space.hit),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                // 읽기 전은 회색(아직 아무것도 하지 않은 값은 회색, 2026-11-26 사용자 '읽기 전은 컨벤션에 맞춰서 회색으로'), 읽는 중 · 완독 · 그만 읽음은 갈색
-                Text(statusLabel[shown]!, style: AppType.rowStrong.copyWith(color: shown == ReadStatus.want ? AppColors.inkSoft : AppColors.accent)),
+                Text(statusLabel[shown]!, style: AppType.rowStrong.copyWith(color: soft ? AppColors.inkSoft : AppColors.accent)),
                 const SizedBox(width: Space.xs),
-                LucideIcon('ChevronDown', size: 20, color: shown == ReadStatus.want ? AppColors.icon : AppColors.accent, stroke: 2),
+                LucideIcon('ChevronDown', size: 20, color: soft ? AppColors.icon : AppColors.accent, stroke: 2),
               ]),
             ),
           ),

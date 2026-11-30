@@ -63,7 +63,7 @@ class EssayRow extends StatelessWidget {
     final preview = essayPreview(essay);
     return Semantics(
       button: true,
-      label: [if (showBook && e != null) e.title, head, dateShort(essay.createdAt)].join(', '),
+      label: [if (showBook && e != null) e.title, head, dateShort(essay.updatedAt)].join(', '),
       excludeSemantics: true,
       child: Pressable(
         onPress: onOpen ?? () => openEssay(context, essay.id),
@@ -95,8 +95,8 @@ class EssayRow extends StatelessWidget {
   Widget _headline(String head, {int lines = 2, TextStyle? style}) => Text(head.isEmpty ? '(빈 감상)' : head,
       maxLines: lines, overflow: TextOverflow.ellipsis, style: style ?? AppType.rowStrong);
 
-  /// 쓴 날(고쳤으면 고친 날도). 공통 규칙: ' | '는 MetaText, 감상 날짜는 목록·읽기 모두 caption(2026-11-19. 목록 micro였다)
-  Widget _date() => MetaText(essayDateLine(essay), maxLines: 1, style: AppType.caption);
+  /// 목록 날짜는 마지막으로 고친 날 하나(2026-11-30 사용자 댓글, 안 고쳤으면 쓴 날). 읽기 화면은 쓴 날 | 고친 날. 감상 날짜는 caption
+  Widget _date() => MetaText(dateShort(essay.updatedAt), maxLines: 1, style: AppType.caption);
 
   /// 책 정보 화면 안(표지 없이): 감상 제목 · 미리보기 · 쓴 날
   Widget _text(String head, String preview) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -117,7 +117,8 @@ class EssayRow extends StatelessWidget {
         title: head.isEmpty ? '(빈 감상)' : head,
         titleLines: 1,
         // 사진 수는 날짜 앞(날짜가 '고침'까지 길면 뒤가 잘린다)
-        meta: [title, if (essay.photos.isNotEmpty) '사진 ${essay.photos.length}장', essayDateLine(essay)].join(metaSep),
+        // 날짜는 마지막으로 고친 날 하나(2026-11-30 사용자 댓글 '마지막 수정일만, 왜 날짜가 여러 개지'). 안 고쳤으면 쓴 날
+        meta: [title, if (essay.photos.isNotEmpty) '사진 ${essay.photos.length}장', dateShort(essay.updatedAt)].join(metaSep),
         third: preview,
       );
 }
