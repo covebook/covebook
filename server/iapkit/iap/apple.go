@@ -24,6 +24,11 @@ type appleAPI interface {
 }
 
 // AppleConfig는 App Store Server API 키다. 값은 환경변수에서 읽고 저장소에 적지 않는다.
+// appleHistoryAPI는 알림 이력만 묻는 클라이언트다(샌드박스용).
+type appleHistoryAPI interface {
+	GetAllNotificationHistory(ctx context.Context, body api.NotificationHistoryRequest, duration time.Duration) ([]api.NotificationHistoryResponseItem, error)
+}
+
 type AppleConfig struct {
 	KeyP8    []byte // .p8 파일 내용
 	KeyID    string
@@ -38,8 +43,10 @@ type Apple struct {
 	parseRenewal func(signed string) (*api.JWSRenewalInfoDecodedPayload, error)
 	// verifyNotice는 알림의 서명과 인증서 사슬을 확인하고 내용을 푼다. 시험에서는 가짜로 바꾼다.
 	verifyNotice func(signed string, into *appstore.SubscriptionNotificationV2DecodedPayload) error
-	lim          limiter // 한도(429)에 걸리면 Retry-After까지 부르지 않는다. 거래 조회용
-	listLim      limiter // 알림 이력 조회용. 따로 센다(ListRester)
+	// sandboxHistory는 샌드박스 환경의 알림 이력을 묻는다. 라이브러리의 대체 클라이언트는 이력을 운영에만 물어서 따로 둔다. nil이면 묻지 않는다
+	sandboxHistory appleHistoryAPI
+	lim            limiter // 한도(429)에 걸리면 Retry-After까지 부르지 않는다. 거래 조회용
+	listLim        limiter // 알림 이력 조회용. 따로 센다(ListRester)
 }
 
 // RestingUntil은 한도에 걸려 언제까지 쉬는지 준다(Rester).
@@ -58,6 +65,13 @@ func NewApple(c AppleConfig) *Apple {
 			KeyID:      c.KeyID,
 			Issuer:     c.IssuerID,
 			BundleID:   c.BundleID,
+		}),
+		sandboxHistory: api.NewStoreClient(&api.StoreConfig{
+			KeyContent: c.KeyP8,
+			KeyID:      c.KeyID,
+			Issuer:     c.IssuerID,
+			BundleID:   c.BundleID,
+			Sandbox:    true,
 		}),
 		bundleID:     c.BundleID,
 		parseRenewal: parseAppleRenewal,

@@ -60,6 +60,57 @@ func TestAppleNoticeHistory(t *testing.T) {
 	}
 }
 
+// 상태 코드만 가진 오류(라이브러리의 httpStatusError 자리)
+type statusErr int
+
+func (e statusErr) Error() string   { return "status" }
+func (e statusErr) StatusCode() int { return int(e) }
+
+// 출시 전 앱: 운영 이력은 401, 샌드박스는 된다. 샌드박스 이력으로 메우고 오류로 치지 않는다
+func TestAppleNoticeHistorySandbox(t *testing.T) {
+	verify := func(signed string, into *appstore.SubscriptionNotificationV2DecodedPayload) error {
+		*into = appstore.SubscriptionNotificationV2DecodedPayload{NotificationType: "DID_RENEW", NotificationUUID: signed,
+			Data: appstore.SubscriptionNotificationV2Data{BundleID: "app.covebook", Environment: "Sandbox", SignedTransactionInfo: "signed"}}
+		return nil
+	}
+	tx := &api.JWSTransaction{TransactionID: "300", OriginalTransactionId: "100", Type: api.AutoRenewable}
+	item := func(ids ...string) (out []api.NotificationHistoryResponseItem) {
+		for _, id := range ids {
+			out = append(out, api.NotificationHistoryResponseItem{SignedPayload: id})
+		}
+		return
+	}
+	run := func(prod, sandbox fakeAppleAPI) ([]PastNotice, error) {
+		prod.tx = tx
+		a := &Apple{bundleID: "app.covebook", api: prod, sandboxHistory: sandbox, verifyNotice: verify}
+		got, _, err := a.NoticeHistory(context.Background(), time.Now().Add(-time.Hour))
+		return got, err
+	}
+	// 운영 401 + 샌드박스 성공: 샌드박스 이력, 오류 없음
+	got, err := run(fakeAppleAPI{lookup: statusErr(401)}, fakeAppleAPI{history: item("s-1")})
+	if err != nil || len(got) != 1 || got[0].Notice.ID != "s-1" {
+		t.Fatalf("출시 전: %+v %v", got, err)
+	}
+	// 둘 다 성공: 합친다
+	got, err = run(fakeAppleAPI{history: item("p-1")}, fakeAppleAPI{history: item("s-1")})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("둘 다: %+v %v", got, err)
+	}
+	// 운영 401 + 샌드박스 실패: 키가 틀렸을 수 있다. 오류
+	if _, err = run(fakeAppleAPI{lookup: statusErr(401)}, fakeAppleAPI{lookup: statusErr(401)}); err == nil {
+		t.Fatal("둘 다 401인데 통과")
+	}
+	// 운영 성공 + 샌드박스 실패: 운영 이력은 돌려주고 오류도 올린다
+	got, err = run(fakeAppleAPI{history: item("p-1")}, fakeAppleAPI{lookup: errors.New("timeout")})
+	if err == nil || len(got) != 1 {
+		t.Fatalf("샌드박스만 실패: %+v %v", got, err)
+	}
+	// 운영이 401이 아닌 오류: 샌드박스로 넘어가지 않는다
+	if got, err = run(fakeAppleAPI{lookup: statusErr(500)}, fakeAppleAPI{history: item("s-1")}); err == nil || len(got) != 0 {
+		t.Fatalf("운영 500: %+v %v", got, err)
+	}
+}
+
 func TestGoogleVoided(t *testing.T) {
 	g := &Google{packageName: "app.covebook", api: fakeGoogleAPI{voided: map[string]*androidpublisher.VoidedPurchasesListResponse{
 		"": {VoidedPurchases: []*androidpublisher.VoidedPurchase{{PurchaseToken: "tok-1", OrderId: "GPA.1", VoidedTimeMillis: 1_800_000_000_000}, nil, {OrderId: "토큰 없음"}},

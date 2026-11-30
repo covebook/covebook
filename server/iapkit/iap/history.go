@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"net/http"
 	"time"
 
 	"github.com/awa/go-iap/appstore/api"
@@ -50,7 +52,12 @@ var (
 const appleHistoryPause = 100 * time.Millisecond
 
 // NoticeHistory는 애플이 since 이후에 보낸 알림을 받는다. 우리가 받았든 못 받았든 전부 들어 있다.
-// 운영 환경의 이력만 본다(라이브러리의 대체 클라이언트가 이력은 운영에만 묻는다). 샌드박스 알림은 메우지 않는다.
+// 운영과 샌드박스 두 환경의 이력을 모두 묻는다. 애플은 샌드박스 알림을 다시 보내 주지 않는데, 심사와 TestFlight 결제는
+// 전부 샌드박스라 이력으로 메우지 않으면 놓친 알림이 영영 빠진다. 샌드박스를 받지 않는 서버는 처리 단계에서 버린다(ErrSandbox).
+//   - 운영이 401: 앱이 App Store에 한 번도 출시되지 않으면 운영 API가 401을 준다(같은 키로 샌드박스는 200). 샌드박스 이력만 쓰고 오류로 치지 않는다.
+//     샌드박스도 실패하면 키가 틀린 것일 수 있어 오류로 올린다
+//   - 운영은 됐는데 샌드박스만 실패: 운영 이력은 돌려주고 오류도 함께 올린다(받는 쪽이 받은 만큼 넣고 곧 다시 부른다)
+//
 // 애플이 주는 이력은 최근 180일까지다.
 func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotice, int, error) {
 	now := time.Now()
@@ -60,12 +67,37 @@ func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotic
 	if err := a.listLim.check(RouteApple); err != nil {
 		return nil, 0, err
 	}
-	items, err := a.api.GetAllNotificationHistory(ctx, api.NotificationHistoryRequest{StartDate: since.UnixMilli(), EndDate: now.UnixMilli()}, appleHistoryPause)
+	req := api.NotificationHistoryRequest{StartDate: since.UnixMilli(), EndDate: now.UnixMilli()}
+	items, err := a.api.GetAllNotificationHistory(ctx, req, appleHistoryPause)
+	unreleased := false
 	if err != nil {
 		if rl := a.listLim.note(RouteApple, err); isRateLimit(rl) {
 			return nil, 0, rl
 		}
-		return nil, 0, fmt.Errorf("apple 알림 이력 조회: %w", err)
+		var withStatus interface{ StatusCode() int }
+		unreleased = a.sandboxHistory != nil && errors.As(err, &withStatus) && withStatus.StatusCode() == http.StatusUnauthorized
+		if !unreleased {
+			return nil, 0, fmt.Errorf("apple 알림 이력 조회: %w", err)
+		}
+		items = nil
+	}
+	var sandboxErr error
+	if a.sandboxHistory != nil {
+		more, serr := a.sandboxHistory.GetAllNotificationHistory(ctx, req, appleHistoryPause)
+		rl := a.listLim.note(RouteApple, serr) // 한도 초과면 다음 조회를 쉬게 적어 둔다
+		switch {
+		case serr == nil:
+			items = append(items, more...)
+			if unreleased {
+				log.Printf("iap apple notification history: production answered 401 (app not released yet?), using sandbox history only")
+			}
+		case unreleased && isRateLimit(rl):
+			return nil, 0, rl
+		case unreleased:
+			return nil, 0, fmt.Errorf("apple 알림 이력 조회: 운영 401(%v), 샌드박스도 실패(키 확인 필요): %w", err, serr)
+		default:
+			sandboxErr = fmt.Errorf("apple 샌드박스 알림 이력 조회: %w", serr)
+		}
 	}
 	var out []PastNotice
 	skipped := 0
@@ -81,7 +113,7 @@ func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotic
 		}
 		out = append(out, PastNotice{Notice: n, Payload: string(body)})
 	}
-	return out, skipped, nil
+	return out, skipped, sandboxErr
 }
 
 // googleVoidedPages는 한 번에 넘길 쪽 수의 상한이다(한 쪽에 최대 1000건). 넘은 쪽은 이번에 받지 않는다. 다음 대조도 같은 시작 시각부터 처음 쪽을 다시 받으므로 이어지지 않는다(6시간 동안 1000건×상한을 넘는 환불이 올 때만 문제다).
