@@ -100,10 +100,27 @@ func TestAppleNoticeHistorySandbox(t *testing.T) {
 	if _, err = run(fakeAppleAPI{lookup: statusErr(401)}, fakeAppleAPI{lookup: statusErr(401)}); err == nil {
 		t.Fatal("둘 다 401인데 통과")
 	}
-	// 운영 성공 + 샌드박스 실패: 운영 이력은 돌려주고 오류도 올린다
+	// 운영 성공 + 샌드박스 실패: 아무것도 돌려주지 않는다(받은 쪽만 넣으면 다음 시작 시각이 당겨져 샌드박스 알림을 놓친다)
 	got, err = run(fakeAppleAPI{history: item("p-1")}, fakeAppleAPI{lookup: errors.New("timeout")})
-	if err == nil || len(got) != 1 {
+	if err == nil || len(got) != 0 {
 		t.Fatalf("샌드박스만 실패: %+v %v", got, err)
+	}
+	// 샌드박스가 한도 초과: 한도 오류로 올리고 목록 조회를 쉰다(운영이 401이든 성공이든)
+	for _, prod := range []fakeAppleAPI{{lookup: statusErr(401)}, {history: item("p-1")}} {
+		prod.tx = tx
+		a := &Apple{bundleID: "app.covebook", api: prod, sandboxHistory: fakeAppleAPI{lookup: statusErr(429)}, verifyNotice: verify}
+		if _, _, err := a.NoticeHistory(context.Background(), time.Now().Add(-time.Hour)); !IsRateLimit(err) || a.ListRestingUntil().IsZero() {
+			t.Fatalf("샌드박스 429: err=%v resting=%v", err, a.ListRestingUntil())
+		}
+	}
+	// 운영 이력이 한 번 성공한 뒤의 401은 출시 전이 아니다. 샌드박스가 돼도 오류
+	a := &Apple{bundleID: "app.covebook", api: fakeAppleAPI{tx: tx, history: item("p-1")}, sandboxHistory: fakeAppleAPI{history: item("s-1")}, verifyNotice: verify}
+	if _, _, err := a.NoticeHistory(context.Background(), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	a.api = fakeAppleAPI{tx: tx, lookup: statusErr(401)}
+	if _, _, err := a.NoticeHistory(context.Background(), time.Now().Add(-time.Hour)); err == nil {
+		t.Fatal("성공한 적 있는 운영이 401인데 통과")
 	}
 	// 운영이 401이 아닌 오류: 샌드박스로 넘어가지 않는다
 	if got, err = run(fakeAppleAPI{lookup: statusErr(500)}, fakeAppleAPI{history: item("s-1")}); err == nil || len(got) != 0 {

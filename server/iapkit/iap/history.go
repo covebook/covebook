@@ -55,8 +55,9 @@ const appleHistoryPause = 100 * time.Millisecond
 // 운영과 샌드박스 두 환경의 이력을 모두 묻는다. 애플은 샌드박스 알림을 다시 보내 주지 않는데, 심사와 TestFlight 결제는
 // 전부 샌드박스라 이력으로 메우지 않으면 놓친 알림이 영영 빠진다. 샌드박스를 받지 않는 서버는 처리 단계에서 버린다(ErrSandbox).
 //   - 운영이 401: 앱이 App Store에 한 번도 출시되지 않으면 운영 API가 401을 준다(같은 키로 샌드박스는 200). 샌드박스 이력만 쓰고 오류로 치지 않는다.
-//     샌드박스도 실패하면 키가 틀린 것일 수 있어 오류로 올린다
-//   - 운영은 됐는데 샌드박스만 실패: 운영 이력은 돌려주고 오류도 함께 올린다(받는 쪽이 받은 만큼 넣고 곧 다시 부른다)
+//     샌드박스도 실패하면 키가 틀린 것일 수 있어 오류로 올린다. 운영 이력이 한 번이라도 성공한 뒤의 401은 출시 전이 아니므로 오류다
+//   - 한쪽이라도 실패하면 아무것도 돌려주지 않는다. 받은 쪽만 넣으면 그 줄의 받은 시각 때문에 다음 조회의 시작 시각이
+//     당겨져(iapCatchUpSince), 실패한 쪽의 그 앞 알림을 다시 물을 기회가 사라진다
 //
 // 애플이 주는 이력은 최근 180일까지다.
 func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotice, int, error) {
@@ -75,13 +76,14 @@ func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotic
 			return nil, 0, rl
 		}
 		var withStatus interface{ StatusCode() int }
-		unreleased = a.sandboxHistory != nil && errors.As(err, &withStatus) && withStatus.StatusCode() == http.StatusUnauthorized
+		unreleased = a.sandboxHistory != nil && !a.prodHistoryOK.Load() && errors.As(err, &withStatus) && withStatus.StatusCode() == http.StatusUnauthorized
 		if !unreleased {
 			return nil, 0, fmt.Errorf("apple 알림 이력 조회: %w", err)
 		}
 		items = nil
+	} else {
+		a.prodHistoryOK.Store(true)
 	}
-	var sandboxErr error
 	if a.sandboxHistory != nil {
 		more, serr := a.sandboxHistory.GetAllNotificationHistory(ctx, req, appleHistoryPause)
 		rl := a.listLim.note(RouteApple, serr) // 한도 초과면 다음 조회를 쉬게 적어 둔다
@@ -95,8 +97,10 @@ func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotic
 			return nil, 0, rl
 		case unreleased:
 			return nil, 0, fmt.Errorf("apple 알림 이력 조회: 운영 401(%v), 샌드박스도 실패(키 확인 필요): %w", err, serr)
+		case isRateLimit(rl):
+			return nil, 0, rl
 		default:
-			sandboxErr = fmt.Errorf("apple 샌드박스 알림 이력 조회: %w", serr)
+			return nil, 0, fmt.Errorf("apple 샌드박스 알림 이력 조회: %w", serr)
 		}
 	}
 	var out []PastNotice
@@ -113,7 +117,7 @@ func (a *Apple) NoticeHistory(ctx context.Context, since time.Time) ([]PastNotic
 		}
 		out = append(out, PastNotice{Notice: n, Payload: string(body)})
 	}
-	return out, skipped, sandboxErr
+	return out, skipped, nil
 }
 
 // googleVoidedPages는 한 번에 넘길 쪽 수의 상한이다(한 쪽에 최대 1000건). 넘은 쪽은 이번에 받지 않는다. 다음 대조도 같은 시작 시각부터 처음 쪽을 다시 받으므로 이어지지 않는다(6시간 동안 1000건×상한을 넘는 환불이 올 때만 문제다).

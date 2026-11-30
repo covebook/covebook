@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/awa/go-iap/appstore"
@@ -45,8 +46,10 @@ type Apple struct {
 	verifyNotice func(signed string, into *appstore.SubscriptionNotificationV2DecodedPayload) error
 	// sandboxHistory는 샌드박스 환경의 알림 이력을 묻는다. 라이브러리의 대체 클라이언트는 이력을 운영에만 물어서 따로 둔다. nil이면 묻지 않는다
 	sandboxHistory appleHistoryAPI
-	lim            limiter // 한도(429)에 걸리면 Retry-After까지 부르지 않는다. 거래 조회용
-	listLim        limiter // 알림 이력 조회용. 따로 센다(ListRester)
+	// prodHistoryOK는 이 프로세스에서 운영 이력 조회가 한 번이라도 성공했는지다. 성공한 뒤의 운영 401은 출시 전이 아니라 고장이다
+	prodHistoryOK atomic.Bool
+	lim           limiter // 한도(429)에 걸리면 Retry-After까지 부르지 않는다. 거래 조회용
+	listLim       limiter // 알림 이력 조회용. 따로 센다(ListRester)
 }
 
 // RestingUntil은 한도에 걸려 언제까지 쉬는지 준다(Rester).
