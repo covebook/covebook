@@ -61,6 +61,9 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
   ReadStatus? _status;
   bool _offShelfOnly = false;
   AllBooksSort _sort = AllBooksSort.recent;
+
+  /// 필터 › 태그에서 고른 태그(하나라도 붙은 책만, 2026-11-30)
+  Set<String> _tags = {};
   int? _year;
   bool _grid = _lastGrid;
   bool _selecting = false;
@@ -187,7 +190,10 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
     final layout = place.layout;
     // 탭 첫 화면이라 불러오는 동안에도 뒤로 없이 '내 책' 머리(뒤로 꺾쇠와 빈 위 줄이 잠깐 보였다)
     if (layout == null) return const Screen(back: false, title: '내 책', hideTitle: true, children: [Loading()]);
-    final rows = listAllBooks(lib, place.books, layout, q: _q, status: _status, offShelfOnly: _offShelfOnly, sort: _sort, year: _year);
+    // 지운 태그를 고른 채 남기지 않는다(마지막 책에서 뺐으면 조건에서도 빠진다)
+    final allTags = libraryTags(lib);
+    final tags = {for (final t in allTags) if (_tags.contains(t.name)) t.name};
+    final rows = listAllBooks(lib, place.books, layout, q: _q, status: _status, offShelfOnly: _offShelfOnly, sort: _sort, year: _year, tags: tags);
     final shown = shownBooks(lib).map((b) => b.id).toList();
     final total = shown.length;
     final years = {for (final id in shown) ?finishedYear(lib, id)}.toList()..sort((a, b) => b - a);
@@ -199,10 +205,10 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
     final kept = pickedBooks.where(_archived.contains).length;
     final hideOnly = kept > 0 && kept == pickedBooks.length;
     // 필터 시트에서 건 조건: 걸렸을 때만 숫자 아래에 이름과 해제(2026-11-15 QA: '전체' 탭인데 '책 3권'이라 전체가 3권으로 읽혔다)
-    final conditions = filterConditions(offShelfOnly: _offShelfOnly, year: _year, sort: _sort);
+    final conditions = filterConditions(offShelfOnly: _offShelfOnly, year: _year, sort: _sort, tags: tags);
     // 같은 판을 두 권 넣었으면(별도 소장본) 몇 번째 소장본인지(넣은 차례)
     final copyOf = copyLabels(lib);
-    final header = _header(rows, conditions, () => _openFilter(years, offCount, hiddenCount));
+    final header = _header(rows, conditions, () => _openFilter(years, offCount, hiddenCount, allTags));
     // 아래 탭 바(와 독서 중이면 작은 타이머) 높이만큼 비운다. 고르는 중에는 탭 바가 숨고 아래 버튼 줄이 있다
     final bottomPad = !_selecting ? TabBarStyle.contentPad + (ReadingStore.instance.active != null ? miniTimerSpace : 0) : Space.section;
 
@@ -348,6 +354,7 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
                       _offShelfOnly = false;
                       _year = null;
                       _sort = AllBooksSort.recent;
+                      _tags = {};
                     })),
                   ),
                 ]),
@@ -374,6 +381,7 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
                     _status = null;
                     _offShelfOnly = false;
                     _year = null;
+                    _tags = {};
                   }),
                 ),
     );
@@ -465,10 +473,11 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
   String _selectedTitle(int n) => n > 0 ? '$n권 선택' : '책 선택';
 
   // 2026-11-17 사용자 시안(갈피 필터와 같은 모양): 정렬 두 칸 · 책장에 없는 책만(권수) · 완독한 해 · 숨긴 책 · 적용. 고른 것은 '적용'을 눌러야 걸린다
-  void _openFilter(List<int> years, int offCount, int hiddenCount) {
+  void _openFilter(List<int> years, int offCount, int hiddenCount, List<({String name, int count})> allTags) {
     var sort = _sort;
     var off = _offShelfOnly;
     var year = _year;
+    var tags = {..._tags};
     showSheet<void>(
       context,
       title: '필터',
@@ -493,6 +502,20 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
                 SizedBox(width: 96, child: ChoiceBox(label: '$y년', on: year == y, onPress: () => set(() => year = year == y ? null : y))),
             ]),
           ],
+          // 태그: 여러 개 고를 수 있고, 고른 태그 중 하나라도 붙은 책을 보인다. 태그 이름 옆은 붙은 책 수(2026-11-30 사용자)
+          if (allTags.isNotEmpty) ...[
+            const SizedBox(height: Space.m),
+            const SheetLabel('태그'),
+            Wrap(spacing: Space.s, children: [
+              for (final t in allTags)
+                TagChip(
+                  label: t.name,
+                  count: t.count,
+                  selected: tags.contains(t.name),
+                  onPress: () => set(() => tags.contains(t.name) ? tags.remove(t.name) : tags.add(t.name)),
+                ),
+            ]),
+          ],
           if (hiddenCount > 0) ...[
             const SizedBox(height: Space.m),
             ListItem(
@@ -506,6 +529,7 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
                   _sort = sort;
                   _offShelfOnly = off;
                   _year = year;
+                  _tags = tags;
                 });
                 _openHidden();
               },
@@ -519,6 +543,7 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
               _sort = sort;
               _offShelfOnly = off;
               _year = year;
+              _tags = tags;
             });
           }),
           const SizedBox(height: Space.s),

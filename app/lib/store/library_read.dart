@@ -2,6 +2,8 @@
 // 행을 받아 바꾸는 부분(libraryFromRows)은 DB 없이 시험한다: 지금 앱이 저장한 행을 같은 서재로 읽는지(test/library_matches_app_test.dart)
 library;
 
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
@@ -75,6 +77,7 @@ MyBook myBookOf(DbRow r) => MyBook(
       currentPage: _n(r['current_page']),
       bindingId: _so(r['binding_id']),
       hiddenAt: _so(r['hidden_at']),
+      tags: tagsOfColumn(r['tags']),
     );
 
 Binding bindingOf(DbRow r) => Binding(
@@ -144,9 +147,32 @@ Essay essayOf(DbRow r) => Essay(
       myBookId: _s(r['my_book_id']),
       title: _so(r['title']),
       body: _s(r['body']),
+      photos: photosOfColumn(r['photos']),
       createdAt: _s(r['created_at']),
       updatedAt: _s(r['updated_at']),
     );
+
+/// 태그 열(JSON 글자 배열) → 목록. 못 읽으면 빈 목록
+List<String> tagsOfColumn(Object? v) {
+  if (v is! String || v.isEmpty) return const [];
+  try {
+    final l = jsonDecode(v);
+    return l is List ? [for (final x in l) if (x is String && x.isNotEmpty) x] : const [];
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// 감상 사진 열(JSON [{uri, ratio}]) → 목록. 못 읽으면 빈 목록
+List<EssayPhoto> photosOfColumn(Object? v) {
+  if (v is! String || v.isEmpty) return const [];
+  try {
+    final l = jsonDecode(v);
+    return l is List ? [for (final x in l) if (x is Map && x['uri'] is String) EssayPhoto(x['uri'] as String, x['ratio'] is num ? x['ratio'] as num : null)] : const [];
+  } catch (_) {
+    return const [];
+  }
+}
 
 /// 표마다 행(SELECT * 차례 그대로) → 서재. 저자는 edition_id·position 차례
 Library libraryFromRows(Map<String, List<DbRow>> t) {

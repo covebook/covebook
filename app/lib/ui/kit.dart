@@ -202,11 +202,14 @@ abstract final class ControlSize {
   /// 책 시트 휴지통(2026-11-24 사용자 '아이콘에 배경 말고 회색 선, 네모에 모서리 둥근')
   static const iconBox = 40.0;
 
+  /// 태그 칩(TagChip) 보이는 높이 34(누르는 자리는 48), 감상 사진 칸 88(2026-11-30)
+  static const chip = 34.0, photo = 88.0;
+
   static const all = <String, double>{
     'buttonL': buttonL, 'buttonM': buttonM, 'buttonS': buttonS, 'field': field, 'fieldMultiline': fieldMultiline, 'search': search, 'choice': choice,
     'segment': segment, 'segmentPad': segmentPad, 'segmentInset': segmentInset,
     'segmentCompact': segmentCompact, 'segmentCompactPad': segmentCompactPad, 'segmentCompactInset': segmentCompactInset, 'toggleWidth': toggleWidth, 'toggleHeight': toggleHeight, 'toggleKnob': toggleKnob,
-    'radio': radio, 'choiceBadge': choiceBadge, 'spinner': spinner, 'spinnerStroke': spinnerStroke, 'iconBox': iconBox,
+    'radio': radio, 'choiceBadge': choiceBadge, 'spinner': spinner, 'spinnerStroke': spinnerStroke, 'iconBox': iconBox, 'chip': chip, 'photo': photo,
   };
 }
 
@@ -2557,29 +2560,43 @@ class _AppSliderState extends State<AppSlider> {
   return (name: m[1]!, tag: tag, note: parts.isEmpty ? null : parts.join(', '));
 }
 
-class _LabelRow extends StatelessWidget {
-  const _LabelRow(this.name, this.tag);
+/// 입력칸 위 이름 줄(이름 + 필수 '*' 또는 회색 '선택'). 입력칸이 아닌 칸(감상 사진)도 같은 줄을 쓴다
+class FieldLabel extends StatelessWidget {
+  const FieldLabel(this.name, this.tag, {super.key, this.trailing});
   final String name;
   final String? tag;
 
+  /// 줄 오른쪽 끝 글(감상 사진 '2/10')
+  final String? trailing;
+
   // 화면 읽기에서는 빠진다: 입력칸·고르는 칸이 같은 이름을 갖고 있어 두 번 읽혔다(2026-11-16 QA 영숙 F9)
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: Space.s),
-        child: ExcludeSemantics(
-          // 필수 칸은 이름 뒤 주의색 '*', 선택 칸은 회색 '선택'(2026-11-21 책 정보 수정 · 갈피 남기기 시안)
-          child: Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: tag == '필수' ? 4 : 8, children: [
-            WordText(name, style: AppType.label),
-            if (tag == '필수') Text('*', style: AppType.label.copyWith(color: AppColors.danger)) else if (tag != null) Text(tag!, style: AppType.caption.copyWith(color: AppColors.inkSoft)),
-          ]),
-        ),
-      );
+  Widget build(BuildContext context) {
+    // 필수 칸은 이름 뒤 주의색 '*', 선택 칸은 회색 '선택'(2026-11-21 책 정보 수정 · 갈피 남기기 시안)
+    final label = Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: tag == '필수' ? 4 : 8, children: [
+      WordText(name, style: AppType.label),
+      if (tag == '필수') Text('*', style: AppType.label.copyWith(color: AppColors.danger)) else if (tag != null) Text(tag!, style: AppType.caption.copyWith(color: AppColors.inkSoft)),
+    ]);
+    final end = trailing;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.s),
+      child: ExcludeSemantics(
+        child: end == null
+            ? label
+            : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: label), Text(end, style: AppType.caption.tnum)]),
+      ),
+    );
+  }
 }
 
 /// 입력칸: 입력칸색 단색 바탕, 테두리 없음, 누르면 갈색 테두리. 이름은 위에, 단위('쪽')는 칸 안 오른쪽, 도움말·오류는 아래
 class Field extends StatefulWidget {
-  const Field({super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true});
+  const Field(
+      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit});
   final String label;
+
+  /// 키보드 '완료'(한 줄 칸): 태그 붙이기 시트의 새 태그 칸
+  final ValueChanged<String>? onSubmit;
 
   /// 이름 줄을 그릴지(이름은 화면 읽기에만 남긴다): 화면이 이름 줄을 따로 그릴 때(갈피 남기기 '문장 · 사진만 저장')
   final bool showLabel;
@@ -2625,7 +2642,7 @@ class _FieldState extends State<Field> {
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.xl),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (widget.showLabel) _LabelRow(l.name, l.tag),
+        if (widget.showLabel) FieldLabel(l.name, l.tag),
         Stack(children: [
           Container(
             constraints: BoxConstraints(minHeight: widget.minHeight ?? (widget.multiline ? ControlSize.fieldMultiline : ControlSize.field)),
@@ -2640,6 +2657,7 @@ class _FieldState extends State<Field> {
                 maxLines: widget.multiline ? null : 1,
                 keyboardType: widget.number ? TextInputType.number : (widget.multiline ? TextInputType.multiline : TextInputType.text),
                 textInputAction: TextInputAction.done,
+                onSubmitted: widget.onSubmit,
                 // 한 줄 칸은 글자 줄 22로 고정: 위아래 12 + 22 + 테두리 2 = 48(줄 높이를 기기 글꼴에 맡기면 칸 높이가 기기마다 달랐다)
                 style: AppType.input.copyWith(height: widget.multiline ? 25 / 16 : 22 / 16),
                 cursorColor: AppColors.accent,
@@ -2695,7 +2713,7 @@ class SelectField extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (showLabel) _LabelRow(l.name, l.tag),
+        if (showLabel) FieldLabel(l.name, l.tag),
         Semantics(
           container: true,
           button: true,
@@ -2914,6 +2932,63 @@ class FilterToggleRow extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// 태그 칩(2026-11-30 사용자 '내 책 → 태그 느낌으로 유저가 추가하고 필터에서 선택(복수선택)'): 알약 테두리 칸.
+/// 고르면 갈색 테두리 · 갈색 굵은 글자(필터 고르는 칸 ChoiceBox와 같은 말). onRemove가 있으면 글 뒤 작은 X(그 칩 전체가 지우기 단추),
+/// add면 '+ 이름'(태그 추가). 보이는 높이 [ControlSize.chip], 누르는 자리 48
+class TagChip extends StatelessWidget {
+  const TagChip({super.key, required this.label, required this.onPress, this.selected = false, this.removable = false, this.add = false, this.count});
+  final String label;
+  final VoidCallback onPress;
+  final bool selected;
+
+  /// 누르면 지우는 칩(글 뒤 X)
+  final bool removable;
+
+  /// 태그 추가 칩(앞에 +)
+  final bool add;
+
+  /// 이름 뒤 회색 수(필터: 그 태그 책 수)
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = selected ? AppColors.accent : add ? AppColors.inkSub : AppColors.ink;
+    final text = (selected ? AppType.bodySmall.face(AppFonts.uiBold) : AppType.bodySmall).copyWith(color: ink);
+    return Semantics(
+      button: true,
+      selected: add || removable ? null : selected,
+      label: add ? label : removable ? '$label 태그 빼기' : ['$label 태그', if (count != null) '$count권'].join(', '),
+      excludeSemantics: true,
+      onTap: onPress,
+      child: Pressable(
+        onPress: onPress,
+        child: SizedBox(
+          height: Space.hit,
+          // 글자 폭만큼(Wrap 안에서 줄 폭을 다 차지해 한 줄에 하나씩 쌓였다)
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              height: ControlSize.chip,
+              padding: EdgeInsets.only(left: add ? Space.m - 2 : Space.m + 2, right: removable ? Space.s : Space.m + 2),
+              decoration: BoxDecoration(
+                color: AppColors.bg,
+                borderRadius: BorderRadius.circular(Shape.pill),
+                border: Border.all(color: selected ? AppColors.accent : AppColors.line, width: selected ? 1.5 : 1),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (add) Padding(padding: const EdgeInsets.only(right: Space.xs), child: LucideIcon('Plus', size: IconSize.small, color: ink)),
+                Text(add ? label : '#$label', style: text, maxLines: 1),
+                if (count != null) Padding(padding: const EdgeInsets.only(left: Space.xs), child: Text('$count', style: AppType.caption.tnum)),
+                if (removable) const Padding(padding: EdgeInsets.only(left: Space.xs), child: LucideIcon('X', size: IconSize.small, color: AppColors.icon)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 필터 시트의 고르는 칸(갈피 유형·내 책 정렬, 2026-11-17 사용자 시안): 테두리 상자, 고르면 진한 테두리와 오른쪽 위 모서리에 체크.

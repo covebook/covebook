@@ -19,9 +19,10 @@ typedef AllBooksRow = ({Book book, bool onShelf});
 const hiddenWhere = '내 책 › 필터 › 숨긴 책 보기에서 다시 보이게 할 수 있어요.';
 
 /// 필터 시트에서 건 조건 이름(걸린 것만). 기본(모든 책·최근순)이면 빈 목록: 조건 줄을 보이지 않는다(2026-11-16 메뉴 개편 지시)
-List<String> filterConditions({bool offShelfOnly = false, int? year, AllBooksSort sort = AllBooksSort.recent}) => [
+List<String> filterConditions({bool offShelfOnly = false, int? year, AllBooksSort sort = AllBooksSort.recent, Set<String> tags = const {}}) => [
       if (offShelfOnly) '책장에 없는 책',
       if (year != null) '$year년 완독',
+      for (final t in tags) '#$t',
       if (sort != AllBooksSort.recent) sortLabel[sort]!,
     ];
 
@@ -29,7 +30,7 @@ List<String> filterConditions({bool offShelfOnly = false, int? year, AllBooksSor
 Iterable<MyBook> shownBooks(Library lib) => lib.books.values.where((b) => b.hiddenAt == null);
 
 List<AllBooksRow> listAllBooks(Library lib, BookMap books, ShelfLayout layout,
-    {String q = '', ReadStatus? status, bool offShelfOnly = false, AllBooksSort sort = AllBooksSort.recent, int? year}) {
+    {String q = '', ReadStatus? status, bool offShelfOnly = false, AllBooksSort sort = AllBooksSort.recent, int? year, Set<String> tags = const {}}) {
   final t = q.trim().toLowerCase();
   final rows = <AllBooksRow>[];
   for (final b in shownBooks(lib)) {
@@ -39,6 +40,8 @@ List<AllBooksRow> listAllBooks(Library lib, BookMap books, ShelfLayout layout,
     if (offShelfOnly && onShelf) continue;
     if (status != null && b.status != status) continue;
     if (year != null && finishedYear(lib, b.id) != year) continue;
+    // 태그(2026-11-30 사용자 '필터에서 선택(복수선택 가능)'): 고른 태그 중 하나라도 붙은 책
+    if (tags.isNotEmpty && !b.tags.any(tags.contains)) continue;
     if (t.isNotEmpty && !'${book.title} ${book.author ?? ''}'.toLowerCase().contains(t)) continue;
     rows.add((book: book, onShelf: onShelf));
   }

@@ -177,6 +177,19 @@ class LibraryModel extends ChangeNotifier {
     return commitLib(out);
   }
 
+  /// 책 태그 바꾸기(다듬어 같은 이름 · 빈 이름을 빼고, 붙인 차례 그대로)
+  Future<void> setTags(String id, List<String> tags) {
+    final b = lib.books[id];
+    if (b == null) return Future.value();
+    final next = <String>[];
+    for (final raw in tags) {
+      final t = tidyTag(raw);
+      if (t != null && !next.contains(t) && next.length < tagMaxPerBook) next.add(t);
+    }
+    if (listEquals(next, b.tags)) return Future.value();
+    return commitLib(lib.copy(books: {...lib.books, id: b.patch(tags: next, updatedAt: nowIso())}));
+  }
+
   /// 읽기 상태 바꾸기(같은 상태면 그대로)
   Future<void> setStatus(String id, ReadStatus status) => commitLib(applyStatus(lib, id, status, nowIso()));
 
@@ -382,20 +395,20 @@ class LibraryModel extends ChangeNotifier {
   }
 
   /// 긴 감상 쓰기: 새 id를 돌려준다. 저장이 끝날 때까지 기다린다(실패하면 던진다: 화면은 쓴 글을 그대로 둔다)
-  Future<String> addEssay({required String myBookId, String? title, required String body}) async {
+  Future<String> addEssay({required String myBookId, String? title, required String body, List<EssayPhoto> photos = const []}) async {
     await load();
     final t = nowIso();
-    final e = Essay(id: newId('es'), myBookId: myBookId, title: (title ?? '').trim().isEmpty ? null : title!.trim(), body: body, createdAt: t, updatedAt: t);
+    final e = Essay(id: newId('es'), myBookId: myBookId, title: (title ?? '').trim().isEmpty ? null : title!.trim(), body: body, photos: photos, createdAt: t, updatedAt: t);
     await _commit(lib.copy(essays: {...lib.essays, e.id: e}), [LocalChange.put(LibKind.essays, e.id, e, t)]);
     return e.id;
   }
 
   /// 긴 감상 고치기(제목을 비우면 제목 없이)
-  Future<void> updateEssay(String id, {String? title, required String body}) {
+  Future<void> updateEssay(String id, {String? title, required String body, List<EssayPhoto>? photos}) {
     final e = lib.essays[id];
     if (e == null) return Future.value();
     final t = nowIso();
-    final next = e.edit(title: title, body: body, updated: t);
+    final next = e.edit(title: title, body: body, photos: photos, updated: t);
     return _commit(lib.copy(essays: {...lib.essays, id: next}), [LocalChange.put(LibKind.essays, id, next, t)]);
   }
 

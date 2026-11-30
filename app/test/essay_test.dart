@@ -84,8 +84,8 @@ void main() {
         {'id': 'gone', 'deleted': true, 'updatedAt': t3},
       ]);
       expect(fullDirty(l).keys.where((k) => k.startsWith('essays:')).toSet(), {'essays:es1', 'essays:es2'});
-      final w = essayToWire(l.essays['es2']!);
-      expect(jsonEncode(essayFromWire(w).toJson()), jsonEncode(l.essays['es2']!.toJson()));
+      final w = essayToWire(l.essays['es2']!, '/img/');
+      expect(jsonEncode(essayFromWire(w, '/img/').toJson()), jsonEncode(l.essays['es2']!.toJson()));
     });
 
     test('감상을 모르는 서버(재배포 전): 감상은 빼고 보내고 올릴 표시는 남긴다', () {

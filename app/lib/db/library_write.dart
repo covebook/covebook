@@ -3,6 +3,8 @@
 // 행 값(valuesOf)이 지금 앱이 저장한 행과 같은지는 test/library_write_matches_app_test.dart
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:sqflite/sqflite.dart';
 
@@ -25,13 +27,17 @@ const libTable = {
 const libColumns = {
   LibKind.editions: ['id', 'isbn13', 'title', 'publisher', 'published_at', 'page_count', 'width_mm', 'height_mm', 'cover_uri', 'cover_source', 'category', 'series_title', 'source', 'source_name',
     'product_id', 'link', 'art_base_color', 'art_ink_color', 'art_accent_color', 'art_motif_id', 'art_layout', 'art_version', 'art_generated_at', 'created_at', 'updated_at'],
-  LibKind.books: ['id', 'edition_id', 'status', 'rating', 'note', 'ribbon_color', 'current_page', 'binding_id', 'hidden_at', 'created_at', 'updated_at'],
+  LibKind.books: ['id', 'edition_id', 'status', 'rating', 'note', 'ribbon_color', 'current_page', 'binding_id', 'hidden_at', 'created_at', 'updated_at', 'tags'],
   LibKind.bindings: ['id', 'my_book_id', 'spine_color', 'motif', 'ink_color', 'accent_color', 'layout', 'material', 'cover_art_uri', 'cover_art_id', 'spine_art_uri', 'source', 'status', 'seed', 'created_at', 'updated_at'],
   LibKind.rounds: ['id', 'my_book_id', 'idx', 'started_on', 'finished_on', 'paused', 'created_at', 'updated_at'],
   LibKind.sessions: ['id', 'my_book_id', 'round_id', 'started_at', 'ended_at', 'duration_ms', 'start_page', 'pages_read', 'memo', 'created_at', 'updated_at'],
   LibKind.bookmarks: ['id', 'my_book_id', 'body', 'page', 'memo', 'photo_uri', 'photo_ratio', 'session_id', 'saved_at', 'board_x', 'board_y', 'board_rot', 'board_w', 'created_at', 'updated_at'],
-  LibKind.essays: ['id', 'my_book_id', 'title', 'body', 'created_at', 'updated_at'],
+  LibKind.essays: ['id', 'my_book_id', 'title', 'body', 'created_at', 'updated_at', 'photos'],
 };
+
+/// 태그 · 감상 사진 열 값(JSON 글자, 비면 null: 옛 행과 같게)
+String? tagsColumn(List<String> tags) => tags.isEmpty ? null : jsonEncode(tags);
+String? photosColumn(List<EssayPhoto> photos) => photos.isEmpty ? null : jsonEncode([for (final p in photos) p.toJson()]);
 
 String _upsert(LibKind k) {
   final c = libColumns[k]!;
@@ -50,7 +56,7 @@ List<Object?> valuesOf(LibKind kind, Object item) {
         a?.version, a?.generatedAt, e.createdAt, e.updatedAt];
     case LibKind.books:
       final b = item as MyBook;
-      return [b.id, b.editionId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage, b.bindingId, b.hiddenAt, b.createdAt, b.updatedAt];
+      return [b.id, b.editionId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage, b.bindingId, b.hiddenAt, b.createdAt, b.updatedAt, tagsColumn(b.tags)];
     case LibKind.bindings:
       final b = item as Binding;
       return [b.id, b.myBookId, b.spineColor, b.motif, b.inkColor, b.accentColor, b.layout, b.material, b.coverArtUri, b.coverArtId,
@@ -66,7 +72,7 @@ List<Object?> valuesOf(LibKind kind, Object item) {
       return [m.id, m.myBookId, m.text, m.page, m.memo, m.photoUri, m.photoRatio, m.sessionId, m.savedAt, m.boardX, m.boardY, m.boardRot, m.boardW, m.createdAt, m.updatedAt];
     case LibKind.essays:
       final e = item as Essay;
-      return [e.id, e.myBookId, e.title, e.body, e.createdAt, e.updatedAt];
+      return [e.id, e.myBookId, e.title, e.body, e.createdAt, e.updatedAt, photosColumn(e.photos)];
   }
 }
 

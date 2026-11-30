@@ -122,14 +122,28 @@ class MyBook {
     this.currentPage,
     this.bindingId,
     this.hiddenAt,
+    this.tags = const [],
   });
   final String id, editionId, createdAt, updatedAt;
   final ReadStatus status;
   final num? rating, currentPage;
   final String? note, ribbonColor, bindingId, hiddenAt;
 
+  /// 내 태그(2026-11-30 사용자 '태그 느낌으로 유저가 추가하고 필터에서 복수 선택'): 붙인 차례, 같은 이름 없이
+  final List<String> tags;
+
   /// 고친 사본: 별점·감상·현재 쪽·갈피 색은 null을 주면 비운다(주지 않으면 그대로)
-  MyBook patch({ReadStatus? status, Object? rating = _keep, Object? note = _keep, Object? currentPage = _keep, Object? ribbonColor = _keep, Object? hiddenAt = _keep, String? bindingId, required String updatedAt}) => MyBook(
+  MyBook patch(
+          {ReadStatus? status,
+          Object? rating = _keep,
+          Object? note = _keep,
+          Object? currentPage = _keep,
+          Object? ribbonColor = _keep,
+          Object? hiddenAt = _keep,
+          String? bindingId,
+          List<String>? tags,
+          required String updatedAt}) =>
+      MyBook(
         id: id,
         editionId: editionId,
         status: status ?? this.status,
@@ -141,6 +155,7 @@ class MyBook {
         currentPage: identical(currentPage, _keep) ? this.currentPage : currentPage as num?,
         bindingId: bindingId ?? this.bindingId,
         hiddenAt: identical(hiddenAt, _keep) ? this.hiddenAt : hiddenAt as String?,
+        tags: tags ?? this.tags,
       );
 
   /// 연도 책장에서 그때 값으로 본 사본(숨김 표시는 뺀다, 지금 앱 bookcaseLibrary)
@@ -155,6 +170,7 @@ class MyBook {
         ribbonColor: ribbonColor,
         currentPage: currentPage,
         bindingId: bindingId,
+        tags: tags,
       );
 
   /// 상태·현재 쪽을 바꾼 사본
@@ -170,6 +186,7 @@ class MyBook {
         currentPage: currentPage ?? this.currentPage,
         bindingId: bindingId,
         hiddenAt: hiddenAt,
+        tags: tags,
       );
 
   Json toJson() {
@@ -180,6 +197,7 @@ class MyBook {
     _put(b, 'currentPage', currentPage);
     _put(b, 'bindingId', bindingId);
     _put(b, 'hiddenAt', hiddenAt);
+    if (tags.isNotEmpty) b['tags'] = tags;
     return b;
   }
 }
@@ -360,19 +378,73 @@ class Bookmark {
 /// 긴 감상(2026-11-16 기록 > 감상): 책 한 권에 여러 편 쓸 수 있는 긴 글. 별점·한 줄 감상(MyBook.note)·갈피 메모·독서 메모와 따로 둔다(덮거나 합치지 않는다).
 /// 제목은 고르지 않아도 된다(없으면 본문 첫 부분을 미리보기로)
 class Essay {
-  Essay({required this.id, required this.myBookId, required this.body, required this.createdAt, required this.updatedAt, this.title});
+  Essay({required this.id, required this.myBookId, required this.body, required this.createdAt, required this.updatedAt, this.title, this.photos = const []});
   final String id, myBookId, body, createdAt, updatedAt;
   final String? title;
 
-  /// 제목·본문을 고친 사본(제목을 비우면 null)
-  Essay edit({String? title, required String body, required String updated}) =>
-      Essay(id: id, myBookId: myBookId, title: (title ?? '').trim().isEmpty ? null : title!.trim(), body: body, createdAt: createdAt, updatedAt: updated);
+  /// 감상에 붙인 사진(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 붙인 차례, 앱 보관 폴더 파일과 가로/세로 비율
+  final List<EssayPhoto> photos;
+
+  /// 제목·본문·사진을 고친 사본(제목을 비우면 null, 사진은 주지 않으면 그대로)
+  Essay edit({String? title, required String body, List<EssayPhoto>? photos, required String updated}) => Essay(
+      id: id,
+      myBookId: myBookId,
+      title: (title ?? '').trim().isEmpty ? null : title!.trim(),
+      body: body,
+      photos: photos ?? this.photos,
+      createdAt: createdAt,
+      updatedAt: updated);
 
   Json toJson() {
     final m = <String, Object?>{'id': id, 'myBookId': myBookId, 'body': body, 'createdAt': createdAt, 'updatedAt': updatedAt};
     _put(m, 'title', title);
+    if (photos.isNotEmpty) m['photos'] = [for (final p in photos) p.toJson()];
     return m;
   }
+}
+
+/// 감상 사진 한 장: 앱 보관 폴더 파일(file://)과 가로/세로 비율
+class EssayPhoto {
+  const EssayPhoto(this.uri, [this.ratio]);
+  final String uri;
+  final num? ratio;
+
+  Json toJson() => {'uri': uri, if (ratio != null) 'ratio': ratio};
+
+  @override
+  bool operator ==(Object other) => other is EssayPhoto && other.uri == uri && other.ratio == ratio;
+
+  @override
+  int get hashCode => Object.hash(uri, ratio);
+}
+
+/// 감상 한 편에 붙일 수 있는 사진 수
+const essayPhotoMax = 10;
+
+/// 태그 한 개의 글자 수(코드 포인트)와 책 한 권의 태그 수
+const tagMaxChars = 20;
+const tagMaxPerBook = 30;
+
+/// 태그 이름 다듬기: 앞뒤 빈칸 · 앞의 '#' 빼고, 안 빈칸은 하나로. 비거나 너무 길면 null
+String? tidyTag(String raw) {
+  final t = raw.trim().replaceFirst(RegExp(r'^#+'), '').trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (t.isEmpty) return null;
+  final r = t.runes.toList();
+  return r.length > tagMaxChars ? String.fromCharCodes(r.take(tagMaxChars)) : t;
+}
+
+/// 서재 전체 태그(이름 차례 없이 많이 쓴 차례, 같으면 가나다)와 붙은 책 수(숨긴 책 빼고)
+List<({String name, int count})> libraryTags(Library lib) {
+  final n = <String, int>{};
+  for (final b in lib.books.values) {
+    if (b.hiddenAt != null) continue;
+    for (final t in b.tags) {
+      n[t] = (n[t] ?? 0) + 1;
+    }
+  }
+  final out = [for (final e in n.entries) (name: e.key, count: e.value)];
+  out.sort((a, b) => a.count != b.count ? b.count.compareTo(a.count) : a.name.compareTo(b.name));
+  return out;
 }
 
 /// 감상 목록에 보일 제목: 쓴 제목, 없으면 본문 첫 줄(길면 줄임)

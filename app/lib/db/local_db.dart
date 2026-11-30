@@ -219,10 +219,23 @@ CREATE TABLE IF NOT EXISTS essays (
 CREATE INDEX IF NOT EXISTS essays_book_idx ON essays (my_book_id, created_at)
 ''';
 
-/// 감상 표가 없으면 만든다(열 때마다, 여러 번 해도 같다)
+/// Flutter만 있는 열(2026-11-30): 책 태그(my_books.tags, JSON 글자 배열)와 감상 사진(essays.photos, JSON [{uri, ratio}]).
+/// 감상 표처럼 버전 올리기 없이 열 때마다 없으면 붙인다
+const flutterColumns = {
+  'my_books': ['tags'],
+  'essays': ['photos'],
+};
+
+/// 감상 표와 Flutter만 있는 열이 없으면 만든다(열 때마다, 여러 번 해도 같다)
 Future<void> ensureEssayTable(DatabaseExecutor d) async {
   for (final stmt in essaySchema.split(';')) {
     if (stmt.trim().isNotEmpty) await d.execute(stmt);
+  }
+  for (final e in flutterColumns.entries) {
+    final have = {for (final r in await d.rawQuery('PRAGMA table_info(${e.key})')) r['name']};
+    for (final c in e.value) {
+      if (!have.contains(c)) await d.execute('ALTER TABLE ${e.key} ADD COLUMN $c TEXT');
+    }
   }
 }
 

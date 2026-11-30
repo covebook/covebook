@@ -5,9 +5,12 @@
 // 삭제는 확인창 → 화면 닫고 토스트('삭제했어요.'), 저장 · 삭제 실패는 알린다(예외 원문 없이 errorText)
 library;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../domain/library.dart';
+import '../../services/photos.dart' show deniedMessage, pickPhotos;
+import '../../store/files.dart' show imageDir, keepImage;
 import '../../store/library_model.dart';
 import '../../ui/alert.dart';
 import '../../ui/feedback.dart';
@@ -17,6 +20,7 @@ import '../book/book_screen.dart' show openBook;
 import '../book/labels.dart';
 import '../bookmark/book_picker.dart' show pickBook;
 import '../bookmark/form_parts.dart';
+import '../bookmark/photo_plate.dart' show BookmarkPhoto, showBookmarkPhoto;
 import '../stats/stats_widgets.dart' show LinkedCover;
 
 /// 감상 읽기 화면 열기
@@ -112,7 +116,8 @@ class EssayRow extends StatelessWidget {
         cover: IgnorePointer(child: LinkedCover(lib: lib, id: bookId, width: BookRow.coverWidth(BookRowSize.medium))),
         title: head.isEmpty ? '(빈 감상)' : head,
         titleLines: 1,
-        meta: [title, essayDateLine(essay)].join(metaSep),
+        // 사진 수는 날짜 앞(날짜가 '고침'까지 길면 뒤가 잘린다)
+        meta: [title, if (essay.photos.isNotEmpty) '사진 ${essay.photos.length}장', essayDateLine(essay)].join(metaSep),
         third: preview,
       );
 }
@@ -227,9 +232,18 @@ class _EssayScreenState extends State<EssayScreen> {
         ),
         // 본문: 읽는 글꼴로 넉넉한 줄 간격. 고를 수 있게만(입력 칸이 아니다)
         Padding(
-          padding: const EdgeInsets.only(top: Space.xl, bottom: Space.xxl),
+          padding: EdgeInsets.only(top: Space.xl, bottom: essay.photos.isEmpty ? Space.xxl : Space.xl),
           child: SelectableText(essay.body, style: AppType.reading),
         ),
+        // 사진(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 본문 아래 폭 가득, 붙인 차례로. 누르면 크게(갈피 사진과 같은 보기)
+        if (essay.photos.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.xxl),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, p) in essay.photos.indexed)
+                Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : Space.m), child: EssayPhotoView(photo: p, index: i, total: essay.photos.length)),
+            ]),
+          ),
       ],
     );
   }
@@ -255,11 +269,33 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
   late String? _bookId = _old?.myBookId ?? (widget.book != null && _model.lib.books[widget.book] != null ? widget.book : null);
   late String _title = _old?.title ?? '';
   late String _body = _old?.body ?? '';
+  late List<EssayPhoto> _photos = [...?_old?.photos];
   bool _saving = false;
   String? _error;
 
+  /// 사진 고르기 결과 안내(권한 꺼짐 · 못 읽음): 사진 칸 바로 아래 회색 글
+  String? _photoNote;
+
   bool get _canSave => _bookId != null && _body.trim().isNotEmpty && !_saving;
-  bool get _dirty => _old == null ? (_title.trim().isNotEmpty || _body.trim().isNotEmpty) : (_title.trim() != (_old.title ?? '') || _body != _old.body);
+  bool get _dirty => _old == null
+      ? (_title.trim().isNotEmpty || _body.trim().isNotEmpty || _photos.isNotEmpty)
+      : (_title.trim() != (_old.title ?? '') || _body != _old.body || !listEquals(_photos, _old.photos));
+
+  Future<void> _addPhotos() async {
+    final r = await pickPhotos(essayPhotoMax - _photos.length);
+    if (!mounted) return;
+    final fail = r.fail;
+    setState(() {
+      _photos = [..._photos, for (final p in r.photos) EssayPhoto(p.uri, p.width != null && p.height != null && p.height! > 0 ? p.width! / p.height! : null)];
+      _photoNote = fail == null || fail.reason == 'canceled' ? null : fail.reason == 'denied' ? deniedMessage('library') : fail.message;
+    });
+  }
+
+  /// 저장 전에 새로 고른 사진(앱 밖 임시 파일)을 앱 보관 폴더로 옮긴다. 이미 붙어 있던 사진은 그대로
+  Future<List<EssayPhoto>> _keptPhotos() async {
+    final dir = Uri.file('${(await imageDir()).path}/').toString();
+    return [for (final p in _photos) p.uri.startsWith(dir) ? p : EssayPhoto(await keepImage(p.uri, 'essay'), p.ratio)];
+  }
 
   Future<void> _save() async {
     final book = _bookId;
@@ -270,11 +306,12 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
     });
     try {
       final old = _old;
+      final photos = await _keptPhotos();
       if (old != null) {
-        await _model.updateEssay(old.id, title: _title, body: _body);
+        await _model.updateEssay(old.id, title: _title, body: _body, photos: photos);
         if (mounted) Navigator.of(context).pop();
       } else {
-        final id = await _model.addEssay(myBookId: book, title: _title, body: _body);
+        final id = await _model.addEssay(myBookId: book, title: _title, body: _body, photos: photos);
         if (mounted) {
           Navigator.of(context).pushReplacement(MaterialPageRoute<void>(settings: const RouteSettings(name: '/essay'), builder: (_) => EssayScreen(id: id)));
         }
@@ -324,9 +361,145 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
             multiline: true,
             minHeight: 280,
           ),
+          EssayPhotoField(
+            photos: _photos,
+            onAdd: _addPhotos,
+            onRemove: (i) => setState(() {
+              _photos = [..._photos]..removeAt(i);
+              _photoNote = null;
+            }),
+            note: _photoNote,
+          ),
           if (_error != null) NoticeText(_error!, error: true),
         ],
       );
     return _old == null ? DraftGuard(dirty: () => _dirty, child: screen) : DraftGuard.edit(dirty: () => _dirty, child: screen);
+  }
+}
+
+/// 감상 쓰기의 사진 칸(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 이름 줄 '사진 선택' · 오른쪽 'N/10',
+/// 옆으로 넘기는 네모 칸들(맨 앞 '사진 추가' 칸 → 붙인 사진, 사진마다 오른쪽 위 X). 사진을 누르면 크게 본다
+class EssayPhotoField extends StatelessWidget {
+  const EssayPhotoField({super.key, required this.photos, required this.onAdd, required this.onRemove, this.note});
+  final List<EssayPhoto> photos;
+  final VoidCallback onAdd;
+  final ValueChanged<int> onRemove;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = ControlSize.photo;
+    final full = photos.length >= essayPhotoMax;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.xl),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        FieldLabel('사진', '선택', trailing: '${photos.length}/$essayPhotoMax'),
+        SizedBox(
+          height: size,
+          // 화면 좌우 여백까지 넘겨 보이게(첫 칸은 내용 왼쪽 끝에 맞춘다)
+          child: Bleed(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: Space.page),
+              children: [
+                if (!full) _addTile(size),
+                for (final (i, p) in photos.indexed) Padding(padding: EdgeInsets.only(left: i == 0 && full ? 0 : Space.s), child: _thumb(context, p, i, size)),
+              ],
+            ),
+          ),
+        ),
+        if (note != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: NoticeText(note!)),
+      ]),
+    );
+  }
+
+  Widget _addTile(double size) => Semantics(
+        button: true,
+        label: '사진 추가, ${photos.length}/$essayPhotoMax',
+        excludeSemantics: true,
+        onTap: onAdd,
+        child: Pressable(
+          onPress: onAdd,
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(color: AppColors.input, borderRadius: BorderRadius.circular(Shape.input)),
+            child: const Center(child: LucideIcon('ImagePlus', color: AppColors.icon)),
+          ),
+        ),
+      );
+
+  Widget _thumb(BuildContext context, EssayPhoto p, int i, double size) => SizedBox(
+        width: size,
+        height: size,
+        child: Stack(children: [
+          Positioned.fill(
+            child: Semantics(
+              button: true,
+              label: '사진 ${i + 1}, 크게 보기',
+              excludeSemantics: true,
+              onTap: () => showBookmarkPhoto(context, p.uri),
+              child: Pressable(
+                onPress: () => showBookmarkPhoto(context, p.uri),
+                child: ClipRRect(borderRadius: BorderRadius.circular(Shape.input), child: BookmarkPhoto(uri: p.uri)),
+              ),
+            ),
+          ),
+          // 빼기: 누르는 자리 48(오른쪽 위), 보이는 것은 어두운 작은 원 안 흰 X
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Semantics(
+              button: true,
+              label: '사진 ${i + 1} 빼기',
+              excludeSemantics: true,
+              onTap: () => onRemove(i),
+              child: Pressable(
+                onPress: () => onRemove(i),
+                child: SizedBox(
+                  width: Space.hit,
+                  height: Space.hit,
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Container(
+                      margin: const EdgeInsets.all(Space.xs + 2),
+                      width: IconSize.base,
+                      height: IconSize.base,
+                      decoration: const BoxDecoration(color: AppColors.scrim, shape: BoxShape.circle),
+                      child: const Center(child: LucideIcon('X', size: 14, color: AppColors.white, stroke: 2.4)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      );
+}
+
+/// 감상 읽기 화면의 사진 한 장: 폭 가득, 원래 비율(너무 길면 4:5에서 자른다), 둥근 모서리. 누르면 크게
+class EssayPhotoView extends StatelessWidget {
+  const EssayPhotoView({super.key, required this.photo, required this.index, required this.total});
+  final EssayPhoto photo;
+  final int index, total;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = photo.ratio?.toDouble();
+    final ratio = r == null || r <= 0 ? 4 / 3 : r.clamp(0.8, 3.0);
+    return Semantics(
+      button: true,
+      image: true,
+      label: total > 1 ? '감상 사진 ${index + 1}/$total, 크게 보기' : '감상 사진, 크게 보기',
+      excludeSemantics: true,
+      onTap: () => showBookmarkPhoto(context, photo.uri),
+      child: Pressable(
+        onPress: () => showBookmarkPhoto(context, photo.uri),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Shape.card),
+          child: AspectRatio(aspectRatio: ratio, child: ColoredBox(color: AppColors.input, child: BookmarkPhoto(uri: photo.uri))),
+        ),
+      ),
+    );
   }
 }

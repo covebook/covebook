@@ -88,6 +88,8 @@ Wire bookToWire(MyBook b) => _clean({
       'currentPage': b.currentPage,
       'bindingId': b.bindingId,
       'hiddenAt': b.hiddenAt,
+      // 내 태그(서버 V21부터). 비면 보내지 않는다(서버는 없음 = 태그 없음)
+      'tags': b.tags.isEmpty ? null : b.tags,
       'createdAt': b.createdAt,
       'updatedAt': b.updatedAt,
     });
@@ -154,15 +156,22 @@ Wire bookmarkToWire(Bookmark m, String imageDir) => _clean({
       'updatedAt': m.updatedAt,
     });
 
-/// 긴 감상(Flutter만, 서버 V19부터)
-Wire essayToWire(Essay e) => _clean({
-      'id': e.id,
-      'myBookId': e.myBookId,
-      'title': e.title,
-      'body': e.body,
-      'createdAt': e.createdAt,
-      'updatedAt': e.updatedAt,
-    });
+/// 긴 감상(Flutter만, 서버 V19부터). 사진(서버 V21부터)은 앱 보관 폴더 파일 이름 = 파일 id와 비율
+Wire essayToWire(Essay e, String imageDir) {
+  final photos = [
+    for (final p in e.photos)
+      if (fileIdOf(p.uri, imageDir) case final id?) {'fileId': id, 'ratio': ?p.ratio},
+  ];
+  return _clean({
+    'id': e.id,
+    'myBookId': e.myBookId,
+    'title': e.title,
+    'body': e.body,
+    'photos': photos.isEmpty ? null : photos,
+    'createdAt': e.createdAt,
+    'updatedAt': e.updatedAt,
+  });
+}
 
 /// 감상을 모르는 서버(V19 전, 재배포 전)에 보낼 묶음: 감상만 뺀다. 감상의 올릴 표시는 남겨 두고(ackableWithoutEssays) 서버가 알게 되면 그때 보낸다
 Map<String, List<Wire>> withoutEssays(Map<String, List<Wire>> body) => {for (final e in body.entries) if (e.key != LibKind.essays.name) e.key: e.value};
@@ -194,7 +203,7 @@ bool serverKnowsEssays(Map<Object?, Object?> pull) => pull['essays'] is List;
       LibKind.rounds => lib.rounds[id] == null ? null : roundToWire(lib.rounds[id]!),
       LibKind.sessions => lib.sessions[id] == null ? null : sessionToWire(lib.sessions[id]!),
       LibKind.bookmarks => lib.bookmarks[id] == null ? null : bookmarkToWire(lib.bookmarks[id]!, imageDir),
-      LibKind.essays => lib.essays[id] == null ? null : essayToWire(lib.essays[id]!),
+      LibKind.essays => lib.essays[id] == null ? null : essayToWire(lib.essays[id]!, imageDir),
     };
     if (w == null) continue;
     body[kind.name]!.add(w);
@@ -258,8 +267,13 @@ Edition editionFromWire(Wire w, String imageDir) {
   );
 }
 
-MyBook bookFromWire(Wire w) => MyBook(
+/// 받은 태그(글자 목록). 태그를 모르는 옛 서버(V21 전)의 응답은 그 칸이 아예 없다: 기기 태그를 지운 것으로 읽지 않는다
+List<String> _tagsOf(Wire w, MyBook? local) =>
+    !w.containsKey('tags') && local != null ? local.tags : [for (final x in (w['tags'] as List?) ?? const []) if (x is String && x.isNotEmpty) x];
+
+MyBook bookFromWire(Wire w, [MyBook? local]) => MyBook(
       id: w['id']! as String,
+      tags: _tagsOf(w, local),
       editionId: (w['editionId'] as String?) ?? '',
       status: readStatusOf((w['status'] as String?) ?? 'want'),
       rating: _num(w['rating']),
@@ -344,11 +358,18 @@ Bookmark bookmarkFromWire(Wire w, String imageDir, [Bookmark? local]) {
   );
 }
 
-Essay essayFromWire(Wire w) => Essay(
+/// 받은 감상. 사진을 모르는 옛 서버(V21 전)의 응답은 그 칸이 아예 없다: 기기 사진을 지운 것으로 읽지 않는다
+Essay essayFromWire(Wire w, String imageDir, [Essay? local]) => Essay(
       id: w['id']! as String,
       myBookId: (w['myBookId'] as String?) ?? '',
       title: _str(w['title']),
       body: (w['body'] as String?) ?? '',
+      photos: !w.containsKey('photos') && local != null
+          ? local.photos
+          : [
+              for (final x in (w['photos'] as List?) ?? const [])
+                if (x is Map && _str(x['fileId']) != null) EssayPhoto('$imageDir${x['fileId']}', _num(x['ratio'])),
+            ],
       createdAt: _created(w),
       updatedAt: w['updatedAt']! as String,
     );
@@ -391,12 +412,12 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
   }
 
   apply<Edition>(LibKind.editions, next.editions, (w) => editionFromWire(w, imageDir), (x) => x.updatedAt);
-  apply<MyBook>(LibKind.books, next.books, bookFromWire, (x) => x.updatedAt);
+  apply<MyBook>(LibKind.books, next.books, (w) => bookFromWire(w, lib.books[w['id']]), (x) => x.updatedAt);
   apply<Binding>(LibKind.bindings, next.bindings, (w) => bindingFromWire(w, imageDir), (x) => x.updatedAt);
   apply<Round>(LibKind.rounds, next.rounds, roundFromWire, (x) => x.updatedAt);
   apply<Session>(LibKind.sessions, next.sessions, sessionFromWire, (x) => x.updatedAt);
   apply<Bookmark>(LibKind.bookmarks, next.bookmarks, (w) => bookmarkFromWire(w, imageDir, lib.bookmarks[w['id']]), (x) => x.updatedAt);
-  apply<Essay>(LibKind.essays, next.essays, essayFromWire, (x) => x.updatedAt);
+  apply<Essay>(LibKind.essays, next.essays, (w) => essayFromWire(w, imageDir, lib.essays[w['id']]), (x) => x.updatedAt);
   final files = <String>{};
   for (final w in writes) {
     final it = w.item;
@@ -404,6 +425,7 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
       Bookmark m => [m.photoUri],
       Edition e => [e.coverUri],
       Binding b => [b.coverArtUri, b.spineArtUri],
+      Essay e => [for (final p in e.photos) p.uri],
       _ => const <String?>[],
     };
     for (final u in uris) {

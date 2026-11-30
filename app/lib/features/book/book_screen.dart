@@ -41,6 +41,7 @@ import 'book_widgets.dart' show confirmRemoveBooks, removeBooks, removedText, un
 import 'edit_book_screen.dart' show openEditBook;
 import 'labels.dart';
 import 'place_books.dart' show keptNote, keptTitle, placeWithChoice;
+import 'tag_sheet.dart' show showTagSheet;
 
 // 내 기록이 먼저(2026-11-24 사용자 2단계: [책 정보 | 평가 | 내 기록]이었고 열면 책 정보였다)
 const _views = [('mine', '내 기록'), ('rate', '평가'), ('info', '책 정보')];
@@ -569,6 +570,7 @@ class _BookScreenState extends State<BookScreen> {
   // 그 아래 최근 독서 기록(날짜·시간대·걸린 시간, 전체 보기는 통계). 읽은 기간(회차)과 남긴 갈피는 그 아래 그대로
   Widget _minePane(Library lib, MyBook b, Edition e, List<Round> rounds) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ..._progress(b, e, rounds.isEmpty ? null : rounds.last),
+        _tagRow(b),
         const SizedBox(height: Space.block),
         ..._sessions(lib),
         const SizedBox(height: Space.block),
@@ -579,6 +581,19 @@ class _BookScreenState extends State<BookScreen> {
         const SizedBox(height: Space.block),
         ListGroup(children: [ListItem(label: '책 꾸미기', chevron: true, onPress: () => openBindingEditor(context, id))]),
       ]);
+
+  /// 내 태그(2026-11-30 사용자 '태그 느낌으로 유저가 추가하고 필터에서 선택'): 진행 막대 아래 '#태그' 칩들과 '+ 태그 추가'.
+  /// 어느 칩을 눌러도 태그 붙이기 시트(새 태그 · 내 태그 고르기)
+  Widget _tagRow(MyBook b) {
+    void edit() => showTagSheet(context, id);
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.s),
+      child: Wrap(spacing: Space.s, children: [
+        for (final t in b.tags) TagChip(label: t, onPress: edit),
+        TagChip(label: b.tags.isEmpty ? '태그 추가' : '태그', add: true, onPress: edit),
+      ]),
+    );
+  }
 
   /// 읽기 상태 · 현재 쪽 · 진행 막대(전체 쪽수를 모르면 한 줄 안내) · 쪽수 고치기 칸
   List<Widget> _progress(MyBook b, Edition e, Round? last) {

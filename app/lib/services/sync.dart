@@ -287,6 +287,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         for (final x in (body['bookmarks'] as List?) ?? const []) (x as Map)['photoFileId'],
         for (final x in (body['editions'] as List?) ?? const []) (x as Map)['coverFileId'],
         for (final x in (body['bindings'] as List?) ?? const []) ...[(x as Map)['coverArtFileId'], x['spineArtFileId']],
+        for (final x in (body['essays'] as List?) ?? const [])
+          for (final p in ((x as Map)['photos'] as List?) ?? const []) (p as Map)['fileId'],
       }.whereType<String>().toList();
 
   // 기기에서 지워져 올릴 수 없는 사진은 연결을 뺀다(서버 외래키에 걸려 동기화가 통째로 막히지 않게)
@@ -308,6 +310,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     clear('bookmarks', ['photoFileId']);
     clear('editions', ['coverFileId']);
     clear('bindings', ['coverArtFileId', 'spineArtFileId']);
+    for (final x in body['essays'] ?? const <Wire>[]) {
+      final photos = x['photos'];
+      if (photos is! List) continue;
+      final kept = [for (final p in photos) if (!gone.contains((p as Map)['fileId'])) p];
+      if (kept.isEmpty) {
+        x.remove('photos');
+      } else {
+        x['photos'] = kept;
+      }
+    }
   }
 
   // ---------- 올리기·받기 ----------
