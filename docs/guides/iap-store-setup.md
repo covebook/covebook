@@ -151,6 +151,9 @@
   - 발급자(Issuer) ID
 - 로그인 키(Sign in with Apple), 앱 업로드 키(App Store Connect API)와 다른 키다. 섞지 않는다
 - 앱 전용 공유 암호(App-Specific Shared Secret)는 필요 없다. 옛 영수증 검증 방식용이다
+- 출시 전에는 서버 로그에 애플 알림 이력 조회가 HTTP 401로 남는다(2026-11-29 확인)
+  - 앱이 App Store에 한 번도 출시되지 않으면 운영 API가 401을 준다. 같은 키로 샌드박스는 된다. 애플 개발자 포럼 사례 기준이고 공식 문서에는 없다
+  - 키를 다시 만들 일이 아니다. 키가 맞는지는 샌드박스 이력이 되는지로 본다(PR #61 머지 뒤 로그 `production answered 401`이 나오면 맞음, `샌드박스도 실패`면 키·번들 ID 확인)
 
 ### 2-7. 샌드박스 테스터 [사람]
 
@@ -166,7 +169,9 @@
   - 앱 안: 요금제 화면(결제 6)에 둘 다 있음
   - 스토어 설명 [사람]: 처리방침 `https://covebook.kodeploy.com/privacy`, 이용약관 `https://covebook.kodeploy.com/terms`를 앱 설명에 적는다. App Store Connect의 사용권 계약(EULA) 칸에 약관 주소를 넣어도 된다
   - `/terms`는 서버가 그린다(`server/internal/server/terms.go`, 2026-11-26). 유료 조는 `IAP_ENABLED`가 켜진 서버에서만 보인다. 재배포 뒤 결제를 켠 서버에서 제7조 (유료 서비스)가 보이는지 확인 [Claude]
-- 심사 메모 [사람]: 로그인이 필수라 심사용 계정이 필요하다. 소셜 로그인만 있어 방법을 정해야 한다
+- 심사 메모 [사람]: 로그인이 필수다(D9). 앱에 '로그인 없이 들어가기'는 없다
+  - 심사자는 "Apple로 계속하기"로 자기 Apple ID로 들어온다. 심사용 계정을 따로 만들지 않는다(2026-11-30)
+  - 메모에 적을 것: 로그인이 필요한 이유(기록·구매 동기화), Apple 로그인으로 들어오는 방법, 구독 화면·선반 구매·구매 복원까지 가는 길
   - 로그인 강제는 반려 사례가 있다(ADR-0002 부록 A). 심사 메모에 "기록 동기화 때문에 계정이 필요하다"는 이유를 적는다
 - 애플 개발자 사이트 [사람]
   - Certificates, Identifiers & Profiles → Identifiers → `app.covebook` → In-App Purchase가 켜져 있는지 본다. 기본으로 켜져 있어 프로파일을 새로 받을 필요는 보통 없다
@@ -328,6 +333,9 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 - PR #45 머지는 3-3에서 이미 함
 - 상품 ID는 앱에 적혀 있지 않다. 앱이 서버(`/iap/me`)에서 받으므로 4장 DB 줄만 맞으면 앱은 고칠 것이 없다
 - 심사 제출 빌드와 TestFlight·Play 워크플로에는 켜는 날 `--dart-define=IAP=true`를 넣는다(9장)
+- 그 전의 시험 빌드: 워크플로를 손으로 돌리면서 `enable_iap`을 고른다. main push 빌드는 늘 결제가 꺼진 채다
+  - 안드로이드 `android-flutter-play.yml`: 있음(2026-11-28)
+  - iOS `ios-testflight.yml`: PR #60에 있음(머지 뒤 쓸 수 있음)
 
 ## 6. 시험
 
