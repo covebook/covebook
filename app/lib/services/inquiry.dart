@@ -36,8 +36,36 @@ InquiryQuota _quotaOf(Object? r) {
 /// 하루 한도에 걸렸는지(서버 429 inquiry_limit)
 bool isInquiryLimit(Object e) => e is ApiError && e.code == 'inquiry_limit';
 
-/// 답장 이메일 모양(서버도 다시 본다)
+/// 답장 이메일 모양(서버도 다시 본다). 2026-11-30부터 앱은 이메일을 받지 않는다(답은 앱 안에서)
 bool looksLikeEmail(String s) => RegExp(r'^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$').hasMatch(s.trim());
+
+/// 내 문의 하나: 종류 · 내용 · 보낸 때 · 답(있으면) · 아직 안 읽은 답인지
+typedef InquiryItem = ({int id, String kind, String body, DateTime at, String? reply, DateTime? repliedAt, bool unread});
+
+/// 종류 이름
+String inquiryKindLabel(String id) => inquiryKinds.where((k) => k.id == id).firstOrNull?.label ?? '기타';
+
+/// 내 문의(최근 50개, 최신 먼저)와 안 읽은 답 수
+Future<({List<InquiryItem> items, int unread})> fetchMyInquiries() async {
+  final r = (await api('GET', '/inquiries', await SyncService.instance.serverToken()) as Map?) ?? const {};
+  final items = <InquiryItem>[
+    for (final x in (r['items'] as List?) ?? const [])
+      if (x is Map)
+        (
+          id: (x['id'] as num?)?.toInt() ?? 0,
+          kind: '${x['category'] ?? 'other'}',
+          body: '${x['body'] ?? ''}',
+          at: DateTime.tryParse('${x['createdAt'] ?? ''}')?.toLocal() ?? DateTime.now(),
+          reply: x['reply'] as String?,
+          repliedAt: DateTime.tryParse('${x['repliedAt'] ?? ''}')?.toLocal(),
+          unread: x['unread'] == true,
+        ),
+  ];
+  return (items: items, unread: (r['unread'] as num?)?.toInt() ?? 0);
+}
+
+/// 받은 답을 모두 읽음으로(문의하기 화면을 열 때)
+Future<void> markInquiryRepliesRead() async => api('POST', '/inquiries/read', await SyncService.instance.serverToken());
 
 /// 기기 정보: 안드로이드는 'Android 16 (SDK 36) · 제조사 모델'(네이티브), 그 밖은 Dart가 아는 OS 버전 글
 Future<String> _deviceInfo() async {
@@ -55,7 +83,7 @@ Future<String> _deviceInfo() async {
 Future<InquiryQuota> fetchInquiryQuota() async => _quotaOf(await api('GET', '/inquiries/today', await SyncService.instance.serverToken()));
 
 /// 문의 하나 보내기. 앱 버전 · 기기(플랫폼 · OS 버전)를 함께 보낸다(화면에 알린다)
-Future<InquiryQuota> sendInquiry({required String kind, required String body, String? replyEmail}) async {
+Future<InquiryQuota> sendInquiry({required String kind, required String body}) async {
   String? info;
   try {
     final p = await PackageInfo.fromPlatform();
@@ -66,7 +94,6 @@ Future<InquiryQuota> sendInquiry({required String kind, required String body, St
   final r = await api('POST', '/inquiries', await SyncService.instance.serverToken(), {
     'category': kind,
     'body': body.trim(),
-    if (replyEmail != null && replyEmail.trim().isNotEmpty) 'replyEmail': replyEmail.trim(),
     'appVersion': ?info,
     'platform': Platform.isAndroid ? 'android' : Platform.isIOS ? 'ios' : Platform.operatingSystem,
     'osVersion': await _deviceInfo(),

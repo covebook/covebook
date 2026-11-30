@@ -153,10 +153,13 @@ abstract final class AppFonts {
   /// 기기 기본 글꼴로 그린다(가족 이름 없이 굵기만). 갈피 문장 · 감상 본문 같은 명조 내용 글꼴과 책 그림 글자는 그대로.
   /// 바꾸면 앱 전체를 다시 그린다(main.dart applyFontChoice)
   static bool system = false;
+
+  /// 고른 글꼴 파일(휴대폰에 있는 글꼴 · 넣은 파일)을 불러 둔 가족 이름: 있으면 화면 글자는 이것(굵기는 값으로, 파일에 없으면 그려서 굵게)
+  static String? custom;
   static const _weights = {ui: FontWeight.w400, uiMedium: FontWeight.w500, uiBold: FontWeight.w600, uiTitle: FontWeight.w700};
 
-  /// 지금 쓸 글꼴 가족: 휴대폰 글꼴이면 화면 글꼴은 null(기기 기본), 내용 글꼴은 그대로
-  static String? family(String name) => system && _weights.containsKey(name) ? null : name;
+  /// 지금 쓸 글꼴 가족: 고른 글꼴 파일이 있으면 그것, 휴대폰 기본 글꼴이면 null(기기 기본). 내용 글꼴(명조)은 그대로
+  static String? family(String name) => _weights.containsKey(name) ? (custom ?? (system ? null : name)) : name;
 
   /// 화면 글꼴의 굵기(파일마다 한 굵기라 앱 글꼴에서는 그 파일 굵기와 같다. 휴대폰 글꼴은 이것으로만 굵기가 갈린다)
   static FontWeight? weight(String name) => _weights[name];

@@ -21,7 +21,7 @@ const defaultSettings = <String, Object?>{
   'readList': <String>[],
   // 환경음을 켜 둔 채인지(앱이 꺼졌다 켜져 이어 읽을 때 다시 켠다, services/ambient)
   'soundOn': false,
-  // 글씨체: 'app' 책장 한켠 글꼴 | 'system' 휴대폰 글꼴(app/font_choice.dart)
+  // 글씨체: 'app' 책장 한켠 글꼴 | 'system' 휴대폰 기본 글꼴 | 'device' · 'file' 글꼴 파일(fontPath · fontName, app/font_choice.dart)
   'font': 'app',
 };
 
@@ -46,7 +46,10 @@ class SettingsStore extends ChangeNotifier {
   bool get muted => _s['muted'] == true;
   List<String> get readList => ((_s['readList'] as List?) ?? const []).cast<String>();
   bool get soundOn => _s['soundOn'] == true;
-  String get font => _s['font'] == 'system' ? 'system' : 'app';
+  /// 글씨체: 'app' 책장 한켠 글꼴 | 'system' 휴대폰 기본 글꼴 | 'device' 휴대폰에 있는 글꼴 파일 | 'file' 넣은 글꼴 파일(fontPath · fontName)
+  String get font => switch (_s['font']) { 'system' => 'system', 'device' => 'device', 'file' => 'file', _ => 'app' };
+  String? get fontPath => _s['fontPath'] as String?;
+  String? get fontName => _s['fontName'] as String?;
 
   /// 마지막으로 책 없이 읽어 저장한 날(YYYY-MM-DD, 읽기 탭 '책 없이 읽기' 줄, store/finish_reading)
   String? get noBookDay => _s['noBookDay'] as String?;

@@ -1,16 +1,17 @@
 // 문의하기(내 정보 › 문의하기, 2026-11-30 사용자 '설정에 문의하기 넣고 db에 누가 언제 어떻게, 하루 최대 3개 00시 기준').
-// 종류(고르는 칸 → 하나 고르기 시트) · 내용(여러 줄) · 답장 받을 이메일(선택, 로그인 이메일을 미리 채움) · '문의 보내기'.
-// 하루 3개(한국 시간 0시에 다시 채워짐)는 서버가 센다: 화면은 남은 수를 보이고 다 쓰면 단추를 끈다.
-// 앱 버전과 기기 종류가 함께 간다는 것을 화면에 적는다. 서버에 닿지 못하면 메일로 보내는 길을 남긴다
+// 종류(고르는 칸 → 하나 고르기 시트) · 내용(여러 줄) · '문의 보내기'. 답장 이메일은 받지 않고 답은 앱 안 '내 문의'에서 읽는다
+// (2026-11-30 사용자 댓글 '답장 받을 이메일 없애고 앱 내에서'). 하루 3개(한국 시간 0시에 다시 채워짐)는 서버가 센다:
+// 화면은 남은 수를 보이고 다 쓰면 단추를 끈다. 앱 버전과 기기 정보가 함께 간다는 것을 화면에 적는다. 서버에 닿지 못하면 메일로 보내는 길을 남긴다
 library;
 
 import 'package:flutter/material.dart';
 
 import '../../services/inquiry.dart';
-import '../../services/sync.dart' show SyncService;
 import '../../ui/draft_guard.dart';
 import '../../ui/feedback.dart';
 import '../../ui/kit.dart';
+import '../../ui/theme.dart';
+import '../book/labels.dart' show dateShort;
 
 /// 문의하기 열기. mail: 메일로 보내기(서버에 닿지 못할 때 · 사진을 붙이고 싶을 때)
 Future<void> openInquiry(BuildContext context, {required VoidCallback mail}) => Navigator.of(context, rootNavigator: true)
@@ -27,15 +28,16 @@ class InquiryScreen extends StatefulWidget {
 class _InquiryScreenState extends State<InquiryScreen> {
   String _kind = inquiryKinds.first.id;
   String _body = '';
-  late String _email = SyncService.instance.emails.values.firstOrNull ?? '';
   InquiryQuota? _quota;
+
+  /// 내 문의(답 포함). 처음 열 때 받아 오고, 안 읽은 답이 있으면 읽음으로 알린다
+  List<InquiryItem>? _mine;
   bool _sending = false;
   bool _tried = false;
   String? _error;
 
   int get _left => _quota == null ? 1 : (_quota!.limit - _quota!.used).clamp(0, _quota!.limit);
-  bool get _emailOk => _email.trim().isEmpty || looksLikeEmail(_email);
-  bool get _canSend => !_sending && _body.trim().isNotEmpty && _body.trim().runes.length <= inquiryBodyMax && _emailOk && _left > 0;
+  bool get _canSend => !_sending && _body.trim().isNotEmpty && _body.trim().runes.length <= inquiryBodyMax && _left > 0;
 
   @override
   void initState() {
@@ -45,6 +47,18 @@ class _InquiryScreenState extends State<InquiryScreen> {
     }, onError: (_) {
       // 남은 수를 못 읽어도 보낼 수는 있다(서버가 다시 센다)
     });
+    _loadMine();
+  }
+
+  Future<void> _loadMine() async {
+    try {
+      final r = await fetchMyInquiries();
+      if (!mounted) return;
+      setState(() => _mine = r.items);
+      if (r.unread > 0) markInquiryRepliesRead().ignore();
+    } catch (_) {
+      if (mounted) setState(() => _mine ??= const []);
+    }
   }
 
   Future<void> _send() async {
@@ -55,7 +69,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
       _error = null;
     });
     try {
-      await sendInquiry(kind: _kind, body: _body, replyEmail: _email);
+      await sendInquiry(kind: _kind, body: _body);
       if (!mounted) return;
       final nav = Navigator.of(context);
       nav.pop();
@@ -116,21 +130,52 @@ class _InquiryScreenState extends State<InquiryScreen> {
           hint: '$count/$inquiryBodyMax자',
           error: count > inquiryBodyMax ? '$inquiryBodyMax자까지 보낼 수 있어요. 지금 $count자예요.' : _tried && count == 0 ? '내용을 적어 주세요.' : null,
         ),
-        Field(
-          label: '답장 받을 이메일 (선택)',
-          value: _email,
-          onChange: (t) => setState(() => _email = t),
-          placeholder: '답장이 필요하면 적어 주세요',
-          error: _emailOk ? null : '이메일 주소를 확인해 주세요.',
-        ),
         NoticeText(_quotaLine),
-        const NoticeText('보낼 때 앱 버전과 기기 정보(기종 · 안드로이드나 iOS 버전)가 함께 전달돼요.'),
+        const NoticeText('답은 이 화면 아래 ‘내 문의’에서 볼 수 있어요. 보낼 때 앱 버전과 기기 정보(기종 · 안드로이드나 iOS 버전)가 함께 전달돼요.'),
         if (_error != null) NoticeText(_error!, error: true),
         const SizedBox(height: Space.m),
         // 사진을 붙이고 싶거나 서버에 닿지 않을 때(전에 쓰던 메일 문의)
         TextLink(label: '메일로 보내기', soft: true, start: true, onPress: widget.mail),
+        // 내 문의: 보낸 문의와 답(최신 먼저). 답이 오면 내 정보 › 문의하기 줄에 '새 답변 N'
+        if (_mine != null && _mine!.isNotEmpty) ...[
+          const SizedBox(height: Space.block),
+          SectionHead(title: '내 문의', count: '${_mine!.length}개'),
+          for (final m in _mine!) _InquiryRow(item: m),
+        ],
       ],
     );
     return DraftGuard(dirty: () => _body.trim().isNotEmpty, child: screen);
   }
 }
+
+/// 내 문의 한 줄: '종류 | 보낸 날 | 답변 완료 · 답변 대기', 내용(세 줄까지), 답이 있으면 아래 회색 선 상자에 '답변'과 답한 날
+class _InquiryRow extends StatelessWidget {
+  const _InquiryRow({required this.item});
+  final InquiryItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final reply = item.reply;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.m),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: MetaText([inquiryKindLabel(item.kind), dateShort(item.at.toIso8601String())].join(metaSep), style: AppType.caption, maxLines: 1)),
+          Text(reply == null ? '답변 대기' : '답변 완료', style: AppType.caption.copyWith(color: reply == null ? AppColors.inkSoft : AppColors.accent)),
+        ]),
+        Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(item.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: AppType.bodySmall)),
+        if (reply != null)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.s),
+            child: OutlineBox(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item.repliedAt == null ? '답변' : '답변 · ${dateShort(item.repliedAt!.toIso8601String())}', style: AppType.caption),
+                Padding(padding: const EdgeInsets.only(top: Space.xs), child: SelectableText(reply, style: AppType.bodySmall)),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+

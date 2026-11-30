@@ -164,7 +164,7 @@ class ChaekjangApp extends StatelessWidget {
   const ChaekjangApp({super.key});
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(valueListenable: fontChoice, builder: (context, _, _) => MaterialApp(
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(valueListenable: fontChoice, builder: (context, _, _) => MaterialApp(
         title: '책장 한켠',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),

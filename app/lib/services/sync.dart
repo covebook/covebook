@@ -198,10 +198,17 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         if (e.value is String && (e.value as String).isNotEmpty) '${e.key}': e.value as String,
   };
 
+  /// 만드는 중인 기기 계정(동시에 여러 곳이 부르면 하나만 만든다: 동기화 · 문의 남은 수 · 내 문의가 함께 불러 계정이 두 개 생겼다, 2026-11-30)
+  Future<String>? _creatingToken;
+
   Future<String> _ensureToken() async {
     if (paused) throw StateError('서버 동기화가 중지되어 있어요');
     final saved = await KvStore.get(_tokenKey);
     if (saved != null) return saved;
+    return _creatingToken ??= _createToken().whenComplete(() => _creatingToken = null);
+  }
+
+  Future<String> _createToken() async {
     final created = (await api('POST', '/auth/device', null))! as Map;
     // 토큰을 마지막에 기록한다. 중간에 앱이 꺼져도 다음 시작 때 전체 올리기를 다시 준비한다
     final model = LibraryModel.instance;
