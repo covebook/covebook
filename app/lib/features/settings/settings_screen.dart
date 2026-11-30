@@ -15,6 +15,7 @@ import '../../ui/kit.dart';
 import '../book/import_list_screen.dart' show openImportList;
 import '../community/community_screens.dart' show communityOpen, openCommunityProfile;
 import 'backup_screen.dart' show openBackup;
+import 'inquiry_screen.dart' show openInquiry;
 import '../../store/entitlement_store.dart' show EntitlementStore, iapOn;
 import '../iap/notices_screen.dart' show openNotices;
 import '../iap/purchase_history_screen.dart' show openPurchaseHistory;
@@ -163,7 +164,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
         const SectionBand(inset: true),
         ListGroup(title: '앱 안내', children: [
-          ListItem(label: '문의하기', chevron: true, onPress: _mailTo),
+          // 서버가 있는 빌드는 앱 안에서 보낸다(2026-11-30 사용자 '문의 내용을 db에', 하루 3개). 서버 없는 빌드는 전처럼 메일
+          ListItem(label: '문의하기', chevron: true, onPress: () => _syncAvailable ? openInquiry(context, mail: _mailTo) : _mailTo()),
           // 이용약관(2026-11-18: 외부 표지 제공 중단 안내 포함)
           ListItem(label: '이용약관', chevron: true, onPress: () => openTermsPage(context)),
           ListItem(label: '개인정보 처리방침', chevron: true, onPress: () => openPrivacyPage(context)),
@@ -195,7 +197,9 @@ Future<void> openPrivacyPage(BuildContext context) => Navigator.of(context, root
               const SizedBox(height: Space.s),
               para('책장 한켠은 카카오, Google, Apple 로그인으로 써요. 책, 독서 기록, 갈피, 감상, 사진은 이 기기와 책장 한켠 서버의 내 계정에 저장돼, 폰을 바꿔도 이어 볼 수 있어요. 로그인한 서비스의 회원 식별자와 닉네임, 그 서비스가 확인한 이메일이 서버에 저장돼요. 이메일은 어느 계정으로 로그인했는지 보여 주는 데만 써요.'),
               para('책을 찾으면 검색어가 책장 한켠 서버를 거쳐 YES24로 전송돼요. 서버에 닿지 않거나 결과가 없으면 Google Books로, 그래도 없으면 Open Library로 바로 전송돼요. 인기 많은 책 목록도 책장 한켠 서버에서 받아요. 검색과 표지 그림을 받을 때 IP 주소 같은 통신 정보가 함께 전달돼요.'),
-              para('사진은 표지를 넣거나 갈피 원문을 보관하는 데만 쓰고, 읽었다는 인증에는 쓰지 않아요. 갈피 사진의 글자 인식과 바코드 읽기는 기기 안에서 하고, 그 사진을 밖으로 보내지 않아요. 동기화를 위해 사진은 책장 한켠 서버에 올라가요.'),
+              para('사진은 표지를 넣거나 갈피 원문 · 감상에 붙여 보관하는 데만 쓰고, 읽었다는 인증에는 쓰지 않아요. 갈피 사진의 글자 인식과 바코드 읽기는 기기 안에서 하고, 그 사진을 밖으로 보내지 않아요. 동기화를 위해 사진은 책장 한켠 서버에 올라가요.'),
+              // 앱 안 문의(2026-11-30): 무엇이 서버에 남는지
+              para('내 정보 › 문의하기로 보낸 문의는 보낸 시각, 종류와 내용, 적은 경우 답장 받을 이메일, 앱 버전과 기기 정보(기종 · 운영체제 버전)와 함께 서버에 저장되고, 답하는 데만 써요. 문의는 하루 3개까지 보낼 수 있어요.'),
               para(communityOpen.value ? '내 기록은 공개되지 않아요. 커뮤니티에 직접 올린 글과 고른 항목만 공개돼요.' : '공개되는 기록은 없어요. 별점, 한줄평, 감상, 갈피는 나만 봐요.'),
               // 탈퇴하면 이 폰의 기록도 지운다(회원탈퇴 확인창 · 실제 동작과 같게, 2026-11-20)
               para('회원탈퇴를 요청하면 연결된 로그인과 서버 기록, 사진을 삭제 처리하고, 이 기기의 기록도 지워요.${iapOn ? ' 결제 기록은 법에 따라 5년 동안 계정과 분리해 보관해요.' : ''}'),
