@@ -226,6 +226,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /books/{isbn}", wrap(s.book))
 	m.HandleFunc("GET /inquiries/today", wrap(s.inquiryToday))
 	m.HandleFunc("POST /inquiries", wrap(s.postInquiry))
+	m.HandleFunc("GET /inquiries", wrap(s.myInquiries))
+	m.HandleFunc("POST /inquiries/read", wrap(s.readInquiryReplies))
 	m.HandleFunc("POST /auth/kakao/start", wrap(s.kakaoStart))
 	m.HandleFunc("GET /auth/kakao/callback", wrap(s.kakaoCallback))
 	m.HandleFunc("POST /auth/kakao/claim", wrap(s.kakaoClaim))

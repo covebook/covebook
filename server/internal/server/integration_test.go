@@ -195,6 +195,32 @@ func TestIntegration(t *testing.T) {
 	if status, _ := request("POST", "/inquiries", "", map[string]any{"category": "bug", "body": "x"}); status != 401 {
 		t.Fatalf("inquiry needs login %d", status)
 	}
+	// V23 답장: 운영자가 DB에 답을 적으면 앱이 '새 답변'으로 받고, 문의하기를 열면 읽음
+	if _, err := db.Exec(context.Background(), "UPDATE inquiries SET reply='다크 모드는 준비하고 있어요', replied_at=now(), status='answered' WHERE body='문의 1'"); err != nil {
+		t.Fatal(err)
+	}
+	if status, out := request("GET", "/inquiries", one, nil); status != 200 || out["unread"] != float64(1) || len(out["items"].([]any)) != 3 {
+		t.Fatalf("my inquiries %d %+v", status, out)
+	} else {
+		var answered map[string]any
+		for _, x := range out["items"].([]any) {
+			if m := x.(map[string]any); m["body"] == "문의 1" {
+				answered = m
+			}
+		}
+		if answered == nil || answered["reply"] != "다크 모드는 준비하고 있어요" || answered["unread"] != true || answered["status"] != "answered" {
+			t.Fatalf("answered inquiry %+v", answered)
+		}
+	}
+	if status, _ := request("POST", "/inquiries/read", one, nil); status != 200 {
+		t.Fatalf("read replies %d", status)
+	}
+	if _, out := request("GET", "/inquiries", one, nil); out["unread"] != float64(0) {
+		t.Fatalf("replies must be read %+v", out)
+	}
+	if _, out := request("GET", "/inquiries", two, nil); len(out["items"].([]any)) != 1 || out["unread"] != float64(0) {
+		t.Fatalf("other user's inquiries %+v", out)
+	}
 	badTags := map[string]any{"books": []any{map[string]any{"id": "book_tags", "editionId": "ed1", "status": "reading", "tags": []any{""}, "updatedAt": at}}}
 	if status, _ := request("POST", "/sync/push", one, badTags); status != 400 {
 		t.Fatalf("empty tag name must be rejected %d", status)

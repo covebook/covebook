@@ -140,3 +140,57 @@ func (s *Server) postInquiry(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 201, map[string]any{"id": id, "createdAt": at.UTC().Format(time.RFC3339), "used": n + 1, "limit": inquiryDailyLimit, "resetAt": next.UTC().Format(time.RFC3339)})
 	return nil
 }
+
+// GET /inquiries: 내 문의(최근 50개)와 답, 아직 안 읽은 답 수(앱 내 정보 '새 답변 N' · 문의하기 '내 문의')
+func (s *Server) myInquiries(w http.ResponseWriter, r *http.Request) error {
+	user, err := s.user(r)
+	if err != nil {
+		return err
+	}
+	rows, err := s.DB.Query(r.Context(), "SELECT id,category,body,status,reply,created_at,replied_at,(replied_at IS NOT NULL AND reply_read_at IS NULL) FROM inquiries WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50", user)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	unread := 0
+	for rows.Next() {
+		var id int64
+		var category, body, status string
+		var reply *string
+		var created time.Time
+		var replied *time.Time
+		var fresh bool
+		if err = rows.Scan(&id, &category, &body, &status, &reply, &created, &replied, &fresh); err != nil {
+			return err
+		}
+		item := map[string]any{"id": id, "category": category, "body": body, "status": status, "createdAt": created.UTC().Format(time.RFC3339), "unread": fresh}
+		if reply != nil && replied != nil {
+			item["reply"] = *reply
+			item["repliedAt"] = replied.UTC().Format(time.RFC3339)
+		}
+		if fresh {
+			unread++
+		}
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "unread": unread})
+	return nil
+}
+
+// POST /inquiries/read: 받은 답을 모두 읽음으로(문의하기 화면을 열면)
+func (s *Server) readInquiryReplies(w http.ResponseWriter, r *http.Request) error {
+	user, err := s.user(r)
+	if err != nil {
+		return err
+	}
+	if _, err = s.DB.Exec(r.Context(), "UPDATE inquiries SET reply_read_at=now() WHERE user_id=$1 AND replied_at IS NOT NULL AND reply_read_at IS NULL", user); err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+	return nil
+}
+
