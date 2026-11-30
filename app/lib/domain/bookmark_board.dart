@@ -63,6 +63,17 @@ double _hash(String id, int salt) {
 /// 갈피마다 정해진 기울기(도): 다시 열어도 같다
 double boardRotOf(String id) => (_hash(id, 1) * 2 - 1) * _maxRot;
 
+/// 각도 손잡이로 돌릴 수 있는 범위(도)와 0에 붙는 거리(2026-11-30 사용자 '갈피보드에서 각도 조절도')
+const boardTurnMax = 45.0;
+const _turnSnap = 1.5;
+
+/// 처음 각(도)에서 d도 돌린 각: ±45에서 멈추고, 0 가까이면 반듯하게 붙인다. 손가락이 한 바퀴를 넘어가도 이어지게 −180~180으로 접는다
+double boardTurned(double from, double d) {
+  final turn = ((d + 180) % 360 + 360) % 360 - 180;
+  final r = math.max(-boardTurnMax, math.min(boardTurnMax, from + turn));
+  return r.abs() < _turnSnap ? 0 : (r * 10).roundToDouble() / 10;
+}
+
 /// 카드 크기(추정): 사진은 인화지 모양, 글은 줄 수만큼. 실제 높이는 그려 본 뒤 재지만, 자동 자리는 이 값으로 정해 재는 순서에 흔들리지 않게 한다
 double boardPhotoRatio(num? ratio) => math.max(0.9, math.min(1.5, ratio != null && ratio > 0 ? ratio.toDouble() : 1.3));
 int boardTextChars(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim().length;

@@ -36,14 +36,20 @@ class BookmarkCardData {
   final String? bookId, bookColor;
 }
 
-/// 문장 길이에 맞춘 글자 크기·줄 높이
+/// 문장 길이에 맞춘 글자 크기·줄 높이(상세). 2026-11-30 사용자 '본문 폰트 사이즈 너무 큼': 27.5 · 25 · 22 · 19에서 한 단계씩 작게
 ({double size, double lh}) quoteType(String text) {
   final n = text.replaceAll(RegExp(r'\s+'), '').length;
-  if (n <= 36) return (size: 27.5, lh: 46);
-  if (n <= 80) return (size: 25, lh: 41);
-  if (n <= 160) return (size: 22, lh: 37);
-  return (size: 19, lh: 33);
+  if (n <= 36) return (size: 22, lh: 37);
+  if (n <= 80) return (size: 20, lh: 34);
+  if (n <= 160) return (size: 18, lh: 31);
+  return (size: 17, lh: 29);
 }
+
+/// 목록 카드 문장(2026-11-30 사용자: 25/38이 너무 컸다)
+const listQuoteType = (size: 19.0, lh: 31.0);
+
+/// 목록 카드에서 접어 두는 줄 수: 넘으면 '…'과 '더보기'(누르면 그 자리에서 아래로 펼친다, 2026-11-30 사용자)
+const listQuoteLines = 5;
 
 
 // 연 안 줄바꿈(빈 줄이 아닌 줄바꿈)이 있는 글
@@ -51,10 +57,13 @@ final _verse = RegExp(r'[^\n]\n[^\n]');
 
 /// 낱말 단위 줄바꿈 글자
 class WordWrap extends StatelessWidget {
-  const WordWrap(this.text, {super.key, required this.style, this.maxLines, this.hang});
+  const WordWrap(this.text, {super.key, required this.style, this.maxLines, this.hang, this.more});
   final String text;
   final TextStyle style;
   final int? maxLines;
+
+  /// 줄 수를 넘어 잘렸을 때만 글 아래에 붙이는 것(목록 카드 '더보기')
+  final Widget? more;
 
   /// 줄바꿈이 있는 글(시)에서 화면 폭 때문에 접힌 줄을 이만큼 들여 쓴다(진짜 줄바꿈과 구분, QA 은서 F13)
   final double? hang;
@@ -171,7 +180,14 @@ class WordWrap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = keepAll(text);
-    if (maxLines != null) return LayoutBuilder(builder: (context, c) => _line(c.maxWidth.isFinite ? qaTime('fit', () => _fit(context, t, c.maxWidth)) : t, label: text));
+    if (maxLines != null) {
+      return LayoutBuilder(builder: (context, c) {
+        final fit = c.maxWidth.isFinite ? qaTime('fit', () => _fit(context, t, c.maxWidth)) : t;
+        final line = _line(fit, label: text);
+        if (more == null || fit == t) return line;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [line, more!]);
+      });
+    }
     if (hang != null && _verse.hasMatch(text)) return LayoutBuilder(builder: (context, c) => c.maxWidth.isFinite ? _hanging(context, c.maxWidth) : _line(t, label: text));
     return _line(t, label: text);
   }
@@ -195,7 +211,8 @@ TextStyle get _srcTitle => _t(AppFonts.uiBold, 15, 21, AppColors.ink);
 TextStyle get _meta => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 
 class BookmarkCard extends StatelessWidget {
-  const BookmarkCard({super.key, required this.data, required this.width, required this.seed, this.showMemo = false, this.compact = false, this.onOpen, this.saved = false, this.onToggleSaved, this.onBook});
+  const BookmarkCard(
+      {super.key, required this.data, required this.width, required this.seed, this.showMemo = false, this.compact = false, this.onOpen, this.saved = false, this.onToggleSaved, this.onBook, this.open = false, this.onFold});
   final BookmarkCardData data;
   final double width;
   final String seed;
@@ -205,6 +222,10 @@ class BookmarkCard extends StatelessWidget {
 
   /// 출처(표지·제목·저자)를 누르면: 갈피 상세만 넘긴다(그 책 화면). 기록 탭 목록 · 공유 그림 · 보드는 넘기지 않는다
   final VoidCallback? onBook;
+
+  /// 목록에서 긴 문장을 펼쳤는지와 '더보기' · '접기'(목록이 펼친 갈피를 기억한다). 없으면 잘린 채 '…'만
+  final bool open;
+  final VoidCallback? onFold;
 
   /// 표지는 하단의 작은 출처처럼(목록 40×56dp)
   double get _coverW => compact ? 40.0 : 56.0;
@@ -325,13 +346,20 @@ class BookmarkCard extends StatelessWidget {
         ),
       ];
     }
-    final qt = compact ? (size: 25.0, lh: 38.0) : quoteType(data.text);
+    final qt = compact ? listQuoteType : quoteType(data.text);
     final attached = (data.photoUri ?? '').isNotEmpty;
+    final folded = compact && !open;
+    final fold = onFold;
     return [
       Padding(
         padding: EdgeInsets.only(top: compact ? 14 : 33),
-        child: WordWrap(data.text, style: _t(AppFonts.reading, qt.size, qt.lh, const Color(0xFF292725), spacing: -0.45), maxLines: compact ? 4 : null, hang: compact ? null : qt.size),
+        child: WordWrap(data.text,
+            style: _t(AppFonts.reading, qt.size, qt.lh, const Color(0xFF292725), spacing: -0.45 * qt.size / 25),
+            maxLines: folded ? listQuoteLines : null,
+            hang: folded ? null : qt.size,
+            more: fold == null ? null : _foldLink('더보기', fold)),
       ),
+      if (compact && open && fold != null) _foldLink('접기', fold),
       // 원본 사진은 문장 아래 작게(눌러서 크게 보기). 목록에서는 머리의 표시만
       if (attached && !compact)
         Padding(
@@ -340,6 +368,10 @@ class BookmarkCard extends StatelessWidget {
         ),
     ];
   }
+
+  /// 목록 카드의 '더보기' · '접기': 글 아래 왼쪽 회색 글자 단추(누르는 자리 48, 카드를 여는 누르기와 따로)
+  Widget _foldLink(String label, VoidCallback onPress) =>
+      Padding(padding: const EdgeInsets.only(top: 2), child: Align(alignment: Alignment.centerLeft, child: TextLink(label: label, soft: true, start: true, onPress: onPress)));
 
   /// 출처: 표지 · 제목 · '저자 | 날짜'. 표지·제목·저자는 가깝게 한 묶음. 인용문만 명조이고 책 정보는 고딕, 책 이름만 조금 진하게.
   /// [onBook]이 있으면 줄 전체(표지 높이, 48 넘음)가 그 책 화면 단추(모양은 그대로, 누르는 동안만 옅어진다)

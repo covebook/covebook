@@ -46,6 +46,8 @@ const _hold = Duration(milliseconds: 280);
 const _barH = Space.hit;
 const _slop = 6.0;
 const _tapSlop = 8.0;
+// '더보기' · '접기'로 치는 카드 아래 끝 높이(보드 좌표: 쪽수 줄 글 19.5 + 위 8 + 아래 여백 12에 손가락 여유)
+const _foldZone = 48.0;
 
 Future<void> openBookmarkBoard(BuildContext context, String bookId) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark/board'), builder: (_) => BookmarkBoardScreen(first: bookId)));
@@ -268,7 +270,14 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
   double _dx = 0, _dy = 0;
   Offset _finger = Offset.zero, _grab = Offset.zero;
   double? _resizeW;
+
+  /// 각도 손잡이로 돌리는 동안의 각(도, 2026-11-30 사용자 '갈피보드에서 각도 조절도'). 놓으면 저장
+  double? _turnR;
+  double _turnFrom = 0, _turnStartR = 0;
   final _heights = <String, double>{};
+
+  /// '더보기'로 펼친 글 카드(이 보드를 보는 동안만)
+  final _unfolded = <String>{};
   late final AnimationController _lift = AnimationController(vsync: this, duration: const Duration(milliseconds: 120), reverseDuration: const Duration(milliseconds: 180))
     ..addListener(_redraw);
   late final AnimationController _place = AnimationController(vsync: this, duration: const Duration(milliseconds: 260))..addListener(_redraw);
@@ -277,7 +286,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
 
   // 손가락
   final _ptrs = <int, Offset>{};
-  String _mode = 'idle'; // idle · pending · pan · pinch · card · resize
+  String _mode = 'idle'; // idle · pending · pan · pinch · card · resize · turn
   Offset _begin = Offset.zero;
   String? _pressCard;
   Timer? _press;
@@ -350,6 +359,9 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
 
   // ---------- 카드 자리 ----------
   double _widthOf(BoardSpot o) => o.id == _picked && _resizeW != null ? _resizeW! : o.w;
+
+  /// 지금 그릴 각(도): 돌리는 중이면 손잡이 각
+  double _rotOf(BoardSpot o) => o.id == _picked && _turnR != null ? _turnR! : o.rot;
   // 사진 갈피 판정은 카드 · 필터와 같은 isPhotoMark(글이 있으면 사진을 곁들여도 문장 갈피, 2026-11-19)
   double _minHeightOf(Bookmark m, double w) => boardHeightAt(w, boardTextChars(m.text), isPhotoMark(m.text, m.photoUri) ? boardPhotoRatio(m.photoRatio) : 0);
 
@@ -364,10 +376,10 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
   Offset _toBoard(Offset p) => Offset((p.dx - _v.x) / _v.s, (p.dy - _v.y) / _v.s);
   Offset _toScreen(Offset b) => Offset(b.dx * _v.s + _v.x, b.dy * _v.s + _v.y);
 
-  /// 그리는 차례: 나중에 만지거나 고친 갈피가 위(기기가 달라도 같은 순서), 고른 갈피, 드는 갈피가 맨 위
+  /// 그리는 차례: 나중에 만지거나 고친 갈피가 위(기기가 달라도 같은 순서), 펼친 갈피(아래 카드를 덮는다), 고른 갈피, 드는 갈피가 맨 위
   List<Bookmark> get _drawOrder {
     final list = [..._marks]..sort((p, q) => p.updatedAt.compareTo(q.updatedAt));
-    for (final top in [_picked, _held]) {
+    for (final top in [..._unfolded, _picked, _held]) {
       final i = list.indexWhere((m) => m.id == top);
       if (i >= 0) list.add(list.removeAt(i));
     }
@@ -380,7 +392,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       final o = _spotOf[m.id];
       if (o == null) continue;
       final box = _box(m, o);
-      final a = -o.rot * math.pi / 180, d = b - box.c;
+      final a = -_rotOf(o) * math.pi / 180, d = b - box.c;
       final lx = d.dx * math.cos(a) - d.dy * math.sin(a), ly = d.dx * math.sin(a) + d.dy * math.cos(a);
       if (lx.abs() <= box.w / 2 && ly.abs() <= box.h / 2) return m.id;
     }
@@ -394,8 +406,25 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     final o = id == null ? null : _spotOf[id];
     if (m == null || o == null) return null;
     final box = _box(m, o);
-    final r = o.rot * math.pi / 180, hw = box.w / 2, hh = box.h / 2;
+    final r = _rotOf(o) * math.pi / 180, hw = box.w / 2, hh = box.h / 2;
     return _toScreen(box.c + Offset(hw * math.cos(r) - hh * math.sin(r), hw * math.sin(r) + hh * math.cos(r)));
+  }
+
+  /// 각도 손잡이: 돌아간 카드의 오른쪽 위 모서리(화면 좌표). 폭 손잡이(오른쪽 아래)와 같은 모양, 왼쪽 위는 테이프 자리
+  Offset? _turnAt() {
+    final id = _picked;
+    final m = id == null ? null : _marks.where((x) => x.id == id).firstOrNull;
+    final o = id == null ? null : _spotOf[id];
+    if (m == null || o == null) return null;
+    final box = _box(m, o);
+    final r = _rotOf(o) * math.pi / 180, hw = box.w / 2, hh = -box.h / 2;
+    return _toScreen(box.c + Offset(hw * math.cos(r) - hh * math.sin(r), hw * math.sin(r) + hh * math.cos(r)));
+  }
+
+  /// 카드 가운데(화면 좌표): 손가락이 이 점을 도는 각만큼 카드를 돌린다
+  Offset _centerOnScreen(String id) {
+    final m = _marks.firstWhere((x) => x.id == id);
+    return _toScreen(_box(m, _spotOf[id]!).c);
   }
 
   // ---------- 손가락 ----------
@@ -409,6 +438,15 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       if (h != null && _held == null && (e.localPosition - h).distance <= _handle / 2 + 4) {
         _mode = 'resize';
         _resizeW = _spotOf[_picked]!.w;
+        return;
+      }
+      final t = _turnAt();
+      if (t != null && _held == null && (e.localPosition - t).distance <= _handle / 2 + 4) {
+        _mode = 'turn';
+        final c = _centerOnScreen(_picked!);
+        _turnFrom = math.atan2(e.localPosition.dy - c.dy, e.localPosition.dx - c.dx);
+        _turnStartR = _spotOf[_picked]!.rot;
+        _turnR = _turnStartR;
         return;
       }
       _mode = 'pending';
@@ -462,6 +500,10 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       case 'resize':
         final d = e.localDelta.dx.abs() >= e.localDelta.dy.abs() ? e.localDelta.dx : e.localDelta.dy;
         setState(() => _resizeW = math.max(boardMinW, math.min(boardMaxW, _resizeW! + d / _v.s)));
+      case 'turn':
+        final c = _centerOnScreen(_picked!);
+        final now = math.atan2(e.localPosition.dy - c.dy, e.localPosition.dx - c.dx);
+        setState(() => _turnR = boardTurned(_turnStartR, (now - _turnFrom) * 180 / math.pi));
     }
   }
 
@@ -494,7 +536,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       case 'pending':
         _press?.cancel();
         _mode = 'idle';
-        if (ok && (at - _begin).distance <= _tapSlop) _tap(_pressCard);
+        if (ok && (at - _begin).distance <= _tapSlop) _tap(_pressCard, at);
       case 'pan':
       case 'pinch':
         if (_ptrs.length == 1) {
@@ -514,15 +556,36 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       case 'resize':
         _mode = 'idle';
         _commitWidth(ok);
+      case 'turn':
+        _mode = 'idle';
+        _commitTurn(ok);
     }
   }
 
-  void _tap(String? card) {
+  void _tap(String? card, Offset at) {
     if (_picked != null) {
       setState(() => _picked = null);
     } else if (card != null) {
+      // 긴 글 카드의 '더보기' · '접기'(쪽수 줄 왼쪽 자리): 그 자리에서 아래로 펼치거나 접는다(2026-11-30 사용자)
+      if (_onFold(card, at)) {
+        setState(() => _unfolded.contains(card) ? _unfolded.remove(card) : _unfolded.add(card));
+        return;
+      }
       openBookmark(context, card);
     }
+  }
+
+  /// 누른 자리가 그 카드의 '더보기' · '접기' 자리인지(카드 아래 끝 줄의 왼쪽 반, 돌린 카드 안 좌표로)
+  bool _onFold(String id, Offset at) {
+    final m = _marks.where((x) => x.id == id).firstOrNull;
+    final o = _spotOf[id];
+    if (m == null || o == null || isPhotoMark(m.text, m.photoUri)) return false;
+    final w = _widthOf(o);
+    if (!_unfolded.contains(id) && !boardTextCut(context, m.text, w)) return false;
+    final box = _box(m, o);
+    final a = -_rotOf(o) * math.pi / 180, d = _toBoard(at) - box.c;
+    final lx = d.dx * math.cos(a) - d.dy * math.sin(a), ly = d.dx * math.sin(a) + d.dy * math.cos(a);
+    return ly >= box.h / 2 - _foldZone && lx <= 0;
   }
 
   void _startCard() {
@@ -605,6 +668,23 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     setState(() => _resizeW = null);
   }
 
+  // 각도 손잡이를 놓으면 그 각으로 저장(가운데 자리 · 폭은 그대로)
+  void _commitTurn(bool ok) {
+    final id = _picked, r = _turnR;
+    final o = id == null ? null : _spotOf[id];
+    if (ok && o != null && r != null && (r - o.rot).abs() >= 0.05) _saveSpot(o.id, x: o.x, y: o.y, rot: r);
+    setState(() => _turnR = null);
+  }
+
+  /// 화면 읽기 · 키보드로 돌리기(5도씩)
+  void _turnBy(double d) {
+    final id = _picked;
+    final o = id == null ? null : _spotOf[id];
+    if (o == null) return;
+    final r = boardTurned(o.rot, d);
+    if ((r - o.rot).abs() >= 0.05) _saveSpot(o.id, x: o.x, y: o.y, rot: r);
+  }
+
   void _resize(Bookmark m, BoardSpot o, double width) {
     final r = boardResized(BoardMark.of(m), o, width);
     _saveSpot(m.id, x: r.boardX, y: r.boardY, rot: r.boardRot, w: r.boardW);
@@ -636,7 +716,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       child: Transform.translate(
         offset: held ? Offset(_dx, _dy) : Offset.zero,
         child: Transform.rotate(
-          angle: o.rot * math.pi / 180,
+          angle: _rotOf(o) * math.pi / 180,
           child: Transform.scale(
             scale: 1 + (_liftScale - 1) * lift,
             child: Semantics(
@@ -665,7 +745,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
-                  BoardCard(mark: m, color: color, minHeight: _minHeightOf(m, w)),
+                  BoardCard(mark: m, color: color, minHeight: _minHeightOf(m, w), width: w, open: _unfolded.contains(m.id)),
                   if (m.id == _picked)
                     Positioned(
                       left: -3,
@@ -693,6 +773,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     final color = ribbonOf(lib, b.id);
     final ring = markInk(lib, b.id);
     final handle = _held == null ? _handleAt() : null;
+    final turn = _held == null ? _turnAt() : null;
     return Stack(children: [
       Column(children: [
         _bookRow(lib, e),
@@ -728,6 +809,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
                     ),
                   // 손잡이는 확대·축소와 상관없이 같은 크기로
                   if (handle != null && _shown) _handleKnob(handle, ring),
+                  if (turn != null && _shown) _turnKnob(turn, ring),
                 ]),
               ),
             );
@@ -775,6 +857,29 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
               height: 26,
               decoration: BoxDecoration(color: AppColors.bg, shape: BoxShape.circle, border: Border.all(color: ring, width: 1.5)),
               child: const Center(child: LucideIcon('MoveDiagonal2', size: 14)),
+            ),
+          ),
+        ),
+      );
+
+  /// 고른 갈피의 각도 손잡이(화면 좌표): 폭 손잡이와 같은 흰 원, 안은 돌리기 그림. 끌면 카드 가운데를 축으로 돈다
+  Widget _turnKnob(Offset at, Color ring) => Positioned(
+        left: at.dx - _handle / 2,
+        top: at.dy - _handle / 2,
+        width: _handle,
+        height: _handle,
+        child: Semantics(
+          slider: true,
+          label: '갈피 각도',
+          value: '${(_spotOf[_picked]?.rot ?? 0).round()}도',
+          onIncrease: () => _turnBy(5),
+          onDecrease: () => _turnBy(-5),
+          child: Center(
+            child: Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(color: AppColors.bg, shape: BoxShape.circle, border: Border.all(color: ring, width: 1.5)),
+              child: const Center(child: LucideIcon('RotateCw', size: 14)),
             ),
           ),
         ),

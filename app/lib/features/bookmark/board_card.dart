@@ -21,6 +21,25 @@ import 'photo_plate.dart' show BookmarkPhoto;
 // 쪽수 글자: 그릴 때마다 읽는다(모듈 값으로 한 번 읽어 두면 화소 맞춤이 꺼진다, theme.dart rnPx)
 TextStyle get _soft => AppType.micro;
 const _quote = TextStyle(fontFamily: AppFonts.reading, fontSize: 18, height: 29 / 18, color: AppColors.ink, letterSpacing: -0.3);
+// 글 카드 좌우 안쪽 여백 합(아래 Padding 18 + 18)
+const _padX = 36.0;
+
+/// '더보기' · '접기'(2026-11-30 사용자 '몇 줄 이상이면 뒤는 …으로, 더보기 누르면 밑으로 펴지기'): 쪽수 줄 왼쪽 굵은 회색
+TextStyle get _fold => AppType.micro.face(AppFonts.uiBold).copyWith(color: AppColors.inkSub);
+
+/// 카드 폭 w에서 글이 [boardMaxLines]줄을 넘어 잘리는지(보드가 '더보기' 자리를 누른 것인지 가릴 때도 쓴다)
+bool boardTextCut(BuildContext context, String text, double w) {
+  if (text.trim().isEmpty) return false;
+  final tp = TextPainter(
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(_quote)),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: boardMaxLines,
+  )..layout(maxWidth: math.max(1, w - _padX));
+  final cut = tp.didExceedMaxLines;
+  tp.dispose();
+  return cut;
+}
 
 List<BoxShadow> _shadow(double a1, double a2, double y2, double b2) => [
       BoxShadow(color: Color.fromRGBO(60, 50, 45, a1), offset: const Offset(0, 1), blurRadius: 2),
@@ -28,10 +47,14 @@ List<BoxShadow> _shadow(double a1, double a2, double y2, double b2) => [
     ];
 
 class BoardCard extends StatelessWidget {
-  const BoardCard({super.key, required this.mark, this.color, this.minHeight = 0});
+  const BoardCard({super.key, required this.mark, this.color, this.minHeight = 0, this.width, this.open = false});
   final Bookmark mark;
   final String? color;
   final double minHeight;
+
+  /// 카드 폭(주면 글이 잘리는지 재서 '더보기'를 단다)과 펼쳤는지(보드가 기억한다)
+  final double? width;
+  final bool open;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +63,11 @@ class BoardCard extends StatelessWidget {
     // 쪽 표기 · 사진 갈피 판정은 갈피 카드와 같은 것(2026-11-19: 'p. N'을 따로 만들고, 사진이 있으면 글이 있어도 사진 카드였다)
     final page = mark.page != null && mark.page != 0 ? pageLabel(mark.page!) : null;
     final border = Border.all(color: AppColors.line, width: hair);
-    if (isPhotoMark(mark.text, mark.photoUri)) {
+    final photo = isPhotoMark(mark.text, mark.photoUri);
+    final w = width;
+    // 누르는 것은 보드가 맡는다(쪽수 줄 왼쪽 자리를 누르면 펼치기 · 접기, board_screen _tap)
+    final fold = photo ? null : open ? '접기' : w != null && boardTextCut(context, mark.text, w) ? '더보기' : null;
+    if (photo) {
       return Stack(clipBehavior: Clip.none, children: [
         Container(
           constraints: BoxConstraints(minHeight: minHeight),
@@ -76,10 +103,17 @@ class BoardCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 26, 18, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(mark.text, maxLines: boardMaxLines, overflow: TextOverflow.ellipsis, style: _quote),
-                if (page != null) ...[
+                Text(mark.text, maxLines: open ? null : boardMaxLines, overflow: open ? null : TextOverflow.ellipsis, style: _quote),
+                if (page != null || fold != null) ...[
                   const Spacer(),
-                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(page, textAlign: TextAlign.right, style: _soft)),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(children: [
+                      if (fold != null) Text(fold, style: _fold),
+                      const Spacer(),
+                      if (page != null) Text(page, textAlign: TextAlign.right, style: _soft),
+                    ]),
+                  ),
                 ],
               ]),
             ),

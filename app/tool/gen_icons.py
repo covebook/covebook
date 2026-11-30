@@ -22,6 +22,8 @@ NAMES = {
     'ArrowLeft': 'arrow-left', 'Pencil': 'pencil', 'Image': 'image', 'Trash2': 'trash-2',
     # 2026-11-21: 인터넷 연결 없음 화면
     'WifiOff': 'wifi-off',
+    # 2026-11-30: 감상 쓰기 '사진 추가' 칸, 갈피 보드 각도 손잡이
+    'ImagePlus': 'image-plus', 'RotateCw': 'rotate-cw',
 }
 
 root = os.path.dirname(os.path.abspath(__file__))

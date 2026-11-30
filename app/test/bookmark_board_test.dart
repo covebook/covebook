@@ -174,4 +174,13 @@ void main() {
     expect(boardRotOf('m1'), closeTo(-1.3740781452982913, 1e-12));
     expect(boardRotOf('갈피-가'), closeTo(3.144358948735885, 1e-12));
   });
+
+  test('각도 손잡이: ±45도에서 멈추고 0 가까이면 반듯, 한 바퀴를 넘어도 이어진다', () {
+    expect(boardTurned(2, 10), 12);
+    expect(boardTurned(30, 40), boardTurnMax);
+    expect(boardTurned(-30, -40), -boardTurnMax);
+    expect(boardTurned(2, -1.2), 0);
+    // 손가락이 −180/180 경계를 넘어가면 +350이 아니라 −10으로 읽는다
+    expect(boardTurned(5, 350), -5);
+  });
 }

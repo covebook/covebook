@@ -47,9 +47,12 @@ void main() {
   });
 
   test('문장 크기·날짜·낱말 줄바꿈', () {
+    // 글자 수 구간은 지금 앱 그대로, 크기는 2026-11-30 사용자 '본문 폰트 사이즈 너무 큼'으로 구간마다 한 단계 작게
+    final smaller = <double, (double, double)>{27.5: (22, 37), 25: (20, 34), 22: (18, 31), 19: (17, 29)};
     for (final c in (d['quotes'] as List).cast<Map<String, dynamic>>()) {
       final q = quoteType(c['text'] as String);
-      expect([q.size, q.lh], [c['size'], c['lh']], reason: c['text'] as String);
+      final want = smaller[(c['size'] as num).toDouble()]!;
+      expect([q.size, q.lh], [want.$1, want.$2], reason: c['text'] as String);
     }
     for (final c in (d['dates'] as List).cast<Map<String, dynamic>>()) {
       expect(ymd(c['iso'] as String), c['ymd']);

@@ -74,6 +74,9 @@ class RecordTab extends StatefulWidget {
 
 class _RecordTabState extends State<RecordTab> {
   final _model = LibraryModel.instance;
+
+  /// 목록에서 '더보기'로 펼친 갈피(스크롤해 카드가 다시 그려져도 펼친 채, 2026-11-30 사용자)
+  final _openMarks = <String>{};
   RecordSection _section = RecordSection.marks;
 
   // 글자 탭마다 따로 둔다(갈피↔감상을 오가도 검색어·조건이 그대로)
@@ -457,6 +460,8 @@ class _RecordTabState extends State<RecordTab> {
                       onOpen: () => openBookmark(context, m.id),
                       saved: m.savedAt != null,
                       onToggleSaved: () => _toggleSaved(m.id),
+                      open: _openMarks.contains(m.id),
+                      onFold: () => setState(() => _openMarks.contains(m.id) ? _openMarks.remove(m.id) : _openMarks.add(m.id)),
                       data: data,
                     ));
                   },
