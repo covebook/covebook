@@ -59,6 +59,40 @@ func TestIAPDailySubscriptionRecheck(t *testing.T) {
 	if e.sweep(); plusIn(e.me(token)) {
 		t.Fatal("하루가 지나도 다시 묻지 않아 환불된 구독이 유효로 남음")
 	}
+	// 환불이 되돌려졌는데 알림이 오지 않았다. 환불된 구독도 만료 전이면 하루에 한 번 다시 묻는다
+	sub.State = iap.StatePaid
+	e.apple.Purchases[orig] = sub
+	if _, err := e.db.Exec(e.ctx, "UPDATE iap_subscriptions SET updated_at = now() - interval '25 hours' WHERE original_id=$1", orig); err != nil {
+		t.Fatal(err)
+	}
+	if e.sweep(); !plusIn(e.me(token)) {
+		t.Fatal("환불이 되돌려진 구독을 다시 묻지 않아 권한이 돌아오지 않음")
+	}
+}
+
+// 실패한 알림은 30일까지 다시 시도한다. 8일에서 끊으면 키·권한 문제가 길어졌을 때 환불이 영영 반영되지 않는다
+func TestIAPPendingNotificationsWindow(t *testing.T) {
+	e := newIAPEnv(t)
+	within, past := iapTestID(t, "d20"), iapTestID(t, "d31")
+	for id, days := range map[string]int{within: 20, past: 31} {
+		if _, err := iapRecordNotification(e.ctx, e.db, iap.Notice{Route: iap.RouteApple, ID: id, Type: "REFUND"}, `{}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.Exec(e.ctx, "UPDATE iap_notifications SET result='failed', attempts=3, received_at = now() - make_interval(days => $2), processed_at = now() - interval '1 day' WHERE notification_id=$1", id, days); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := iapPendingNotifications(e.ctx, e.db, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r.ID] = true
+	}
+	if !got[within] || got[past] {
+		t.Fatalf("20일 된 알림 %v(다시 시도해야 함), 31일 된 알림 %v(그만둬야 함)", got[within], got[past])
+	}
 }
 
 // 같은 권한의 다른 구독이 유효한데 한 구독이 끝나면 "구독이 끝났습니다"(T8)를 쓰지 않는다(구글 요금제 교체, 중복 구독).
@@ -121,5 +155,11 @@ func TestIAPStoreConfigProblemIsAlerted(t *testing.T) {
 	alerts := iapAlerts(iapBacklog{ConfigProblems: k.iapConfigProblems})
 	if len(alerts) != 1 || !strings.Contains(alerts[0].Msg, "IAP_GOOGLE_KEY_JSON") {
 		t.Fatalf("설정 문제 경보 %v", alerts)
+	}
+	// 켜진 스토어가 하나도 없으면(운영처럼 애플만 쓰는데 그 키가 틀림) 대조가 없으니 따로 되풀이해 알릴 이유를 남긴다
+	t.Setenv("IAP_GOOGLE_PACKAGE", "")
+	t.Setenv("IAP_APPLE_KEY_ID", "")
+	if off := New(nil, StoresFromEnv(), Rules{}, false); off.Enabled() || !strings.Contains(off.iapOffProblem, "IAP_APPLE_KEY_ID") {
+		t.Fatalf("스토어가 모두 꺼졌는데 이유가 없음: %q", off.iapOffProblem)
 	}
 }
