@@ -38,6 +38,9 @@ class IapService extends ChangeNotifier {
   /// 결제창에서 돌아왔는데 스토어 결과가 오지 않을 때 버튼 잠금을 푸는 타이머(_watchBusy)
   Timer? _busyTimer;
 
+  /// 스토어 결제창을 띄웠는지(띄우기 직전부터 결과를 받을 때까지). 서버에 결제 의도를 남기는 중에는 false라 타이머가 잠금을 풀지 않는다
+  bool _sheetUp = false;
+
   /// 계정 세대. reset()마다 오른다. 비동기 일은 시작할 때 값을 잡아 두고, 끝났을 때 값이 다르면(그사이 계정이 바뀌었으면)
   /// 앞 계정의 응답을 지금 계정의 상태에 넣지 않는다
   int _epoch = 0;
@@ -105,13 +108,24 @@ class IapService extends ChangeNotifier {
   }
 
   /// 결제창이 닫히고 앱이 앞으로 왔는데 [_busyTimeout] 안에 스토어 결과(구매 스트림)가 오지 않으면 버튼 잠금을 푼다.
-  /// 결과가 늦게 와도 구매 스트림이 그대로 처리한다(서버 제출, 결과 문구). 서버에 내는 중이면 풀지 않는다
+  /// 결과가 늦게 와도 구매 스트림이 그대로 처리한다(서버 제출, 결과 문구).
+  /// 풀지 않는 때: 서버에 내는 중, 복원 중(복원은 스스로 끝낸다), 결제창을 띄우기 전(결제 의도를 남기는 중).
+  /// 지금 결제의 대상·의도 번호는 지우지 않는다. 늦게 온 결제 결과가 그 대상으로 들어가야 한다
   void _watchBusy() {
     _busyTimer?.cancel();
     final epoch = _epoch;
-    _busyTimer = Timer(_busyTimeout, () {
-      if (!busy || epoch != _epoch || _submitting > 0) return;
-      _done(IapResult.retryLater, IapKit.text('no_result'));
+    _busyTimer = Timer(_busyTimeout, () async {
+      bool stale() => !busy || epoch != _epoch || _submitting > 0 || _restoring || !_sheetUp;
+      if (stale()) return;
+      // 안드로이드는 결과를 잃었을 수 있으니 구글에 직접 묻는다. 결제가 됐으면 여기서 서버에 낸다
+      var message = IapKit.text('no_result');
+      if (Platform.isAndroid) {
+        final r = await _resubmitAndroid(force: true);
+        if (epoch != _epoch || !busy) return;
+        if (r.sent > 0) message = IapKit.text(r.left == 0 ? 'unfinished_cleared' : 'unfinished_left');
+      }
+      if (stale()) return;
+      _done(IapResult.retryLater, message);
     });
   }
 
@@ -134,6 +148,7 @@ class IapService extends ChangeNotifier {
     _reservation = null;
     _lastResubmit = null;
     _busyTimer?.cancel();
+    _sheetUp = false;
     unawaited(_clearBuying()); // 앞 계정의 결제다
     notifyListeners();
   }
@@ -149,23 +164,30 @@ class IapService extends ChangeNotifier {
   /// 안드로이드: 결제는 됐는데 서버가 아직 확인(소비)하지 못한 구매를 스토어에 물어 다시 낸다.
   /// 구매 스트림은 앱이 떠 있을 때만 와서, 제출이 실패한 채 앱이 꺼지면 다시 오지 않는다. 3일 안에 확인하지 않으면 구글이 환불한다.
   /// 복원(restore)으로 내지 않는다. 다른 계정의 구독을 이 계정으로 옮기지 않게
-  /// force는 1분 제한을 건너뛴다(결제가 "이미 가진 상품"으로 실패했을 때). 다시 낸 구매가 있으면 true
-  Future<bool> _resubmitAndroid({bool force = false}) async {
+  /// force는 1분 제한을 건너뛴다(결제가 "이미 가진 상품"으로 실패했을 때).
+  /// sent는 서버에 낸 구매 수, left는 그중 서버가 끝내도 된다고 답하지 않은 수(서버 오류, 망 끊김, 다른 계정의 구독 등)
+  Future<({int sent, int left})> _resubmitAndroid({bool force = false}) async {
     final now = DateTime.now();
-    if (!force && _lastResubmit != null && now.difference(_lastResubmit!) < const Duration(minutes: 1)) return false;
+    if (!force && _lastResubmit != null && now.difference(_lastResubmit!) < const Duration(minutes: 1)) return (sent: 0, left: 0);
     _lastResubmit = now;
-    var sent = false;
+    final epoch = _epoch;
+    var sent = 0, left = 0;
+    _submitting++; // 내는 동안 복원과 잠금 타이머가 기다린다
     try {
       final past = await _store.getPlatformAddition<InAppPurchaseAndroidPlatformAddition>().queryPastPurchases();
       for (final p in past.pastPurchases) {
+        if (epoch != _epoch) break; // 그사이 로그아웃했다. 앞 계정의 구매를 새 계정으로 내지 않는다
         if (p.status != PurchaseStatus.purchased || p.billingClientPurchase.isAcknowledged) continue;
-        await _submit(p, restore: false);
-        sent = true;
+        final r = await _submit(p, restore: false);
+        sent++;
+        if (!r.$2) left++;
       }
     } catch (_) {
       // 스토어에 닿지 못했다. 다음 실행에 다시 본다
+    } finally {
+      _submitting--;
     }
-    return sent;
+    return (sent: sent, left: left);
   }
 
   /// 서버에서 내 상태와 상품 목록을 받고, 스토어에서 그 상품의 가격을 받는다
@@ -249,6 +271,7 @@ class IapService extends ChangeNotifier {
       }
       // 계정 연결 값을 스토어에 넘긴다(애플 appAccountToken, 구글 obfuscatedAccountId). 서버가 이 값으로 누구의 구매인지 본다
       final param = PurchaseParam(productDetails: d, applicationUserName: account);
+      _sheetUp = true;
       // 결제창을 띄우지 못하면 false가 온다(구글 launchBillingFlow가 OK가 아님). 이때는 구매 스트림이 오지 않을 수 있어 여기서 끝낸다
       final started = product.kind == 'subscription'
           ? await _store.buyNonConsumable(purchaseParam: param)
@@ -287,7 +310,11 @@ class IapService extends ChangeNotifier {
 
   /// 다른 상품의 결제가 버튼을 잠그고 진행 중인지(복원 중은 아님). iOS는 앱을 켤 때 끝내지 않은 옛 거래를 한꺼번에 주는데,
   /// 그 결과로 진행 중인 결제의 버튼을 풀면 연타로 두 번째 결제가 들어간다
-  bool _othersBusy(String productId) => busy && !_restoring && _active != null && _active != productId;
+  /// 안드로이드의 취소·오류 이벤트는 상품 ID가 빈 값으로 온다(구글이 구매 목록을 주지 않는다). 어느 상품인지 모르는 이벤트는 지금 결제의 것으로 본다
+  bool _othersBusy(String productId) => busy && !_restoring && _active != null && productId.isNotEmpty && _active != productId;
+
+  /// 취소·오류 이벤트가 가리키는 상품. 상품 ID가 비었고 결제 중이면 지금 결제의 상품이다
+  String _eventProduct(PurchaseDetails d) => d.productID.isEmpty && busy && !_restoring ? (_active ?? '') : d.productID;
 
   void _failStart() {
     unawaited(_release());
@@ -422,20 +449,24 @@ class IapService extends ChangeNotifier {
       case PurchaseStatus.canceled:
         if (Platform.isIOS && d.pendingCompletePurchase) await _store.completePurchase(d);
         // 지금 결제의 취소일 때만 의도를 푼다. 다른 상품의 옛 취소가 진행 중인 결제의 의도를 지우지 않게
-        if (_forgetBuying(d.productID)) unawaited(_release());
+        if (_forgetBuying(_eventProduct(d))) unawaited(_release());
         if (!_othersBusy(d.productID)) _done(IapResult.rejected, null);
         return;
       case PurchaseStatus.error:
         if (Platform.isIOS && d.pendingCompletePurchase) await _store.completePurchase(d);
-        if (_forgetBuying(d.productID)) unawaited(_release());
+        if (_forgetBuying(_eventProduct(d))) unawaited(_release());
         if (_othersBusy(d.productID)) return;
         // 안드로이드: 서버가 아직 소비하지 못한 같은 상품의 지난 구매가 있으면 구글이 새 결제를 "이미 가진 상품"으로 거절한다.
         // "결제가 이뤄지지 않았어요"만 보이면 돈이 나갔다고 오해하고, 복구는 앱을 다시 켤 때까지 돌지 않는다. 바로 꺼내 서버에 다시 낸다
-        if (Platform.isAndroid && await _resubmitAndroid(force: true)) {
-          _done(IapResult.retryLater, IapKit.text('unfinished_cleared'));
-          return;
+        var message = IapKit.text('not_paid');
+        if (Platform.isAndroid && !_restoring) {
+          final epoch = _epoch;
+          final r = await _resubmitAndroid(force: true);
+          if (epoch != _epoch) return; // 그사이 로그아웃했다. 새 계정의 버튼과 문구를 건드리지 않는다
+          // 서버가 받아 끝낸 것만 "확인했어요"라고 한다. 남은 것이 있으면 아직 새로 살 수 없다고 알린다
+          if (r.sent > 0) message = IapKit.text(r.left == 0 ? 'unfinished_cleared' : 'unfinished_left');
         }
-        _done(IapResult.retryLater, IapKit.text('not_paid'));
+        _done(IapResult.retryLater, message);
         return;
       case PurchaseStatus.purchased:
       case PurchaseStatus.restored:
@@ -527,6 +558,7 @@ class IapService extends ChangeNotifier {
 
   void _done(IapResult r, String? message) {
     _busyTimer?.cancel();
+    _sheetUp = false;
     busy = false;
     lastResult = r;
     lastMessage = message;
