@@ -8,7 +8,9 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import '../../services/qa_probe.dart';
 import '../../domain/color.dart';
@@ -57,13 +59,14 @@ final _verse = RegExp(r'[^\n]\n[^\n]');
 
 /// 낱말 단위 줄바꿈 글자
 class WordWrap extends StatelessWidget {
-  const WordWrap(this.text, {super.key, required this.style, this.maxLines, this.hang, this.more});
+  const WordWrap(this.text, {super.key, required this.style, this.maxLines, this.hang, this.tail});
   final String text;
   final TextStyle style;
   final int? maxLines;
 
-  /// 줄 수를 넘어 잘렸을 때만 글 아래에 붙이는 것(목록 카드 '더보기')
-  final Widget? more;
+  /// 글 끝에 이어 붙이는 누르는 말(목록 카드 '… 더보기' · '접기', 2026-11-30 사용자 댓글 '… 끝에 … 더보기 이런 식으로').
+  /// 줄 수가 정해져 있으면 넘쳐 잘렸을 때만 '…' 뒤에 붙이고(그 자리만큼 글을 덜 보인다), 줄 수가 없으면 늘 끝에 붙인다
+  final ({String label, TextStyle style, VoidCallback onTap})? tail;
 
   /// 줄바꿈이 있는 글(시)에서 화면 폭 때문에 접힌 줄을 이만큼 들여 쓴다(진짜 줄바꿈과 구분, QA 은서 F13)
   final double? hang;
@@ -96,8 +99,11 @@ class WordWrap extends StatelessWidget {
     return Text.rich(TextSpan(style: style, children: _spans(t)), maxLines: maxLines, overflow: overflow, semanticsLabel: label);
   }
 
-  TextPainter _painter(BuildContext context, String t, {int? lines}) => TextPainter(
-        text: TextSpan(style: DefaultTextStyle.of(context).style.merge(style), children: _halfJoin ? _spans(t) : [TextSpan(text: t)]),
+  TextPainter _painter(BuildContext context, String t, {int? lines, bool withTail = false}) => TextPainter(
+        text: TextSpan(style: DefaultTextStyle.of(context).style.merge(style), children: [
+          ...(_halfJoin ? _spans(t) : [TextSpan(text: t)]),
+          if (withTail && tail != null) TextSpan(text: keepAll(tail!.label), style: tail!.style),
+        ]),
         textDirection: TextDirection.ltr,
         textScaler: MediaQuery.textScalerOf(context),
         maxLines: lines,
@@ -109,7 +115,7 @@ class WordWrap extends StatelessWidget {
   // 이제 마지막 줄에서 '…' 폭만큼 앞 자리를 바로 찾고(배치 2번) 모자랄 때만 한 글자씩 뺀다. 같은 글·폭·글자 배율이면 결과를 기억한다
   String _fit(BuildContext context, String t, double w) {
     final scaler = MediaQuery.textScalerOf(context);
-    final key = '${style.hashCode}|${scaler.scale(100)}|$maxLines|${w.toStringAsFixed(1)}|$t';
+    final key = '${style.hashCode}|${scaler.scale(100)}|$maxLines|${w.toStringAsFixed(1)}|${tail?.label}|$t';
     final hit = _fitMemo[key];
     if (hit != null) return hit;
     final tp = _painter(context, t, lines: maxLines)..layout(maxWidth: w);
@@ -120,7 +126,8 @@ class WordWrap extends StatelessWidget {
       } else {
         final lines = tp.computeLineMetrics();
         final last = lines[math.min(maxLines!, lines.length) - 1];
-        final ell = _painter(context, '…')..layout();
+        // 붙일 말이 있으면 '… 더보기'만큼 자리를 비운다
+        final ell = _painter(context, tail == null ? '…' : '$_ell ', withTail: true)..layout();
         final room = ell.width;
         ell.dispose();
         final y = last.baseline - last.ascent / 2;
@@ -128,7 +135,7 @@ class WordWrap extends StatelessWidget {
         final at = tp.getPositionForOffset(Offset(math.max(0, w - room - 1), y)).offset;
         var cut = t.substring(0, math.min(at, end)).trimRight();
         for (var k = 0; k < 24 && cut.isNotEmpty; k++) {
-          final probe = _painter(context, '$cut…', lines: maxLines)..layout(maxWidth: w);
+          final probe = _painter(context, tail == null ? '$cut…' : '$cut$_ell ', lines: maxLines, withTail: true)..layout(maxWidth: w);
           final over = probe.didExceedMaxLines;
           probe.dispose();
           if (!over) break;
@@ -184,10 +191,11 @@ class WordWrap extends StatelessWidget {
       return LayoutBuilder(builder: (context, c) {
         final fit = c.maxWidth.isFinite ? qaTime('fit', () => _fit(context, t, c.maxWidth)) : t;
         final line = _line(fit, label: text);
-        if (more == null || fit == t) return line;
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [line, more!]);
+        if (tail == null || fit == t) return line;
+        return _TailText(spans: _halfJoin ? _spans('$fit ') : [TextSpan(text: '$fit ')], style: style, tail: tail!, label: text);
       });
     }
+    if (tail != null) return _TailText(spans: _halfJoin ? _spans('$t ') : [TextSpan(text: '$t ')], style: style, tail: tail!, label: text);
     if (hang != null && _verse.hasMatch(text)) return LayoutBuilder(builder: (context, c) => c.maxWidth.isFinite ? _hanging(context, c.maxWidth) : _line(t, label: text));
     return _line(t, label: text);
   }
@@ -195,6 +203,41 @@ class WordWrap extends StatelessWidget {
 
 /// 말줄임 결과 기억(글·폭·글자 배율·줄 수가 같으면 다시 재지 않는다)
 final _fitMemo = <String, String>{};
+
+/// 붙일 말 앞 말줄임(_fit이 이 글자로 끝낸다)
+const _ell = '…';
+
+/// 글 + 끝에 이어 붙인 누르는 말(그 말만 눌린다). 화면 읽기는 원문 한 덩어리 + 그 말 이름의 동작
+class _TailText extends StatefulWidget {
+  const _TailText({required this.spans, required this.style, required this.tail, required this.label});
+  final List<InlineSpan> spans;
+  final TextStyle style;
+  final ({String label, TextStyle style, VoidCallback onTap}) tail;
+  final String label;
+
+  @override
+  State<_TailText> createState() => _TailTextState();
+}
+
+class _TailTextState extends State<_TailText> {
+  late final _tap = TapGestureRecognizer()..onTap = () => widget.tail.onTap();
+
+  @override
+  void dispose() {
+    _tap.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        customSemanticsActions: {CustomSemanticsAction(label: widget.tail.label): widget.tail.onTap},
+        child: Text.rich(
+          // 말 안에서는 줄을 바꾸지 않는다('접 / 기'로 갈렸다)
+          TextSpan(style: widget.style, children: [...widget.spans, TextSpan(text: keepAll(widget.tail.label), style: widget.tail.style, recognizer: _tap)]),
+          semanticsLabel: widget.label,
+        ),
+      );
+}
 
 TextStyle _t(String family, double size, double lh, Color color, {double spacing = 0}) => TextStyle(
     fontFamily: AppFonts.family(family),
@@ -209,6 +252,9 @@ TextStyle _t(String family, double size, double lh, Color color, {double spacing
 TextStyle get _pageTop => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 TextStyle get _srcTitle => _t(AppFonts.uiBold, 15, 21, AppColors.ink);
 TextStyle get _meta => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
+
+/// 목록 카드 글 끝 '더보기' · '접기': 화면 글꼴 회색(누르는 회색 글자 단추 subLink와 같은 크기 · 색)
+TextStyle get _foldStyle => AppFonts.style(AppFonts.ui).copyWith(fontSize: TypeSpecs.subLink.size, color: TypeSpecs.subLink.color, letterSpacing: 0);
 
 class BookmarkCard extends StatelessWidget {
   const BookmarkCard(
@@ -356,10 +402,10 @@ class BookmarkCard extends StatelessWidget {
         child: WordWrap(data.text,
             style: _t(AppFonts.reading, qt.size, qt.lh, const Color(0xFF292725), spacing: -0.45 * qt.size / 25),
             maxLines: folded ? listQuoteLines : null,
-            hang: folded ? null : qt.size,
-            more: fold == null ? null : _foldLink('더보기', fold)),
+            // 목록은 펼쳐도 글 끝에 '접기'를 이어 붙여 시 줄 들여쓰기(hang)는 상세에서만
+            hang: compact ? null : qt.size,
+            tail: fold == null || !compact ? null : (label: open ? '접기' : '더보기', style: _foldStyle, onTap: fold)),
       ),
-      if (compact && open && fold != null) _foldLink('접기', fold),
       // 원본 사진은 문장 아래 작게(눌러서 크게 보기). 목록에서는 머리의 표시만
       if (attached && !compact)
         Padding(
@@ -368,10 +414,6 @@ class BookmarkCard extends StatelessWidget {
         ),
     ];
   }
-
-  /// 목록 카드의 '더보기' · '접기': 글 아래 왼쪽 회색 글자 단추(누르는 자리 48, 카드를 여는 누르기와 따로)
-  Widget _foldLink(String label, VoidCallback onPress) =>
-      Padding(padding: const EdgeInsets.only(top: 2), child: Align(alignment: Alignment.centerLeft, child: TextLink(label: label, soft: true, start: true, onPress: onPress)));
 
   /// 출처: 표지 · 제목 · '저자 | 날짜'. 표지·제목·저자는 가깝게 한 묶음. 인용문만 명조이고 책 정보는 고딕, 책 이름만 조금 진하게.
   /// [onBook]이 있으면 줄 전체(표지 높이, 48 넘음)가 그 책 화면 단추(모양은 그대로, 누르는 동안만 옅어진다)

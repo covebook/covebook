@@ -302,22 +302,25 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                     final d = cardData(lib, list[i]);
                     return _CardPage(
                       top: scale > 1.2 ? 18 : math.max(24, math.min(62, size.height * 0.073 - 4)),
+                      // 넘김 점 · 개수는 카드 바로 아래(긴 갈피는 내리면 보인다, 2026-11-30 사용자 댓글 '펼치면 밑에 갈피 점도 같이 내려가게'.
+                      // 전에는 화면 아래 고정이라 긴 글이 점 위에서 잘렸다). 페이지마다 그 페이지 차례로 그린다
+                      below: list.length < 2
+                          ? null
+                          : Padding(
+                              padding: EdgeInsets.only(top: 6, bottom: size.height * 0.03),
+                              child: Column(children: [
+                                // 넘김 점은 이 책의 갈피 색
+                                PageDots(count: list.length, index: i, color: markInk(lib, list[i].myBookId), max: 12, gap: 10),
+                                const SizedBox(height: Space.m),
+                                // 공통 규칙: 개수는 '갈피 N개' 어순, 글자는 sub(2026-11-19. 'N개의 갈피' caption이었다)
+                                Text('갈피 ${list.length}개', style: AppType.sub),
+                              ]),
+                            ),
                       child: Center(child: d == null ? const SizedBox.shrink() : BookmarkCard(data: d, showMemo: true, width: math.min(size.width, 440), seed: list[i].id, onBook: () => openBook(context, list[i].myBookId))),
                     );
                   },
                 ),
               ),
-              if (list.length > 1)
-                Padding(
-                  padding: EdgeInsets.only(top: 6, bottom: size.height * 0.047),
-                  child: Column(children: [
-                    // 넘김 점은 이 책의 갈피 색
-                    PageDots(count: list.length, index: at, color: markInk(lib, cur.myBookId), max: 12, gap: 10),
-                    const SizedBox(height: Space.m),
-                    // 공통 규칙: 개수는 '갈피 N개' 어순, 글자는 sub(2026-11-19. 'N개의 갈피' caption이었다)
-                    Text('갈피 ${list.length}개', style: AppType.sub),
-                  ]),
-                ),
               // 작은 타이머가 이 줄 위에 뜨게 높이를 알린다(공유 단추를 가렸다)
               FooterReport(
                 child: Padding(
@@ -570,9 +573,12 @@ class _EditBookmarkState extends State<_EditBookmark> {
 /// 갈피 한 장 칸: 카드가 화면보다 길면 내려서 끝까지 본다. 아래에 더 있을 때만 아래 끝을 옅게 흐려 '더 있음'을 보이고
 /// (지금 앱은 긴 카드 아래가 막대에 뚝 잘렸다, 2026-11-14 사용자 '밑에 짤리는 거 고쳐'), 끝까지 내리면 카드 그림자·뒤 종이까지 다 보이게 아래 여백을 둔다
 class _CardPage extends StatefulWidget {
-  const _CardPage({required this.top, required this.child});
+  const _CardPage({required this.top, required this.child, this.below});
   final double top;
   final Widget child;
+
+  /// 카드 아래에 이어 그리는 것(넘김 점 · 개수): 카드와 함께 스크롤된다
+  final Widget? below;
 
   @override
   State<_CardPage> createState() => _CardPageState();
@@ -594,7 +600,10 @@ class _CardPageState extends State<_CardPage> {
         child: NotificationListener<ScrollNotification>(
           onNotification: (ScrollNotification n) => _see(n.metrics),
           child: Stack(children: [
-            SingleChildScrollView(padding: EdgeInsets.only(top: widget.top, bottom: 28), child: widget.child),
+            SingleChildScrollView(
+              padding: EdgeInsets.only(top: widget.top, bottom: widget.below == null ? 28 : 0),
+              child: widget.below == null ? widget.child : Column(children: [widget.child, widget.below!]),
+            ),
             Positioned(
               left: 0,
               right: 0,
