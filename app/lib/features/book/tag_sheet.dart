@@ -96,7 +96,7 @@ class _TagSheetState extends State<_TagSheet> {
       ]),
       if (_shown.isNotEmpty) ...[
         const SheetLabel('내 태그'),
-        Wrap(spacing: Space.s, children: [
+        TagChipRows(chips: [
           for (final t in _shown) TagChip(label: t, selected: mine.contains(t), onPress: () => _toggle(t)),
         ]),
       ],

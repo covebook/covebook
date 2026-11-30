@@ -2952,10 +2952,29 @@ class TagChip extends StatelessWidget {
   /// 이름 뒤 회색 수(필터: 그 태그 책 수)
   final int? count;
 
+  TextStyle get _text => (selected ? AppType.bodySmall.face(AppFonts.uiBold) : AppType.bodySmall).copyWith(color: selected ? AppColors.accent : add ? AppColors.inkSub : AppColors.ink);
+  static const _borderOn = 1.5, _borderOff = 1.0;
+  double get _padL => add ? Space.m - 2 : Space.m + 2;
+  double get _padR => removable ? Space.s : Space.m + 2;
+
+  /// 이름과 수를 한 글줄로(수가 이름보다 작아도 같은 바닥선, 2026-11-30 사용자 '소설 옆 5 위치가 안 맞아')
+  InlineSpan get _span => TextSpan(style: _text, children: [
+        TextSpan(text: add ? label : '#$label'),
+        if (count != null) TextSpan(text: ' $count', style: AppType.caption.tnum),
+      ]);
+
+  /// 칩 폭(줄 나누기 · 두 줄 넘김을 정할 때): 안쪽 여백 · 테 · 아이콘 · 글 폭
+  double widthIn(BuildContext context) {
+    final tp = TextPainter(text: _span, textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
+    final w = tp.width;
+    tp.dispose();
+    final border = selected ? _borderOn : _borderOff;
+    return _padL + _padR + border * 2 + w + (add ? IconSize.small + Space.xs : 0) + (removable ? Space.xs + IconSize.small : 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final ink = selected ? AppColors.accent : add ? AppColors.inkSub : AppColors.ink;
-    final text = (selected ? AppType.bodySmall.face(AppFonts.uiBold) : AppType.bodySmall).copyWith(color: ink);
     return Semantics(
       button: true,
       selected: add || removable ? null : selected,
@@ -2971,16 +2990,15 @@ class TagChip extends StatelessWidget {
             widthFactor: 1,
             child: Container(
               height: ControlSize.chip,
-              padding: EdgeInsets.only(left: add ? Space.m - 2 : Space.m + 2, right: removable ? Space.s : Space.m + 2),
+              padding: EdgeInsets.only(left: _padL, right: _padR),
               decoration: BoxDecoration(
                 color: AppColors.bg,
                 borderRadius: BorderRadius.circular(Shape.pill),
-                border: Border.all(color: selected ? AppColors.accent : AppColors.line, width: selected ? 1.5 : 1),
+                border: Border.all(color: selected ? AppColors.accent : AppColors.line, width: selected ? _borderOn : _borderOff),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (add) Padding(padding: const EdgeInsets.only(right: Space.xs), child: LucideIcon('Plus', size: IconSize.small, color: ink)),
-                Text(add ? label : '#$label', style: text, maxLines: 1),
-                if (count != null) Padding(padding: const EdgeInsets.only(left: Space.xs), child: Text('$count', style: AppType.caption.tnum)),
+                Text.rich(_span, maxLines: 1),
                 if (removable) const Padding(padding: EdgeInsets.only(left: Space.xs), child: LucideIcon('X', size: IconSize.small, color: AppColors.icon)),
               ]),
             ),
@@ -2989,6 +3007,52 @@ class TagChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 태그 칩 여러 개(필터 · 태그 시트): 두 줄에 들어가면 줄 바꿈, 넘치면 두 줄로 나눠 옆으로 밀어 넘긴다
+/// (2026-11-30 사용자 '2줄 꽉 차면 옆으로 넘기는 느낌'). 넘길 때는 앞 절반이 윗줄 · 뒤 절반이 아랫줄, 화면 끝까지 밀린다
+class TagChipRows extends StatelessWidget {
+  const TagChipRows({super.key, required this.chips});
+  final List<TagChip> chips;
+
+  static const _gap = Space.s;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final widths = [for (final ch in chips) ch.widthIn(context)];
+        // 줄 바꿈으로 몇 줄이 되는지
+        var rows = 1;
+        var x = 0.0;
+        for (final w in widths) {
+          if (x > 0 && x + _gap + w > c.maxWidth) {
+            rows++;
+            x = w;
+          } else {
+            x += (x > 0 ? _gap : 0) + w;
+          }
+        }
+        if (rows <= 2 || !c.maxWidth.isFinite) return Wrap(spacing: _gap, children: chips);
+        // 두 줄로 나누기: 차례대로 윗줄에 담다가 전체 폭의 절반을 넘기면 아랫줄
+        final total = widths.fold<double>(0, (a, w) => a + w + _gap);
+        final top = <TagChip>[], bottom = <TagChip>[];
+        var acc = 0.0;
+        for (final (i, ch) in chips.indexed) {
+          if (acc < total / 2) {
+            top.add(ch);
+            acc += widths[i] + _gap;
+          } else {
+            bottom.add(ch);
+          }
+        }
+        Widget row(List<TagChip> list) => Row(children: [for (final (i, ch) in list.indexed) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : _gap), child: ch)]);
+        return Bleed(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: Space.page),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row(top), row(bottom)]),
+          ),
+        );
+      });
 }
 
 /// 필터 시트의 고르는 칸(갈피 유형·내 책 정렬, 2026-11-17 사용자 시안): 테두리 상자, 고르면 진한 테두리와 오른쪽 위 모서리에 체크.

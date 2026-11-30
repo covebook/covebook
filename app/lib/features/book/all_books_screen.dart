@@ -506,7 +506,8 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
           if (allTags.isNotEmpty) ...[
             const SizedBox(height: Space.m),
             const SheetLabel('태그'),
-            Wrap(spacing: Space.s, children: [
+            // 두 줄까지 줄 바꿈, 넘치면 두 줄로 옆으로 넘긴다(2026-11-30 사용자 댓글)
+            TagChipRows(chips: [
               for (final t in allTags)
                 TagChip(
                   label: t.name,

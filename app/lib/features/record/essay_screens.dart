@@ -136,6 +136,9 @@ class _EssayScreenState extends State<EssayScreen> {
 
   /// 마지막으로 보인 감상(삭제하고 화면이 닫히는 동안 '찾을 수 없어요'로 바뀌지 않게 그대로 그린다)
   Essay? _shown;
+
+  /// 사진 여러 장을 펼쳤는지(접으면 대표 사진만)
+  bool _photosOpen = false;
   bool _deleted = false;
 
   @override
@@ -235,13 +238,25 @@ class _EssayScreenState extends State<EssayScreen> {
           padding: EdgeInsets.only(top: Space.xl, bottom: essay.photos.isEmpty ? Space.xxl : Space.xl),
           child: SelectableText(essay.body, style: AppType.reading),
         ),
-        // 사진(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 본문 아래 폭 가득, 붙인 차례로. 누르면 크게(갈피 사진과 같은 보기)
-        if (essay.photos.isNotEmpty)
+        // 사진(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 본문 아래. 한 장이면 폭 가득 원래 비율, 여러 장이면 대표 사진을 크게 +
+        // '사진 N장 펼치기'(누르면 그 자리에서 붙인 차례로 폭 가득 펼치고 '접기', 2026-11-30 사용자 댓글). 누르면 크게(갈피 사진과 같은 보기)
+        if (essay.photos.length == 1)
+          Padding(padding: const EdgeInsets.only(bottom: Space.xxl), child: EssayPhotoView(photo: essay.photos.first, index: 0, total: 1))
+        else if (essay.photos.length > 1)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xxl),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final (i, p) in essay.photos.indexed)
-                Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : Space.m), child: EssayPhotoView(photo: p, index: i, total: essay.photos.length)),
+              if (_photosOpen)
+                for (final (i, p) in essay.photos.indexed)
+                  Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : Space.m), child: EssayPhotoView(photo: p, index: i, total: essay.photos.length))
+              else
+                EssayCoverPhoto(photo: essay.photos.first),
+              TextLink(
+                label: _photosOpen ? '접기' : '사진 ${essay.photos.length}장 펼치기',
+                soft: true,
+                start: true,
+                onPress: () => setState(() => _photosOpen = !_photosOpen),
+              ),
             ]),
           ),
       ],
@@ -368,6 +383,8 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
               _photos = [..._photos]..removeAt(i);
               _photoNote = null;
             }),
+            // 누른 사진이 맨 앞(대표)으로 올라간다(2026-11-30 사용자 댓글)
+            onCover: (i) => setState(() => _photos = [_photos[i], for (final (k, p) in _photos.indexed) if (k != i) p]),
             note: _photoNote,
           ),
           if (_error != null) NoticeText(_error!, error: true),
@@ -378,12 +395,16 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
 }
 
 /// 감상 쓰기의 사진 칸(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 이름 줄 '사진 선택' · 오른쪽 'N/10',
-/// 옆으로 넘기는 네모 칸들(맨 앞 '사진 추가' 칸 → 붙인 사진, 사진마다 오른쪽 위 X). 사진을 누르면 크게 본다
+/// 그 아래 맨 앞 사진을 대표로 크게(오른쪽 위 연한 '대표', 누르면 크게 보기), 그 아래 옆으로 넘기는 네모 칸들
+/// (맨 앞 '사진 추가' 칸 → 붙인 사진, 사진마다 오른쪽 위 X). 작은 사진을 누르면 그 사진이 대표로 올라간다(2026-11-30 사용자 댓글)
 class EssayPhotoField extends StatelessWidget {
-  const EssayPhotoField({super.key, required this.photos, required this.onAdd, required this.onRemove, this.note});
+  const EssayPhotoField({super.key, required this.photos, required this.onAdd, required this.onRemove, required this.onCover, this.note});
   final List<EssayPhoto> photos;
   final VoidCallback onAdd;
   final ValueChanged<int> onRemove;
+
+  /// 그 사진을 대표(맨 앞)로
+  final ValueChanged<int> onCover;
   final String? note;
 
   @override
@@ -394,6 +415,8 @@ class EssayPhotoField extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: Space.xl),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         FieldLabel('사진', '선택', trailing: '${photos.length}/$essayPhotoMax'),
+        if (photos.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(bottom: Space.s), child: EssayCoverPhoto(photo: photos.first, badge: true)),
         SizedBox(
           height: size,
           // 화면 좌우 여백까지 넘겨 보이게(첫 칸은 내용 왼쪽 끝에 맞춘다)
@@ -436,12 +459,16 @@ class EssayPhotoField extends StatelessWidget {
           Positioned.fill(
             child: Semantics(
               button: true,
-              label: '사진 ${i + 1}, 크게 보기',
+              label: i == 0 ? '대표 사진, 크게 보기' : '사진 ${i + 1}, 대표로 정하기',
               excludeSemantics: true,
-              onTap: () => showBookmarkPhoto(context, p.uri),
+              onTap: () => i == 0 ? showBookmarkPhoto(context, p.uri) : onCover(i),
               child: Pressable(
-                onPress: () => showBookmarkPhoto(context, p.uri),
-                child: ClipRRect(borderRadius: BorderRadius.circular(Shape.input), child: BookmarkPhoto(uri: p.uri)),
+                onPress: () => i == 0 ? showBookmarkPhoto(context, p.uri) : onCover(i),
+                // 대표(맨 앞) 사진은 갈색 테
+                child: Container(
+                  foregroundDecoration: i == 0 ? BoxDecoration(borderRadius: BorderRadius.circular(Shape.input), border: Border.all(color: AppColors.accent, width: 2)) : null,
+                  child: ClipRRect(borderRadius: BorderRadius.circular(Shape.input), child: BookmarkPhoto(uri: p.uri)),
+                ),
               ),
             ),
           ),
@@ -474,6 +501,44 @@ class EssayPhotoField extends StatelessWidget {
             ),
           ),
         ]),
+      );
+}
+
+/// 대표 사진(감상 쓰기 · 읽기): 폭 가득 4:3으로 채워 자르고 둥근 모서리, 누르면 크게 보기. badge면 오른쪽 위에 연한 '대표'
+class EssayCoverPhoto extends StatelessWidget {
+  const EssayCoverPhoto({super.key, required this.photo, this.badge = false});
+  final EssayPhoto photo;
+  final bool badge;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        image: true,
+        label: '대표 사진, 크게 보기',
+        excludeSemantics: true,
+        onTap: () => showBookmarkPhoto(context, photo.uri),
+        child: Pressable(
+          onPress: () => showBookmarkPhoto(context, photo.uri),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(Shape.card),
+            child: AspectRatio(
+              aspectRatio: 4 / 3,
+              child: Stack(fit: StackFit.expand, children: [
+                ColoredBox(color: AppColors.input, child: BookmarkPhoto(uri: photo.uri)),
+                if (badge)
+                  Positioned(
+                    top: Space.s,
+                    right: Space.s,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: 2),
+                      decoration: BoxDecoration(color: AppColors.bg.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(Shape.pill)),
+                      child: Text('대표', style: AppType.caption.copyWith(color: AppColors.inkSub)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
       );
 }
 
