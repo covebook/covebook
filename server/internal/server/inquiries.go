@@ -1,0 +1,142 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/mail"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// 앱 안 문의(내 정보 › 문의하기, 2026-11-30 사용자 'db에 누가 언제 어떻게 문의 내용, 하루 최대 3개 00시 기준').
+// 한 사람이 한국 시간 하루에 inquiryDailyLimit개까지 보낸다. 한국은 일광 절약 시간이 없어 +9 고정 시간대로 센다
+// (운영 이미지에 시간대 자료가 없어도 같게).
+const inquiryDailyLimit = 3
+
+var kst = time.FixedZone("KST", 9*60*60)
+
+// 문의 종류(앱의 고르는 칸과 같은 이름)
+var inquiryCategories = map[string]bool{"bug": true, "idea": true, "account": true, "other": true}
+
+const (
+	inquiryBodyMax  = 2000
+	inquiryShortMax = 200
+)
+
+var inquiryLimit = apiError{429, "inquiry_limit", "문의는 하루 3개까지 보낼 수 있어요. 오늘 밤 12시가 지나면 다시 보낼 수 있어요."}
+
+// inquiryDay는 t가 속한 한국 시간 하루의 시작(0시)과 다음 날 0시
+func inquiryDay(t time.Time) (time.Time, time.Time) {
+	k := t.In(kst)
+	start := time.Date(k.Year(), k.Month(), k.Day(), 0, 0, 0, 0, kst)
+	return start, start.AddDate(0, 0, 1)
+}
+
+type inquiryInput struct {
+	Category   string `json:"category"`
+	Body       string `json:"body"`
+	ReplyEmail string `json:"replyEmail"`
+	AppVersion string `json:"appVersion"`
+	Platform   string `json:"platform"`
+	OSVersion  string `json:"osVersion"`
+}
+
+// 빈 칸이면 NULL, 너무 길면 자른다(기기 정보는 참고용이라 거절하지 않는다)
+func shortText(s string) any {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(s) > inquiryShortMax {
+		s = string([]rune(s)[:inquiryShortMax])
+	}
+	return s
+}
+
+// checkInquiry는 받은 문의를 다듬는다: 종류는 정한 것만, 본문은 비지 않고 2000자까지, 답장 이메일은 적었으면 주소 모양
+func checkInquiry(in inquiryInput) (inquiryInput, error) {
+	in.Category = strings.TrimSpace(in.Category)
+	in.Body = strings.TrimSpace(in.Body)
+	in.ReplyEmail = strings.TrimSpace(in.ReplyEmail)
+	if !inquiryCategories[in.Category] || in.Body == "" || utf8.RuneCountInString(in.Body) > inquiryBodyMax {
+		return in, bad
+	}
+	if in.ReplyEmail != "" {
+		a, err := mail.ParseAddress(in.ReplyEmail)
+		if err != nil || a.Address != in.ReplyEmail || len(in.ReplyEmail) > inquiryShortMax {
+			return in, apiError{400, "bad_email", "답장 받을 이메일 주소를 확인해 주세요"}
+		}
+	}
+	return in, nil
+}
+
+// 오늘(한국 시간) 보낸 문의 수
+func inquiriesToday(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, user int64, now time.Time) (int, time.Time, error) {
+	start, next := inquiryDay(now)
+	var n int
+	err := q.QueryRow(ctx, "SELECT count(*) FROM inquiries WHERE user_id=$1 AND created_at >= $2", user, start).Scan(&n)
+	return n, next, err
+}
+
+// GET /inquiries/today: 오늘 보낸 수 · 하루 한도 · 다시 채워지는 때(앱이 남은 수를 보이고 단추를 끈다)
+func (s *Server) inquiryToday(w http.ResponseWriter, r *http.Request) error {
+	user, err := s.user(r)
+	if err != nil {
+		return err
+	}
+	n, next, err := inquiriesToday(r.Context(), s.DB, user, time.Now())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"used": n, "limit": inquiryDailyLimit, "resetAt": next.UTC().Format(time.RFC3339)})
+	return nil
+}
+
+// POST /inquiries: 문의 하나를 남긴다. 같은 사람의 문의는 사용자 행을 잠가 차례로 세어(동시에 눌러도) 하루 3개를 넘지 않는다
+func (s *Server) postInquiry(w http.ResponseWriter, r *http.Request) error {
+	user, err := s.user(r)
+	if err != nil {
+		return err
+	}
+	var in inquiryInput
+	if err = decode(r, &in); err != nil {
+		return err
+	}
+	if in, err = checkInquiry(in); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var locked int64
+	if err = tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", user).Scan(&locked); err != nil {
+		return err
+	}
+	n, next, err := inquiriesToday(ctx, tx, user, time.Now())
+	if err != nil {
+		return err
+	}
+	if n >= inquiryDailyLimit {
+		return inquiryLimit
+	}
+	var id int64
+	var at time.Time
+	err = tx.QueryRow(ctx, "INSERT INTO inquiries (user_id,category,body,reply_email,app_version,platform,os_version) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,created_at",
+		user, in.Category, in.Body, shortText(in.ReplyEmail), shortText(in.AppVersion), shortText(in.Platform), shortText(in.OSVersion)).Scan(&id, &at)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	writeJSON(w, 201, map[string]any{"id": id, "createdAt": at.UTC().Format(time.RFC3339), "used": n + 1, "limit": inquiryDailyLimit, "resetAt": next.UTC().Format(time.RFC3339)})
+	return nil
+}

@@ -170,6 +170,31 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("essay without photos must be null %+v", plain)
 		}
 	}
+	// V22 문의: 하루(한국 시간 0시 기준) 3개까지, 사람마다 따로 센다
+	if status, out := request("GET", "/inquiries/today", one, nil); status != 200 || out["used"] != float64(0) || out["limit"] != float64(3) || out["resetAt"] == nil {
+		t.Fatalf("inquiry today %d %+v", status, out)
+	}
+	for i := 1; i <= 3; i++ {
+		status, out := request("POST", "/inquiries", one, map[string]any{"category": "bug", "body": fmt.Sprintf("문의 %d", i), "replyEmail": "reader@example.com", "appVersion": "0.2.0", "platform": "android", "osVersion": "16"})
+		if status != 201 || out["used"] != float64(i) {
+			t.Fatalf("inquiry %d: %d %+v", i, status, out)
+		}
+	}
+	if status, out := request("POST", "/inquiries", one, map[string]any{"category": "bug", "body": "네 번째"}); status != 429 || out["error"].(map[string]any)["code"] != "inquiry_limit" {
+		t.Fatalf("4th inquiry must be refused %d %+v", status, out)
+	}
+	if status, out := request("GET", "/inquiries/today", one, nil); status != 200 || out["used"] != float64(3) {
+		t.Fatalf("inquiry today after 3 %d %+v", status, out)
+	}
+	if status, _ := request("POST", "/inquiries", two, map[string]any{"category": "idea", "body": "다른 사람은 따로"}); status != 201 {
+		t.Fatalf("other user inquiry %d", status)
+	}
+	if status, _ := request("POST", "/inquiries", two, map[string]any{"category": "money", "body": "x"}); status != 400 {
+		t.Fatalf("unknown category %d", status)
+	}
+	if status, _ := request("POST", "/inquiries", "", map[string]any{"category": "bug", "body": "x"}); status != 401 {
+		t.Fatalf("inquiry needs login %d", status)
+	}
 	badTags := map[string]any{"books": []any{map[string]any{"id": "book_tags", "editionId": "ed1", "status": "reading", "tags": []any{""}, "updatedAt": at}}}
 	if status, _ := request("POST", "/sync/push", one, badTags); status != 400 {
 		t.Fatalf("empty tag name must be rejected %d", status)
