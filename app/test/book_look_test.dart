@@ -159,7 +159,7 @@ void main() {
     expect(find.byType(BindingScreen), findsOneWidget, reason: '⋯ 메뉴가 열던 것과 같은 책 꾸미기 화면');
   });
 
-  testWidgets('내 기록 읽기 상태: 읽기 전은 회색(inkSoft), 읽는 중은 갈색(2026-11-26 사용자 \'읽기 전은 컨벤션에 맞춰서 회색으로\')', (t) async {
+  testWidgets('내 기록 읽기 상태: 모두 회색(inkSoft)(2026-11-26 읽기 전 → 11-30 읽는 중 → 12-01 완독 · 그만 읽음도, 사용자)', (t) async {
     use();
     final b = LibraryModel.instance.lib.books['bk1']!;
     LibraryModel.instance.lib.books['bk1'] = MyBook(id: b.id, editionId: b.editionId, status: ReadStatus.want, bindingId: b.bindingId, createdAt: t1, updatedAt: t1);
@@ -168,7 +168,10 @@ void main() {
     expect(colorOf('읽기 전'), AppColors.inkSoft);
     LibraryModel.instance.lib.books['bk1'] = MyBook(id: b.id, editionId: b.editionId, status: ReadStatus.reading, bindingId: b.bindingId, createdAt: t1, updatedAt: t1);
     await pumpIn(t, BookScreen(key: UniqueKey(), id: 'bk1', onRead: (_) {}));
-    expect(colorOf('읽는 중'), AppColors.accent);
+    expect(colorOf('읽는 중'), AppColors.inkSoft);
+    LibraryModel.instance.lib.books['bk1'] = MyBook(id: b.id, editionId: b.editionId, status: ReadStatus.read, bindingId: b.bindingId, createdAt: t1, updatedAt: t1);
+    await pumpIn(t, BookScreen(key: UniqueKey(), id: 'bk1', onRead: (_) {}));
+    expect(colorOf('완독'), AppColors.inkSoft);
   });
 
   testWidgets('갈피 상세 ⋯ 메뉴에 갈피 색 바꾸기가 없다', (t) async {
