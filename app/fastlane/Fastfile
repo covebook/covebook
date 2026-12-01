@@ -15,6 +15,7 @@ platform :ios do
     Dir.chdir(root) do
       sh("flutter", "build", "ipa", "--release", "--build-number=#{ENV.fetch('IOS_BUILD_NUMBER')}",
        "--dart-define=SYNC_URL=https://covebook.kodeploy.com",
+       "--dart-define=IAP=#{ENV.fetch('IAP_ENABLED', 'false')}",
        "--export-options-plist=#{ENV.fetch('RUNNER_TEMP')}/ExportOptions.plist")
     end
     upload_to_testflight(
