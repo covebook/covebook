@@ -222,6 +222,11 @@ func TestAppleParseNotice(t *testing.T) {
 	if err != nil || *n.Target != (Ref{Kind: KindProduct, ID: "400"}) || n.OriginalID != "" || n.Type != "REFUND" {
 		t.Fatalf("상품 알림: %+v %v", n, err)
 	}
+	// 애플이 새로 만든 알림 종류: 종류는 기록만 하고 판단에 쓰지 않으니, 대상 거래가 있으면 그대로 다시 묻는다(이슈 #42)
+	n, err = notice(appstore.SubscriptionNotificationV2DecodedPayload{NotificationType: "SOMETHING_NEW", Subtype: "NEW_SUBTYPE", NotificationUUID: "u-9", Data: data}, sub, nil)
+	if err != nil || n.Type != "SOMETHING_NEW/NEW_SUBTYPE" || n.Target == nil || *n.Target != (Ref{Kind: KindSubscription, ID: "300"}) || n.OriginalID != "100" {
+		t.Fatalf("모르는 알림 종류: %+v %v", n, err)
+	}
 	// 샌드박스, 연결 확인 알림
 	sandbox := data
 	sandbox.Environment, sandbox.SignedTransactionInfo = "Sandbox", ""
