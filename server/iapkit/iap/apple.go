@@ -131,7 +131,9 @@ func fromApple(t *api.JWSTransaction) Purchase {
 		env = EnvSandbox // 모르는 값은 매출에서 빠지는 쪽으로 둔다
 	}
 	state := StatePaid
-	if !appleOwned(t.InAppOwnershipType) {
+	// 소모성 상품은 가족 공유가 되지 않는다(애플이 막는다). 소유 유형을 보지 않는다:
+	// 모르는 값이 와도 돈을 낸 사람이 못 받고 재전송만 되풀이되는 일이 없게 한다(애플 거래는 서버가 환불할 수 없다)
+	if t.Type != api.Consumable && !appleOwned(t.InAppOwnershipType) {
 		state = StateInactive
 	}
 	if t.RevocationDate != 0 {
