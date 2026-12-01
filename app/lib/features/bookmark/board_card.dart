@@ -12,7 +12,6 @@ import '../../domain/bookmark_board.dart' show boardMaxLines, boardPhotoRatio;
 import '../../domain/color.dart' show paperColors;
 import '../../domain/library.dart' show Bookmark;
 import '../../ui/theme.dart';
-import '../../ui/keep_all.dart';
 import 'bookmark_card.dart' show cardPaper;
 import 'bookmark_paper.dart';
 import 'bookmark_tape.dart';
@@ -25,49 +24,10 @@ const _quote = TextStyle(fontFamily: AppFonts.reading, fontSize: 18, height: 29 
 // 글 카드 좌우 안쪽 여백 합(아래 Padding 18 + 18)
 const _padX = 36.0;
 
-/// '더보기' · '접기'(2026-11-30 사용자 '몇 줄 이상이면 뒤는 …으로, 더보기 누르면 밑으로 펴지기' → 12-01 '보드도 목록처럼'):
-/// 글 끝에 이어 붙이는 회색 화면 글꼴(목록 카드와 같은 모양). 누르기는 보드가 카드 아래쪽 자리로 가린다(board_screen _onFold)
-TextStyle get _fold => AppFonts.style(AppFonts.ui).copyWith(fontSize: TypeSpecs.caption.size, color: TypeSpecs.subLink.color, letterSpacing: 0);
-
-/// 잘린 글 끝을 '… 더보기'로 맞춘 앞부분(…까지). 잘리지 않으면 null. 같은 글 · 폭 · 배율이면 기억한다
-String? boardFitText(BuildContext context, String text, double w) {
-  final scaler = MediaQuery.textScalerOf(context);
-  final key = '${scaler.scale(100)}|${w.toStringAsFixed(1)}|$text';
-  if (_fitMemo.containsKey(key)) return _fitMemo[key];
-  final base = DefaultTextStyle.of(context).style.merge(_quote);
-  TextPainter painter(String t, {bool tail = false}) => TextPainter(
-        text: TextSpan(style: base, children: [TextSpan(text: t), if (tail) TextSpan(text: keepAll('더보기'), style: _fold)]),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-        maxLines: boardMaxLines,
-      )..layout(maxWidth: math.max(1, w - _padX));
-  final tp = painter(text);
-  String? out;
-  if (tp.didExceedMaxLines) {
-    // 마지막 보이는 줄에서 '… 더보기' 폭만큼 앞 자리를 찾고, 모자라면 한 글자씩 뺀다
-    final lines = tp.computeLineMetrics();
-    final last = lines[math.min(boardMaxLines, lines.length) - 1];
-    final room = painter('… ', tail: true).width;
-    final y = last.baseline - last.ascent / 2;
-    final end = tp.getLineBoundary(tp.getPositionForOffset(Offset(0, y))).end;
-    final at = tp.getPositionForOffset(Offset(math.max(0, w - _padX - room - 1), y)).offset;
-    var cut = text.substring(0, math.min(at, end)).trimRight();
-    for (var k = 0; k < 40 && cut.isNotEmpty; k++) {
-      final probe = painter('$cut… ', tail: true);
-      final over = probe.didExceedMaxLines;
-      probe.dispose();
-      if (!over) break;
-      cut = String.fromCharCodes(cut.runes.toList()..removeLast()).trimRight();
-    }
-    out = '$cut…';
-  }
-  tp.dispose();
-  if (_fitMemo.length > 200) _fitMemo.remove(_fitMemo.keys.first);
-  _fitMemo[key] = out;
-  return out;
-}
-
-final _fitMemo = <String, String?>{};
+/// '더보기' · '접기'(2026-11-30 사용자 '몇 줄 이상이면 뒤는 …으로, 더보기 누르면 밑으로 펴지기'): 쪽수 줄 왼쪽.
+/// 12-01 '보드도 목록처럼' 글 끝 '… 더보기'로 옮겼다가 같은 날 '기존처럼 하는 대신 회색으로': 다시 쪽수 줄 왼쪽, 쪽수('p. 58')와 같은 글자 · 색.
+/// 누르기는 보드가 카드 아래 끝 왼쪽 반으로 가린다(board_screen _onFold)
+TextStyle get _fold => _soft;
 
 /// 카드 폭 w에서 글이 [boardMaxLines]줄을 넘어 잘리는지(보드가 '더보기' 자리를 누른 것인지 가릴 때도 쓴다)
 bool boardTextCut(BuildContext context, String text, double w) {
@@ -81,6 +41,26 @@ bool boardTextCut(BuildContext context, String text, double w) {
   final cut = tp.didExceedMaxLines;
   tp.dispose();
   return cut;
+}
+
+/// 접힌 글: 일곱째 줄까지 + 끝에 '…'(2026-12-02 댓글 답 '일곱째 줄 끝에서 …'). 줄바꿈 자리에서 끊긴 글은 그림이 '…'를 달지 않아서 직접 단다.
+/// '…'가 줄을 넘기면 그림의 줄임(ellipsis)이 일곱째 줄 끝을 맞춘다
+String boardFoldedText(BuildContext context, String text, double w) {
+  final tp = TextPainter(
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(_quote)),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: math.max(1, w - _padX));
+  final lines = tp.computeLineMetrics();
+  if (lines.length <= boardMaxLines) {
+    tp.dispose();
+    return text;
+  }
+  final last = lines[boardMaxLines - 1];
+  final end = tp.getLineBoundary(tp.getPositionForOffset(Offset(0, last.baseline - last.ascent / 2))).end;
+  tp.dispose();
+  final head = text.substring(0, math.min(end, text.length)).trimRight();
+  return head.endsWith('…') ? head : '$head…';
 }
 
 List<BoxShadow> _shadow(double a1, double a2, double y2, double b2) => [
@@ -107,9 +87,8 @@ class BoardCard extends StatelessWidget {
     final border = Border.all(color: AppColors.line, width: hair);
     final photo = isPhotoMark(mark.text, mark.photoUri);
     final w = width;
-    // 누르는 것은 보드가 맡는다(쪽수 줄 왼쪽 자리를 누르면 펼치기 · 접기, board_screen _tap)
-    // 접힌 글: 일곱째 줄 끝 '… 더보기'(잘리지 않으면 그대로), 펼친 글: 글 끝 '접기'
-    final fit = photo || open || w == null ? null : boardFitText(context, mark.text, w);
+    // 누르는 것은 보드가 맡는다(쪽수 줄 왼쪽 자리를 누르면 펼치기 · 접기, board_screen _tap). 접힌 글은 일곱째 줄 끝 '…'
+    final fold = photo ? null : open ? '접기' : w != null && boardTextCut(context, mark.text, w) ? '더보기' : null;
     if (photo) {
       return Stack(clipBehavior: Clip.none, children: [
         Container(
@@ -146,15 +125,17 @@ class BoardCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 26, 18, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (open)
-                  Text.rich(TextSpan(style: _quote, children: [TextSpan(text: '${mark.text} '), TextSpan(text: keepAll('접기'), style: _fold)]))
-                else if (fit != null)
-                  Text.rich(TextSpan(style: _quote, children: [TextSpan(text: '$fit '), TextSpan(text: keepAll('더보기'), style: _fold)]), maxLines: boardMaxLines)
-                else
-                  Text(mark.text, maxLines: boardMaxLines, overflow: TextOverflow.ellipsis, style: _quote),
-                if (page != null) ...[
+                Text(open || fold == null || w == null ? mark.text : boardFoldedText(context, mark.text, w), maxLines: open ? null : boardMaxLines, overflow: open ? null : TextOverflow.ellipsis, style: _quote),
+                if (page != null || fold != null) ...[
                   const Spacer(),
-                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(page, textAlign: TextAlign.right, style: _soft)),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(children: [
+                      if (fold != null) Text(fold, style: _fold),
+                      const Spacer(),
+                      if (page != null) Text(page, textAlign: TextAlign.right, style: _soft),
+                    ]),
+                  ),
                 ],
               ]),
             ),

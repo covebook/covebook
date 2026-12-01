@@ -283,6 +283,11 @@ func TestGoogleParseNotice(t *testing.T) {
 	if !n.Voided || *n.Target != (Ref{Kind: KindProduct, ID: "tok4"}) || n.OriginalID != "" {
 		t.Fatalf("상품 환불: %+v", n)
 	}
+	// 구글이 새로 만든 구독 알림 번호: 번호는 기록만 하니 그 구독을 그대로 다시 묻는다(이슈 #42)
+	n, err = g.ParseNotice(googlePush("m-9", `{"packageName":"app.covebook","subscriptionNotification":{"notificationType":99,"purchaseToken":"tok9"}}`))
+	if err != nil || n.Type != "subscription/99" || *n.Target != (Ref{Kind: KindSubscription, ID: "tok9"}) || n.OriginalID != "tok9" {
+		t.Fatalf("모르는 구독 알림 번호: %+v %v", n, err)
+	}
 	// 연결 확인 알림, 차지백 검토, 모르는 종류: 오류가 아니다. 다시 물어볼 대상이 없을 뿐이다
 	if n, err = g.ParseNotice(googlePush("m-5", `{"packageName":"app.covebook","testNotification":{"version":"1.0"}}`)); err != nil || !n.Test || n.Target != nil {
 		t.Fatalf("테스트 알림: %+v %v", n, err)

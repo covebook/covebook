@@ -224,7 +224,7 @@ class _PageCameraScreenState extends State<PageCameraScreen> with WidgetsBinding
   /// 찍거나 고른 사진: 문장 고르기로(돌아오면 다시 찍기), 사진 갈피면 바로 돌려준다
   Future<void> _next(String uri, double? ratio, {bool stopped = false}) async {
     if (!widget.pickText) {
-      Navigator.pop<PagePick>(context, (uri: uri, ratio: ratio, scan: null, span: null, photoOnly: true));
+      Navigator.pop<PagePick>(context, (uri: uri, ratio: ratio, scan: null, span: null, photoOnly: true, source: null));
       return;
     }
     if (!stopped) {

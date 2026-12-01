@@ -8,6 +8,8 @@
 // 줄 끝 낱말 잇기를 고를 수 있다(F5). 사진의 쪽번호는 쪽수 칸이 비면 채운다. 고친 글은 방식을 바꿔도 지키고 다시 나누는 길을 알린다(F8).
 // 비교하기 쉽게 사진은 잘라 내지 않고 다 보인다(F9). 저장할 때 첫 줄 들여쓰기를 지킨다(F10). 빈 결과·책 없음은 이유를 보인다(F14·F15).
 // 줄바꿈 설정은 고른 구절의 줄을 잇는 방식이다(전체 인식과 같은 규칙)
+// 2026-12-01 댓글: 사진 메뉴 '사진 자르기'(원본 위에서 자르고, 저장하면 원본도 기기에 남겨 갈피 수정에서 다시 자르거나 원본으로 돌린다).
+// '밤티다' 댓글: 테이프는 얇고 연하게, 메뉴 '⋯'는 사진 밖 오른쪽 위 회색, 문장 칸은 흰 바탕 회색 테에 글 높이만큼, 사진과 문장 사이 28
 library;
 
 import 'dart:math' as math;
@@ -18,6 +20,8 @@ import '../../services/qa_probe.dart';
 import '../../domain/library.dart' show authorLine;
 import '../../domain/ocr_select.dart';
 import '../../domain/ocr_text.dart';
+import '../../domain/photo_crop.dart';
+import '../../services/photo_crop_file.dart' show keepCropSource;
 import '../../services/photos.dart' show PhotoFail, PhotoOk;
 import '../../store/files.dart' show keepImage;
 import '../../store/library_model.dart';
@@ -30,6 +34,7 @@ import 'bookmark_detail_screen.dart' show BookmarkDetailScreen;
 import 'form_parts.dart';
 import 'mark_text.dart';
 import 'page_camera_screen.dart';
+import 'photo_crop_screen.dart';
 import 'photo_plate.dart';
 import 'sentence_pick_screen.dart';
 
@@ -41,7 +46,7 @@ Future<void> openNewBookmark(BuildContext context, {String? book, String? sessio
     ));
 
 class NewBookmarkScreen extends StatefulWidget {
-  const NewBookmarkScreen({super.key, this.book, this.session, this.text, this.page, this.photoOnly = false, this.boardX, this.boardY, this.pickPage, this.repickPage});
+  const NewBookmarkScreen({super.key, this.book, this.session, this.text, this.page, this.photoOnly = false, this.boardX, this.boardY, this.pickPage, this.repickPage, this.cropPage = cropPagePhoto});
   final String? book, session, text, page;
   final bool photoOnly;
   final num? boardX, boardY;
@@ -49,6 +54,9 @@ class NewBookmarkScreen extends StatefulWidget {
   /// 시험용: 페이지 찍기 · 사진 고르기 대신(from: camera · library) · 문장 다시 고르기 대신
   final Future<PagePick?> Function(String from)? pickPage;
   final Future<PagePick?> Function(String uri, OcrScan? scan, Span? span)? repickPage;
+
+  /// 사진 자르기(시험에서 바꾼다)
+  final Future<PageCrop?> Function(BuildContext context, {required String uri, Size? size, OcrScan? scan, PageSource? source}) cropPage;
 
   @override
   State<NewBookmarkScreen> createState() => _NewBookmarkScreenState();
@@ -73,6 +81,9 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
   OcrScan? _scan;
   OcrLayout? _layout;
   Span? _span;
+
+  /// 자른 사진이면 그 원본(원본 사진 · 인식 · 자르기). 저장하면 원본도 기기에 남긴다
+  PageSource? _source;
 
   /// 마지막으로 고른 구절로 채운 글. 칸 글이 이것과 다르면 사용자가 고친 것(방식을 바꿔도 덮어쓰지 않는다)
   String? _generated;
@@ -125,7 +136,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
           return;
         case PhotoOk(:final uri, :final width, :final height):
           final ratio = width != null && height != null && height > 0 ? width / height : null;
-          r = _photoOnly ? (uri: uri, ratio: ratio, scan: null, span: null, photoOnly: true) : await openSentencePick(context, uri: uri, ratio: ratio);
+          r = _photoOnly ? (uri: uri, ratio: ratio, scan: null, span: null, photoOnly: true, source: null) : await openSentencePick(context, uri: uri, ratio: ratio);
       }
     }
     if (!mounted || r == null) return;
@@ -137,9 +148,29 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     final p = _photo;
     if (p == null) return;
     final pick = widget.repickPage;
-    final r = pick != null ? await pick(p.uri, _scan, _span) : await openSentencePick(context, uri: p.uri, ratio: p.ratio, scan: _scan, span: _span);
+    final r = pick != null ? await pick(p.uri, _scan, _span) : await openSentencePick(context, uri: p.uri, ratio: p.ratio, scan: _scan, span: _span, source: _source);
     if (!mounted || r == null) return;
     _apply(r);
+  }
+
+  /// 사진 자르기(원본 위에서, 인식은 옮긴다). 고른 구절은 같은 글자로 옮기고 문장 칸 글은 그대로 둔다
+  Future<void> _cropPhoto() async {
+    final p = _photo;
+    if (p == null) return;
+    final r = _scan?.result;
+    final c = await widget.cropPage(context, uri: p.uri, size: r != null && r.width > 0 && r.height > 0 ? Size(r.width.toDouble(), r.height.toDouble()) : null, scan: _scan, source: _source);
+    if (!mounted || c == null) return;
+    final layout = c.scan == null ? null : OcrLayout(c.scan!);
+    final span = carrySpan(_span, from: _layout, fromSource: _source, to: layout, toSource: c.source);
+    setState(() {
+      _photo = (uri: c.uri, ratio: c.size.height > 0 ? c.size.width / c.size.height : p.ratio);
+      _source = c.source;
+      if (c.scan != null) {
+        _scan = c.scan;
+        _layout = layout;
+      }
+      _span = span;
+    });
   }
 
   void _apply(PagePick r) {
@@ -151,6 +182,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     final span = r.span;
     setState(() {
       _photo = (uri: r.uri, ratio: ratio);
+      _source = r.source;
       _scan = scan;
       _layout = layout;
       _span = span;
@@ -233,6 +265,15 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
       final n = num.tryParse(_page.trim());
       final p = _photo;
       final photoUri = p != null && (_asPhoto || _keepPhoto) ? await keepImage(p.uri, 'page') : null;
+      // 자른 사진이면 원본도 기기에 남긴다(갈피 수정에서 다시 자르기 · 원본으로). 못 남겨도 갈피는 저장한다
+      final src = _source;
+      if (photoUri != null && src != null) {
+        try {
+          await keepCropSource(photoUri, src.uri, src.crop);
+        } catch (e) {
+          debugPrint('[crop] 원본을 남기지 못함 $e');
+        }
+      }
       final s = widget.session;
       final session = s != null && _model.lib.sessions[s]?.myBookId == bookId ? s : null;
       final id = await _model.addBookmark(
@@ -324,7 +365,9 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
               },
               placeholder: markTextHint,
               multiline: true,
-              minHeight: markTextHeight,
+              // 사진 아래 문장 칸은 흰 바탕 회색 테에 글 높이만큼(시안). 사진 없이 적을 때는 다른 칸과 같은 회색 칸 160
+              outlined: photo != null,
+              minHeight: photo != null ? markTextPickedHeight : markTextHeight,
             ),
           // 줄바꿈 설정: 고른 구절의 줄을 어떻게 이을지(시트에서 고른다. 칸 두 줄을 늘 펼쳐 두지 않는다, 시안)
           if (photo != null && !_photoOnly && _span != null) ...[
@@ -355,24 +398,29 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
   Widget _photoSection(BuildContext context, _Photo photo) {
     final width = MediaQuery.sizeOf(context).width;
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.l),
+      // 사진과 '문장' 줄 사이 28(시안, 16이라 답답했다)
+      padding: const EdgeInsets.only(bottom: Space.xl),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // 사진(눌러서 크게 보기). 사진만 저장이면 이 모양 그대로 저장된다. 글로 남길 때는 원본 구도 그대로(자르지 않음, QA F9 · 2026-12-01 시안 폭)
         Center(
           child: PhotoWithMenu(
-            // 글로 남길 때 폭 280(시안), 세로로 긴 사진은 높이 약 320에 맞춰 좁힌다(문장 칸이 화면 아래로 밀리지 않게)
+            // 글로 남길 때 폭 280(시안), 세로로 긴 사진은 높이 약 320에 맞춰 좁힌다(문장 칸이 화면 아래로 밀리지 않게).
+            // 양옆에 사진 메뉴 '⋯' 자리(PhotoWithMenu.side)를 남긴다(360 폭 기기에서 232)
             plate: PhotoPlate(
               uri: photo.uri,
               ratio: photo.ratio,
-              width: math.min(_photoOnly ? 300 : math.min(280, 320 * (photo.ratio ?? 0.75).clamp(0.5, 2.0)), width - Space.page * 2),
+              width: math.min(_photoOnly ? 300 : math.min(280, 320 * (photo.ratio ?? 0.75).clamp(0.5, 2.0)), width - Space.page * 2 - PhotoWithMenu.side * 2),
               seed: 'new',
               whole: !_photoOnly,
+              lightTape: true,
             ),
             onPickText: _photoOnly ? null : _repick,
+            onCrop: _cropPhoto,
             onCamera: () => _fromPhoto('camera'),
             onLibrary: () => _fromPhoto('library'),
             onRemove: () => setState(() {
               _photo = null;
+              _source = null;
               _scan = null;
               _layout = null;
               _span = null;

@@ -431,10 +431,284 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 
 ## 9. 켜는 날
 
+### 9-1. 단계 (#49)
+
+| 단계 | 서버 | 앱 | 다음으로 넘어가는 기준 |
+|---|---|---|---|
+| 1. 지금 | `IAP_ENABLED=1`, 애플만 켜짐. `IAP_ALLOW_SANDBOX=1` | 결제 플래그 꺼짐 | 운영 DB에 상품·요금제 줄, 로그에 `iap alert:` 없음 |
+| 2. 내부 시험 | 그대로 | `IAP=true` 빌드를 내부 테스터에게만(TestFlight 내부, Play 내부 테스트) | 6장 시험을 애플 샌드박스로 통과 |
+| 3. 구글 켜기 | 구글 키와 알림 인증 값을 넣고 재배포. `POST /iap/notifications/google`이 404에서 401로 바뀐다 | 그대로 | 6장 시험을 구글 테스트 계정으로 통과, 환불 알림이 원장에 반영됨 |
+| 4. 심사 | 그대로. 심사 결제는 샌드박스로 온다 | 상품과 `IAP=true` 빌드를 같이 제출 | 두 스토어 승인 |
+| 5. 공개 | 그대로 | 공개 | 첫 주는 아래 목록을 매일 본다 |
+
+- 서버 스위치는 앱보다 먼저 켠다. 반대면 결제 화면은 뜨는데 제출이 404다
+- 자동 환불은 처음에 세기만 하는 모드로 둘 수 있다(`IAP_REFUND_DAILY_CAP=0`, PR #62 뒤). 구글을 켠 뒤 `overCap`·`noTarget` 숫자가 예상과 맞으면 값을 지워 기본 상한으로 돌린다. 세기만 하는 동안에도 구글의 3일 자동 환불은 돈다
+- 문제가 생기면 10-2의 표에서 끌 것을 고른다. 앱은 이미 깔린 빌드를 되돌릴 수 없으니 서버 쪽에서 끈다
+
+### 9-2. 공개하는 날
+
+
 - [ ] 처리방침 웹 전문 반영 (서버 재배포)
 - [ ] 앱 `IAP=true`로 빌드하는 설정을 CI에 반영 (TestFlight·Play 워크플로)
 - [ ] 심사 제출. `IAP_ALLOW_SANDBOX=1`은 심사가 끝나도 그대로 둔다(#31)
 - [ ] 첫 주는 매일 `/admin/iap/stats`: 대기·실패 알림, 확인 못 한 구매(`oldestUnconfirmedSeconds`가 86400을 넘으면 본다. 구글은 3일에 환불), 샌드박스 거래 수
+
+## 10. 운영 절차 (#49, #42, #36)
+
+### 10-1. 서버 결제 PR을 머지하기 전후
+
+- main에 `server/**`가 들어가면 시험 뒤 운영에 자동 배포된다. 머지가 곧 배포다
+- 머지 전
+  1. PR의 CI(`kodeploy-server`의 `test`)가 통과했는지
+  2. 마이그레이션이 있으면 번호를 main과 맞춘다. 결제 테이블은 `server/iapkit/migrations/`, 그 밖은 `server/internal/server/migrations/`
+  3. 마이그레이션이 있으면 운영 DB 백업 시각을 먼저 확인한다 [사람]. 마이그레이션은 앞으로만 간다
+  4. `git diff --stat`으로 엉뚱한 파일이나 큰 삭제가 없는지
+  5. PR이 다른 PR 브랜치 위에 쌓여 있으면 base를 main으로 바꾼 뒤 머지한다
+- 머지 뒤
+  1. 그 커밋의 `kodeploy-server` 실행에서 `test`와 `deploy`가 모두 성공인지
+  2. `GET /healthz`의 `iap`가 전과 같은지
+  3. 알림 주소 응답: 애플은 빈 본문에 400, 구글은 인증 없는 요청에 401(구글 스토어가 꺼져 있으면 404)
+  4. KoDeploy 로그에 `iap alert:`가 새로 생기지 않았는지 [사람]
+- 한 번에 한 PR만 머지하고 배포가 끝난 뒤 다음으로 간다. 문제가 생기면 최신 PR부터 거꾸로 되돌린다(`git revert -m 1 <머지 커밋>`)
+
+### 10-2. 결제를 끌 때 무슨 일이 생기나
+
+| 끄는 것 | 사용자 | 스토어 알림 | 정기 대조 |
+|---|---|---|---|
+| 서버 `IAP_ENABLED`를 비움 | 결제 API가 없어진다(404). 앱은 제출이 404면 거래를 끝내지 않고 남겨 둔다. 다시 켜면 다음 실행에서 제출된다 | 알림 주소도 없어진다(404). 스토어는 한동안 다시 보낸다 | 멈춘다. 구글 구매 확인(3일 기한), 갱신 고지도 멈춘다 |
+| 서버 `IAP_ALLOW_SANDBOX`를 비움 | 샌드박스(TestFlight·심사) 거래로 받은 권한이 사라진다. 운영 거래는 그대로다 | 그대로 받는다 | 그대로 돈다 |
+| 앱을 `IAP` 없이 빌드 | 그 빌드에는 결제 화면이 없다. 이미 산 사람의 권한이 그 빌드에서 어떻게 보이는지는 실기기에서 확인한다(#15) | 영향 없음 | 영향 없음 |
+| 한 스토어의 키만 비움 | 그 스토어의 제출이 404다. 다른 스토어는 그대로다 | 그 스토어 알림만 닫힌다 | 남은 스토어만 돈다 |
+
+- 서버 스위치를 3일 넘게 끄면 그 전에 확인하지 못한 구글 구매는 구글이 자동 환불한다. 길게 끌 일이 아니다
+- 스위치를 바꾼 뒤에는 KoDeploy에서 다시 띄워야 반영된다
+- 설정이 일부만 들어가면 `iap alert:` 로그와 `/admin/iap/stats`의 `configProblems`에 남는다
+
+### 10-3. 되돌리기와 복구
+
+- 코드: 머지 커밋을 되돌려 push하면 자동 배포된다. 마이그레이션이 들어간 PR은 코드만 되돌려도 테이블은 남는다. 되돌린 코드가 새 칸을 모르고도 도는지 먼저 본다
+- DB를 백업으로 복원했을 때: 백업 시각 뒤의 거래·알림이 원장에서 사라진다. 스토어가 가진 기록으로 다시 맞춘다
+  - 애플: 정기 대조가 알림 이력을 다시 받아 메운다(6시간에 한 번, 마지막으로 받은 알림 시각부터, 길어도 30일)
+  - 구글: 무효 구매 목록(환불·취소)을 30일치까지 다시 본다. 새 구매는 앱이 다시 제출해야 원장에 들어온다
+  - 한계: 30일보다 오래된 구멍은 자동으로 메워지지 않는다. 구글 일회성 구매는 사용자가 앱을 열어야 다시 들어온다
+- 복구 뒤 볼 것: `/admin/iap/stats`의 대기·실패 알림 수, `oldestUnconfirmedSeconds`
+
+### 10-4. 키 교체와 유출 대응
+
+- 유출이 의심되면 먼저 스토어 콘솔에서 옛 키를 폐기한다. 폐기하는 순간 서버의 스토어 조회가 실패하므로 새 키를 바로 넣는다
+- 애플 인앱 구입 키
+  1. App Store Connect → 사용자 및 액세스 → 통합 → 인앱 구입에서 새 키를 만든다(2-6)
+  2. KoDeploy의 `IAP_APPLE_KEY_P8`, `IAP_APPLE_KEY_ID`를 바꾸고 다시 띄운다. 발급자 ID는 그대로다
+  3. `/healthz`의 `iap`가 true인지, 로그에 `iap alert:`가 없는지 본다
+  4. 옛 키를 폐기한다
+- 구글 서버용 서비스 계정 키
+  1. Google Cloud → 서비스 계정 → 키에서 새 JSON 키를 만든다. 같은 서비스 계정이면 Play Console 권한은 그대로라 바로 쓸 수 있다
+  2. KoDeploy의 `IAP_GOOGLE_KEY_JSON`을 바꾸고 다시 띄운다
+  3. 옛 키를 지운다
+  4. 서비스 계정 자체를 새로 만들면 Play Console 초대와 권한 반영(하루 이상)을 다시 기다려야 한다. 키만 바꾼다
+- Pub/Sub 푸시 인증: 서비스 계정을 바꾸면 `IAP_GOOGLE_PUSH_EMAIL`도 같이 바꾼다. 어긋나 있는 동안 구글 알림은 401로 거절되고 Pub/Sub이 다시 보낸다(보관 7일)
+- 키가 틀린 동안: 제출은 앱이 끝내지 않고 남겨 둔다. 알림은 받아 두고 처리에 실패하면 30일까지 다시 시도한다. 8일이 넘으면 경보가 난다
+- `ADMIN_TOKEN`: 새 값을 만들어 넣고 다시 띄운다. 옛 값은 바로 못 쓴다
+
+### 10-5. 날짜로 챙길 것 [사람]
+
+- 한 해에 한 번 달력에 넣는다. 끊기면 결제가 통째로 멈춘다
+  - 애플 개발자 프로그램 연회비, 유료 앱 계약 상태(연회비를 갱신해도 계약이 따로 만료될 수 있다)
+  - 구글 결제 프로필, Google Cloud 청구 계정
+  - 애플 인앱 구입 키와 구글 서비스 계정 키를 만든 날짜
+- 스토어 쪽 종료 일정(#42). 1년에 한 번 공식 문서에서 다시 확인하고 이 표를 고친다
+
+| 대상 | 날짜 | 우리 쪽 상태 |
+|---|---|---|
+| 구글 결제 라이브러리 7 | 2026-11-01 연장까지 종료 | 앱의 `in_app_purchase`가 넣는 버전이 8 이상인지 플러그인을 올릴 때 본다 |
+| 구글 결제 라이브러리 8 | 2027-08-31 | 그 전에 9로 올린다 |
+| 구글 결제 라이브러리 9 | 2028-08-31 | |
+| 구글 서버 API 일부(`subscriptions.get` 등) | 2027-08-31 | 서버는 v2(`subscriptionsv2`)만 쓴다. 할 일 없음 |
+| 구글 `latestOrderId` | 2027-08-31 | 서버는 `latestSuccessfulOrderId`를 쓴다. 할 일 없음 |
+| `go-iap` 라이브러리 | 6개월 넘게 릴리스가 없으면 다시 검토(ADR-0001) | |
+
+- 스토어가 새로 만든 값(애플의 새 구독 유형, 모르는 상태·소유 유형)은 서버가 지급하지 않고 기록한다. 로그의 `unknown`을 가끔 찾아본다(애플 소유 유형 검사는 PR #63)
+- `in_app_purchase` 플러그인을 올릴 때는 안에 든 결제 라이브러리(StoreKit, Play Billing) 버전과 스토어의 최소 버전 요구를 같이 본다
+
+### 10-6. 상품을 바꾸거나 내릴 때
+
+- 스토어 콘솔에서 상품을 지우지 않는다. 판매만 중단한다. 이미 산 사람의 갱신·환불 알림이 계속 온다
+- 서버의 `iap_products` 줄도 지우지 않는다. `active`만 끈다. 줄이 없으면 옛 거래를 알아보지 못한다
+- 상품 ID는 다시 쓸 수 없다. 새 상품은 새 ID로 만들고 4장의 SQL에 줄을 더한다
+- 무료 체험, 할인 제안, 프로모션 코드는 만들지 않는다. 만들면 금액이 정가와 달라지고 계정 연결 값이 빈 거래가 온다(#36, #37)
+
+### 10-7. 시간 제한 값과 이유 (#23)
+
+- 원칙: 스토어를 부르는 동안에는 DB 트랜잭션을 열지 않는다. 트랜잭션은 "주인 확인 → 원장에 넣기 → 커밋"만 한다. 스토어가 느려도 DB 잠금과 연결을 쥐고 있지 않게 하려는 것이다
+- 값은 측정 전에 정한 초기값이다. 실기기 시험(#15)과 운영 로그를 보고 고친다
+
+| 값 | 지금 | 어디 | 이유 |
+|---|---|---|---|
+| 스토어 조회·확인·환불 한 번 | 15초 | `iapStoreTimeout` | 애플 공식 라이브러리 기본(30초)의 절반. 앱이 기다리는 요청이라 더 길면 사용자가 떠난다. 실패하면 503이고 스토어가 거래를 다시 전달한다 |
+| 구글 주문 조회(금액) | 3초 | `googleOrderTimeout` | 금액은 없어도 지급에 지장이 없다. 구매 조회보다 짧게 두고, 실패하면 나중에 채운다 |
+| 잠금 대기 | 5초 | `iapLockTimeout` | 같은 사용자의 요청이 겹칠 때만 기다린다. 넘으면 503(`iap_busy`)이고 앱이 다시 낸다. 길면 연결 풀을 기다리는 요청이 채운다 |
+| 문장 하나 | 10초 | `iapStatementTimeout` | 결제 쿼리는 밀리초다. 10초면 무언가 잘못된 것이라 끊는다 |
+| 트랜잭션을 연 채 쉬기 | 30초 | `iapIdleInTxTimeout` | 코드 실수나 요청 취소로 열린 채 남은 트랜잭션의 잠금을 PostgreSQL이 끊게 하는 안전망 |
+| 연결 풀 | 10개 | `defaultMaxConns` | 배포 중에는 새·옛 서버가 겹쳐 20개다. DB의 `max_connections`보다 작아야 한다. `DATABASE_URL`의 `pool_max_conns`로 바꾼다 |
+| 정기 대조 한 바퀴 | 2분, 단계 마감 30·60·80·95·115초 | `iapSweepStages` | 느린 스토어가 앞 단계를 붙잡아도 뒤 단계가 돌게. 기한이 있는 일(구글 확인 3일)이 맨 앞이다 |
+| 스토어 한도(429) 뒤 쉬기 | 기본 1분, 최대 1시간 | `limitDefaultRest`, `limitMaxRest` | 스토어가 다시 부를 시각을 주면 그것을 따른다. 쉬는 동안의 일은 시도 횟수를 쓰지 않는다 |
+| 구매 제출 | 사용자당 1분 30번 | `iapSubmitLimit` | 정상 사용은 몇 번이다. 증거를 추측해 넣는 것을 늦춘다 |
+| 환불 재시도 | 2분부터 2배씩, 최대 6시간, 20번 | `iapRefundDueSQL` | 간격이 없으면 구글 장애 20분에 20번을 다 쓴다. 20번이면 약 3일이다 |
+
+- 결제 트랜잭션에만 거는 제한(잠금 대기, 문장, 쉬기)은 `set_config(..., true)`로 그 트랜잭션에만 건다. 독서 기록 같은 다른 API의 쿼리에는 걸리지 않는다
+
+## 11. 숫자 보기와 월별 대조 (#39, #37)
+
+### 11-1. 숫자를 보는 곳
+
+- 먼저 `GET /admin/iap/stats`(운영자 토큰)를 본다. 밀린 일과 경보의 근거 숫자가 다 나온다. 칸의 뜻은 `server/iapkit/README.md`의 경보 표
+- 그 밖의 숫자는 아래 SQL로 본다. 운영 DB는 범수만 연다. 읽기만 한다
+- 구매 토큰과 거래 ID는 화면에 길게 띄우지 않는다. 아래 SQL은 줄 번호(`id`)로 가리킨다
+
+```sql
+-- 알림 처리 결과(최근 30일). failed가 늘면 키·권한을 본다
+SELECT route, result, count(*) FROM iap_notifications
+WHERE received_at > now() - interval '30 days' GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- 확인을 못 마친 구글 구매와 나이. 3일이 지나면 구글이 환불한다
+SELECT id, product_id, purchased_at, now() - purchased_at AS age FROM iap_purchases
+WHERE route = 'google' AND confirmed_at IS NULL AND state = 'paid' ORDER BY purchased_at;
+
+-- 운영 서버가 받은 샌드박스 거래(날짜별). 심사·TestFlight 말고 늘면 무료 누출을 의심한다
+SELECT purchased_at::date AS day, count(*) FROM iap_purchases
+WHERE env = 'sandbox' AND purchased_at > now() - interval '30 days' GROUP BY 1 ORDER BY 1;
+
+-- 환불이 두 번 이상인 계정(운영 환경)
+SELECT user_id, count(*) AS refunds, max(revoked_at) AS last FROM iap_purchases
+WHERE state = 'revoked' AND env = 'production' AND user_id IS NOT NULL GROUP BY 1 HAVING count(*) >= 2 ORDER BY 2 DESC;
+
+-- 주지 않았고 돈도 아직 안 돌아간 거래. 애플은 사용자가 요청해야 한다
+SELECT id, route, product_id, over_cap, target IS NULL AS no_target, user_id IS NULL AS no_owner, refund_attempts, purchased_at
+FROM iap_purchases WHERE kind = 'product' AND state = 'paid' AND env = 'production' AND refund_requested_at IS NULL
+  AND (over_cap OR target IS NULL OR user_id IS NULL) ORDER BY purchased_at;
+```
+
+- SQL로 안 나오는 것
+  - 계정 연결 값이 없거나 달라서 거절한 제출: 원장에 줄이 없다. 서버 로그에서 찾는다
+  - 받지 않은 알림 요청: `/admin/iap/stats`의 `rejectedNotificationsSinceStart`(서버를 다시 켜면 0부터. PR #62가 들어간 뒤부터 나온다)
+
+### 11-2. 월별 대조 [사람, 월 1회]
+
+- 기준
+  - 서버의 `iap_purchases`는 "소비자가 결제한 기록"이다. 매출과 세금의 기준은 스토어의 정산 보고서다
+  - 서버의 금액(`price_milli`)은 부가세가 든 소비자 가격이고 수수료를 빼기 전이다. 정산 금액과 같을 수 없다. 건수를 맞춘다
+- 받는 보고서
+  - 애플: App Store Connect › 결제 및 재무 보고서(정산), 판매 및 추세(건수)
+  - 구글: Play Console › 재무 보고서 › 수익 보고서, 예상 판매 보고서
+- 서버 쪽 숫자
+
+```sql
+-- 한 달의 운영 거래: 상품·통화별 건수, 그중 환불, 소비자 가격 합계. 날짜는 UTC다
+SELECT route, product_id, currency, count(*) AS bought,
+       count(*) FILTER (WHERE state = 'revoked') AS refunded, sum(price_milli) / 1000.0 AS consumer_total
+FROM iap_purchases
+WHERE env = 'production' AND purchased_at >= '2027-01-01' AND purchased_at < '2027-02-01'
+GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+
+-- 그 달에 환불된 거래(산 달과 다를 수 있다)
+SELECT route, product_id, count(*) FROM iap_purchases
+WHERE env = 'production' AND revoked_at >= '2027-01-01' AND revoked_at < '2027-02-01' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+- 맞춰 보는 순서
+  1. 상품별 구매 건수를 보고서와 견준다
+  2. 환불 건수를 견준다
+  3. 어긋난 상품은 날짜를 좁혀 거래를 하나씩 찾는다
+- 어긋나는 흔한 이유(문제가 아닌 것)
+  - 달의 경계: 보고서는 스토어의 시간대와 회계 달력을 쓰고 서버는 UTC다. 월말·월초 며칠은 옆 달로 넘어간다
+  - 환불·조정은 보고서에서 다음 달에 잡힌다
+  - 구글 금액이 빈 거래: 주문 조회가 실패했던 거래다. 건수에는 들어 있다
+- 문제인 것과 할 일
+
+| 어긋남 | 뜻 | 할 일 |
+|---|---|---|
+| 보고서에 있는데 서버에 없음 | 앱이 제출하지 못했고 알림도 못 받았다 | 그 사용자에게 구매 복원을 안내한다. 여러 건이면 알림 설정을 본다(`/admin/iap/stats`의 `silentRoutes`, PR #62 뒤) |
+| 서버에 있는데 보고서에 없음 | 샌드박스 거래가 운영으로 적혔거나 환불됐다 | `env`와 `state`를 본다 |
+| 보고서는 환불인데 서버는 `paid` | 환불 알림을 놓쳤다 | 실패한 알림을 본다. 6시간마다 도는 메우기가 반영하는지 하루 뒤 다시 본다 |
+
+- 대조한 달, 건수, 어긋난 건과 처리를 시트에 남긴다. 연 구독을 기간에 나눠 잡는 방법은 세무사 확인 사항이다(#38)
+
+## 12. 문의 응대 (#51)
+
+### 12-1. 원칙
+
+- 권한은 스토어의 답으로만 바뀐다. DB를 손으로 고쳐 권한을 주거나 뺏지 않는다. 구독은 다음 재조회가 스토어의 답으로 덮어쓴다
+- 손으로 지급·회수하는 기능은 서버에 없다. 필요해지면 사유·담당자·시각이 남는 기능을 PR로 만든다. 그 전에는 스토어 쪽 조치(환불, 사용자의 복원)로 푼다
+- 사용자를 찾는 값은 계정 번호다. 앱의 '내 정보 › 문의하기'로 온 문의에는 계정 번호가 붙어 있다. 이메일 문의는 로그인 방법과 결제 시각을 받아 찾는다
+- 주문 번호만으로는 다 찾지 못한다
+  - 구글 구독: 주문 번호(`GPA.`으로 시작)가 `iap_purchases.transaction_id`다
+  - 구글 한 번 사는 상품: 원장의 키가 구매 토큰이라 주문 번호로 못 찾는다. 계정 번호와 시각으로 찾는다
+  - 애플: 영수증의 주문 번호는 거래 ID와 다른 값이다. 계정 번호와 시각으로 찾는다
+
+### 12-2. 사용자 한 명 조회
+
+```sql
+-- :uid 자리에 계정 번호를 넣는다
+-- 거래
+SELECT id, route, product_id, kind, env, state, target, over_cap, purchased_at, revoked_at, confirmed_at, refund_requested_at, refund_attempts
+FROM iap_purchases WHERE user_id = :uid ORDER BY purchased_at DESC;
+
+-- 구독
+SELECT id, route, product_id, plan_id, env, state, expires_at, grace_until, auto_renew, updated_at
+FROM iap_subscriptions WHERE user_id = :uid;
+
+-- 이 사용자의 거래·구독에 온 알림
+SELECT n.id, n.route, n.kind, n.result, n.error, n.attempts, n.received_at, n.processed_at
+FROM iap_notifications n
+WHERE (n.route, n.original_id) IN (SELECT route, original_id FROM iap_subscriptions WHERE user_id = :uid)
+   OR (n.route, n.target_id) IN (SELECT route, transaction_id FROM iap_purchases WHERE user_id = :uid)
+ORDER BY n.received_at DESC LIMIT 50;
+
+-- 이 사용자에게 보낸 결제 고지
+SELECT kind, template, created_at, read_at FROM iap_notices WHERE user_id = :uid ORDER BY created_at DESC;
+
+-- 환불 횟수
+SELECT count(*) FILTER (WHERE state = 'revoked') AS refunds, count(*) AS purchases FROM iap_purchases WHERE user_id = :uid AND env = 'production';
+
+-- 구글 구독의 주문 번호로 찾기
+SELECT id, user_id, product_id, state, purchased_at FROM iap_purchases WHERE route = 'google' AND transaction_id = :order_id;
+```
+
+### 12-3. 유형별 순서
+
+| 문의 | 먼저 볼 것 | 할 일 |
+|---|---|---|
+| 돈을 냈는데 권한이 없다 | 거래 줄이 있는지 | 없으면 '내 정보 › 구독 관리 › 구매 복원'을 안내한다(앱이 스토어의 구매를 다시 낸다). 있고 `over_cap`이거나 `target`이 비었으면 주지 않은 거래다. 구글은 서버가 환불하고, 애플은 사용자가 애플에 환불을 요청한다 |
+| 두 번 결제됐다 | 같은 상품의 줄이 둘인지, `over_cap` | 상한을 넘긴 줄은 환불 대상이다. 구글은 `refund_requested_at`을 보고, 비어 있으면 콘솔에서 환불한다. 애플은 사용자에게 환불 요청 방법을 안내한다 |
+| 환불받았는데 권한이 남아 있다 | 그 거래의 `state` | `paid`면 환불 알림을 놓친 것이다. 알림의 `result`를 본다. 메우기(6시간)와 매일 재조회가 반영한다. 하루가 지나도 그대로면 원인을 찾는다 |
+| 구독 상태가 스토어와 다르다 | 구독 줄의 `state`, `expires_at`, `updated_at` | 스토어가 기준이다. 구매 복원을 안내한다. `updated_at`이 하루 넘게 옛날이면 재조회가 실패하는 것이다 |
+| 탈퇴하는 중에 결제됐다 | `user_id`가 빈 거래 | 주인 없는 거래는 주지 않는다. 구글은 서버가 환불한다. 애플은 사용자가 애플에 요청한다 |
+| 환불해 달라 | 스토어 | 환불은 스토어가 정한다. 아래 답변 틀로 안내한다. 구독 해지는 별개라는 점을 같이 알린다 |
+
+### 12-4. 답변 틀
+
+- 권한이 안 들어왔을 때
+  > 결제 내역을 확인하고 있습니다. 앱의 '내 정보 › 구독 관리'에서 '구매 복원'을 눌러 주세요. 스토어에 남은 구매를 다시 확인해 반영합니다. 그래도 반영되지 않으면 결제한 날짜와 시각을 알려 주세요.
+- 환불을 요청할 때
+  > 환불은 결제한 스토어(App Store, Google Play)가 심사합니다. 스토어의 환불 요청 화면에서 신청해 주세요. 환불 요청과 구독 해지는 별개입니다. 구독을 그만두려면 스토어의 구독 관리에서 따로 해지해야 다음 결제가 되지 않습니다.
+- 스토어가 환불을 거절했을 때
+  > 스토어가 거절한 환불을 개발사가 대신 처리할 수는 없습니다. 결과에 동의하지 않으시면 한국소비자원의 분쟁조정을 신청할 수 있습니다.
+- 넘게 결제된 구글 거래를 환불했을 때
+  > 이미 한도까지 가지고 계셔서 이번 결제는 적용하지 않고 환불을 요청했습니다. 환불이 보이기까지는 결제 수단에 따라 며칠이 걸릴 수 있습니다.
+- 문구를 바꿀 때는 `docs/legal/notice-templates.md`와 어긋나지 않게 한다
+
+### 12-5. 문의 기록 [사람]
+
+- 시트 한 장에 남기고 3년 보관한다(소비자 불만·분쟁 처리 기록)
+- 칸: 받은 날, 경로(앱 문의, 이메일), 계정 번호, 유형(12-3), 본 것(거래 줄 번호), 한 일, 답한 날, 담당자
+- 구매 토큰, 거래 ID 전체, 이메일 주소는 시트에 적지 않는다. 줄 번호와 계정 번호로 가리킨다
+
+### 12-6. 장애 때
+
+- 알리는 곳: 앱의 알림함과 문의 답변. 스토어 장애면 스토어의 상태 페이지 주소를 같이 준다
+- 상용구
+  > 지금 결제 확인이 늦어지고 있습니다. 결제하신 내용은 스토어에 남아 있어 사라지지 않습니다. 복구되면 자동으로 반영되고, 반영되지 않으면 '구매 복원'으로 다시 확인할 수 있습니다.
+- 결제를 꺼야 할 때의 순서는 10-2를 따른다
 
 ## 출처
 

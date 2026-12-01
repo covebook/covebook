@@ -26,6 +26,8 @@ NAMES = {
     'ImagePlus': 'image-plus', 'RotateCw': 'rotate-cw',
     # 2026-12-01: 페이지 찍기 플래시 켜기 · 끄기
     'Zap': 'zap', 'ZapOff': 'zap-off',
+    # 2026-12-01: 갈피 사진 자르기(사진 메뉴 · 문장 고르기 머리), 자르기 화면 '원본으로'
+    'Crop': 'crop', 'RotateCcw': 'rotate-ccw',
 }
 
 root = os.path.dirname(os.path.abspath(__file__))

@@ -46,9 +46,9 @@ const _hold = Duration(milliseconds: 280);
 const _barH = Space.hit;
 const _slop = 6.0;
 const _tapSlop = 8.0;
-// '더보기' · '접기'로 치는 카드 아래쪽 높이(보드 좌표): 글 끝 '… 더보기'가 있는 마지막 줄 29 + 쪽수 줄 19.5 + 위 8 + 아래 여백 12에 손가락 여유.
-// 2026-12-01 '더보기'를 글 끝(오른쪽)으로 옮기며 폭 전체로
-const _foldZone = 72.0;
+// '더보기' · '접기'로 치는 카드 아래 끝 높이(보드 좌표: 쪽수 줄 글 19.5 + 위 8 + 아래 여백 12에 손가락 여유).
+// 2026-12-01 글 끝으로 옮겼다가 같은 날 사용자 '기존처럼'으로 다시 쪽수 줄 왼쪽 반
+const _foldZone = 48.0;
 
 Future<void> openBookmarkBoard(BuildContext context, String bookId) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark/board'), builder: (_) => BookmarkBoardScreen(first: bookId)));
@@ -576,7 +576,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     }
   }
 
-  /// 누른 자리가 그 카드의 '더보기' · '접기' 자리인지(카드 아래쪽 마지막 줄 · 쪽수 줄, 돌린 카드 안 좌표로)
+  /// 누른 자리가 그 카드의 '더보기' · '접기' 자리인지(카드 아래 끝 줄의 왼쪽 반, 돌린 카드 안 좌표로)
   bool _onFold(String id, Offset at) {
     final m = _marks.where((x) => x.id == id).firstOrNull;
     final o = _spotOf[id];
@@ -586,7 +586,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     final box = _box(m, o);
     final a = -_rotOf(o) * math.pi / 180, d = _toBoard(at) - box.c;
     final lx = d.dx * math.cos(a) - d.dy * math.sin(a), ly = d.dx * math.sin(a) + d.dy * math.cos(a);
-    return ly >= box.h / 2 - _foldZone && lx.abs() <= box.w / 2;
+    return ly >= box.h / 2 - _foldZone && lx <= 0;
   }
 
   void _startCard() {
