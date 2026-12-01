@@ -29,6 +29,14 @@ void main() {
     expect(find.textContaining('… 더보기'), findsNothing);
   });
 
+  testWidgets('줄바꿈으로 일곱 줄을 넘는 글도 일곱째 줄 끝에 …', (tester) async {
+    final poem = Bookmark(id: 'm3', myBookId: 'b1', text: List.generate(10, (i) => '${i + 1}째 줄').join('\n'), page: 58, createdAt: t, updatedAt: t);
+    await show(tester, poem);
+    expect(find.text('더보기'), findsOneWidget);
+    final shown = tester.widget<Text>(find.textContaining('1째 줄')).data!;
+    expect(shown.endsWith('7째 줄…'), isTrue, reason: shown);
+  });
+
   testWidgets('펼치면 같은 자리 접기, 짧은 글은 둘 다 없음', (tester) async {
     await show(tester, long, open: true);
     expect(find.text('접기'), findsOneWidget);

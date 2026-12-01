@@ -43,6 +43,26 @@ bool boardTextCut(BuildContext context, String text, double w) {
   return cut;
 }
 
+/// 접힌 글: 일곱째 줄까지 + 끝에 '…'(2026-12-02 댓글 답 '일곱째 줄 끝에서 …'). 줄바꿈 자리에서 끊긴 글은 그림이 '…'를 달지 않아서 직접 단다.
+/// '…'가 줄을 넘기면 그림의 줄임(ellipsis)이 일곱째 줄 끝을 맞춘다
+String boardFoldedText(BuildContext context, String text, double w) {
+  final tp = TextPainter(
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(_quote)),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: math.max(1, w - _padX));
+  final lines = tp.computeLineMetrics();
+  if (lines.length <= boardMaxLines) {
+    tp.dispose();
+    return text;
+  }
+  final last = lines[boardMaxLines - 1];
+  final end = tp.getLineBoundary(tp.getPositionForOffset(Offset(0, last.baseline - last.ascent / 2))).end;
+  tp.dispose();
+  final head = text.substring(0, math.min(end, text.length)).trimRight();
+  return head.endsWith('…') ? head : '$head…';
+}
+
 List<BoxShadow> _shadow(double a1, double a2, double y2, double b2) => [
       BoxShadow(color: Color.fromRGBO(60, 50, 45, a1), offset: const Offset(0, 1), blurRadius: 2),
       BoxShadow(color: Color.fromRGBO(60, 50, 45, a2), offset: Offset(0, y2), blurRadius: b2),
@@ -105,7 +125,7 @@ class BoardCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 26, 18, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(mark.text, maxLines: open ? null : boardMaxLines, overflow: open ? null : TextOverflow.ellipsis, style: _quote),
+                Text(open || fold == null || w == null ? mark.text : boardFoldedText(context, mark.text, w), maxLines: open ? null : boardMaxLines, overflow: open ? null : TextOverflow.ellipsis, style: _quote),
                 if (page != null || fold != null) ...[
                   const Spacer(),
                   Padding(
