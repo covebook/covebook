@@ -34,7 +34,8 @@ func iapAdminRows(ctx context.Context, q dbtx, sql string, args ...any) ([]map[s
 }
 
 // iapAdminUser는 한 사용자의 거래, 구독, 받은 알림, 보낸 고지를 준다. GET /admin/iap/users/{id}
-// 샌드박스 줄도 보인다(env로 구분). 알림은 최근 50건이다
+// 샌드박스 줄도 보인다(env로 구분). 알림은 최근 50건이다.
+// 알림의 오류 문구는 내보내지 않고 오류가 있었는지(has_error)만 준다. 오류 문구에 애플 거래 ID가 들어 있다(자세한 것은 서버 로그)
 func (s *Kit) iapAdminUser(w http.ResponseWriter, r *http.Request) error {
 	if !s.adminOK(r) {
 		return notFound
@@ -51,7 +52,7 @@ func (s *Kit) iapAdminUser(w http.ResponseWriter, r *http.Request) error {
 			FROM iap_purchases WHERE user_id=$1 ORDER BY purchased_at DESC, id DESC LIMIT 200`,
 		"subscriptions": `SELECT id, route, product_id, plan_id, env, state, expires_at, grace_until, auto_renew, updated_at
 			FROM iap_subscriptions WHERE user_id=$1 ORDER BY expires_at DESC`,
-		"notifications": `SELECT n.id, n.route, n.kind, n.result, n.error, n.attempts, n.received_at, n.processed_at
+		"notifications": `SELECT n.id, n.route, n.kind, n.result, (coalesce(n.error,'') <> '') AS has_error, n.attempts, n.received_at, n.processed_at
 			FROM iap_notifications n
 			WHERE (n.route, n.original_id) IN (SELECT route, original_id FROM iap_subscriptions WHERE user_id=$1)
 			   OR (n.route, n.target_id) IN (SELECT route, transaction_id FROM iap_purchases WHERE user_id=$1)
@@ -99,7 +100,7 @@ func (s *Kit) iapAdminResync(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		note, err = s.iapSyncPurchase(ctx, store, iap.Ref{Kind: iap.KindProduct, ID: key})
 	}
-	// 누가 언제 무엇을 다시 물었는지는 서버 로그에 남는다(문의 기록 시트와 맞춰 본다)
+	// 언제 무엇을 다시 물었는지는 서버 로그에 남는다(운영자 토큰이 하나라 누구인지는 문의 기록 시트로 맞춰 본다)
 	log.Printf("iap admin resync: purchase=%d route=%s kind=%s note=%q err=%v", id, route, kind, note, err)
 	if err != nil {
 		return apiError{502, "iap_store_unavailable", "스토어에 다시 묻지 못했어요. 잠시 뒤 다시 해 주세요"}

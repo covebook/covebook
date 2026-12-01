@@ -59,6 +59,16 @@ func TestIAPAdminUser(t *testing.T) {
 			t.Fatalf("%s가 목록이 아님: %v", k, out[k])
 		}
 	}
+	// 알림의 오류 문구(거래 ID가 들어 있다)는 나가지 않고 실패 여부만 나간다
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO iap_notifications(route, notification_id, kind, payload, target_kind, target_id, error, attempts)
+		VALUES('google', $1, 'test', '{}', 'product', $2, $3, 1)`, iapTestID(t, "n"), tok, "거래 조회 "+tok+": 실패"); err != nil {
+		t.Fatal(err)
+	}
+	_, out, raw = e.admin("GET", path, "test-admin-token")
+	notes, _ := out["notifications"].([]any)
+	if len(notes) != 1 || notes[0].(map[string]any)["has_error"] != true || strings.Contains(raw, tok) {
+		t.Fatalf("알림 줄: %v", notes)
+	}
 	// 다른 사용자의 줄은 섞이지 않는다
 	if _, out, _ = e.admin("GET", fmt.Sprintf("/admin/iap/users/%d", other), "test-admin-token"); len(out["purchases"].([]any)) != 0 {
 		t.Fatalf("다른 사용자에게 거래가 보임: %v", out["purchases"])
