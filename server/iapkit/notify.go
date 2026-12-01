@@ -384,6 +384,10 @@ func (s *Kit) iapSweep(jobCtx context.Context) (iapSweepResult, error) {
 		if resting(o.Route) {
 			continue // 앞 건에서 한도에 걸렸다. 남은 건은 시도 횟수를 쓰지 않고 다음에 한다
 		}
+		if !s.iapRefundAllowed(ctx) {
+			res.RefundsHeld++ // 이번 바퀴 도중에 상한에 닿았다. 남은 건은 스토어에 묻지 않고 시도 횟수도 쓰지 않는다
+			continue
+		}
 		iapSafely("over cap refund", func() {
 			store := s.IAP[o.Route]
 			if _, ok := store.(iap.Refunder); !ok {
@@ -413,6 +417,10 @@ func (s *Kit) iapSweep(jobCtx context.Context) (iapSweepResult, error) {
 			break
 		}
 		if resting(o.Route) {
+			continue
+		}
+		if !s.iapRefundAllowed(ctx) {
+			res.RefundsHeld++ // 이번 바퀴 도중에 상한에 닿았다. 남은 건은 스토어에 묻지 않고 시도 횟수도 쓰지 않는다
 			continue
 		}
 		iapSafely("ungranted refund", func() {

@@ -229,3 +229,36 @@ func TestIAPSlowStoreDoesNotBlockOthers(t *testing.T) {
 		t.Fatalf("느린 스토어의 제출: %d", code)
 	}
 }
+
+// 대조 도중에 상한에 닿으면 남은 거래는 스토어에 묻지 않고 넘긴다(리뷰 2026-12-01).
+// 스토어 조회가 실패해 시도 횟수만 쌓이는 일을 막는다
+func TestIAPRefundCapMidSweep(t *testing.T) {
+	e := newIAPEnv(t)
+	count := func() (n int) {
+		t.Helper()
+		if err := e.db.QueryRow(e.ctx, `SELECT count(*) FROM iap_purchases WHERE refund_requested_at > now() - interval '24 hours'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	e.srv.iapRefundCap = -1 // 제출 때는 환불하지 않고 대조에 남긴다
+	// 사용자 둘이 각각 상한 넘김 거래를 하나씩 남긴다
+	for _, name := range []string{"ma", "mb"} {
+		token, _ := e.user()
+		y := e.shelfToken(token, 2027)
+		e.shelfToken(token, 2027)
+		for _, id := range []string{iapTestID(t, name+"1"), iapTestID(t, name+"2")} {
+			e.google.Purchases[id] = e.shelfPurchase(id, y)
+			e.submit(token, "google", e.shelf, id, false)
+		}
+	}
+	before := count()
+	e.srv.iapRefundCap = before + 1 // 이번 바퀴에 한 건만 더 할 수 있다
+	res, err := e.srv.iapSweep(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := count() - before; got != 1 || res.Refunds != 1 || res.RefundsHeld < 1 {
+		t.Fatalf("상한까지 한 건만 환불하고 나머지는 넘겨야 함: 늘어난 환불=%d %+v", got, res)
+	}
+}
