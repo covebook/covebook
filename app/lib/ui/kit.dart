@@ -2593,8 +2593,11 @@ class FieldLabel extends StatelessWidget {
 /// 입력칸: 입력칸색 단색 바탕, 테두리 없음, 누르면 갈색 테두리. 이름은 위에, 단위('쪽')는 칸 안 오른쪽, 도움말·오류는 아래
 class Field extends StatefulWidget {
   const Field(
-      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit});
+      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl});
   final String label;
+
+  /// 칸 아래 여백(입력칸 사이 Space.xl). 감상 칸 바로 아래 사진 줄처럼 칸에 붙는 것이 오면 Space.s
+  final double bottom;
 
   /// 키보드 '완료'(한 줄 칸): 태그 붙이기 시트의 새 태그 칸
   final ValueChanged<String>? onSubmit;
@@ -2641,7 +2644,7 @@ class _FieldState extends State<Field> {
     final help = widget.placeholder != null && l.note != null ? l.note : widget.hint;
     final border = widget.error != null ? AppColors.danger : _focus.hasFocus ? AppColors.accent : AppColors.input;
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.xl),
+      padding: EdgeInsets.only(bottom: widget.bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (widget.showLabel) FieldLabel(l.name, l.tag),
         Stack(children: [

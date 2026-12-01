@@ -99,4 +99,54 @@ void main() {
     expect(find.text('이어지는 생각'), findsNWidgets(2));
     expect(t.takeException(), isNull);
   });
+
+  // 2026-12-01 사용자 댓글: 읽기는 사진 하나를 자르지 않고 크게 + 아래 작은 사진 줄(누르면 그 사진으로) + 펼치기, 쓰기는 감상 칸 바로 아래 작은 사진 한 줄
+  const photos = [EssayPhoto('/nope/a.jpg', 1.0), EssayPhoto('/nope/b.jpg', 0.5), EssayPhoto('/nope/c.jpg', 1.5)];
+  void withPhotos() {
+    final l = lib();
+    final e = l.essays['es1']!;
+    LibraryModel.instance.lib = Library(
+      editions: l.editions,
+      books: l.books,
+      essays: {'es1': Essay(id: e.id, myBookId: e.myBookId, title: e.title, body: e.body, photos: photos, createdAt: e.createdAt, updatedAt: e.updatedAt)},
+    );
+  }
+
+  testWidgets('감상 읽기 사진: 큰 사진 하나 + 작은 사진 줄, 누르면 바뀌고 펼치면 모두', (t) async {
+    withPhotos();
+    await pump(t, const EssayScreen(id: 'es1'));
+    expect(find.bySemanticsLabel('감상 사진 1/3, 크게 보기'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^감상 사진 [23]/3')), findsNothing);
+    expect(find.bySemanticsLabel('사진 1/3, 대표, 크게 보이기'), findsOneWidget);
+    await t.ensureVisible(find.bySemanticsLabel('사진 2/3, 크게 보이기'));
+    await t.pump();
+    await t.tap(find.bySemanticsLabel('사진 2/3, 크게 보이기'));
+    await t.pump();
+    expect(find.bySemanticsLabel('감상 사진 2/3, 크게 보기'), findsOneWidget);
+    expect(find.bySemanticsLabel('감상 사진 1/3, 크게 보기'), findsNothing);
+    // 아주 긴 사진(0.5)도 3:4 칸 안에 다 보이게(자르지 않음)
+    final img = t.widget<Image>(find.descendant(of: find.bySemanticsLabel('감상 사진 2/3, 크게 보기'), matching: find.byType(Image)));
+    expect(img.fit, BoxFit.contain);
+    await t.ensureVisible(find.text('사진 3장 펼치기'));
+    await t.pump();
+    await t.tap(find.text('사진 3장 펼치기'));
+    await t.pump();
+    for (var i = 1; i <= 3; i++) {
+      expect(find.bySemanticsLabel('감상 사진 $i/3, 크게 보기'), findsOneWidget);
+    }
+    expect(find.bySemanticsLabel(RegExp(r', 크게 보이기$')), findsNothing);
+    expect(find.text('접기'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('감상 수정 사진: 큰 대표 칸 없이 작은 사진 한 줄, 추가 칸에 수', (t) async {
+    withPhotos();
+    await pump(t, const EssayEditScreen(id: 'es1'));
+    expect(find.bySemanticsLabel('사진 추가, 3/10'), findsOneWidget);
+    expect(find.text('3/10'), findsOneWidget);
+    expect(find.bySemanticsLabel('대표 사진, 크게 보기'), findsOneWidget);
+    expect(find.text('대표'), findsOneWidget);
+    expect(find.text('사진'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
 }

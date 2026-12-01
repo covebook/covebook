@@ -138,8 +138,11 @@ class _EssayScreenState extends State<EssayScreen> {
   /// 마지막으로 보인 감상(삭제하고 화면이 닫히는 동안 '찾을 수 없어요'로 바뀌지 않게 그대로 그린다)
   Essay? _shown;
 
-  /// 사진 여러 장을 펼쳤는지(접으면 대표 사진만)
+  /// 사진 여러 장을 펼쳤는지(접으면 크게 보이는 사진 하나 + 작은 사진 줄)
   bool _photosOpen = false;
+
+  /// 접었을 때 크게 보이는 사진(작은 사진을 누르면 바뀐다, 처음은 대표). 보기만 바꾸고 저장된 대표는 그대로
+  int _photoAt = 0;
   bool _deleted = false;
 
   @override
@@ -208,6 +211,8 @@ class _EssayScreenState extends State<EssayScreen> {
       ]);
     }
     _shown = essay;
+    // 고친 뒤 사진 수가 줄었으면 처음(대표)으로
+    final shownAt = _photoAt < essay.photos.length ? _photoAt : 0;
     final b = lib.books[essay.myBookId];
     final e = b == null ? null : lib.editions[b.editionId];
     final title = essay.title?.trim() ?? '';
@@ -239,8 +244,10 @@ class _EssayScreenState extends State<EssayScreen> {
           padding: EdgeInsets.only(top: Space.xl, bottom: essay.photos.isEmpty ? Space.xxl : Space.xl),
           child: SelectableText(essay.body, style: AppType.reading),
         ),
-        // 사진(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 본문 아래. 한 장이면 폭 가득 원래 비율, 여러 장이면 대표 사진을 크게 +
-        // '사진 N장 펼치기'(누르면 그 자리에서 붙인 차례로 폭 가득 펼치고 '접기', 2026-11-30 사용자 댓글). 누르면 크게(갈피 사진과 같은 보기)
+        // 사진(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 본문 아래. 한 장이면 폭 가득 원래 비율(자르지 않는다).
+        // 여러 장이면 사진 하나(처음은 대표)를 크게 다 보이게 + 그 아래 작은 사진 줄(누르면 위 큰 사진이 그 사진으로) + '사진 N장 펼치기'
+        // (누르면 그 자리에서 붙인 차례로 폭 가득 모두 펼치고 '접기'). 2026-12-01 사용자 댓글 '대표 사진은 다 보이고 사진 여러 개 있는 거처럼
+        // 밑에 좀 있고 누르면 그걸로 바뀌다가 펼치면 다 보이기'(대표를 4:3으로 잘라 보였다). 큰 사진을 누르면 크게(갈피 사진과 같은 보기)
         if (essay.photos.length == 1)
           Padding(padding: const EdgeInsets.only(bottom: Space.xxl), child: EssayPhotoView(photo: essay.photos.first, index: 0, total: 1))
         else if (essay.photos.length > 1)
@@ -250,8 +257,11 @@ class _EssayScreenState extends State<EssayScreen> {
               if (_photosOpen)
                 for (final (i, p) in essay.photos.indexed)
                   Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : Space.m), child: EssayPhotoView(photo: p, index: i, total: essay.photos.length))
-              else
-                EssayCoverPhoto(photo: essay.photos.first),
+              else ...[
+                EssayPhotoView(photo: essay.photos[shownAt], index: shownAt, total: essay.photos.length),
+                const SizedBox(height: Space.s),
+                EssayPhotoStrip(photos: essay.photos, selected: shownAt, onPress: (i) => setState(() => _photoAt = i)),
+              ],
               TextLink(
                 label: _photosOpen ? '접기' : '사진 ${essay.photos.length}장 펼치기',
                 soft: true,
@@ -376,6 +386,8 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
             placeholder: '이 책을 읽고 남기고 싶은 생각을 적어 보세요',
             multiline: true,
             minHeight: 280,
+            // 사진 줄은 감상 칸 바로 아래에 붙인다(2026-12-01 사용자 댓글 '감상문 밑에 바로')
+            bottom: Space.s,
           ),
           EssayPhotoField(
             photos: _photos,
@@ -395,9 +407,10 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
   }
 }
 
-/// 감상 쓰기의 사진 칸(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 이름 줄 '사진 선택' · 오른쪽 'N/10',
-/// 그 아래 맨 앞 사진을 대표로 크게(오른쪽 위 연한 '대표', 누르면 크게 보기), 그 아래 옆으로 넘기는 네모 칸들
-/// (맨 앞 '사진 추가' 칸 → 붙인 사진, 사진마다 오른쪽 위 X). 작은 사진을 누르면 그 사진이 대표로 올라간다(2026-11-30 사용자 댓글)
+/// 감상 쓰기의 사진 칸(2026-11-30 사용자 '감상평 → 이미지 기록 추가'): 감상 칸 바로 아래 옆으로 넘기는 네모 칸 한 줄
+/// (맨 앞 '사진 추가' 칸(아이콘 + 'N/10', 다 차면 흐리게) → 붙인 사진, 사진마다 오른쪽 위 X). 맨 앞 사진이 대표(갈색 테 + 왼쪽 아래 '대표'),
+/// 다른 사진을 누르면 그 사진이 대표로 올라간다. 2026-12-01 사용자 댓글 '대표 사진 크게보다 이게 낫다' · '감상문 밑에 바로':
+/// 위에 대표 사진을 크게 보이던 칸과 '사진 선택  N/10' 이름 줄을 뺐다
 class EssayPhotoField extends StatelessWidget {
   const EssayPhotoField({super.key, required this.photos, required this.onAdd, required this.onRemove, required this.onCover, this.note});
   final List<EssayPhoto> photos;
@@ -411,13 +424,9 @@ class EssayPhotoField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const size = ControlSize.photo;
-    final full = photos.length >= essayPhotoMax;
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.xl),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        FieldLabel('사진', '선택', trailing: '${photos.length}/$essayPhotoMax'),
-        if (photos.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(bottom: Space.s), child: EssayCoverPhoto(photo: photos.first, badge: true)),
         SizedBox(
           height: size,
           // 화면 좌우 여백까지 넘겨 보이게(첫 칸은 내용 왼쪽 끝에 맞춘다)
@@ -426,8 +435,8 @@ class EssayPhotoField extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: Space.page),
               children: [
-                if (!full) _addTile(size),
-                for (final (i, p) in photos.indexed) Padding(padding: EdgeInsets.only(left: i == 0 && full ? 0 : Space.s), child: _thumb(context, p, i, size)),
+                _addTile(size),
+                for (final (i, p) in photos.indexed) Padding(padding: const EdgeInsets.only(left: Space.s), child: _thumb(context, p, i, size)),
               ],
             ),
           ),
@@ -437,21 +446,32 @@ class EssayPhotoField extends StatelessWidget {
     );
   }
 
-  Widget _addTile(double size) => Semantics(
-        button: true,
-        label: '사진 추가, ${photos.length}/$essayPhotoMax',
-        excludeSemantics: true,
-        onTap: onAdd,
-        child: Pressable(
-          onPress: onAdd,
+  Widget _addTile(double size) {
+    final full = photos.length >= essayPhotoMax;
+    return Semantics(
+      button: true,
+      enabled: !full,
+      label: '사진 추가, ${photos.length}/$essayPhotoMax',
+      excludeSemantics: true,
+      onTap: full ? null : onAdd,
+      child: Pressable(
+        onPress: full ? null : onAdd,
+        child: Opacity(
+          opacity: full ? disabledOpacity : 1,
           child: Container(
             width: size,
             height: size,
             decoration: BoxDecoration(color: AppColors.input, borderRadius: BorderRadius.circular(Shape.input)),
-            child: const Center(child: LucideIcon('ImagePlus', color: AppColors.icon)),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const LucideIcon('ImagePlus', color: AppColors.icon),
+              const SizedBox(height: Space.xs),
+              Text('${photos.length}/$essayPhotoMax', style: AppType.caption.tnum),
+            ]),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   Widget _thumb(BuildContext context, EssayPhoto p, int i, double size) => SizedBox(
         width: size,
@@ -465,11 +485,7 @@ class EssayPhotoField extends StatelessWidget {
               onTap: () => i == 0 ? showBookmarkPhoto(context, p.uri) : onCover(i),
               child: Pressable(
                 onPress: () => i == 0 ? showBookmarkPhoto(context, p.uri) : onCover(i),
-                // 대표(맨 앞) 사진은 갈색 테
-                child: Container(
-                  foregroundDecoration: i == 0 ? BoxDecoration(borderRadius: BorderRadius.circular(Shape.input), border: Border.all(color: AppColors.accent, width: 2)) : null,
-                  child: ClipRRect(borderRadius: BorderRadius.circular(Shape.input), child: BookmarkPhoto(uri: p.uri)),
-                ),
+                child: EssayThumb(photo: p, ring: i == 0, badge: i == 0),
               ),
             ),
           ),
@@ -505,45 +521,77 @@ class EssayPhotoField extends StatelessWidget {
       );
 }
 
-/// 대표 사진(감상 쓰기 · 읽기): 폭 가득 4:3으로 채워 자르고 둥근 모서리, 누르면 크게 보기. badge면 오른쪽 위에 연한 '대표'
-class EssayCoverPhoto extends StatelessWidget {
-  const EssayCoverPhoto({super.key, required this.photo, this.badge = false});
+/// 감상 사진 작은 네모(쓰기 사진 줄 · 읽기 작은 사진 줄): 채워 자르고 둥근 모서리. ring이면 갈색 테(쓰기: 대표, 읽기: 지금 크게 보이는 사진),
+/// badge면 왼쪽 아래 연한 '대표'
+class EssayThumb extends StatelessWidget {
+  const EssayThumb({super.key, required this.photo, this.ring = false, this.badge = false});
   final EssayPhoto photo;
-  final bool badge;
+  final bool ring, badge;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        image: true,
-        label: '대표 사진, 크게 보기',
-        excludeSemantics: true,
-        onTap: () => showBookmarkPhoto(context, photo.uri),
-        child: Pressable(
-          onPress: () => showBookmarkPhoto(context, photo.uri),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(Shape.card),
-            child: AspectRatio(
-              aspectRatio: 4 / 3,
-              child: Stack(fit: StackFit.expand, children: [
-                ColoredBox(color: AppColors.input, child: BookmarkPhoto(uri: photo.uri)),
-                if (badge)
-                  Positioned(
-                    top: Space.s,
-                    right: Space.s,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: 2),
-                      decoration: BoxDecoration(color: AppColors.bg.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(Shape.pill)),
-                      child: Text('대표', style: AppType.caption.copyWith(color: AppColors.inkSub)),
-                    ),
-                  ),
-              ]),
-            ),
-          ),
+  Widget build(BuildContext context) => Container(
+        foregroundDecoration: ring ? BoxDecoration(borderRadius: BorderRadius.circular(Shape.input), border: Border.all(color: AppColors.accent, width: 2)) : null,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Shape.input),
+          child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(color: AppColors.input, child: BookmarkPhoto(uri: photo.uri)),
+            if (badge)
+              Positioned(
+                left: Space.xs + 2,
+                bottom: Space.xs + 2,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.s - 2, vertical: 1),
+                  decoration: BoxDecoration(color: AppColors.bg.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(Shape.pill)),
+                  child: Text('대표', style: AppType.caption.copyWith(color: AppColors.inkSub)),
+                ),
+              ),
+          ]),
         ),
       );
 }
 
-/// 감상 읽기 화면의 사진 한 장: 폭 가득, 원래 비율(너무 길면 4:5에서 자른다), 둥근 모서리. 누르면 크게
+/// 감상 읽기의 작은 사진 줄(사진이 여러 장일 때 큰 사진 아래): 쓰기 사진 줄과 같은 크기 네모, 지금 크게 보이는 사진은 갈색 테.
+/// 누르면 위 큰 사진이 그 사진으로 바뀐다(2026-12-01 사용자 댓글)
+class EssayPhotoStrip extends StatelessWidget {
+  const EssayPhotoStrip({super.key, required this.photos, required this.selected, required this.onPress});
+  final List<EssayPhoto> photos;
+  final int selected;
+  final ValueChanged<int> onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = ControlSize.photo;
+    return SizedBox(
+      height: size,
+      child: Bleed(
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: Space.page),
+          children: [
+            for (final (i, p) in photos.indexed)
+              Padding(
+                padding: EdgeInsets.only(left: i == 0 ? 0 : Space.s),
+                child: Semantics(
+                  button: true,
+                  selected: i == selected,
+                  label: '사진 ${i + 1}/${photos.length}${i == 0 ? ', 대표' : ''}, 크게 보이기',
+                  excludeSemantics: true,
+                  onTap: () => onPress(i),
+                  child: Pressable(
+                    onPress: () => onPress(i),
+                    child: SizedBox(width: size, height: size, child: EssayThumb(photo: p, ring: i == selected)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 감상 읽기 화면의 사진 한 장: 폭 가득, 원래 비율, 둥근 모서리, 자르지 않는다(아주 긴 사진은 3:4 칸 안에 다 보이게 맞추고 옆은 바탕색,
+/// 2026-12-01 사용자 댓글 '대표 사진은 다 보이고'). 누르면 크게
 class EssayPhotoView extends StatelessWidget {
   const EssayPhotoView({super.key, required this.photo, required this.index, required this.total});
   final EssayPhoto photo;
@@ -552,7 +600,7 @@ class EssayPhotoView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = photo.ratio?.toDouble();
-    final ratio = r == null || r <= 0 ? 4 / 3 : r.clamp(0.8, 3.0);
+    final ratio = r == null || r <= 0 ? 4 / 3 : r.clamp(0.75, 3.0);
     return Semantics(
       button: true,
       image: true,
@@ -563,7 +611,7 @@ class EssayPhotoView extends StatelessWidget {
         onPress: () => showBookmarkPhoto(context, photo.uri),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(Shape.card),
-          child: AspectRatio(aspectRatio: ratio, child: ColoredBox(color: AppColors.input, child: BookmarkPhoto(uri: photo.uri))),
+          child: AspectRatio(aspectRatio: ratio, child: ColoredBox(color: AppColors.input, child: BookmarkPhoto(uri: photo.uri, fit: BoxFit.contain))),
         ),
       ),
     );
