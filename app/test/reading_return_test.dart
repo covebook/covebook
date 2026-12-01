@@ -137,8 +137,9 @@ void main() {
     r.pending = FinishDraft(
       id: 'ss_back',
       myBookId: 'bk1',
-      startedAt: now.subtract(const Duration(minutes: 3)).toUtc().toIso8601String(),
-      endedAt: now.toUtc().toIso8601String(),
+      // 시작은 지금(3분 전으로 두면 0시 ~ 0시 3분에는 어제 기록이 되어 '오늘' 토스트가 달라졌다, 2026-12-02 CI)
+      startedAt: now.toUtc().toIso8601String(),
+      endedAt: now.add(const Duration(minutes: 3)).toUtc().toIso8601String(),
       durationMs: 180000,
       notes: const FinishNotes(startPage: '10', pages: '999', memo: ' 좋았다 '),
     );
