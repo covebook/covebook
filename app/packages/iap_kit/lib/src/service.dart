@@ -129,7 +129,9 @@ class IapService extends ChangeNotifier {
     });
   }
 
-  static const _busyTimeout = Duration(seconds: 30);
+  /// iOS는 길게 둔다: 소비성 상품은 버튼이 풀리면 두 번째 결제가 그대로 들어간다(안드로이드는 구글이 "이미 가진 상품"으로 막는다).
+  /// 은행 인증 앱을 다녀오는 결제가 30초를 넘길 수 있다(리뷰 2026-12-01). 결제를 켜기 전에 끝나지 않은 거래를 확인하고 푸는 방식으로 바꾼다
+  static final _busyTimeout = Duration(seconds: Platform.isIOS ? 120 : 30);
 
   /// 로그아웃·계정 전환 때(local_reset) 앞 계정의 값을 비운다. 특히 synced: 남아 있으면 새 계정의 상태를 받기 전에
   /// 비워진 수량(0)으로 앱이 산 것을 닫는 일(책장 한켠: enforceShelfLimit)이 돈다. 스토어 듣기는 그대로 둔다(앱 실행당 한 번)
@@ -454,11 +456,15 @@ class IapService extends ChangeNotifier {
         return;
       case PurchaseStatus.error:
         if (Platform.isIOS && d.pendingCompletePurchase) await _store.completePurchase(d);
-        if (_forgetBuying(_eventProduct(d))) unawaited(_release());
-        if (_othersBusy(d.productID)) return;
+        if (_othersBusy(d.productID)) {
+          if (_forgetBuying(_eventProduct(d))) unawaited(_release());
+          return;
+        }
         // 안드로이드: 서버가 아직 소비하지 못한 같은 상품의 지난 구매가 있으면 구글이 새 결제를 "이미 가진 상품"으로 거절한다.
-        // "결제가 이뤄지지 않았어요"만 보이면 돈이 나갔다고 오해하고, 복구는 앱을 다시 켤 때까지 돌지 않는다. 바로 꺼내 서버에 다시 낸다
+        // "결제가 이뤄지지 않았어요"만 보이면 돈이 나갔다고 오해하고, 복구는 앱을 다시 켤 때까지 돌지 않는다. 바로 꺼내 서버에 다시 낸다.
+        // 지금 결제의 대상·의도는 재제출이 끝난 뒤에 지운다. 먼저 지우면 지난 구매가 기본 대상으로 들어간다(리뷰 2026-12-01)
         var message = IapKit.text('not_paid');
+        final product = _eventProduct(d);
         if (Platform.isAndroid && !_restoring) {
           final epoch = _epoch;
           final r = await _resubmitAndroid(force: true);
@@ -466,6 +472,7 @@ class IapService extends ChangeNotifier {
           // 서버가 받아 끝낸 것만 "확인했어요"라고 한다. 남은 것이 있으면 아직 새로 살 수 없다고 알린다
           if (r.sent > 0) message = IapKit.text(r.left == 0 ? 'unfinished_cleared' : 'unfinished_left');
         }
+        if (_forgetBuying(product)) unawaited(_release());
         _done(IapResult.retryLater, message);
         return;
       case PurchaseStatus.purchased:

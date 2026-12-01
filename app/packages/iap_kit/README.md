@@ -124,7 +124,7 @@ if (n != null) {
 | `pending` | 결제 대기(편의점 결제, 보호자 승인) |
 | `checking` | 서버가 202(결제 확인 중) |
 | `not_paid` | 스토어 오류 |
-| `no_result` | 결제창에서 돌아왔는데 30초 안에 스토어 결과가 오지 않음. 버튼 잠금을 푼다(결과가 늦게 와도 처리한다) |
+| `no_result` | 결제창에서 돌아왔는데 30초(iOS는 2분) 안에 스토어 결과가 오지 않음. 버튼 잠금을 푼다(결과가 늦게 와도 처리한다) |
 | `submit_failed` | 서버에 닿지 못함 |
 | `restored`, `nothing_to_restore`, `restore_failed` | 구매 복원 |
 | `expired` | 만료된 구독을 냄 |
