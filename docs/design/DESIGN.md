@@ -59,7 +59,7 @@
 | 역할 | 크기/줄 | 굵기 | 색 | 언제 |
 |---|---|---|---|---|
 | `AppType.row` | 17/25.5 | 보통 | ink | 목록 줄 이름(설정·메뉴·이름+값) `ListItem` |
-| `AppType.rowStrong` | 17/25.5 | SemiBold | ink | 굵은 줄 이름. 고른 `FilterOption`은 이 굵기에 갈색 |
+| `AppType.rowStrong` | 17/25.5 | SemiBold | ink | 굵은 줄 이름(고른 `FilterOption`) |
 | `AppType.body` | 17/25.5 | 보통 | ink | 본문 |
 | `AppType.sub` | 13/19.5 | 보통 | inkSoft | 보조 글(값·설명·출처·안내). 오류는 `danger`로 색만(2026-11-24 7단계: 15/22.5 → 13/19.5, 설명 글만) |
 | `AppType.subLink` | 15/22.5 | 보통 | inkSoft | 누르는 회색 글자 단추(`TextLink(soft)` · `SubAction`): 설명이 13이 되며 따로 둔 역할, 15 그대로(2026-11-24) |
@@ -258,7 +258,7 @@
 | 시트 안 묶음 이름 | `listHeader`, 아래 12. 고르기 줄(`FilterOption`) 목록 바로 위면 `groupLabel` 작은 회색, 아래 0(2026-12-01 사용자 댓글: 고른 줄과 크기 · 굵기가 같아 묶음 이름인지 고른 것인지 안 보였다) | `SheetLabel` · `SheetLabel(list:)` |
 | 설정·메뉴 줄 | 이름 `row`, 값 `sub`, 보이는 높이 50. 값이 설명이면 늘 한 줄(`oneLine`: 이름은 다 보이게 줄 폭 70%까지, 값은 남은 폭에서 끝 '…', 꾸미기 '이 책 꾸미기  그림, 색상, 재질 ›', 2026-11-24 사용자 '우측에 있게 하고 한 줄로') | `ListItem` |
 | 켜고 끄는 줄 | `ListItem`과 같은 글자, 줄 전체가 스위치 | `ListItem(right: Toggle)`·`FilterToggleRow` |
-| 하나 고르기 시트 줄 | 고르면 갈색 굵은 글자(고르는 원과 같은 `accent`, 2026-12-01 사용자 댓글: 진한 굵은 글자였다), 아니면 회색 보통 글자, 오른쪽 고르는 원 | `FilterOption` |
+| 하나 고르기 시트 줄 | 고르면 먹색 굵은 글자, 아니면 회색 보통 글자, 오른쪽 고르는 원(2026-12-01 갈색 글자로 바꿨다가 사용자 '기존 검은색이 맞아'로 되돌림) | `FilterOption` |
 | 고르는 원 | `ControlSize.radio` 24, 고르면 갈색 채움 + 흰 체크, 이미 있는 것은 흐린 채움 | `RadioMark` |
 | 상자형 고르기 | 테두리 상자 + 모서리 체크 `ControlSize.choiceBadge` 24 | `ChoiceBox` |
 | 정보 넣기(여러 개 고르기) | `ControlSize.radio` 24 원 + 흰 체크 | `CheckCircle` |

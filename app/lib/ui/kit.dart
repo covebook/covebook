@@ -2203,8 +2203,8 @@ class FilterOption extends StatelessWidget {
                 Text(label,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    // 고른 줄은 갈색 굵은 글자(고르는 원과 같은 색): 시트 안 묶음 이름(굵은 먹색)과 헷갈리지 않게(2026-12-01 사용자 댓글)
-                    style: selected ? AppType.row.strong.copyWith(color: AppColors.accent) : AppType.row.copyWith(color: AppColors.inkSoft)),
+                    // 고른 줄은 먹색 굵은 글자(2026-12-01 갈색으로 바꿨다가 사용자 '기존 검은색이 맞아'로 되돌림)
+                    style: selected ? AppType.row.strong : AppType.row.copyWith(color: AppColors.inkSoft)),
                 if (sub != null) WordText(sub!, style: AppType.caption),
               ]),
             ),
