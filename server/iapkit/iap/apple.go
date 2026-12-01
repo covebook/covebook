@@ -161,6 +161,7 @@ func fromApple(t *api.JWSTransaction) Purchase {
 // appleOwned는 이 거래를 산 사람 본인의 것으로 볼지다(이슈 #36, #42).
 //   - PURCHASED: 본인이 샀다.
 //   - FAMILY_SHARED: 가족이 산 것을 나눠 받았다. 가족 공유를 켜지 않기로 했으니 지급하지 않는다(App Store Connect에서 켜도 서버가 막는다).
+//   - ASSIGNED(2026-10부터): 멀티시트 구독에서 조직·그룹이 산 자리를 배정받았다. 멀티시트를 쓰지 않으니 지급하지 않는다(아래 '그 밖의 값'으로 기록된다).
 //   - 그 밖의 값: 애플이 새로 만든 유형이다. 뜻을 모르니 지급하지 않고 기록한다.
 //   - 빈 값: 본인 것으로 본다. 애플은 모든 거래에 이 값을 넣는다. 빠진 경우까지 막으면 돈을 낸 사람이 못 받는다.
 func appleOwned(ownership string) bool {
