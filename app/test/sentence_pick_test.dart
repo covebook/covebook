@@ -340,7 +340,10 @@ void main() {
       await t.pump();
       await t.tap(find.text('페이지 찍기'));
       await t.pumpAndSettle();
-      await t.tap(find.bySemanticsLabel('사진 메뉴'));
+      // 사진 메뉴 단추는 내용 폭(화면 - 양옆 24) 안에 있어야 다 눌린다(화면 여백으로 내밀었더니 오른쪽 반이 안 눌렸다)
+      final menu = t.getRect(find.bySemanticsLabel('사진 메뉴'));
+      expect(menu.right, lessThanOrEqualTo(t.view.physicalSize.width / t.view.devicePixelRatio - 24 + 0.01));
+      await t.tapAt(menu.centerRight - const Offset(2, 0));
       await t.pumpAndSettle();
       expect(find.text('사진 자르기'), findsOneWidget);
       await t.tap(find.text('사진 자르기'));

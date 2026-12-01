@@ -404,11 +404,12 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         // 사진(눌러서 크게 보기). 사진만 저장이면 이 모양 그대로 저장된다. 글로 남길 때는 원본 구도 그대로(자르지 않음, QA F9 · 2026-12-01 시안 폭)
         Center(
           child: PhotoWithMenu(
-            // 글로 남길 때 폭 280(시안), 세로로 긴 사진은 높이 약 320에 맞춰 좁힌다(문장 칸이 화면 아래로 밀리지 않게)
+            // 글로 남길 때 폭 280(시안), 세로로 긴 사진은 높이 약 320에 맞춰 좁힌다(문장 칸이 화면 아래로 밀리지 않게).
+            // 양옆에 사진 메뉴 '⋯' 자리(PhotoWithMenu.side)를 남긴다(360 폭 기기에서 232)
             plate: PhotoPlate(
               uri: photo.uri,
               ratio: photo.ratio,
-              width: math.min(_photoOnly ? 300 : math.min(280, 320 * (photo.ratio ?? 0.75).clamp(0.5, 2.0)), width - Space.page * 2),
+              width: math.min(_photoOnly ? 300 : math.min(280, 320 * (photo.ratio ?? 0.75).clamp(0.5, 2.0)), width - Space.page * 2 - PhotoWithMenu.side * 2),
               seed: 'new',
               whole: !_photoOnly,
               lightTape: true,

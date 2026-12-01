@@ -51,8 +51,8 @@ class PhotoWithMenu extends StatelessWidget {
   /// 사진 자르기(원본 위에서 · 되돌리기, 2026-12-01 댓글)
   final VoidCallback? onCrop;
 
-  /// 사진틀 양옆에 둘 자리(메뉴 단추가 틀 밖에 놓이고 눌리게). 화면 끝까지(Bleed) 넓혀 잰다
-  static const _side = Space.hit - Space.s;
+  /// 사진틀 양옆에 둘 자리(메뉴 단추가 틀 밖에 놓이고 눌리게). 부르는 쪽은 사진 폭을 내용 폭 - 2 × side 안으로 잡는다
+  static const side = Space.hit - Space.s;
 
   Future<void> _menu(BuildContext context) => showSheet<void>(
         context,
@@ -83,24 +83,23 @@ class PhotoWithMenu extends StatelessWidget {
         ]),
       );
 
-  // 누르는 자리 48이 사진틀 오른쪽 위 모서리 바깥(테이프 반대쪽)에 오게. 틀 밖은 부모 칸 밖이라 눌리지 않아서 양옆에 자리를 두고 그 안에 놓는다
+  // 누르는 자리 48이 사진틀 오른쪽 위 모서리 바깥(테이프 반대쪽)에 오게. 부모 칸 밖은 눌리지 않아서(화면 여백으로 내밀면 반만 눌렸다)
+  // 내용 폭 안 양옆에 자리를 두고 그 안에 놓는다. 사진이 넓어 자리가 모자라면 단추가 틀 쪽으로 들어온다
   @override
-  Widget build(BuildContext context) => Bleed(
-        child: LayoutBuilder(builder: (context, c) {
-          final p = plate;
-          final pw = p is PhotoPlate ? p.width : c.maxWidth - _side * 2;
-          final side = math.max(0.0, math.min(_side, (c.maxWidth - pw) / 2));
-          return Center(
-            child: SizedBox(
-              width: pw + side * 2,
-              child: Stack(children: [
-                Padding(padding: EdgeInsets.symmetric(horizontal: side), child: plate),
-                Positioned(right: 0, top: 0, child: _button(context)),
-              ]),
-            ),
-          );
-        }),
-      );
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final p = plate;
+        final pw = p is PhotoPlate ? p.width : c.maxWidth - side * 2;
+        final s = math.max(0.0, math.min(side, (c.maxWidth - pw) / 2));
+        return Center(
+          child: SizedBox(
+            width: pw + s * 2,
+            child: Stack(children: [
+              Padding(padding: EdgeInsets.symmetric(horizontal: s), child: plate),
+              Positioned(right: 0, top: 0, child: _button(context)),
+            ]),
+          ),
+        );
+      });
 
   Widget _button(BuildContext context) => Semantics(
             container: true,

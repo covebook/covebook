@@ -578,7 +578,8 @@ class _EditBookmarkState extends State<_EditBookmark> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(
                   child: PhotoWithMenu(
-                    plate: PhotoPlate(uri: _photo.uri!, ratio: _photo.ratio, width: math.min(300, width - Space.page * 2), seed: widget.m.id),
+                    // 양옆에 사진 메뉴 '⋯' 자리를 남긴다(갈피 남기기와 같다)
+                    plate: PhotoPlate(uri: _photo.uri!, ratio: _photo.ratio, width: math.min(300, width - Space.page * 2 - PhotoWithMenu.side * 2), seed: widget.m.id),
                     onCamera: () => _swap('camera'),
                     onLibrary: () => _swap('library'),
                     onCrop: _cropPhoto,
