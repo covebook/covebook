@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -181,5 +182,50 @@ func TestIAPRejectedNotificationsCounted(t *testing.T) {
 	e.srv.iapFillBacklog(&again)
 	if again.Rejected["google/auth"] != 2 {
 		t.Fatalf("통계가 서버의 맵을 그대로 내줌: %v", again.Rejected)
+	}
+}
+
+// 스토어가 느려도 다른 요청은 기다리지 않는다(이슈 #23). 스토어를 부르는 동안에는 트랜잭션을 열지 않으므로
+// 그 사용자의 줄에 잠금이 없고, 다른 사용자의 조회도 바로 끝난다
+func TestIAPSlowStoreDoesNotBlockOthers(t *testing.T) {
+	e := newIAPEnv(t)
+	token, user := e.user()
+	other, _ := e.user()
+	id := iapTestID(t, "slow")
+	e.google.Purchases[id] = e.shelfPurchase(id, e.shelfToken(token, 2027))
+	e.google.Delay = 800 * time.Millisecond
+
+	done := make(chan int, 1)
+	go func() {
+		code, _ := e.submit(token, "google", e.shelf, id, false)
+		done <- code
+	}()
+	time.Sleep(200 * time.Millisecond) // 제출이 스토어 조회에서 기다리는 중
+
+	start := time.Now()
+	if code, _ := e.call("GET", "/iap/me", other, nil); code != 200 {
+		t.Fatalf("다른 사용자의 조회: %d", code)
+	}
+	if took := time.Since(start); took > 300*time.Millisecond {
+		t.Fatalf("느린 스토어 때문에 다른 사용자의 조회가 %v 걸림", took)
+	}
+	// 제출 중인 사용자의 줄도 잠겨 있지 않아야 한다. 잠겨 있으면 NOWAIT가 55P03으로 실패한다
+	tx, err := e.db.Begin(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got int64
+	err = tx.QueryRow(e.ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE NOWAIT", user).Scan(&got)
+	_ = tx.Rollback(e.ctx)
+	if err != nil {
+		t.Fatalf("스토어를 기다리는 동안 유저 줄을 잠그고 있음: %v", err)
+	}
+	select {
+	case code := <-done:
+		t.Fatalf("제출이 스토어 조회보다 먼저 끝남(시험이 느린 구간을 보지 못함): %d", code)
+	default:
+	}
+	if code := <-done; code != 200 {
+		t.Fatalf("느린 스토어의 제출: %d", code)
 	}
 }
