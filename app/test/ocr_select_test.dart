@@ -1,6 +1,5 @@
 // 문장 고르기(2026-12-01 시안): 인식 결과의 글자 자리로 그은 구절을 고른다 — 읽는 차례 · 누른 자리의 글자 · 여러 줄 · 형광펜 길이 · 기운 사진 · 글 잇기
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:chaekjang/domain/ocr_select.dart';
 import 'package:chaekjang/domain/ocr_text.dart';

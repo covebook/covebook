@@ -94,7 +94,7 @@ void showBookmarkPhoto(BuildContext context, String uri) {
 }
 
 class PhotoPlate extends StatelessWidget {
-  const PhotoPlate({super.key, required this.uri, required this.width, required this.seed, this.ratio, this.compact = false, this.whole = false});
+  const PhotoPlate({super.key, required this.uri, required this.width, required this.seed, this.ratio, this.compact = false, this.whole = false, this.lightTape = false});
   final String uri;
   final num? ratio;
   final double width;
@@ -104,6 +104,9 @@ class PhotoPlate extends StatelessWidget {
   /// 잘라 내지 않고 사진 전체(틀을 사진 비율로)
   final bool whole;
 
+  /// 얇고 연한 테이프, 덜 기울게(갈피 남기기 사진, 2026-12-01 시안 · 댓글 '밤티다': 92×30 · 5~9°가 시안보다 두껍고 진했다)
+  final bool lightTape;
+
   @override
   Widget build(BuildContext context) {
     final border = compact ? 4.0 : 6.0;
@@ -112,13 +115,13 @@ class PhotoPlate extends StatelessWidget {
     final innerW = width - border * 2;
     // 테이프 크기 · 걸침은 옛 앱 그대로: 92×30(작게 62×20), 사진틀은 12(작게 8) 내려 테이프가 틀 위 끝을 18 덮는다
     // (2026-11-18 · 20 사용자 '원래 테이프 이렇게 아니었잖아': 테이프를 24로 줄이고 틀을 내려 테두리만 덮었더니 얹어 놓은 듯 보였다)
-    final tapeW = compact ? 62.0 : 92.0, tapeH = compact ? 20.0 : 30.0;
+    final tapeW = compact ? 62.0 : lightTape ? 104.0 : 92.0, tapeH = compact ? 20.0 : lightTape ? 22.0 : 30.0;
     final top = compact ? 8.0 : 12.0;
     // 테이프는 일부러 틀어 붙인다: 사진마다 5~9°(오른쪽이 올라감)와 가로 어긋남이 조금씩 다르다(2026-11-21 사용자 '테이프 일부러 각도 틀게, 재질도 신경 써').
     // 한지 띠: 양 끝은 손으로 찢은 섬유 끝, 비치는 바탕, 사진틀 위 끝을 넘는 자리에 턱(WashiStrip)
     final tapeSeed = '$seed-washi';
     final strip = tapeStrip(tapeSeed, tapeW, tapeH);
-    final frameAngle = (compact ? -0.4 : -0.8) * _deg, tapeAngle = strip.angle * _deg;
+    final frameAngle = (compact ? -0.4 : -0.8) * _deg, tapeAngle = strip.angle * (lightTape ? 0.4 : 1) * _deg;
     final tapeLeft = width / 2 - tapeW / 2 + strip.shift;
     // 사진틀 위 끝(틀 가운데를 축으로 돈 선)이 테이프 아래를 지나는 한 점을 테이프 좌표로
     final frameH = innerW / frameRatio + border * 2;
@@ -170,7 +173,7 @@ class PhotoPlate extends StatelessWidget {
           child: IgnorePointer(
             child: Transform.rotate(
               angle: tapeAngle,
-              child: WashiStrip(color: const Color(0xFFE8E4DC), seed: tapeSeed, width: tapeW, height: tapeH, join: join, joinAngle: frameAngle - tapeAngle),
+              child: WashiStrip(color: lightTape ? const Color(0xFFF1ECE2) : const Color(0xFFE8E4DC), seed: tapeSeed, width: tapeW, height: tapeH, join: join, joinAngle: frameAngle - tapeAngle),
             ),
           ),
         ),

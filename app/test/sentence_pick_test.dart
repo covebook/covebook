@@ -6,9 +6,12 @@ import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/domain/ocr_select.dart';
 import 'package:chaekjang/domain/ocr_text.dart';
+import 'package:chaekjang/domain/photo_crop.dart';
 import 'package:chaekjang/features/bookmark/new_bookmark_screen.dart';
 import 'package:chaekjang/features/bookmark/page_camera_screen.dart';
+import 'package:chaekjang/features/bookmark/photo_crop_screen.dart' show PageCrop;
 import 'package:chaekjang/features/bookmark/sentence_pick_screen.dart';
+import 'package:chaekjang/services/photo_crop_file.dart' show readCropSource;
 import 'package:chaekjang/services/photos.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:flutter/material.dart';
@@ -214,6 +217,44 @@ void main() {
     expect((r.uri, r.photoOnly), ('file:///nope/album.jpg', true));
   });
 
+  /// 자르기 대신: 원본 위의 crop으로 자른 셈 치고 인식을 옮긴다(파일은 만들지 않는다)
+  Future<PageCrop?> Function(BuildContext, {required String uri, Size? size, OcrScan? scan, PageSource? source}) fakeCrop(PhotoCrop crop, String out, List<String> calls) =>
+      (c, {required uri, size, scan, source}) async {
+        calls.add(uri);
+        final o = source?.scan ?? scan!;
+        final cs = cropScan(o, crop);
+        return (uri: out, size: crop.size, scan: cs.scan, source: PageSource(uri: source?.uri ?? uri, size: const Size(1000, 1400), scan: o, crop: crop, lines: cs.lines));
+      };
+
+  testWidgets('자르기(머리): 자른 사진으로 바뀌고 고른 구절은 같은 글자로 남는다(인식은 다시 안 돌림)', (t) async {
+    phone(t);
+    final calls = <String>[];
+    final result = await host(
+      t,
+      SentencePickScreen(
+        uri: '/nope/page.jpg',
+        scan: scan,
+        recognize: (_) => throw StateError('다시 인식하면 안 된다'),
+        crop: fakeCrop(const PhotoCrop(Rect.fromLTWH(100, 560, 800, 140)), '/nope/crop.jpg', calls),
+      ),
+    );
+    await t.pump();
+    await t.tap(find.text('열기'));
+    await t.pumpAndSettle();
+    await drag(t, screenOf(t, glyphMid(layout, '나는')), screenOf(t, glyphMid(layout, '기다렸다', last: true)));
+    await t.tap(find.bySemanticsLabel('자르기'));
+    await t.pumpAndSettle();
+    expect(calls, ['/nope/page.jpg']);
+    await t.tap(find.text('이 문장 쓰기'));
+    await t.pumpAndSettle();
+    final r = (await result())!;
+    expect(r.uri, '/nope/crop.jpg');
+    expect(r.ratio, closeTo(800 / 140, 1e-9));
+    expect(r.source?.uri, '/nope/page.jpg');
+    expect(OcrLayout(r.scan!).text(r.span!, LineMode.join), '나는 창가에 앉아 빗소리가 멎기를 기다렸다.');
+    expect(t.takeException(), isNull);
+  });
+
   group('갈피 남기기', () {
     late File photo;
     setUp(() {
@@ -236,10 +277,10 @@ void main() {
       await t.pumpWidget(MaterialApp(
         home: NewBookmarkScreen(
           book: 'bk1',
-          pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.7, scan: scan, span: span, photoOnly: false),
+          pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.7, scan: scan, span: span, photoOnly: false, source: null),
           repickPage: (uri, s, sp) async {
             scans.add(s);
-            return (uri: uri, ratio: 0.7, scan: s, span: spanOf(layout, '창가에', '앉아'), photoOnly: false);
+            return (uri: uri, ratio: 0.7, scan: s, span: spanOf(layout, '창가에', '앉아'), photoOnly: false, source: null);
           },
         ),
       ));
@@ -260,7 +301,9 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('나는 창가에 앉아\n빗소리가 멎기를 기다렸다.'), findsOneWidget);
 
-      // 문장 다시 고르기(사진 메뉴): 인식 결과를 그대로 넘긴다
+      // 문장 다시 고르기(사진 메뉴, 사진 오른쪽 위라 올려서 누른다): 인식 결과를 그대로 넘긴다
+      await t.ensureVisible(find.bySemanticsLabel('사진 메뉴'));
+      await t.pumpAndSettle();
       await t.tap(find.bySemanticsLabel('사진 메뉴'));
       await t.pumpAndSettle();
       await t.tap(find.text('문장 다시 고르기'));
@@ -282,10 +325,45 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
+    testWidgets('사진 자르기(사진 메뉴): 문장 칸 글은 그대로, 저장하면 원본과 자르기 값도 기기에 남는다', (t) async {
+      phone(t);
+      final cropped = File('${photo.parent.path}/crop.jpg')..writeAsBytesSync(const [0xFF, 0xD8, 0xFF, 0xD9]);
+      final calls = <String>[];
+      const crop = PhotoCrop(Rect.fromLTWH(100, 560, 800, 140));
+      await t.pumpWidget(MaterialApp(
+        home: NewBookmarkScreen(
+          book: 'bk1',
+          pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.7, scan: scan, span: spanOf(layout, '나는', '기다렸다.'), photoOnly: false, source: null),
+          cropPage: fakeCrop(crop, Uri.file(cropped.path).toString(), calls),
+        ),
+      ));
+      await t.pump();
+      await t.tap(find.text('페이지 찍기'));
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel('사진 메뉴'));
+      await t.pumpAndSettle();
+      expect(find.text('사진 자르기'), findsOneWidget);
+      await t.tap(find.text('사진 자르기'));
+      await t.pumpAndSettle();
+      expect(calls, [Uri.file(photo.path).toString()]);
+      expect(find.text('나는 창가에 앉아 빗소리가 멎기를 기다렸다.'), findsOneWidget, reason: '문장 칸 글은 그대로');
+      await t.ensureVisible(find.text('갈피 저장'));
+      await t.tap(find.text('갈피 저장'));
+      // 사진 두 장 복사 · 기록 쓰기는 실제 파일 일이라 시험이 몰리면 늦다: 저장될 때까지(길어야 몇 초) 기다린다
+      for (var i = 0; i < 100 && LibraryModel.instance.lib.bookmarks.isEmpty; i++) {
+        await settleIo(t);
+      }
+      final saved = LibraryModel.instance.lib.bookmarks.values.single;
+      expect(saved.photoRatio, closeTo(800 / 140, 1e-9));
+      final kept = await t.runAsync(() => readCropSource(saved.photoUri!));
+      expect(kept?.crop, crop);
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('사진만 저장: 글 없이 사진 갈피로', (t) async {
       phone(t);
       await t.pumpWidget(MaterialApp(
-        home: NewBookmarkScreen(book: 'bk1', pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.75, scan: scan, span: null, photoOnly: true)),
+        home: NewBookmarkScreen(book: 'bk1', pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.75, scan: scan, span: null, photoOnly: true, source: null)),
       ));
       await t.pump();
       await t.tap(find.text('사진 고르기'));
@@ -303,8 +381,8 @@ void main() {
       await t.pumpWidget(MaterialApp(
         home: NewBookmarkScreen(
           book: 'bk1',
-          pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.75, scan: null, span: null, photoOnly: false),
-          repickPage: (uri, s, sp) async => (uri: uri, ratio: 0.75, scan: scan, span: spanOf(layout, '비가', '그치면,'), photoOnly: false),
+          pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.75, scan: null, span: null, photoOnly: false, source: null),
+          repickPage: (uri, s, sp) async => (uri: uri, ratio: 0.75, scan: scan, span: spanOf(layout, '비가', '그치면,'), photoOnly: false, source: null),
         ),
       ));
       await t.pump();

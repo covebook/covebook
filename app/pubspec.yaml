@@ -40,6 +40,8 @@ dependencies:
   timezone: ^0.11.2
   url_launcher: ^6.3.3
   video_player: ^2.14.1
+  # 갈피 사진 자르기(2026-12-01 댓글 '1:1 3:4 자르기 · 되돌리기'): 자른 사진을 JPEG로 저장(화면 그림은 기기 디코더로 풀고 글자 위치는 그대로 옮긴다)
+  image: ^4.3.0
 
 dev_dependencies:
   flutter_test:

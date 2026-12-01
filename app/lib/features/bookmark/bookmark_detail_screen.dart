@@ -20,6 +20,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../domain/color.dart';
 import '../../domain/library.dart';
+import '../../domain/photo_crop.dart' show PageSource;
+import '../../services/photo_crop_file.dart';
 import '../../services/photos.dart' show PhotoFail, PhotoOk;
 import '../../store/files.dart';
 import '../../store/library_model.dart';
@@ -34,6 +36,7 @@ import 'form_parts.dart';
 import 'mark_share_sheet.dart' show showMarkShareSheet;
 import 'mark_text.dart';
 import 'page_photo.dart';
+import 'photo_crop_screen.dart';
 import 'photo_plate.dart';
 
 /// 갈피 카드에 넣을 값(상세 · 기록 탭 목록이 같은 것을 쓴다). short: 목록 날짜(dateShort), 아니면 상세 날짜(dateLong)
@@ -472,21 +475,43 @@ class _EditBookmarkState extends State<_EditBookmark> {
   String? _saveError;
   bool _saving = false;
 
+  /// 이 화면에서 자르거나 바꾼 사진의 원본(저장하면 기기에 남긴다). 저장된 사진의 원본은 자를 때 읽는다(readCropSource)
+  PageSource? _source;
+
   bool get _dirty => _text != widget.m.text || _page != _firstPage || _memo != (widget.m.memo ?? '') || _photo.changed;
 
   Future<void> _swap(String from) async {
-    final r = await pickPagePhoto(from);
+    final r = await pickPagePhoto(context, from);
     if (!mounted) return;
-    switch (r) {
+    switch (r.photo) {
       case PhotoOk(:final uri, :final width, :final height):
         setState(() {
           _photo = (uri: uri, ratio: width != null && height != null && height > 0 ? width / height : null, changed: true);
+          _source = r.source;
           _msg = null;
         });
       case PhotoFail(:final reason, :final message):
         final notice = photoFailNotice(from, reason, message);
         if (notice != null) setState(() => _msg = notice);
     }
+  }
+
+  /// 사진 자르기(2026-12-01 댓글): 저장한 사진에 원본이 남아 있으면 원본 위에서(다시 자르기 · 원본으로), 없으면 지금 사진을 원본으로
+  Future<void> _cropPhoto() async {
+    final uri = _photo.uri;
+    if (uri == null) return;
+    var src = _source;
+    if (src == null && !_photo.changed) {
+      final kept = await readCropSource(uri);
+      if (kept != null) src = PageSource(uri: kept.uri, size: await imageSize(kept.uri), crop: kept.crop);
+    }
+    if (!mounted) return;
+    final c = await cropPagePhoto(context, uri: uri, source: src);
+    if (!mounted || c == null) return;
+    setState(() {
+      _photo = (uri: c.uri, ratio: c.size.height > 0 ? c.size.width / c.size.height : _photo.ratio, changed: true);
+      _source = c.source;
+    });
   }
 
   Future<void> _save() async {
@@ -498,7 +523,17 @@ class _EditBookmarkState extends State<_EditBookmark> {
     try {
       final n = num.tryParse(_page);
       var photoUri = _photo.uri;
-      if (_photo.changed) photoUri = _photo.uri != null ? await keepImage(_photo.uri!, 'page') : null;
+      if (_photo.changed) {
+        photoUri = _photo.uri != null ? await keepImage(_photo.uri!, 'page') : null;
+        // 원본 기록을 새 사진으로 옮긴다(못 옮겨도 갈피는 저장한다). 원본으로 돌렸으면 옛 원본 파일은 지운다(새 사진이 그 복사본)
+        final src = _source, old = widget.m.photoUri;
+        try {
+          if (photoUri != null && src != null) await keepCropSource(photoUri, src.uri, src.crop);
+          if (old != null && old != photoUri) await dropCropSource(old, keep: src?.uri);
+        } catch (e) {
+          debugPrint('[crop] 원본 기록을 옮기지 못함 $e');
+        }
+      }
       await LibraryModel.instance.updateBookmark(
         widget.m.id,
         // 앞 빈 줄·끝 공백만 정리(첫 줄 들여쓰기는 남긴다, QA F10)
@@ -546,7 +581,13 @@ class _EditBookmarkState extends State<_EditBookmark> {
                     plate: PhotoPlate(uri: _photo.uri!, ratio: _photo.ratio, width: math.min(300, width - Space.page * 2), seed: widget.m.id),
                     onCamera: () => _swap('camera'),
                     onLibrary: () => _swap('library'),
-                    onRemove: _text.trim().isNotEmpty ? () => setState(() => _photo = (uri: null, ratio: null, changed: true)) : null,
+                    onCrop: _cropPhoto,
+                    onRemove: _text.trim().isNotEmpty
+                        ? () => setState(() {
+                              _photo = (uri: null, ratio: null, changed: true);
+                              _source = null;
+                            })
+                        : null,
                   ),
                 ),
                 if (_msg case final msg?) NoticeText(msg.text, error: msg.error, center: true),

@@ -2597,8 +2597,11 @@ class FieldLabel extends StatelessWidget {
 /// 입력칸: 입력칸색 단색 바탕, 테두리 없음, 누르면 갈색 테두리. 이름은 위에, 단위('쪽')는 칸 안 오른쪽, 도움말·오류는 아래
 class Field extends StatefulWidget {
   const Field(
-      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl});
+      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl, this.outlined = false});
   final String label;
+
+  /// 흰 바탕 회색 테(OutlineBox와 같은 선): 사진 아래 문장 칸(갈피 남기기, 2026-12-01 사용자 시안 · 댓글 '밤티다'). 그 밖 칸은 회색 바탕
+  final bool outlined;
 
   /// 칸 아래 여백(입력칸 사이 Space.xl). 감상 칸 바로 아래 사진 줄처럼 칸에 붙는 것이 오면 Space.s
   final double bottom;
@@ -2646,7 +2649,7 @@ class _FieldState extends State<Field> {
     final l = splitLabel(widget.label);
     final placeholder = widget.placeholder ?? l.note;
     final help = widget.placeholder != null && l.note != null ? l.note : widget.hint;
-    final border = widget.error != null ? AppColors.danger : _focus.hasFocus ? AppColors.accent : AppColors.input;
+    final border = widget.error != null ? AppColors.danger : _focus.hasFocus ? AppColors.accent : widget.outlined ? AppColors.line : AppColors.input;
     return Padding(
       padding: EdgeInsets.only(bottom: widget.bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2654,7 +2657,7 @@ class _FieldState extends State<Field> {
         Stack(children: [
           Container(
             constraints: BoxConstraints(minHeight: widget.minHeight ?? (widget.multiline ? ControlSize.fieldMultiline : ControlSize.field)),
-            decoration: BoxDecoration(color: AppColors.input, borderRadius: BorderRadius.circular(Shape.input), border: Border.all(color: border)),
+            decoration: BoxDecoration(color: widget.outlined ? AppColors.bg : AppColors.input, borderRadius: BorderRadius.circular(Shape.input), border: Border.all(color: border)),
             child: Semantics(
               label: widget.label,
               textField: true,

@@ -4,6 +4,8 @@
 //   양끝 손잡이를 끌면 글자 하나씩 범위를 고친다. 두 손가락으로 벌리면 사진을 키우고 옮긴다(손가락 자리는 늘 사진 화소로 바꿔 글자를 찾는다).
 // - '이 문장 쓰기'는 고른 구절만 갈피 남기기로 넘긴다. 글자를 못 찾았거나 사진만 남기려면 '사진만 저장', 못 찾았으면 '직접 적기'도.
 // - 형광펜은 이 화면에서만 그린다(갈피 남기기의 사진은 원본 그대로)
+// - 머리 오른쪽 '자르기'(2026-12-01 댓글 '1:1 3:4 자르기 · 되돌리기'): 원본 위에서 자르고, 글자 위치는 다시 인식하지 않고 옮긴다(고른 구절도 남긴다).
+//   그래서 '사진만 저장'은 머리에서 아래 '이 문장 쓰기' 밑 글자 단추로 옮겼다
 library;
 
 import 'dart:math' as math;
@@ -14,30 +16,37 @@ import 'package:flutter/services.dart';
 
 import '../../domain/ocr_select.dart';
 import '../../domain/ocr_text.dart' show LineMode;
+import '../../domain/photo_crop.dart';
 import '../../services/text_recognition.dart';
 import '../../store/settings_store.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
+import 'photo_crop_screen.dart';
 import 'photo_plate.dart' show BookmarkPhoto;
 
-/// 찍기 · 고르기 결과: 사진(주소 · 가로/세로), 인식 결과, 고른 구절(없으면 직접 적기 · 사진만 저장), 사진만 저장인지
-typedef PagePick = ({String uri, double? ratio, OcrScan? scan, Span? span, bool photoOnly});
+/// 찍기 · 고르기 결과: 사진(주소 · 가로/세로), 인식 결과, 고른 구절(없으면 직접 적기 · 사진만 저장), 사진만 저장인지,
+/// 자른 사진이면 그 원본(source)
+typedef PagePick = ({String uri, double? ratio, OcrScan? scan, Span? span, bool photoOnly, PageSource? source});
 
-/// 문장 고르기 열기. scan · span: 이미 읽은 사진을 다시 고를 때(인식을 다시 돌리지 않는다)
-Future<PagePick?> openSentencePick(BuildContext context, {required String uri, double? ratio, OcrScan? scan, Span? span}) =>
+/// 문장 고르기 열기. scan · span: 이미 읽은 사진을 다시 고를 때(인식을 다시 돌리지 않는다). source: 자른 사진의 원본
+Future<PagePick?> openSentencePick(BuildContext context, {required String uri, double? ratio, OcrScan? scan, Span? span, PageSource? source}) =>
     Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<PagePick>(
       settings: const RouteSettings(name: '/bookmark/sentence'),
-      builder: (_) => SentencePickScreen(uri: uri, ratio: ratio, scan: scan, span: span),
+      builder: (_) => SentencePickScreen(uri: uri, ratio: ratio, scan: scan, span: span, source: source),
     ));
 
 String _path(String uri) => uri.startsWith('file://') ? Uri.parse(uri).toFilePath() : uri;
 
 class SentencePickScreen extends StatefulWidget {
-  const SentencePickScreen({super.key, required this.uri, this.ratio, this.scan, this.span, this.recognize = recognizePage, this.canRecognize});
+  const SentencePickScreen({super.key, required this.uri, this.ratio, this.scan, this.span, this.source, this.recognize = recognizePage, this.canRecognize, this.crop = cropPagePhoto});
   final String uri;
   final double? ratio;
   final OcrScan? scan;
   final Span? span;
+  final PageSource? source;
+
+  /// 자르기(시험에서 바꾼다)
+  final Future<PageCrop?> Function(BuildContext context, {required String uri, Size? size, OcrScan? scan, PageSource? source}) crop;
 
   /// 인식(시험에서 바꾼다)
   final Future<OcrScan> Function(String path) recognize;
@@ -52,6 +61,11 @@ enum _Drag { none, select, start, end, zoom }
 class _SentencePickScreenState extends State<SentencePickScreen> {
   OcrScan? _scan;
   OcrLayout? _layout;
+
+  /// 보이는 사진(자르면 자른 사진)과 그 원본 · 가로/세로
+  late String _uri = widget.uri;
+  late PageSource? _source = widget.source;
+  late double? _ratio = widget.ratio;
 
   /// running · done · failed · unavailable
   late String _state;
@@ -104,7 +118,7 @@ class _SentencePickScreenState extends State<SentencePickScreen> {
       _sel = null;
     });
     try {
-      final s = await widget.recognize(_path(widget.uri));
+      final s = await widget.recognize(_path(_uri));
       if (!mounted) return;
       setState(() => _setScan(s));
     } catch (e) {
@@ -120,7 +134,7 @@ class _SentencePickScreenState extends State<SentencePickScreen> {
   Size get _img {
     final r = _scan?.result;
     if (r != null && r.width > 0 && r.height > 0) return Size(r.width.toDouble(), r.height.toDouble());
-    final ratio = widget.ratio != null && widget.ratio! > 0 ? widget.ratio! : 0.75;
+    final ratio = _ratio != null && _ratio! > 0 ? _ratio! : 0.75;
     return Size(1000 * ratio, 1000);
   }
 
@@ -255,16 +269,46 @@ class _SentencePickScreenState extends State<SentencePickScreen> {
     _setSel(g == null ? null : layout.wordOf(g));
   }
 
+  // ── 자르기 ──
+  bool _cropping = false;
+
+  Future<void> _crop() async {
+    if (_cropping || _state == 'running') return;
+    _cropping = true;
+    try {
+      final r = _scan?.result;
+      final c = await widget.crop(context, uri: _uri, size: r != null && r.width > 0 && r.height > 0 ? Size(r.width.toDouble(), r.height.toDouble()) : null, scan: _scan, source: _source);
+      if (!mounted || c == null) return;
+      final next = c.scan == null ? null : OcrLayout(c.scan!);
+      final sel = carrySpan(_sel, from: _layout, fromSource: _source, to: next, toSource: c.source);
+      setState(() {
+        _uri = c.uri;
+        _source = c.source;
+        _ratio = c.size.height > 0 ? c.size.width / c.size.height : _ratio;
+        if (c.scan != null) {
+          _scan = c.scan;
+          _layout = next;
+          _state = 'done';
+        }
+        _sel = sel;
+        _zoom = 1;
+        _pan = Offset.zero;
+      });
+    } finally {
+      _cropping = false;
+    }
+  }
+
   // ── 넘기기 ──
   void _use() {
     final s = _sel;
     if (s == null) return;
-    Navigator.pop<PagePick>(context, (uri: widget.uri, ratio: widget.ratio, scan: _scan, span: s, photoOnly: false));
+    Navigator.pop<PagePick>(context, (uri: _uri, ratio: _ratio, scan: _scan, span: s, photoOnly: false, source: _source));
   }
 
-  void _photoOnly() => Navigator.pop<PagePick>(context, (uri: widget.uri, ratio: widget.ratio, scan: _scan, span: null, photoOnly: true));
+  void _photoOnly() => Navigator.pop<PagePick>(context, (uri: _uri, ratio: _ratio, scan: _scan, span: null, photoOnly: true, source: _source));
 
-  void _typeIt() => Navigator.pop<PagePick>(context, (uri: widget.uri, ratio: widget.ratio, scan: _scan, span: null, photoOnly: false));
+  void _typeIt() => Navigator.pop<PagePick>(context, (uri: _uri, ratio: _ratio, scan: _scan, span: null, photoOnly: false, source: _source));
 
   String get _guide => switch (_state) {
         'running' => '사진 속 글자를 읽는 중이에요',
@@ -280,14 +324,20 @@ class _SentencePickScreenState extends State<SentencePickScreen> {
       title: '문장 고르기',
       scroll: false,
       fixedHead: true,
-      // 글자를 읽었으면 오른쪽 위에 '사진만 저장'(못 읽었으면 아래 주요 단추가 된다)
-      right: stuck ? null : TextLink(label: '사진만 저장', soft: true, onPress: _photoOnly),
-      footer: stuck
-          ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Btn(label: '사진만 저장', size: 'xlarge', onPress: _photoOnly),
-              Padding(padding: const EdgeInsets.only(top: Space.xs), child: Center(child: TextLink(label: '직접 적기', soft: true, onPress: _typeIt))),
-            ])
-          : Btn(label: '이 문장 쓰기', size: 'xlarge', disabled: _sel == null, onPress: _use),
+      // 오른쪽 위 '자르기'(읽는 동안은 흐리게). '사진만 저장'은 아래 주요 단추 밑 글자 단추(못 읽었으면 주요 단추가 된다)
+      right: IconBtn(
+        label: '자르기',
+        disabled: _state == 'running',
+        onPress: _crop,
+        child: HeadIcon('Crop', color: _state == 'running' ? AppColors.inkFaint : AppColors.title),
+      ),
+      footer: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (stuck) Btn(label: '사진만 저장', size: 'xlarge', onPress: _photoOnly) else Btn(label: '이 문장 쓰기', size: 'xlarge', disabled: _sel == null, onPress: _use),
+        Padding(
+          padding: const EdgeInsets.only(top: Space.xs),
+          child: Center(child: stuck ? TextLink(label: '직접 적기', soft: true, onPress: _typeIt) : TextLink(label: '사진만 저장', soft: true, onPress: _photoOnly)),
+        ),
+      ]),
       children: [
         Padding(
           padding: const EdgeInsets.only(top: Space.xs, bottom: Space.m),
@@ -336,7 +386,7 @@ class _SentencePickScreenState extends State<SentencePickScreen> {
                       top: o.dy,
                       width: img.width * s,
                       height: img.height * s,
-                      child: ExcludeSemantics(child: BookmarkPhoto(uri: widget.uri, fit: BoxFit.fill)),
+                      child: ExcludeSemantics(child: BookmarkPhoto(key: ValueKey(_uri), uri: _uri, fit: BoxFit.fill)),
                     ),
                     Positioned.fill(child: CustomPaint(painter: _MarkPainter(marks: marks, start: _handle(true), end: _handle(false)))),
                     if (_state == 'running') Positioned.fill(child: ColoredBox(color: AppColors.white.withValues(alpha: 0.6), child: const Center(child: Spinner(color: AppColors.accent)))),
