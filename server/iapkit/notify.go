@@ -75,11 +75,24 @@ func (s *Kit) iapGooglePushAuth() func(ctx context.Context, header string) error
 	}
 }
 
+// iapCountRejected는 받지 않은 알림 요청을 센다(이슈 #39). 서버 한 대의 메모리라 다시 켜면 0부터다.
+// 경보로 올리지 않는다. 알림 주소는 공개라 아무나 틀린 요청을 보낼 수 있어 수가 늘 0이 아니다.
+// 알림이 정말 안 들어오는 것은 silentRoutes 경보가 잡고, 이 수는 그때 원인(인증 설정, 서명)을 가리는 데 쓴다
+func (s *Kit) iapCountRejected(route iap.Route, reason string) {
+	s.iapMu.Lock()
+	defer s.iapMu.Unlock()
+	if s.iapRejected == nil {
+		s.iapRejected = map[string]int{}
+	}
+	s.iapRejected[string(route)+"/"+reason]++
+}
+
 func (s *Kit) iapNotify(route iap.Route) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		ctx := r.Context()
 		if route == iap.RouteGoogle {
 			if err := s.iapPushAuth(ctx, r.Header.Get("Authorization")); err != nil {
+				s.iapCountRejected(route, "auth")
 				log.Printf("iap notification rejected: route=%s reason=auth", route)
 				return unauthorized
 			}
@@ -93,10 +106,12 @@ func (s *Kit) iapNotify(route iap.Route) handler {
 		case err == nil:
 		case errors.Is(err, iap.ErrWrongApp):
 			// 다른 앱의 알림. 다시 받아도 같으니 받았다고 답하고 버린다.
+			s.iapCountRejected(route, "otherApp")
 			log.Printf("iap notification ignored: route=%s reason=other app", route)
 			w.WriteHeader(http.StatusOK)
 			return nil
 		case errors.Is(err, iap.ErrBadNotice):
+			s.iapCountRejected(route, "malformed")
 			log.Printf("iap notification malformed: route=%s", route)
 			if route == iap.RouteGoogle {
 				// Pub/Sub은 2xx가 아니면 계속 다시 보낸다. 풀 수 없는 것은 다시 받아도 못 푼다.
@@ -106,6 +121,7 @@ func (s *Kit) iapNotify(route iap.Route) handler {
 			return bad
 		default:
 			// 서명 확인 실패. 위조일 수도 있고 우리 쪽 문제일 수도 있다. 5xx로 답해 스토어가 다시 보내게 한다.
+			s.iapCountRejected(route, "unverified")
 			log.Printf("iap notification verify failed: route=%s err=%v", route, err)
 			return apiError{500, "iap_notification_unverified", "알림을 확인하지 못했어요"}
 		}
@@ -196,6 +212,7 @@ type iapSweepResult struct {
 	Backfilled, Voided                           int // 스토어의 목록으로 메운 알림, 반영한 환불
 	Renewals                                     int // 새로 쓴 갱신 예정 고지
 	Refunds                                      int // 주지 않은 거래(상한 넘김, 대상 모름, 주인 없음)의 환불을 요청해 성공한 수(구글)
+	RefundsHeld                                  int // 하루 상한(또는 세기만 하는 모드) 때문에 이번 바퀴에 요청하지 않은 환불 수
 	Resting                                      int // 스토어가 한도(429)에 걸려 쉬는 중이라 이번에 건너뛴 건
 	Cut                                          int // 단계 마감 시각이 지나 이번 바퀴에 못 한 단계 수
 }
@@ -354,6 +371,11 @@ func (s *Kit) iapSweep(jobCtx context.Context) (iapSweepResult, error) {
 		keep(err)
 		ungranted, err = iapUngrantedToRefund(ctx, s.DB, refunders, 50)
 		keep(err)
+		if len(overCap)+len(ungranted) > 0 && !s.iapRefundAllowed(ctx) {
+			// 하루 상한에 걸렸거나 세기만 하는 모드. 거래마다 스토어에 묻지 않고 이번 바퀴는 넘긴다
+			res.RefundsHeld = len(overCap) + len(ungranted)
+			overCap, ungranted = nil, nil
+		}
 	}
 	for _, o := range overCap {
 		if over(ctx) {
