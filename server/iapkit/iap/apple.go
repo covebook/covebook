@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -130,6 +131,9 @@ func fromApple(t *api.JWSTransaction) Purchase {
 		env = EnvSandbox // 모르는 값은 매출에서 빠지는 쪽으로 둔다
 	}
 	state := StatePaid
+	if !appleOwned(t.InAppOwnershipType) {
+		state = StateInactive
+	}
 	if t.RevocationDate != 0 {
 		state = StateRevoked
 	}
@@ -150,6 +154,22 @@ func fromApple(t *api.JWSTransaction) Purchase {
 		PriceMilli:            t.Price, // 애플은 이미 x1000 값으로 준다
 		Country:               Country(t.Storefront),
 	}
+}
+
+// appleOwned는 이 거래를 산 사람 본인의 것으로 볼지다(이슈 #36, #42).
+//   - PURCHASED: 본인이 샀다.
+//   - FAMILY_SHARED: 가족이 산 것을 나눠 받았다. 가족 공유를 켜지 않기로 했으니 지급하지 않는다(App Store Connect에서 켜도 서버가 막는다).
+//   - 그 밖의 값: 애플이 새로 만든 유형이다. 뜻을 모르니 지급하지 않고 기록한다.
+//   - 빈 값: 본인 것으로 본다. 애플은 모든 거래에 이 값을 넣는다. 빠진 경우까지 막으면 돈을 낸 사람이 못 받는다.
+func appleOwned(ownership string) bool {
+	switch ownership {
+	case "", "PURCHASED":
+		return true
+	case "FAMILY_SHARED":
+		return false
+	}
+	log.Printf("iap apple: unknown inAppOwnershipType=%q (not granted)", ownership)
+	return false
 }
 
 // msTime은 애플의 밀리초 시각을 UTC로 바꾼다. 0은 "없음"이다.
@@ -187,6 +207,9 @@ func (a *Apple) Subscription(ctx context.Context, originalID string) (Purchase, 
 			}
 			p := fromApple(t)
 			p.State = appleStatus(item.Status, p.State)
+			if p.State == StatePaid && !appleOwned(t.InAppOwnershipType) {
+				p.State = StateInactive // 구독 상태가 유효해도 본인이 산 것이 아니면 권한을 주지 않는다
+			}
 			r, err := a.parseRenewal(item.SignedRenewalInfo)
 			if err != nil {
 				return Purchase{}, fmt.Errorf("apple 갱신 정보 서명 확인 %s: %w", originalID, err)

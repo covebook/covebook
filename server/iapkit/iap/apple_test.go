@@ -81,6 +81,36 @@ func TestAppleRevoked(t *testing.T) {
 	}
 }
 
+// 본인이 사지 않은 거래(가족 공유, 모르는 소유 유형)는 유효해 보여도 권한이 없는 상태로 돌려준다(이슈 #36, #42)
+func TestAppleOwnershipType(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		ownership string
+		want      State
+	}{
+		{"PURCHASED", StatePaid},
+		{"", StatePaid}, // 값이 빠진 거래는 본인 것으로 본다
+		{"FAMILY_SHARED", StateInactive},
+		{"SOMETHING_NEW", StateInactive},
+	} {
+		tx := &api.JWSTransaction{TransactionID: "300", OriginalTransactionId: "100", ProductID: "plus.monthly", ExpiresDate: 1_800_000_000_000,
+			Environment: api.Production, InAppOwnershipType: c.ownership}
+		a := appleWith(fakeAppleAPI{tx: tx, status: appleStatusResponse("100", api.SubscriptionActive), renewal: &api.JWSRenewalInfoDecodedPayload{AutoRenewStatus: api.AutoRenewStatusOn}})
+		if p, err := a.Lookup(ctx, Ref{Kind: KindSubscription, ID: "300"}); err != nil || p.State != c.want {
+			t.Errorf("거래 조회 %q: 상태=%s 오류=%v, 기대=%s", c.ownership, p.State, err, c.want)
+		}
+		// 구독 상태 값이 활성이어도 같아야 한다
+		if p, err := a.Subscription(ctx, "100"); err != nil || p.State != c.want {
+			t.Errorf("구독 조회 %q: 상태=%s 오류=%v, 기대=%s", c.ownership, p.State, err, c.want)
+		}
+	}
+	// 환불은 소유 유형보다 먼저다. 가족 공유 거래가 환불되면 환불로 기록한다
+	a := &Apple{api: fakeAppleAPI{tx: &api.JWSTransaction{TransactionID: "1", RevocationDate: 1_800_000_000_000, InAppOwnershipType: "FAMILY_SHARED"}}}
+	if p, _ := a.Lookup(ctx, Ref{ID: "1"}); p.State != StateRevoked {
+		t.Fatalf("환불된 가족 공유 거래: %s", p.State)
+	}
+}
+
 func TestAppleLookupErrors(t *testing.T) {
 	ctx := context.Background()
 	// 스토어에 없는 거래는 ErrNotFound로 구분된다
