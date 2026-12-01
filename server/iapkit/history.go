@@ -297,6 +297,7 @@ type iapBacklog struct {
 	NoPlan                 int      `json:"noPlan"`                    // 이용 중인 운영 구독 중 요금제 주기(iap_plans)를 모르는 것. 0이 아니면 연 구독의 갱신 예정 고지(T4)가 나가지 않으니 iap_plans에 줄을 넣는다
 	RefundsGaveUp          int      `json:"refundsGaveUp"`             // 서버가 환불 요청을 그만둔 주지 않은 거래(시도 상한 20번, 주문 ID 없음 포함, 운영 환경). 돈이 돌아가지 않았으니 사람이 환불한다
 	NoticesGaveUp          int      `json:"notificationsGaveUp30Days"` // 8일 넘게 처리하지 못한 알림(받은 지 30일 안). 30일까지는 계속 다시 시도하니, 원인(키·권한)을 고치면 반영된다. 앱이 제출하기 전에 환불된 구글 거래의 알림(원장에 없음)은 할 일이 없어 뺀다
+	NoticesAbandoned       int      `json:"notificationsAbandoned90Days"` // 30일이 지나 더는 다시 시도하지 않는 알림(받은 지 90일 안). 그 거래는 사람이 스토어 화면과 맞춰 봐야 한다
 	ConfigProblems         []string `json:"configProblems,omitempty"`  // 켤 때 찾은 설정 문제. 비어 있어야 한다
 	StuckSecs              int64    `json:"oldestUnprocessedSeconds"`  // 한 번도 처리하지 않은 알림(received) 중 가장 오래된 것의 나이. 대조가 1분마다 처리하므로 2시간을 넘으면 대조가 막힌 것이다
 }
@@ -324,6 +325,9 @@ func iapAlerts(b iapBacklog) []iapAlert {
 	}
 	if b.NoticesGaveUp > 0 {
 		out = append(out, iapAlert{"notices", fmt.Sprintf("%d notifications failing for over 8 days (fix the cause before day 30)", b.NoticesGaveUp)})
+	}
+	if b.NoticesAbandoned > 0 {
+		out = append(out, iapAlert{"abandoned", fmt.Sprintf("%d notifications abandoned after 30 days (check those purchases by hand)", b.NoticesAbandoned)})
 	}
 	for _, p := range b.ConfigProblems {
 		out = append(out, iapAlert{"config:" + p, p})
@@ -356,10 +360,12 @@ func iapBacklogNow(ctx context.Context, q dbtx) (b iapBacklog, err error) {
 			AND refund_attempts >= 20 AND (over_cap OR target IS NULL OR user_id IS NULL)),
 		(SELECT count(*) FROM iap_notifications n WHERE n.result='failed' AND n.received_at <= now() - interval '8 days' AND n.received_at > now() - interval '30 days'
 			AND NOT (n.kind LIKE 'voided/%' AND NOT EXISTS(SELECT 1 FROM iap_purchases b WHERE b.route=n.route AND b.transaction_id IN (n.target_id, n.order_id)))),
-		coalesce((SELECT extract(epoch FROM now() - min(received_at)) FROM iap_notifications WHERE result='received'), 0)::bigint`).
+		coalesce((SELECT extract(epoch FROM now() - min(received_at)) FROM iap_notifications WHERE result='received'), 0)::bigint,
+		(SELECT count(*) FROM iap_notifications n WHERE n.result='failed' AND n.received_at <= now() - interval '30 days' AND n.received_at > now() - interval '90 days'
+			AND NOT (n.kind LIKE 'voided/%' AND NOT EXISTS(SELECT 1 FROM iap_purchases b WHERE b.route=n.route AND b.transaction_id IN (n.target_id, n.order_id))))`).
 		Scan(&b.PendingNotices, &b.FailedNotices, &b.Unconfirmed, &b.OldestPendingSecs, &b.Subscriptions, &b.RevokedPurchases,
 			&b.OverCap, &b.OverCapRefunded, &b.OverCapApple, &b.NoTarget, &b.OldestUnconfirmedSecs, &b.SandboxPurchases30Days, &b.NoPlan,
-			&b.RefundsGaveUp, &b.NoticesGaveUp, &b.StuckSecs)
+			&b.RefundsGaveUp, &b.NoticesGaveUp, &b.StuckSecs, &b.NoticesAbandoned)
 	return
 }
 

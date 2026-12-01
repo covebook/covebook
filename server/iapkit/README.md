@@ -206,6 +206,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | 구글 구매 미확인 | 확인 못 한 구글 구매가 48시간을 넘김(72시간이면 구글이 환불) | 구글 API 상태·키를 본다 |
 | 환불 포기 | 주지 않은 거래의 환불 요청이 20번 실패했거나 주문 ID가 없음(`refundsGaveUp`) | 콘솔에서 직접 환불한다 |
 | 알림 실패 지속 | 8일 넘게 처리하지 못한 알림(`notificationsGaveUp30Days`). 앱이 제출하기 전에 환불된 구글 거래의 알림은 할 일이 없어 뺀다 | 30일 전에 원인(키·권한)을 고친다. 고치면 다음 재시도에서 반영된다 |
+| 알림 버려짐 | 30일이 지나 다시 시도하지 않는 알림(`notificationsAbandoned90Days`, 받은 지 90일 안) | 그 알림의 거래를 스토어 화면과 맞춰 보고 권한을 손으로 고친다. 90일이 지나면 경보에서 빠진다 |
 | 알림 처리 멈춤 | 한 번도 처리하지 않은 알림이 2시간을 넘음(`oldestUnprocessedSeconds`) | 대조가 도는지(로그의 `iap sweep:`) 본다 |
 | 설정 문제 | 틀린 스토어 설정, 구글 알림 인증 없음(`configProblems`) | 환경 변수를 고치고 재배포한다 |
 

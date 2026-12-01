@@ -258,3 +258,41 @@ func TestIAPGaveUpNoticesSkipsPreSubmitRefunds(t *testing.T) {
 		t.Fatalf("다른 실패 알림을 세지 않음: %d → %d", before, n)
 	}
 }
+
+// 30일이 지난 실패 알림은 다시 시도하지 않는다. "8일 넘게 실패" 경보에서는 빠지지만, 사람이 봐야 하므로 90일까지는 따로 알린다
+func TestIAPAbandonedNoticesAreAlerted(t *testing.T) {
+	e := newIAPEnv(t)
+	now := func() iapBacklog {
+		t.Helper()
+		b, err := iapBacklogNow(e.ctx, e.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := now()
+	insert := func(id, kind, age string) {
+		t.Helper()
+		if _, err := e.db.Exec(e.ctx, `INSERT INTO iap_notifications(route,notification_id,kind,payload,target_kind,target_id,result,received_at)
+			VALUES('google',$1,$2,'{}','product',$3,'failed',now()-$4::interval)`, id, kind, iapTestID(t, "tok-"+id), age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(iapTestID(t, "d31"), "4", "31 days")
+	insert(iapTestID(t, "d91"), "4", "91 days")
+	insert(iapTestID(t, "pre"), "voided/1", "40 days") // 원장에 없는 거래의 환불 알림은 사람이 할 일이 없다
+	after := now()
+	if after.NoticesAbandoned != before.NoticesAbandoned+1 {
+		t.Fatalf("버려진 알림 수: %d → %d (31일 것만 세야 함)", before.NoticesAbandoned, after.NoticesAbandoned)
+	}
+	if after.NoticesGaveUp != before.NoticesGaveUp {
+		t.Fatalf("30일 지난 알림을 '재시도 중'으로 셈: %d → %d", before.NoticesGaveUp, after.NoticesGaveUp)
+	}
+	found := false
+	for _, a := range iapAlerts(after) {
+		found = found || a.Key == "abandoned"
+	}
+	if !found {
+		t.Fatal("버려진 알림 경보가 없음")
+	}
+}
