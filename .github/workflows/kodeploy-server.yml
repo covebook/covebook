@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# 배포가 겹치지 않게 한 번에 하나만 돈다. 돌던 배포는 끊지 않고 끝까지 가며, 기다리는 것이 여럿이면 가장 새것만 남는다.
+# PR 시험은 PR마다 따로 돈다
+concurrency:
+  group: kodeploy-server-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest

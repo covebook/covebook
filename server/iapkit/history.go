@@ -282,23 +282,28 @@ func (s *Kit) iapApplyVoided(ctx context.Context, store iap.Store, v iap.VoidedP
 
 // iapBacklog는 밀린 일의 숫자다(이슈 #39). 계속 크면 알림이 안 오거나 스토어 조회가 실패하고 있다는 신호다.
 type iapBacklog struct {
-	PendingNotices         int      `json:"pendingNotifications"`      // 받았지만 아직 처리하지 않은 알림
-	FailedNotices          int      `json:"failedNotifications"`       // 처리에 실패해 다시 시도할 알림
-	Unconfirmed            int      `json:"unconfirmedPurchases"`      // 지급했는데 스토어 확인을 못 마친 구매(구글은 3일 안에 해야 한다). 일부러 소비하지 않은 대상 모르는 거래는 noTarget으로 따로 센다
-	OldestPendingSecs      int64    `json:"oldestPendingSeconds"`      // 가장 오래 기다린 알림의 나이
-	Subscriptions          int      `json:"activeSubscriptions"`       // 지금 유효한 구독 1건(운영 환경)
-	RevokedPurchases       int      `json:"revokedPurchases30Days"`    // 최근 30일에 환불된 거래
-	OverCap                int      `json:"overCap"`                   // 대상의 상한을 넘게 사서 주지 않은 거래 중 돈이 아직 돌아가지 않은 것(운영 환경). 애플 거래와 구글 환불 요청 실패(D1)
-	OverCapRefunded        int      `json:"overCapRefunded"`           // 넘게 산 구글 거래 중 서버가 환불을 요청한 것(운영 환경)
-	OverCapApple           int      `json:"overCapApple"`              // 넘게 산 애플 거래 중 아직 환불되지 않은 것(운영 환경). 개발자가 환불할 수 없어 사용자가 애플에 요청해야 한다
-	OldestUnconfirmedSecs  int64    `json:"oldestUnconfirmedSeconds"`  // 확인 못 한 구글 구매 중 가장 오래된 것의 나이(대상 모르는 거래는 일부러 안 하므로 뺌). 3일(259200초)이 지나면 구글이 환불한다. 하루를 넘으면 사람이 본다
-	SandboxPurchases30Days int      `json:"sandboxPurchases30Days"`    // 운영 서버가 받은 최근 30일 샌드박스 거래(심사·TestFlight). 갑자기 늘면 무료 누출을 의심한다(D15)
-	NoTarget               int      `json:"noTarget"`                  // 주지 않은 거래(대상 모름, 주인 없음) 중 환불을 요청하지 못한 것(운영 환경). 구글은 대조가 2일 뒤 환불하고, 애플은 사용자가 요청해야 한다
-	NoPlan                 int      `json:"noPlan"`                    // 이용 중인 운영 구독 중 요금제 주기(iap_plans)를 모르는 것. 0이 아니면 연 구독의 갱신 예정 고지(T4)가 나가지 않으니 iap_plans에 줄을 넣는다
-	RefundsGaveUp          int      `json:"refundsGaveUp"`             // 서버가 환불 요청을 그만둔 주지 않은 거래(시도 상한 20번, 주문 ID 없음 포함, 운영 환경). 돈이 돌아가지 않았으니 사람이 환불한다
-	NoticesGaveUp          int      `json:"notificationsGaveUp30Days"` // 8일 넘게 처리하지 못한 알림(받은 지 30일 안). 30일까지는 계속 다시 시도하니, 원인(키·권한)을 고치면 반영된다. 앱이 제출하기 전에 환불된 구글 거래의 알림(원장에 없음)은 할 일이 없어 뺀다
-	ConfigProblems         []string `json:"configProblems,omitempty"`  // 켤 때 찾은 설정 문제. 비어 있어야 한다
-	StuckSecs              int64    `json:"oldestUnprocessedSeconds"`  // 한 번도 처리하지 않은 알림(received) 중 가장 오래된 것의 나이. 대조가 1분마다 처리하므로 2시간을 넘으면 대조가 막힌 것이다
+	PendingNotices         int            `json:"pendingNotifications"`                      // 받았지만 아직 처리하지 않은 알림
+	FailedNotices          int            `json:"failedNotifications"`                       // 처리에 실패해 다시 시도할 알림
+	Unconfirmed            int            `json:"unconfirmedPurchases"`                      // 지급했는데 스토어 확인을 못 마친 구매(구글은 3일 안에 해야 한다). 일부러 소비하지 않은 대상 모르는 거래는 noTarget으로 따로 센다
+	OldestPendingSecs      int64          `json:"oldestPendingSeconds"`                      // 가장 오래 기다린 알림의 나이
+	Subscriptions          int            `json:"activeSubscriptions"`                       // 지금 유효한 구독 1건(운영 환경)
+	RevokedPurchases       int            `json:"revokedPurchases30Days"`                    // 최근 30일에 환불된 거래
+	OverCap                int            `json:"overCap"`                                   // 대상의 상한을 넘게 사서 주지 않은 거래 중 돈이 아직 돌아가지 않은 것(운영 환경). 애플 거래와 구글 환불 요청 실패(D1)
+	OverCapRefunded        int            `json:"overCapRefunded"`                           // 넘게 산 구글 거래 중 서버가 환불을 요청한 것(운영 환경)
+	OverCapApple           int            `json:"overCapApple"`                              // 넘게 산 애플 거래 중 아직 환불되지 않은 것(운영 환경). 개발자가 환불할 수 없어 사용자가 애플에 요청해야 한다
+	OldestUnconfirmedSecs  int64          `json:"oldestUnconfirmedSeconds"`                  // 확인 못 한 구글 구매 중 가장 오래된 것의 나이(대상 모르는 거래는 일부러 안 하므로 뺌). 3일(259200초)이 지나면 구글이 환불한다. 하루를 넘으면 사람이 본다
+	SandboxPurchases30Days int            `json:"sandboxPurchases30Days"`                    // 운영 서버가 받은 최근 30일 샌드박스 거래(심사·TestFlight). 갑자기 늘면 무료 누출을 의심한다(D15)
+	NoTarget               int            `json:"noTarget"`                                  // 주지 않은 거래(대상 모름, 주인 없음) 중 환불을 요청하지 못한 것(운영 환경). 구글은 대조가 2일 뒤 환불하고, 애플은 사용자가 요청해야 한다
+	NoPlan                 int            `json:"noPlan"`                                    // 이용 중인 운영 구독 중 요금제 주기(iap_plans)를 모르는 것. 0이 아니면 연 구독의 갱신 예정 고지(T4)가 나가지 않으니 iap_plans에 줄을 넣는다
+	RefundsGaveUp          int            `json:"refundsGaveUp"`                             // 서버가 환불 요청을 그만둔 주지 않은 거래(시도 상한 20번, 주문 ID 없음 포함, 운영 환경). 돈이 돌아가지 않았으니 사람이 환불한다
+	NoticesGaveUp          int            `json:"notificationsGaveUp30Days"`                 // 8일 넘게 처리하지 못한 알림(받은 지 30일 안). 30일까지는 계속 다시 시도하니, 원인(키·권한)을 고치면 반영된다. 앱이 제출하기 전에 환불된 구글 거래의 알림(원장에 없음)은 할 일이 없어 뺀다
+	NoticesAbandoned       int            `json:"notificationsAbandoned90Days"`              // 30일이 지나 더는 다시 시도하지 않는 알림(받은 지 90일 안). 그 거래는 사람이 스토어 화면과 맞춰 봐야 한다
+	RefundsToday           int            `json:"refundsRequested24Hours"`                   // 최근 24시간에 서버가 스토어에 요청한 환불 수. refundDailyCap에 닿으면 자동 환불이 멈춘다
+	RefundDailyCap         int            `json:"refundDailyCap"`                            // 24시간 환불 상한(IAP_REFUND_DAILY_CAP, 기본 20). 0이면 환불하지 않고 세기만 한다
+	SilentRoutes           []string       `json:"silentRoutes,omitempty"`                    // 구독이 끝났는데(1~8일 전, 운영 환경) 그 무렵부터 알림이 한 건도 안 온 스토어. 알림 주소·Pub/Sub·인증 설정을 본다
+	Rejected               map[string]int `json:"rejectedNotificationsSinceStart,omitempty"` // 서버를 켠 뒤 받지 않은 알림 요청 수("경로/이유": auth, unverified, malformed, otherApp)
+	ConfigProblems         []string       `json:"configProblems,omitempty"`                  // 켤 때 찾은 설정 문제. 비어 있어야 한다
+	StuckSecs              int64          `json:"oldestUnprocessedSeconds"`                  // 한 번도 처리하지 않은 알림(received) 중 가장 오래된 것의 나이. 대조가 1분마다 처리하므로 2시간을 넘으면 대조가 막힌 것이다
 }
 
 // 경보로 올리는 나이. 확인 못 한 구글 구매는 3일(72시간)이 지나면 구글이 환불하므로 하루를 남기고 알린다.
@@ -324,6 +329,15 @@ func iapAlerts(b iapBacklog) []iapAlert {
 	}
 	if b.NoticesGaveUp > 0 {
 		out = append(out, iapAlert{"notices", fmt.Sprintf("%d notifications failing for over 8 days (fix the cause before day 30)", b.NoticesGaveUp)})
+	}
+	if b.NoticesAbandoned > 0 {
+		out = append(out, iapAlert{"abandoned", fmt.Sprintf("%d notifications abandoned after 30 days (check those purchases by hand)", b.NoticesAbandoned)})
+	}
+	if b.RefundDailyCap > 0 && b.RefundsToday >= b.RefundDailyCap {
+		out = append(out, iapAlert{"refund cap", fmt.Sprintf("%d refunds requested in 24h, daily cap %d reached: automatic refunds paused (look for a bug before raising IAP_REFUND_DAILY_CAP)", b.RefundsToday, b.RefundDailyCap)})
+	}
+	for _, route := range b.SilentRoutes {
+		out = append(out, iapAlert{"silent:" + route, fmt.Sprintf("no %s notifications since a subscription ended over a day ago (check the notification URL and its auth)", route)})
 	}
 	for _, p := range b.ConfigProblems {
 		out = append(out, iapAlert{"config:" + p, p})
@@ -356,17 +370,38 @@ func iapBacklogNow(ctx context.Context, q dbtx) (b iapBacklog, err error) {
 			AND refund_attempts >= 20 AND (over_cap OR target IS NULL OR user_id IS NULL)),
 		(SELECT count(*) FROM iap_notifications n WHERE n.result='failed' AND n.received_at <= now() - interval '8 days' AND n.received_at > now() - interval '30 days'
 			AND NOT (n.kind LIKE 'voided/%' AND NOT EXISTS(SELECT 1 FROM iap_purchases b WHERE b.route=n.route AND b.transaction_id IN (n.target_id, n.order_id)))),
-		coalesce((SELECT extract(epoch FROM now() - min(received_at)) FROM iap_notifications WHERE result='received'), 0)::bigint`).
+		coalesce((SELECT extract(epoch FROM now() - min(received_at)) FROM iap_notifications WHERE result='received'), 0)::bigint,
+		(SELECT count(*) FROM iap_notifications n WHERE n.result='failed' AND n.received_at <= now() - interval '30 days' AND n.received_at > now() - interval '90 days'
+			AND NOT (n.kind LIKE 'voided/%' AND NOT EXISTS(SELECT 1 FROM iap_purchases b WHERE b.route=n.route AND b.transaction_id IN (n.target_id, n.order_id)))),
+		(SELECT count(*) FROM iap_purchases WHERE refund_requested_at > now() - interval '24 hours'),
+		(SELECT coalesce(array_agg(e.route ORDER BY e.route), '{}') FROM (
+				SELECT route, min(expires_at) AS ended FROM iap_subscriptions
+				WHERE env='production' AND expires_at < now() - interval '1 day' AND expires_at > now() - interval '8 days' GROUP BY route) e
+			WHERE NOT EXISTS(SELECT 1 FROM iap_notifications n WHERE n.route=e.route AND n.received_at > e.ended - interval '1 day'))`).
 		Scan(&b.PendingNotices, &b.FailedNotices, &b.Unconfirmed, &b.OldestPendingSecs, &b.Subscriptions, &b.RevokedPurchases,
 			&b.OverCap, &b.OverCapRefunded, &b.OverCapApple, &b.NoTarget, &b.OldestUnconfirmedSecs, &b.SandboxPurchases30Days, &b.NoPlan,
-			&b.RefundsGaveUp, &b.NoticesGaveUp, &b.StuckSecs)
+			&b.RefundsGaveUp, &b.NoticesGaveUp, &b.StuckSecs, &b.NoticesAbandoned, &b.RefundsToday, &b.SilentRoutes)
 	return
+}
+
+// iapFillBacklog는 DB가 아니라 서버가 들고 있는 값(설정 문제, 환불 상한, 거절한 알림 수)을 채운다
+func (s *Kit) iapFillBacklog(b *iapBacklog) {
+	b.ConfigProblems = s.iapConfigProblems
+	b.RefundDailyCap = s.iapRefundCapNow()
+	s.iapMu.Lock()
+	defer s.iapMu.Unlock()
+	if len(s.iapRejected) > 0 {
+		b.Rejected = make(map[string]int, len(s.iapRejected))
+		for k, v := range s.iapRejected {
+			b.Rejected[k] = v
+		}
+	}
 }
 
 // iapLogSweep은 한 번 돈 결과와 밀린 일을 한 줄로 남긴다. 한 일도 밀린 일도 없으면 한 시간에 한 번만 남긴다.
 func (s *Kit) iapLogSweep(ctx context.Context, res iapSweepResult) {
 	b, err := iapBacklogNow(ctx, s.DB)
-	b.ConfigProblems = s.iapConfigProblems
+	s.iapFillBacklog(&b)
 	if err != nil {
 		log.Printf("iap backlog query failed: %v", err)
 		return
@@ -397,8 +432,8 @@ func (s *Kit) iapLogSweep(ctx context.Context, res iapSweepResult) {
 	if skip {
 		return
 	}
-	log.Printf("iap sweep: notices=%d notices_failed=%d confirmed=%d refreshed=%d backfilled=%d voided=%d renewals=%d refunds=%d resting=%d cut=%d | backlog: pending=%d failed=%d unconfirmed=%d oldest_unconfirmed=%ds oldest_pending=%ds over_cap=%d over_cap_apple=%d no_target=%d no_plan=%d",
-		res.Notices, res.NoticesFailed, res.Confirmed, res.Refreshed, res.Backfilled, res.Voided, res.Renewals, res.Refunds, res.Resting, res.Cut,
+	log.Printf("iap sweep: notices=%d notices_failed=%d confirmed=%d refreshed=%d backfilled=%d voided=%d renewals=%d refunds=%d refunds_held=%d resting=%d cut=%d | backlog: pending=%d failed=%d unconfirmed=%d oldest_unconfirmed=%ds oldest_pending=%ds over_cap=%d over_cap_apple=%d no_target=%d no_plan=%d",
+		res.Notices, res.NoticesFailed, res.Confirmed, res.Refreshed, res.Backfilled, res.Voided, res.Renewals, res.Refunds, res.RefundsHeld, res.Resting, res.Cut,
 		b.PendingNotices, b.FailedNotices, b.Unconfirmed, b.OldestUnconfirmedSecs, b.OldestPendingSecs, b.OverCap, b.OverCapApple, b.NoTarget, b.NoPlan)
 }
 
@@ -411,7 +446,7 @@ func (s *Kit) iapAdminStats(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	b.ConfigProblems = s.iapConfigProblems
+	s.iapFillBacklog(&b)
 	// 최근 30일에 유저에게 알린 고지 수(종류별)
 	notices, err := iapNoticeCounts(r.Context(), s.DB)
 	if err != nil {

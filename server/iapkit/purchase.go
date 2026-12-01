@@ -754,6 +754,9 @@ func (s *Kit) iapRefundOverCap(ctx context.Context, store iap.Store, key, orderI
 	}
 	// 여기부터는 부른 쪽의 마감(요청 끊김, 대조 단계 마감)과 상관없이 끝까지 한다. 스토어는 환불했는데
 	// 기록이 끊기면 다음 바퀴가 같은 주문을 또 환불하려 한다. 스토어 호출은 아래에서 따로 15초를 둔다
+	if !s.iapRefundAllowed(ctx) {
+		return false // 하루 상한에 걸렸거나 세기만 하는 모드. 시도 횟수를 쓰지 않는다. 경보는 대조가 남긴다(iapAlerts)
+	}
 	ctx = context.WithoutCancel(ctx)
 	refundCtx, cancel := context.WithTimeout(ctx, iapStoreTimeout)
 	defer cancel()
@@ -818,6 +821,50 @@ func (s *Kit) iapOwnerGoneReply(ctx context.Context, tx pgx.Tx, store iap.Store,
 	return s.iapOwnerGone("later")
 }
 
+// iapRefundDailyCapDefault는 서버가 24시간에 요청하는 환불의 기본 상한이다(이슈 #49).
+// 자동 환불은 돈이 나가는 일이라 버그로 한꺼번에 돌면 되돌릴 수 없다. 지금 규모에서 하루 20건을 넘는 환불은 정상이 아니라고 본다.
+// 넘으면 멈추고 경보를 남긴다. 멈춘 거래는 원장에 그대로 있어 상한을 올리거나 하루가 지나면 이어서 한다.
+// 구글의 3일 자동 환불(확인하지 않은 구매)은 이 상한과 상관없이 구글이 한다
+const iapRefundDailyCapDefault = 20
+
+// refundCapFromEnv는 IAP_REFUND_DAILY_CAP을 읽는다. 비었거나 숫자가 아니면 0(기본값), "0"이면 -1(환불하지 않고 세기만)이다.
+func refundCapFromEnv(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	switch {
+	case err != nil || n < 0:
+		return 0
+	case n == 0:
+		return -1
+	}
+	return n
+}
+
+// iapRefundCapNow는 지금 쓰는 상한이다. 0이면 환불하지 않는다(세기만 하는 모드)
+func (s *Kit) iapRefundCapNow() int {
+	switch {
+	case s.iapRefundCap < 0:
+		return 0
+	case s.iapRefundCap == 0:
+		return iapRefundDailyCapDefault
+	}
+	return s.iapRefundCap
+}
+
+// iapRefundAllowed는 환불을 한 건 더 요청해도 되는지 본다. 최근 24시간에 요청한 수를 원장에서 센다(서버가 여러 대여도, 다시 켜도 같다).
+// 세지 못하면 막는다. 환불은 다음 바퀴에 다시 해도 되지만, 나간 돈은 되돌릴 수 없다
+func (s *Kit) iapRefundAllowed(ctx context.Context) bool {
+	limit := s.iapRefundCapNow()
+	if limit == 0 {
+		return false
+	}
+	var n int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM iap_purchases WHERE refund_requested_at > now() - interval '24 hours'`).Scan(&n); err != nil {
+		log.Printf("iap refund cap check failed: %v", err)
+		return false
+	}
+	return n < limit
+}
+
 // iapRefundPurchase는 주지 않은 거래(결제한 계정이 탈퇴, 끝내 대상을 모름)의 환불을 스토어에 요청한다. DB 커밋 뒤에 부른다.
 // 구글만 된다(orders.refund). 상한 넘김(iapRefundOverCap)과 같은 순서지만, 넘김 고지를 고치지 않고 over_cap 줄로 좁히지 않는다.
 // 구글 권고: 받을 수 없는 구매는 3일 자동 환불에 맡기지 말고 서버가 환불한다. 이미 요청했으면 다시 부르지 않고 true다
@@ -845,6 +892,9 @@ func (s *Kit) iapRefundPurchase(ctx context.Context, store iap.Store, key, order
 	}
 	// 여기부터는 부른 쪽의 마감(요청 끊김, 대조 단계 마감)과 상관없이 끝까지 한다. 스토어는 환불했는데
 	// 기록이 끊기면 다음 바퀴가 같은 주문을 또 환불하려 한다. 스토어 호출은 아래에서 따로 15초를 둔다
+	if !s.iapRefundAllowed(ctx) {
+		return false // 하루 상한에 걸렸거나 세기만 하는 모드. 시도 횟수를 쓰지 않는다. 경보는 대조가 남긴다(iapAlerts)
+	}
 	ctx = context.WithoutCancel(ctx)
 	refundCtx, cancel := context.WithTimeout(ctx, iapStoreTimeout)
 	defer cancel()

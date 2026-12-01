@@ -111,6 +111,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | `IAP_GOOGLE_KEY_JSON`, `IAP_GOOGLE_PACKAGE` | Google Play Developer API 서비스 계정 키와 패키지 이름 |
 | `IAP_GOOGLE_PUSH_AUDIENCE`, `IAP_GOOGLE_PUSH_EMAIL` | 구글 알림(Pub/Sub 푸시)의 OIDC 토큰 확인 값. 없으면 구글 알림 경로를 열지 않고 경보(`configProblems`)를 남긴다 |
 | `IAP_ALLOW_SANDBOX` | `1`이면 샌드박스 거래에도 지급(TestFlight, 심사). 매출 집계에서는 빠진다 |
+| `IAP_REFUND_DAILY_CAP` | 서버가 24시간에 스토어에 요청하는 환불의 상한. 없으면 20. `0`이면 환불하지 않고 세기만 한다(처음 켤 때 무엇을 환불하려는지 `overCap`·`noTarget`으로 먼저 볼 때). 구글의 3일 자동 환불은 이 값과 상관없다 |
 | `IAP_SELLER_JSON` | 앱에 보일 사업자 정보 JSON(`name, owner, address, phone, email, bizNo, saleNo, host`). 공개 저장소에 적지 않는다 |
 | `IAP_RENEWAL_NOTICE_DAYS` | 연 구독 갱신 예정 고지를 며칠 전에 쓸지(2~60, 기본 14) |
 
@@ -208,8 +209,17 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | 구글 구매 미확인 | 확인 못 한 구글 구매가 48시간을 넘김(72시간이면 구글이 환불) | 구글 API 상태·키를 본다 |
 | 환불 포기 | 주지 않은 거래의 환불 요청이 20번 실패했거나 주문 ID가 없음(`refundsGaveUp`) | 콘솔에서 직접 환불한다 |
 | 알림 실패 지속 | 8일 넘게 처리하지 못한 알림(`notificationsGaveUp30Days`). 앱이 제출하기 전에 환불된 구글 거래의 알림은 할 일이 없어 뺀다 | 30일 전에 원인(키·권한)을 고친다. 고치면 다음 재시도에서 반영된다 |
+| 알림 버려짐 | 30일이 지나 다시 시도하지 않는 알림(`notificationsAbandoned90Days`, 받은 지 90일 안) | 그 알림의 거래를 스토어 화면과 맞춰 보고 권한을 손으로 고친다. 90일이 지나면 경보에서 빠진다 |
+| 알림 침묵 | 운영 구독이 1~8일 전에 끝났는데, 끝나기 하루 전부터 그 스토어의 알림이 한 건도 없음(`silentRoutes`) | 알림 주소(애플 서버 알림 URL, 구글 Pub/Sub 구독)와 인증 값을 본다. `rejectedNotificationsSinceStart`에 `auth`·`unverified`가 쌓였으면 인증·서명 설정 문제다 |
+| 환불 상한 | 24시간에 요청한 환불이 상한에 닿음(`refundsRequested24Hours` ≥ `refundDailyCap`). 자동 환불이 멈춘다 | 환불이 왜 몰렸는지(버그인지 실제인지) 먼저 본다. 실제면 `IAP_REFUND_DAILY_CAP`을 올리고 재배포한다. 멈춘 거래는 원장에 남아 이어서 환불된다 |
 | 알림 처리 멈춤 | 한 번도 처리하지 않은 알림이 2시간을 넘음(`oldestUnprocessedSeconds`) | 대조가 도는지(로그의 `iap sweep:`) 본다 |
 | 설정 문제 | 틀린 스토어 설정, 구글 알림 인증 없음(`configProblems`) | 환경 변수를 고치고 재배포한다 |
+
+- 알림 침묵 감지의 한계
+  - 구독이 끝난 사건이 있어야 본다. 갱신만 이어지는 동안에는 잡지 못한다(매일 재조회가 만료일을 미래로 옮긴다)
+  - 애플은 6시간마다 알림 이력을 받아 넣으므로, 푸시가 끊겨도 이력 조회가 되면 침묵으로 보지 않는다(환불·만료는 반영된다)
+  - 구글 알림에는 환경 값이 없어, 운영 서버로 온 시험 알림도 "알림이 왔다"로 센다
+- `rejectedNotificationsSinceStart`는 경보가 아니다. 알림 주소가 공개라 틀린 요청은 늘 온다. 서버를 다시 켜면 0부터 센다
 
 경보는 종류마다 따로 한 시간에 한 번 남긴다. 대조 안에서 남기므로 대조 자체가 멈추면 경보도 멈춘다. 그것은 바깥에서 `/admin/iap/stats`를 주기적으로 보는 것으로 잡는다.
 

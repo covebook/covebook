@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,8 @@ type Kit struct {
 	iapLoggedAt       time.Time                                             // 대조 요약 로그를 마지막으로 남긴 때
 	iapOffProblem     string                                                // 결제 스위치는 켰는데 스토어가 하나도 켜지지 않은 이유. StartWorker가 되풀이해 알린다
 	iapConfigProblems []string                                              // 켤 때 찾은 설정 문제(틀린 스토어 설정, 구글 알림 인증 없음). 경보와 운영자 통계에 나온다
+	iapRejected       map[string]int                                        // 서버를 켠 뒤 거절한 알림 요청 수("경로/이유"). 운영자 통계에 나온다
+	iapRefundCap      int                                                   // 24시간에 서버가 요청하는 환불의 상한(IAP_REFUND_DAILY_CAP). 0이면 기본값, 음수면 세기만 하고 환불하지 않는다
 	iapAlertedAt      map[string]time.Time                                  // 경보 종류마다 로그를 마지막으로 남긴 때
 	iapWake           chan struct{}                                         // 새 알림이 오면 처리 작업을 깨운다
 	iapPushAuth       func(ctx context.Context, authorization string) error // 구글 알림 요청의 인증 확인. 없으면 구글 알림을 받지 않는다
@@ -56,6 +59,7 @@ func New(db *pgxpool.Pool, stores map[iap.Route]iap.Store, rules Rules, sandbox 
 			k.iapOffProblem = storeConfigProblem
 		}
 	}
+	k.iapRefundCap = refundCapFromEnv(os.Getenv("IAP_REFUND_DAILY_CAP"))
 	if stores[iap.RouteGoogle] != nil {
 		k.iapPushAuth = k.iapGooglePushAuth()
 		if k.iapPushAuth == nil {
