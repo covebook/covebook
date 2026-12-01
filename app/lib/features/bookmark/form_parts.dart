@@ -30,13 +30,17 @@ const markMemoLabel = '한 줄 메모 (선택)', markMemoHint = '나만 보는 �
       _ => null,
     };
 
-/// 사진과 사진 메뉴(갈피 남기기 · 갈피 수정): 사진 오른쪽 아래 흰 원 '⋯'. 누르면 시트 다시 찍기 · 다른 사진 · (onRemove가 있으면) 사진 빼기.
+/// 사진과 사진 메뉴(갈피 남기기 · 갈피 수정): 사진 오른쪽 아래 흰 원 '⋯'. 누르면 시트 (onPickText가 있으면) 문장 다시 고르기 · 다시 찍기 · 다른 사진 ·
+/// (onRemove가 있으면) 사진 빼기.
 /// 사진 아래 단추 줄(다시 찍기 · 다른 사진 · 사진 빼기)이 자리를 차지했다(2026-11-21 갈피 남기기 시안)
 class PhotoWithMenu extends StatelessWidget {
-  const PhotoWithMenu({super.key, required this.plate, required this.onCamera, required this.onLibrary, this.onRemove});
+  const PhotoWithMenu({super.key, required this.plate, required this.onCamera, required this.onLibrary, this.onRemove, this.onPickText});
   final Widget plate;
   final VoidCallback onCamera, onLibrary;
   final VoidCallback? onRemove;
+
+  /// 같은 사진에서 문장 다시 고르기(갈피 남기기, 2026-12-01)
+  final VoidCallback? onPickText;
 
   /// 메뉴 단추 지름
   static const size = 36.0;
@@ -44,6 +48,11 @@ class PhotoWithMenu extends StatelessWidget {
   Future<void> _menu(BuildContext context) => showSheet<void>(
         context,
         builder: (ctx) => ListGroup(children: [
+          if (onPickText != null)
+            ListItem(label: '문장 다시 고르기', icon: const LucideIcon('PenLine', color: AppColors.icon), onPress: () {
+              Navigator.pop(ctx);
+              onPickText!();
+            }),
           ListItem(label: '다시 찍기', icon: const LucideIcon('Camera', color: AppColors.icon), onPress: () {
             Navigator.pop(ctx);
             onCamera();

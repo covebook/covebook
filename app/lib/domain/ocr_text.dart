@@ -82,7 +82,8 @@ double _quantile(List<num> xs, double q) {
 
 /// 정리한 쪽: 본문 블록(빈 줄 뺌), 쪽번호, 줄 상자 정보
 class _Page {
-  _Page(OcrResult r) {
+  /// margins: 맨 위 · 아래 쪽번호 · 머리글을 뺀다(손으로 고른 구절은 빼지 않는다). ordered: 블록 차례를 그대로 둔다(고른 구절은 이미 읽는 차례)
+  _Page(OcrResult r, {bool margins = true, bool ordered = false}) {
     for (final b in r.blocks) {
       final lines = [
         for (final l in b.lines)
@@ -93,17 +94,17 @@ class _Page {
     final all = [for (final b in blocks) ...b];
     geo = all.isNotEmpty && all.every((l) => l.bottom > l.top && l.right > l.left);
     if (!geo) {
-      _dropPageOnly();
+      if (margins) _dropPageOnly();
       return;
     }
     lineH = _quantile([for (final l in all) _h(l)], 0.5);
     // 바로 선 사진인지(기운 사진은 상자 높이가 제각각이라 줄 사이·들여쓰기를 믿지 않는다)
     upright = all.where((l) => (_h(l) - lineH).abs() <= 0.35 * lineH).length >= 0.7 * all.length;
     // 위에서 아래 차례(모델이 대개 그렇게 주지만 보장하지 않는다). 기운 사진은 상자 위치를 믿지 않고 모델 차례대로
-    if (upright) blocks.sort((a, b) => a.first.top.compareTo(b.first.top));
+    if (upright && !ordered) blocks.sort((a, b) => a.first.top.compareTo(b.first.top));
     final flat = [for (final b in blocks) ...b];
     gap = _quantile([for (var i = 1; i < flat.length; i++) flat[i].top - flat[i - 1].bottom], 0.3);
-    _dropMargins();
+    if (margins) _dropMargins();
     final body = [for (final b in blocks) ...b];
     if (body.isNotEmpty) {
       colLeft = body.map((l) => l.left).reduce(math.min);
@@ -167,9 +168,9 @@ class _Page {
   }
 }
 
-/// 인식 결과 → 갈피 문장과 쪽번호
-OcrRead readOcr(OcrResult r, LineMode mode, {WordJoin words = WordJoin.auto}) {
-  final p = _Page(r);
+/// 인식 결과 → 갈피 문장과 쪽번호. margins · ordered는 _Page(문장 고르기가 고른 구절을 이을 때 둘 다 끈다)
+OcrRead readOcr(OcrResult r, LineMode mode, {WordJoin words = WordJoin.auto, bool margins = true, bool ordered = false}) {
+  final p = _Page(r, margins: margins, ordered: ordered);
   if (mode == LineMode.keep) return (text: _keep(p).trim(), page: p.page);
   final paras = <String>[];
   List<OcrLine>? prev;

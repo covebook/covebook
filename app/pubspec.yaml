@@ -8,6 +8,8 @@ environment:
 
 dependencies:
   audio_session: ^0.2.4
+  # 갈피 '페이지 찍기' 화면(2026-12-01 시안: 흰 머리 · 갈색 셔터 · 앨범). 소리는 쓰지 않는다(enableAudio: false)
+  camera: ^0.12.2
   crypto: ^3.0.8
   csv: ^8.0.0
   excel: ^4.0.6

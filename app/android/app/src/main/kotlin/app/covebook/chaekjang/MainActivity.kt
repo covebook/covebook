@@ -171,6 +171,9 @@ class MainActivity : AudioServiceActivity() {
                   "text" to l.text,
                   "left" to (r?.left ?: 0), "top" to (r?.top ?: 0), "right" to (r?.right ?: 0), "bottom" to (r?.bottom ?: 0),
                   "confidence" to l.confidence.toDouble(),
+                  // 문장 고르기(2026-12-01): 줄과 낱말의 네 꼭짓점(왼위 · 오른위 · 오른아래 · 왼아래, 기운 사진도 글자 자리를 맞춘다)
+                  "corners" to corners(l.cornerPoints),
+                  "words" to l.elements.map { e -> mapOf("text" to e.text, "corners" to corners(e.cornerPoints)) },
                 )
               },
             )
@@ -183,4 +186,8 @@ class MainActivity : AudioServiceActivity() {
         }
     }
   }
+
+  /// 꼭짓점 넷을 [x0, y0, x1, y1, …]로(없으면 빈 목록: 앱이 줄 상자로 나눈다)
+  private fun corners(ps: Array<android.graphics.Point>?): List<Int> =
+    if (ps == null || ps.size != 4) emptyList() else ps.flatMap { listOf(it.x, it.y) }
 }

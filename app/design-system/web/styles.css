@@ -36,6 +36,7 @@
   --ck-tab-ink-soft: #787676; /* 하단 탭 안 고른 아이콘 */
   --ck-toast: #2B323C; /* 토스트(짧은 알림) 바탕 */
   --ck-on-toast: #FFFFFF; /* 토스트 글자 */
+  --ck-marker: #F5D36E99; /* 문장 고르기 형광펜(노랑 60%, 곱하기로 칠한다) */
   --ck-grey50: #F9FAFB; /* TDS 회색 단계 */
   --ck-grey100: #F2F4F6; /* TDS 회색 단계 */
   --ck-grey200: #E5E8EB; /* TDS 회색 단계 */
@@ -192,6 +193,8 @@
   --ck-icon-box: 40px;
   --ck-chip: 34px;
   --ck-photo: 88px;
+  --ck-shutter: 76px;
+  --ck-album: 52px;
   --ck-segmented-height: 44px; /* 전환 칸 회색 칸 */
   --ck-touch: 48px;
   --ck-icon: 22px;

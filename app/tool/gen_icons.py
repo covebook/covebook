@@ -24,6 +24,8 @@ NAMES = {
     'WifiOff': 'wifi-off',
     # 2026-11-30: 감상 쓰기 '사진 추가' 칸, 갈피 보드 각도 손잡이
     'ImagePlus': 'image-plus', 'RotateCw': 'rotate-cw',
+    # 2026-12-01: 페이지 찍기 플래시 켜기 · 끄기
+    'Zap': 'zap', 'ZapOff': 'zap-off',
 }
 
 root = os.path.dirname(os.path.abspath(__file__))

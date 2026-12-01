@@ -1,11 +1,13 @@
 // 갈피 남기기(지금 앱 app/bookmark/new.tsx, 2026-11-05 사용자 '찍고 나야지 문장을 쓰는 것 아닌가'): 책 → 사진 버튼 → 문장 → 쪽수 → 메모 순서.
-// - 문장은 바로 적어도 되고, 사진을 찍거나 골라 간직할 부분을 자르면 기기 안 문장 인식이 바로 돌아 문장 칸을 채운다(사진은 밖으로 보내지 않는다).
-//   읽은 글자는 사진과 비교해 고칠 수 있고, 인식하지 못한 부분을 지어내지 않는다.
+// - 문장은 바로 적어도 되고, '페이지 찍기'(앱 안 카메라) · '사진 고르기'를 하면 자르기 없이 '문장 고르기'로 가서 남길 구절을 손가락으로 긋는다
+//   (2026-12-01 사용자 시안). 고른 구절만 문장 칸에 채우고, 고친 뒤 저장한다. 인식은 기기 안에서 사진 하나에 한 번(사진은 밖으로 보내지 않는다),
+//   인식하지 못한 부분을 지어내지 않는다. 사진은 원본 구도 그대로 흰 테두리 · 테이프로 보이고, 형광펜은 문장 고르기에서만 그린다.
 // - 사진을 고른 뒤 '사진만 저장'을 켜면 글자 없이 종이·테이프 갈피 모양의 사진으로 저장한다. 끄면 원본 사진을 함께 보관할지 고른다.
 // 저장에 실패하면 글·사진을 그대로 두고 다시 시도할 수 있다. 적은 것이 있으면 나가기 전에 묻는다(form_parts DraftGuard)
 // 2026-11-16 QA 은서: 사진만 저장이면 숨은 인식 글을 저장하지 않는다(F2). 처음 방식은 사진 줄 모양으로 고르고(시면 줄바꿈 그대로, F6),
 // 줄 끝 낱말 잇기를 고를 수 있다(F5). 사진의 쪽번호는 쪽수 칸이 비면 채운다. 고친 글은 방식을 바꿔도 지키고 다시 나누는 길을 알린다(F8).
-// 비교하기 쉽게 사진은 잘라 내지 않고 다 보인다(F9). 저장할 때 첫 줄 들여쓰기를 지킨다(F10). 자르기 취소·빈 결과·책 없음은 이유를 보인다(F14·F15)
+// 비교하기 쉽게 사진은 잘라 내지 않고 다 보인다(F9). 저장할 때 첫 줄 들여쓰기를 지킨다(F10). 빈 결과·책 없음은 이유를 보인다(F14·F15).
+// 줄바꿈 설정은 고른 구절의 줄을 잇는 방식이다(전체 인식과 같은 규칙)
 library;
 
 import 'dart:math' as math;
@@ -14,9 +16,9 @@ import 'package:flutter/material.dart';
 
 import '../../services/qa_probe.dart';
 import '../../domain/library.dart' show authorLine;
+import '../../domain/ocr_select.dart';
 import '../../domain/ocr_text.dart';
 import '../../services/photos.dart' show PhotoFail, PhotoOk;
-import '../../services/text_recognition.dart';
 import '../../store/files.dart' show keepImage;
 import '../../store/library_model.dart';
 import '../../ui/alert.dart';
@@ -27,8 +29,9 @@ import 'book_picker.dart' show pickBook;
 import 'bookmark_detail_screen.dart' show BookmarkDetailScreen;
 import 'form_parts.dart';
 import 'mark_text.dart';
-import 'page_photo.dart';
+import 'page_camera_screen.dart';
 import 'photo_plate.dart';
+import 'sentence_pick_screen.dart';
 
 /// 갈피 남기기 열기. book: 고른 책, session: 독서를 끝내고 저장한 기록에서 왔을 때 그 기록(갈피에 연결), photoOnly: '사진 갈피'로
 Future<void> openNewBookmark(BuildContext context, {String? book, String? session, String? text, String? page, bool photoOnly = false, num? boardX, num? boardY}) =>
@@ -38,10 +41,14 @@ Future<void> openNewBookmark(BuildContext context, {String? book, String? sessio
     ));
 
 class NewBookmarkScreen extends StatefulWidget {
-  const NewBookmarkScreen({super.key, this.book, this.session, this.text, this.page, this.photoOnly = false, this.boardX, this.boardY});
+  const NewBookmarkScreen({super.key, this.book, this.session, this.text, this.page, this.photoOnly = false, this.boardX, this.boardY, this.pickPage, this.repickPage});
   final String? book, session, text, page;
   final bool photoOnly;
   final num? boardX, boardY;
+
+  /// 시험용: 페이지 찍기 · 사진 고르기 대신(from: camera · library) · 문장 다시 고르기 대신
+  final Future<PagePick?> Function(String from)? pickPage;
+  final Future<PagePick?> Function(String uri, OcrScan? scan, Span? span)? repickPage;
 
   @override
   State<NewBookmarkScreen> createState() => _NewBookmarkScreenState();
@@ -62,18 +69,20 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
   WordJoin _words = WordJoin.auto;
   bool _modeChosen = false; // 사용자가 방식을 고르면 다음 사진도 그 방식으로(안 고르면 사진 줄 모양으로 짐작)
 
-  /// 인식: 사진 주소와 상태(running · done · failed). empty: 글자를 못 찾음
-  ({String uri, String state, OcrResult? result, bool empty})? _recog;
+  /// 문장 고르기에서 받은 인식 결과(사진 하나에 한 번)와 고른 구절. 구절이 없으면 직접 적기 · 사진만 저장
+  OcrScan? _scan;
+  OcrLayout? _layout;
+  Span? _span;
 
-  /// 마지막으로 인식 결과로 채운 글. 칸 글이 이것과 다르면 사용자가 고친 것(방식을 바꿔도 덮어쓰지 않는다)
+  /// 마지막으로 고른 구절로 채운 글. 칸 글이 이것과 다르면 사용자가 고친 것(방식을 바꿔도 덮어쓰지 않는다)
   String? _generated;
   bool _modeNote = false; // 고친 글이 있는데 방식을 바꿨다: '그대로 둬요·다시 나누기' 안내
   int? _photoPage; // 사진에서 찾아 쪽수 칸에 넣은 쪽번호
-  ({String text, bool error})? _msg; // 사진을 넣지 못한 이유(권한 거부 · 자르기 취소는 회색 안내, 오류는 빨강)
+  ({String text, bool error})? _msg; // 사진을 넣지 못한 이유(권한 거부는 회색 안내, 오류는 빨강)
   String? _saveError;
   bool _saving = false;
 
-  /// 문장 칸(인식 결과로 채울 때 바꾼다)
+  /// 문장 칸(고른 구절로 채울 때 바꾼다)
   int _textVersion = 0;
 
   bool get _asPhoto => _photo != null && _photoOnly;
@@ -86,66 +95,93 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         _textVersion++;
       });
 
-  Future<void> _runOcr(_Photo p) async {
-    if (!textRecognitionAvailable) return;
-    final started = DateTime.now();
-    setState(() => _recog = (uri: p.uri, state: 'running', result: null, empty: false));
-    try {
-      final r = await recognizeText(p.uri.startsWith('file://') ? Uri.parse(p.uri).toFilePath() : p.uri);
-      // '다시 인식'이 눌린 게 보이게 읽는 중 표시를 잠깐은 둔다(QA F15: 같은 결과가 바로 떠 눌렸는지 몰랐다)
-      final wait = const Duration(milliseconds: 700) - DateTime.now().difference(started);
-      if (wait > Duration.zero) await Future<void>.delayed(wait);
-      if (!mounted || _recog?.uri != p.uri) return;
-      if (!_modeChosen) _lineMode = guessLineMode(r);
-      final read = readOcr(r, _lineMode, words: _words);
-      // 비어 있던 문장이나 고치지 않은 앞 인식 글만 채운다(직접 적거나 고친 글을 덮지 않는다)
-      final fill = !_edited;
-      setState(() {
-        _recog = (uri: p.uri, state: 'done', result: r, empty: ocrText(r, LineMode.keep).isEmpty);
-        _modeNote = false;
-        // 쪽수 칸이 비었거나 앞 사진에서 넣은 그대로면 이 사진의 쪽번호로
-        if (read.page != null && (_page.trim().isEmpty || _page.trim() == '$_photoPage')) {
-          _page = '${read.page}';
-          _photoPage = read.page;
-        }
-      });
-      if (fill) _fill(read.text);
-    } catch (e) {
-      debugPrint('[ocr] 실패 $e');
-      if (mounted && _recog?.uri == p.uri) setState(() => _recog = (uri: p.uri, state: 'failed', result: null, empty: false));
-    }
-  }
-
   void _fill(String t) {
     _generated = t;
     _setText(t);
   }
 
+  /// 앨범 칸에 보일 사진: 이 앱에서 마지막으로 남긴 페이지 사진
+  String? get _lastPagePhoto {
+    final marks = _model.lib.bookmarks.values.where((b) => b.photoUri != null && !b.photoUri!.startsWith('http')).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return marks.isEmpty ? null : marks.first.photoUri;
+  }
+
+  /// 페이지 찍기 → 문장 고르기, 또는 사진 고르기 → 문장 고르기(2026-12-01 시안: 자르기 단계 없음). 사진만 저장이면 문장 고르기를 건너뛴다
   Future<void> _fromPhoto(String from) async {
-    // 간직할 부분 자르기·돌리기는 사진 고르기 단계의 자르기 화면에서
-    final r = await pickPagePhoto(from);
-    if (!mounted) return;
-    switch (r) {
-      case PhotoFail(:final reason, :final message):
-        final notice = photoFailNotice(from, reason, message);
-        if (notice != null) setState(() => _msg = notice);
-      case PhotoOk(:final uri, :final width, :final height):
-        final p = (uri: uri, ratio: width != null && height != null && height > 0 ? width / height : null);
-        setState(() {
-          _photo = p;
-          _msg = null;
-          _recog = null;
-        });
-        if (!_photoOnly) _runOcr(p);
+    final pick = widget.pickPage;
+    PagePick? r;
+    if (pick != null) {
+      r = await pick(from);
+    } else if (from == 'camera') {
+      r = await openPageCamera(context, pickText: !_photoOnly, albumThumb: _lastPagePhoto);
+    } else {
+      final p = await pickAlbumPhoto();
+      if (!mounted) return;
+      switch (p) {
+        case PhotoFail(:final reason, :final message):
+          final notice = photoFailNotice(from, reason, message);
+          if (notice != null) setState(() => _msg = notice);
+          return;
+        case PhotoOk(:final uri, :final width, :final height):
+          final ratio = width != null && height != null && height > 0 ? width / height : null;
+          r = _photoOnly ? (uri: uri, ratio: ratio, scan: null, span: null, photoOnly: true) : await openSentencePick(context, uri: uri, ratio: ratio);
+      }
+    }
+    if (!mounted || r == null) return;
+    _apply(r);
+  }
+
+  /// 같은 사진에서 문장을 다시 고른다(인식은 다시 돌리지 않는다)
+  Future<void> _repick() async {
+    final p = _photo;
+    if (p == null) return;
+    final pick = widget.repickPage;
+    final r = pick != null ? await pick(p.uri, _scan, _span) : await openSentencePick(context, uri: p.uri, ratio: p.ratio, scan: _scan, span: _span);
+    if (!mounted || r == null) return;
+    _apply(r);
+  }
+
+  void _apply(PagePick r) {
+    final scan = r.scan;
+    final res = scan?.result;
+    // 사진 비율은 인식이 돌려 세운 크기로(사진 머리의 가로 · 세로는 돌림 정보를 안 따를 수 있다)
+    final ratio = res != null && res.width > 0 && res.height > 0 ? res.width / res.height : r.ratio;
+    final layout = scan == null ? null : (identical(scan, _scan) ? _layout : OcrLayout(scan));
+    final span = r.span;
+    setState(() {
+      _photo = (uri: r.uri, ratio: ratio);
+      _scan = scan;
+      _layout = layout;
+      _span = span;
+      _photoOnly = r.photoOnly;
+      _msg = null;
+      _modeNote = false;
+      if (res != null) {
+        if (!_modeChosen) _lineMode = guessLineMode(res);
+        // 쪽수 칸이 비었거나 앞 사진에서 넣은 그대로면 이 사진의 쪽번호로
+        final page = readOcr(res, _lineMode, words: _words).page;
+        if (page != null && (_page.trim().isEmpty || _page.trim() == '$_photoPage')) {
+          _page = '$page';
+          _photoPage = page;
+        }
+      }
+    });
+    // 고른 구절로 칸을 채운다(직접 적거나 고친 글은 덮지 않는다: 다시 고르면 고친 글을 버릴지 묻는다)
+    if (span != null && layout != null) {
+      final t = layout.text(span, _lineMode, words: _words);
+      if (!_edited) {
+        _fill(t);
+      } else if (t != _text) {
+        appAlert(context, '고친 글을 바꿀까요?', '새로 고른 문장으로 칸을 채워요. 고친 곳은 사라져요.', [
+          const AlertButton('그대로 두기', style: AlertStyle.cancel),
+          AlertButton('바꾸기', style: AlertStyle.destructive, onPress: () => _fill(t)),
+        ]);
+      }
     }
   }
 
-  void _choosePhotoOnly(bool on) {
-    setState(() => _photoOnly = on);
-    // 글자로 저장으로 돌아오면 아직 읽지 않은 사진을 읽는다(같은 사진은 한 번만)
-    final p = _photo;
-    if (!on && p != null && _recog?.uri != p.uri) _runOcr(p);
-  }
+  void _choosePhotoOnly(bool on) => setState(() => _photoOnly = on);
 
   void _changeLineMode(LineMode m) {
     setState(() {
@@ -160,24 +196,29 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     _reflow();
   }
 
-  // 방식이 바뀌면 고치지 않은 인식 글만 다시 나눈다. 고친 글은 그대로 두고 안내한다(QA F8)
+  String? get _spanText {
+    final l = _layout, s = _span;
+    return l == null || s == null ? null : l.text(s, _lineMode, words: _words);
+  }
+
+  // 방식이 바뀌면 고치지 않은 글만 다시 잇는다. 고친 글은 그대로 두고 안내한다(QA F8)
   void _reflow() {
-    final r = _recog;
-    if (r?.state != 'done') return;
+    final t = _spanText;
+    if (t == null) return;
     if (_edited) {
       setState(() => _modeNote = true);
     } else {
-      _fill(ocrText(r!.result!, _lineMode, words: _words));
+      _fill(t);
     }
   }
 
-  Future<void> _redo() => appAlert(context, '고친 글을 버리고 다시 나눌까요?', '사진에서 읽은 글을 고른 방식으로 다시 채워요. 고친 곳은 사라져요.', [
+  Future<void> _redo() => appAlert(context, '고친 글을 버리고 다시 나눌까요?', '고른 문장을 고른 방식으로 다시 채워요. 고친 곳은 사라져요.', [
         const AlertButton('그대로 두기', style: AlertStyle.cancel),
         AlertButton('다시 나누기', style: AlertStyle.destructive, onPress: () {
-          final r = _recog?.result;
-          if (r == null) return;
+          final t = _spanText;
+          if (t == null) return;
           setState(() => _modeNote = false);
-          _fill(ocrText(r, _lineMode, words: _words));
+          _fill(t);
         }),
       ]);
 
@@ -256,7 +297,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: Space.l),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText('사진을 찍으면 글자를 바로 읽어 아래에 채워요.', style: AppType.sub)),
+                Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText('페이지를 찍고 남길 문장을 그으면 아래에 채워요.', style: AppType.sub)),
                 Row(children: [
                   Expanded(child: Btn(label: '페이지 찍기', kind: 'secondary', size: 'medium', onPress: () => _fromPhoto('camera'))),
                   const SizedBox(width: Space.s),
@@ -269,7 +310,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
             _photoSection(context, photo),
           // 사진이 있으면 '문장' 이름 줄 오른쪽에 '사진만 저장'(2026-11-21 갈피 남기기 시안). 사진만 저장이면 문장 칸은 접는다
           if (photo != null) _textHead(),
-          if (photo != null && !_photoOnly) ..._recogParts(photo),
+          if (photo != null && !_photoOnly) ..._pickParts(),
           if (!_asPhoto)
             // 갈피 수정과 같은 칸(form_parts). 사진이 있으면 이름은 위 줄이 대신한다
             Field(
@@ -285,8 +326,8 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
               multiline: true,
               minHeight: markTextHeight,
             ),
-          // 줄바꿈 설정: 사진에서 읽은 글을 어떻게 나눌지(시트에서 고른다. 칸 두 줄을 늘 펼쳐 두지 않는다, 시안)
-          if (photo != null && !_photoOnly && _recog?.state == 'done' && !_recog!.empty) ...[
+          // 줄바꿈 설정: 고른 구절의 줄을 어떻게 이을지(시트에서 고른다. 칸 두 줄을 늘 펼쳐 두지 않는다, 시안)
+          if (photo != null && !_photoOnly && _span != null) ...[
             ListItem(label: '줄바꿈 설정', value: _lineLabel, chevron: true, onPress: _lineSheet),
             if (_modeNote && _edited) ...[
               const NoticeText('고친 글은 그대로 둬요. 고른 방식으로 다시 나누려면 아래 \'다시 나누기\'를 눌러 주세요. 고친 곳은 사라져요.'),
@@ -310,21 +351,31 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     );
   }
 
-  /// 사진을 넣은 뒤: 테이프로 붙인 사진 + 오른쪽 아래 '⋯'(다시 찍기 · 다른 사진 · 사진 빼기)
+  /// 사진을 넣은 뒤: 테이프로 붙인 사진 + 오른쪽 아래 '⋯'(문장 다시 고르기 · 다시 찍기 · 다른 사진 · 사진 빼기)
   Widget _photoSection(BuildContext context, _Photo photo) {
     final width = MediaQuery.sizeOf(context).width;
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.l),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // 자른 사진(눌러서 크게 보기). 사진만 저장이면 이 모양 그대로 저장된다. 글로 남길 때는 읽은 글과 견주게 잘라 내지 않고 다 보인다(QA F9)
+        // 사진(눌러서 크게 보기). 사진만 저장이면 이 모양 그대로 저장된다. 글로 남길 때는 원본 구도 그대로(자르지 않음, QA F9 · 2026-12-01 시안 폭)
         Center(
           child: PhotoWithMenu(
-            plate: PhotoPlate(uri: photo.uri, ratio: photo.ratio, width: math.min(_photoOnly ? 300 : 220, width - Space.page * 2), seed: 'new', whole: !_photoOnly),
+            // 글로 남길 때 폭 280(시안), 세로로 긴 사진은 높이 약 320에 맞춰 좁힌다(문장 칸이 화면 아래로 밀리지 않게)
+            plate: PhotoPlate(
+              uri: photo.uri,
+              ratio: photo.ratio,
+              width: math.min(_photoOnly ? 300 : math.min(280, 320 * (photo.ratio ?? 0.75).clamp(0.5, 2.0)), width - Space.page * 2),
+              seed: 'new',
+              whole: !_photoOnly,
+            ),
+            onPickText: _photoOnly ? null : _repick,
             onCamera: () => _fromPhoto('camera'),
             onLibrary: () => _fromPhoto('library'),
             onRemove: () => setState(() {
               _photo = null;
-              _recog = null;
+              _scan = null;
+              _layout = null;
+              _span = null;
               _modeNote = false;
             }),
           ),
@@ -392,36 +443,14 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         },
       );
 
-  /// 글자 읽기: 읽는 중 · 실패(다시 인식) · 빈 결과(사진만 저장) · 읽은 결과와 줄 나누기 방식
-  List<Widget> _recogParts(_Photo photo) {
-    final recog = _recog;
-    final empty = recog?.state == 'done' && recog!.empty;
-    final unsure = recog?.state == 'done' ? lowConfidenceLines(recog!.result!) : 0;
+  /// 사진 아래: 고른 구절이 없으면 '사진에서 문장 고르기'(직접 적기로 왔거나 사진만 저장을 끈 때), 흐릿하게 읽힌 줄 안내
+  List<Widget> _pickParts() {
+    final l = _layout, s = _span;
+    final unsure = l != null && s != null ? lowConfidenceLines(l.part(s)) : 0;
     return [
-      if (!textRecognitionAvailable) const NoticeText(textRecognitionReason),
-      if (recog?.state == 'running') const Loading(label: '사진 속 글자를 읽는 중이에요'),
-      if (recog?.state == 'failed')
-        Padding(
-          padding: const EdgeInsets.only(top: Space.s),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            // 공통 규칙 9장: 글자 인식을 다시 하는 것은 '다시 인식'('다시 읽기'는 재독)
-            const NoticeText('글자를 읽지 못했어요. 다시 인식하거나, 직접 적거나, 사진만 저장할 수 있어요.', error: true),
-            const SizedBox(height: Space.s),
-            Btn(label: '다시 인식', kind: 'secondary', size: 'medium', onPress: () => _runOcr(photo)),
-          ]),
-        ),
-      // 빈 결과는 같은 사진을 다시 읽어도 같다: 다시 인식 대신 사진만 저장(다시 찍기·다른 사진은 사진 아래 칩, QA F15)
-      if (empty)
-        Padding(
-          padding: const EdgeInsets.only(top: Space.s),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const NoticeText('사진에서 글자를 찾지 못했어요. 글자가 크고 반듯하게 보이도록 다시 찍거나, 아래에 직접 적거나, 사진만 저장할 수 있어요.', error: true),
-            const SizedBox(height: Space.s),
-            Btn(label: '사진만 저장하기', kind: 'secondary', size: 'medium', onPress: () => _choosePhotoOnly(true)),
-          ]),
-        ),
+      if (s == null) Padding(padding: const EdgeInsets.only(bottom: Space.xs), child: TextLink(label: '사진에서 문장 고르기', onPress: _repick, start: true)),
       // 흐릿하게 읽힌 줄이 있으면 사진과 견줘 보라고 알린다(읽은 글을 사진과 비교해 고치는 화면)
-      if (recog?.state == 'done' && !empty && unsure > 0) NoticeText('흐릿하게 읽힌 줄이 $unsure개 있어요. 사진을 누르면 크게 볼 수 있어요.'),
+      if (unsure > 0) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: NoticeText('흐릿하게 읽힌 줄이 $unsure개 있어요. 사진을 누르면 크게 볼 수 있어요.')),
     ];
   }
 }

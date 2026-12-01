@@ -205,11 +205,15 @@ abstract final class ControlSize {
   /// 태그 칩(TagChip) 보이는 높이 34(누르는 자리는 48), 감상 사진 칸 88(2026-11-30)
   static const chip = 34.0, photo = 88.0;
 
+  /// 페이지 찍기 셔터 지름 76(갈색 테 안 갈색 원), 왼쪽 앨범 칸 52(2026-12-01 시안)
+  static const shutter = 76.0, album = 52.0;
+
   static const all = <String, double>{
     'buttonL': buttonL, 'buttonM': buttonM, 'buttonS': buttonS, 'field': field, 'fieldMultiline': fieldMultiline, 'search': search, 'choice': choice,
     'segment': segment, 'segmentPad': segmentPad, 'segmentInset': segmentInset,
     'segmentCompact': segmentCompact, 'segmentCompactPad': segmentCompactPad, 'segmentCompactInset': segmentCompactInset, 'toggleWidth': toggleWidth, 'toggleHeight': toggleHeight, 'toggleKnob': toggleKnob,
     'radio': radio, 'choiceBadge': choiceBadge, 'spinner': spinner, 'spinnerStroke': spinnerStroke, 'iconBox': iconBox, 'chip': chip, 'photo': photo,
+    'shutter': shutter, 'album': album,
   };
 }
 

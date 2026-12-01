@@ -181,20 +181,37 @@ final class ChaekjangChannels: NSObject, FlutterPlugin, ASWebAuthenticationPrese
       request.usesLanguageCorrection = true
       do {
         try VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
+        // 문장 고르기(2026-12-01): 줄과 낱말의 네 꼭짓점(왼위 · 오른위 · 오른아래 · 왼아래, 화소). Vision은 왼아래가 0이라 위아래를 뒤집는다
+        func pt(_ p: CGPoint) -> [Int] { [Int((Double(p.x) * w).rounded()), Int(((1 - Double(p.y)) * h).rounded())] }
+        func quad(_ r: VNRectangleObservation) -> [Int] { pt(r.topLeft) + pt(r.topRight) + pt(r.bottomRight) + pt(r.bottomLeft) }
         var blocks: [[String: Any]] = []
         for obs in request.results ?? [] {
           guard let top = obs.topCandidates(1).first else { continue }
           let b = obs.boundingBox
           let x0 = Double(b.minX), x1 = Double(b.maxX), y0 = Double(b.minY), y1 = Double(b.maxY)
+          // 낱말(띄어 쓴 덩어리)마다 상자. 하나라도 못 구하면 비워 두고 앱이 줄 상자를 글자 수로 나눈다
+          let s = top.string
+          var words: [[String: Any]] = []
+          var i = s.startIndex
+          while i < s.endIndex {
+            if s[i].isWhitespace { i = s.index(after: i); continue }
+            var j = i
+            while j < s.endIndex && !s[j].isWhitespace { j = s.index(after: j) }
+            guard let box = try? top.boundingBox(for: i..<j) else { words = []; break }
+            words.append(["text": String(s[i..<j]), "corners": quad(box)])
+            i = j
+          }
           let line: [String: Any] = [
-            "text": top.string,
+            "text": s,
             "left": Int((x0 * w).rounded()),
             "top": Int(((1 - y1) * h).rounded()),
             "right": Int((x1 * w).rounded()),
             "bottom": Int(((1 - y0) * h).rounded()),
             "confidence": Double(top.confidence),
+            "corners": quad(obs),
+            "words": words,
           ]
-          blocks.append(["text": top.string, "lines": [line]])
+          blocks.append(["text": s, "lines": [line]])
         }
         let out: [String: Any] = ["width": Int(w), "height": Int(h), "blocks": blocks]
         DispatchQueue.main.async { result(out) }

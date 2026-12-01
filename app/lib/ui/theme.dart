@@ -85,6 +85,9 @@ abstract final class AppColors {
   static const toast = Color(0xFF2B323C);
   static const onToast = Color(0xFFFFFFFF);
 
+  /// 문장 고르기 형광펜(2026-12-01 시안): 옅은 노랑 60%를 곱하기로 칠해 아래 글자가 그대로 비친다
+  static const marker = Color(0x99F5D36E);
+
   /// 이름 → (값, 쓰임). 토큰 내보내기 · 검사용(test/design_tokens_test.dart). 색을 더하면 여기에도 넣는다
   static const all = <String, (Color, String)>{
     'bg': (bg, '화면 바탕'),
@@ -119,6 +122,7 @@ abstract final class AppColors {
     'tabInkSoft': (tabInkSoft, '하단 탭 안 고른 아이콘'),
     'toast': (toast, '토스트(짧은 알림) 바탕'),
     'onToast': (onToast, '토스트 글자'),
+    'marker': (marker, '문장 고르기 형광펜(노랑 60%, 곱하기로 칠한다)'),
     'grey50': (grey50, 'TDS 회색 단계'),
     'grey100': (grey100, 'TDS 회색 단계'),
     'grey200': (grey200, 'TDS 회색 단계'),
