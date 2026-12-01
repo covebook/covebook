@@ -52,13 +52,14 @@
 | `AppType.section` | 17/25.5 | Bold | title | 구역 제목 `SectionHead`(2026-11-24 7단계: 20/29 → 17/25.5. 바로 아래 책 제목과 붙으면 크기 대신 위아래 간격으로 나눈다) |
 | `AppType.count` | 15/22.5 | Medium | inkSoft | 구역 제목 옆 개수('갈피  3') |
 | `AppType.listHeader` | 17/25.5 | Bold | title | 묶음 이름(`ListGroup`·`FilterGroup`·`SheetLabel`) |
+| `AppType.groupLabel` | 15/22.5 | Medium | inkSoft | 고르기 줄 목록 바로 위 묶음 이름 `SheetLabel(list:)`(글씨체 시트 '휴대폰에 있는 한글 글꼴'. 2026-12-01 사용자 댓글 '선택된 거랑 크기랑 두께가 같으면 안 되지 않나': 굵은 먹색이었다) |
 
 ### 2-2. 줄과 글
 
 | 역할 | 크기/줄 | 굵기 | 색 | 언제 |
 |---|---|---|---|---|
 | `AppType.row` | 17/25.5 | 보통 | ink | 목록 줄 이름(설정·메뉴·이름+값) `ListItem` |
-| `AppType.rowStrong` | 17/25.5 | SemiBold | ink | 굵은 줄 이름(시트 안 묶음 이름 `SheetLabel`) |
+| `AppType.rowStrong` | 17/25.5 | SemiBold | ink | 굵은 줄 이름. 고른 `FilterOption`은 이 굵기에 갈색 |
 | `AppType.body` | 17/25.5 | 보통 | ink | 본문 |
 | `AppType.sub` | 13/19.5 | 보통 | inkSoft | 보조 글(값·설명·출처·안내). 오류는 `danger`로 색만(2026-11-24 7단계: 15/22.5 → 13/19.5, 설명 글만) |
 | `AppType.subLink` | 15/22.5 | 보통 | inkSoft | 누르는 회색 글자 단추(`TextLink(soft)` · `SubAction`): 설명이 13이 되며 따로 둔 역할, 15 그대로(2026-11-24) |
@@ -254,10 +255,10 @@
 | 구역 제목 | `section`, 오른쪽 개수 `count`, 오른쪽 링크는 회색 보통 글자(`sub`) + 꺾쇠·누르는 자리 48, 아래 설명 한 줄 `sub`. 머리 오른쪽에는 링크 하나만(책 정보 독서 기록 '추가'는 2026-11-24 사용자 '2회 총 2분 라인 맨 오른쪽에 +로': 횟수 줄 맨 오른쪽 '+' 아이콘, 누르는 자리 48은 머리 아래 빈 자리에 걸친다) | `SectionHead(note:)` |
 | 구역 사이 | `Space.block` 24 | — |
 | 설정형 묶음 이름 | `caption` 회색, 아래 4 | `ListGroup(title:)` |
-| 시트 안 묶음 이름 | `rowStrong`, 아래 12 | `SheetLabel` |
+| 시트 안 묶음 이름 | `listHeader`, 아래 12. 고르기 줄(`FilterOption`) 목록 바로 위면 `groupLabel` 작은 회색, 아래 0(2026-12-01 사용자 댓글: 고른 줄과 크기 · 굵기가 같아 묶음 이름인지 고른 것인지 안 보였다) | `SheetLabel` · `SheetLabel(list:)` |
 | 설정·메뉴 줄 | 이름 `row`, 값 `sub`, 보이는 높이 50. 값이 설명이면 늘 한 줄(`oneLine`: 이름은 다 보이게 줄 폭 70%까지, 값은 남은 폭에서 끝 '…', 꾸미기 '이 책 꾸미기  그림, 색상, 재질 ›', 2026-11-24 사용자 '우측에 있게 하고 한 줄로') | `ListItem` |
 | 켜고 끄는 줄 | `ListItem`과 같은 글자, 줄 전체가 스위치 | `ListItem(right: Toggle)`·`FilterToggleRow` |
-| 하나 고르기 시트 줄 | 고르면 진한 굵은 글자, 아니면 회색, 오른쪽 고르는 원 | `FilterOption` |
+| 하나 고르기 시트 줄 | 고르면 갈색 굵은 글자(고르는 원과 같은 `accent`, 2026-12-01 사용자 댓글: 진한 굵은 글자였다), 아니면 회색 보통 글자, 오른쪽 고르는 원 | `FilterOption` |
 | 고르는 원 | `ControlSize.radio` 24, 고르면 갈색 채움 + 흰 체크, 이미 있는 것은 흐린 채움 | `RadioMark` |
 | 상자형 고르기 | 테두리 상자 + 모서리 체크 `ControlSize.choiceBadge` 24 | `ChoiceBox` |
 | 정보 넣기(여러 개 고르기) | `ControlSize.radio` 24 원 + 흰 체크 | `CheckCircle` |

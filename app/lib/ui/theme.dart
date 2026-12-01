@@ -271,6 +271,9 @@ abstract final class TypeSpecs {
   static const section = TypeSpec(AppFonts.uiTitle, 17, 25.5, color: AppColors.title);
   /// 묶음 이름(ListGroup · FilterGroup · SheetLabel): ListHeader.TitleParagraph t5 Bold grey800(공식 예시 BasicHeaders)
   static const listHeader = TypeSpec(AppFonts.uiTitle, 17, 25.5, color: AppColors.title);
+  /// 고르기 목록 위 묶음 이름(SheetLabel(list:), 글씨체 시트 '휴대폰에 있는 한글 글꼴'): t6 Medium grey600.
+  /// 고른 줄(굵은 갈색 17)과 크기 · 굵기 · 색이 다르게(2026-12-01 사용자 댓글 '휴대폰에 있는 글꼴이 선택된 거랑 크기랑 두께가 같으면 안 되지 않나')
+  static const groupLabel = TypeSpec(AppFonts.uiMedium, 15, 22.5, color: AppColors.inkSoft);
   /// 목록 줄 이름(설정 · 메뉴 · 이름+값): t5 Regular grey900
   static const row = TypeSpec(AppFonts.ui, 17, 25.5);
   /// 굵은 줄 이름: t5 SemiBold(세트 굵기는 공식 글에 없음 → 우리 굵기)
@@ -374,6 +377,7 @@ abstract final class TypeSpecs {
     'emptyTitle': emptyTitle,
     'section': section,
     'listHeader': listHeader,
+    'groupLabel': groupLabel,
     'row': row,
     'rowStrong': rowStrong,
     'body': body,
@@ -434,6 +438,7 @@ abstract final class AppType {
   static TextStyle get emptyTitle => TypeSpecs.emptyTitle.style;
   static TextStyle get section => TypeSpecs.section.style;
   static TextStyle get listHeader => TypeSpecs.listHeader.style;
+  static TextStyle get groupLabel => TypeSpecs.groupLabel.style;
   static TextStyle get row => TypeSpecs.row.style;
   static TextStyle get rowStrong => TypeSpecs.rowStrong.style;
   static TextStyle get body => TypeSpecs.body.style;

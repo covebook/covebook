@@ -2203,7 +2203,8 @@ class FilterOption extends StatelessWidget {
                 Text(label,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: selected ? AppType.row.strong : AppType.row.copyWith(color: AppColors.inkSoft)),
+                    // 고른 줄은 갈색 굵은 글자(고르는 원과 같은 색): 시트 안 묶음 이름(굵은 먹색)과 헷갈리지 않게(2026-12-01 사용자 댓글)
+                    style: selected ? AppType.row.strong.copyWith(color: AppColors.accent) : AppType.row.copyWith(color: AppColors.inkSoft)),
                 if (sub != null) WordText(sub!, style: AppType.caption),
               ]),
             ),
@@ -2892,13 +2893,17 @@ class OutlineBox extends StatelessWidget {
 
 /// 시트 안 묶음 이름('정렬' · '유형'): TDS ListHeader 제목 t5 Bold grey800, 아래 12
 class SheetLabel extends StatelessWidget {
-  const SheetLabel(this.text, {super.key});
+  const SheetLabel(this.text, {super.key, this.list = false});
   final String text;
+
+  /// 고르기 줄(FilterOption) 목록 바로 위: 작은 회색(groupLabel), 아래 여백 없이(줄 높이 50 안 여백이 띄운다).
+  /// 굵은 먹색이면 고른 줄과 크기 · 굵기가 같아 묶음 이름인지 고른 것인지 안 보였다(2026-12-01 사용자 댓글, 글씨체 시트)
+  final bool list;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: Space.m),
-        child: Semantics(header: true, child: Text(text, style: AppType.listHeader)),
+        padding: EdgeInsets.only(bottom: list ? 0 : Space.m),
+        child: Semantics(header: true, child: Text(text, style: list ? AppType.groupLabel : AppType.listHeader)),
       );
 }
 

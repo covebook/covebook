@@ -74,6 +74,7 @@
   --ck-type-empty-title: 600 17px/25.5px var(--ck-font-ui);
   --ck-type-section: 700 17px/25.5px var(--ck-font-ui);
   --ck-type-list-header: 700 17px/25.5px var(--ck-font-ui);
+  --ck-type-group-label: 500 15px/22.5px var(--ck-font-ui);
   --ck-type-row: 400 17px/25.5px var(--ck-font-ui);
   --ck-type-row-strong: 600 17px/25.5px var(--ck-font-ui);
   --ck-type-body: 400 17px/25.5px var(--ck-font-ui);
@@ -248,6 +249,7 @@
 .ck-type-empty-title { font: var(--ck-type-empty-title); color: var(--ck-ink-soft); }
 .ck-type-section { font: var(--ck-type-section); color: var(--ck-title); }
 .ck-type-list-header { font: var(--ck-type-list-header); color: var(--ck-title); }
+.ck-type-group-label { font: var(--ck-type-group-label); color: var(--ck-ink-soft); }
 .ck-type-row { font: var(--ck-type-row); color: var(--ck-ink); }
 .ck-type-row-strong { font: var(--ck-type-row-strong); color: var(--ck-ink); }
 .ck-type-body { font: var(--ck-type-body); color: var(--ck-ink); }

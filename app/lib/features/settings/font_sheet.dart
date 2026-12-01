@@ -95,7 +95,7 @@ class _FontSheetState extends State<_FontSheet> {
       if (font == 'file' && _s.fontPath != null) FilterOption(label: '넣은 글꼴 · ${_s.fontName ?? '내 글꼴'}', selected: true, onPress: () => Navigator.of(context).pop()),
       if (Platform.isAndroid) ...[
         const SizedBox(height: Space.l),
-        const SheetLabel('휴대폰에 있는 한글 글꼴'),
+        const SheetLabel('휴대폰에 있는 한글 글꼴', list: true),
         if (device == null)
           const Padding(padding: EdgeInsets.symmetric(vertical: Space.m), child: Center(child: Spinner()))
         else if (device.isEmpty)
