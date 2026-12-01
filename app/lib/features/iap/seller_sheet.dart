@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../store/entitlement_store.dart';
 import '../../ui/kit.dart';
@@ -19,6 +20,14 @@ const sellerFields = [
   ('host', '호스팅서비스 제공자'), // 전자상거래법 시행령 제11조의4
 ];
 
+/// 공정거래위원회 사업자정보 공개 페이지 주소(전자상거래법 시행규칙 제7조 제2항: 사업자 정보를 확인할 수 있게 연결).
+/// 사업자등록번호가 숫자 10자리가 아니면 null이다(줄을 내지 않는다). 번호의 '-'와 공백은 뺀다
+Uri? ftcSellerUrl(String? bizNo) {
+  final digits = (bizNo ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.length != 10) return null;
+  return Uri.https('www.ftc.go.kr', '/bizCommPop.do', {'wrkr_no': digits});
+}
+
 bool get hasSellerInfo => EntitlementStore.instance.seller.isNotEmpty;
 
 Future<void> showSellerSheet(BuildContext context) {
@@ -27,9 +36,18 @@ Future<void> showSellerSheet(BuildContext context) {
     context,
     title: '사업자 정보',
     scroll: true,
-    builder: (ctx) => ListGroup(children: [
-      for (final (key, label) in sellerFields)
-        if (seller[key] != null) ListItem(label: label, sub: seller[key]),
-    ]),
+    builder: (ctx) {
+      final ftc = ftcSellerUrl(seller['bizNo']);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        ListGroup(children: [
+          for (final (key, label) in sellerFields)
+            if (seller[key] != null) ListItem(label: label, sub: seller[key]),
+        ]),
+        if (ftc != null) ...[
+          const SizedBox(height: Space.item),
+          TextLink(label: '공정거래위원회에서 사업자 정보 확인', start: true, onPress: () => launchUrl(ftc, mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
+        ],
+      ]);
+    },
   );
 }

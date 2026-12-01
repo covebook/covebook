@@ -413,7 +413,18 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.text('시험 상호'), findsOneWidget);
+    // 공정위 사업자정보 연결(전자상거래법 시행규칙 제7조 제2항): 사업자등록번호가 10자리면 줄이 보인다
+    expect(find.text('공정거래위원회에서 사업자 정보 확인'), findsOneWidget);
     await _shot(t, '10-seller');
+  });
+
+  test('공정위 사업자정보 주소: 번호의 숫자 10자리만 넣고, 아니면 줄을 내지 않는다', () {
+    expect(ftcSellerUrl('000-00-00000').toString(), 'https://www.ftc.go.kr/bizCommPop.do?wrkr_no=0000000000');
+    expect(ftcSellerUrl('123 45 67890')!.queryParameters['wrkr_no'], '1234567890');
+    expect(ftcSellerUrl(null), isNull);
+    expect(ftcSellerUrl(''), isNull);
+    expect(ftcSellerUrl('123-45-6789'), isNull); // 9자리
+    expect(ftcSellerUrl('면제'), isNull);
   });
 
   testWidgets('탈퇴 안내: 구독이 해지되지 않는다고 알리고, 탈퇴를 막지 않는다', (t) async {
