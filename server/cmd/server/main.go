@@ -49,6 +49,7 @@ func main() {
 	if err = db.Ping(ctx); err != nil {
 		log.Fatal(err)
 	}
+	logDBLimits(ctx, db)
 	if err = server.Migrate(ctx, db); err != nil {
 		log.Fatal(err)
 	}
@@ -70,4 +71,21 @@ func main() {
 	srv := &http.Server{Addr: ":" + port, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("listening on :%s", port)
 	log.Fatal(srv.ListenAndServe())
+}
+
+// logDBLimits는 DB가 받는 연결 수와 우리 풀 크기를 켤 때 한 줄 남긴다. 배포 중에는 새·옛 서버가 겹쳐 풀의 두 배를 쓴다.
+// 그 두 배가 DB 한도(관리용으로 떼어 둔 자리 제외)에 가까우면 경고한다. 실패해도 서버는 뜬다(확인용일 뿐이다)
+func logDBLimits(ctx context.Context, db *pgxpool.Pool) {
+	var max, reserved, inUse int
+	err := db.QueryRow(ctx, `SELECT current_setting('max_connections')::int, current_setting('superuser_reserved_connections')::int,
+		(SELECT count(*) FROM pg_stat_activity)::int`).Scan(&max, &reserved, &inUse)
+	if err != nil {
+		log.Printf("db limits: check failed: %v", err)
+		return
+	}
+	pool := int(db.Config().MaxConns)
+	log.Printf("db limits: max_connections=%d reserved=%d in_use_now=%d pool_max=%d", max, reserved, inUse, pool)
+	if pool*2 > max-reserved {
+		log.Printf("db limits: WARNING pool_max x2 (deploy overlap) exceeds what the database accepts; lower pool_max_conns in DATABASE_URL")
+	}
 }
