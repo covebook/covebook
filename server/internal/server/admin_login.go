@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -22,15 +23,24 @@ import (
 //   - ADMIN_TOKENS의 "이름:토큰"도 이름과 비밀번호로 받는다(옮기는 동안 잠기지 않게). 스크립트는 전처럼 X-Admin-Token을 쓸 수 있다
 //   - 세션은 서버 메모리에만 둔다(12시간). 서버가 다시 뜨면 다시 로그인한다. 쿠키를 쓰지 않고 헤더(X-Admin-Session)로 보내
 //     다른 사이트가 운영자 브라우저로 요청을 보내게 하는 공격(CSRF)이 닿지 않는다
-//   - 비밀번호 맞히기를 막는다: 15분 안에 5번 틀린 이름은 15분 동안, 서버 전체로는 1분에 20번까지만 받는다(해시 계산이 무거워 요청 폭주도 막는다)
+//   - 비밀번호 맞히기를 막는다. 남이 일부러 틀려서 운영자를 잠그지 못하게 접속한 곳마다 따로 센다:
+//     같은 곳에서 같은 이름으로 15분 안에 5번 틀리면 그곳만 15분 동안 받지 않는다.
+//     접속 주소를 속여 가며 맞히는 것은 이름마다의 상한(15분에 30번)이 막는다. 이때 그 이름의 비밀번호 로그인은 잠시 멈춘다
+//   - 해시 계산이 무거워 서버 전체로 1분에 60번까지만 계산한다(요청 폭주 방지)
+//   - 잠겨도 들어갈 길: ADMIN_TOKENS의 토큰은 위 제한을 받지 않는다(길고 무작위라 맞힐 수 없고 비교가 가볍다)
 const (
-	adminSessionTTL   = 12 * time.Hour
-	adminMaxSessions  = 100
-	adminFailLimit    = 5
-	adminFailWindow   = 15 * time.Minute
-	adminLoginsPerMin = 20
-	adminMinIters     = 100000
+	adminSessionTTL     = 12 * time.Hour
+	adminMaxSessions    = 100
+	adminFailLimit      = 5
+	adminNameFailLimit  = 30
+	adminFailWindow     = 15 * time.Minute
+	adminHashesPerMin   = 60
+	adminMinIters       = 100000
+	adminFailTableLimit = 5000
 )
+
+// 모르는 이름일 때 대신 계산하는 해시의 반복 수(시험에서 줄인다)
+var adminDummyIters = 600000
 
 type adminSession struct {
 	name string
@@ -100,9 +110,14 @@ func adminPasswordOK(name, password string) bool {
 		}
 	}
 	if !hashed {
-		_, _ = pbkdf2.Key(sha256.New, password, []byte("covebook-admin-dummy"), 600000, 32)
+		_, _ = pbkdf2.Key(sha256.New, password, []byte("covebook-admin-dummy"), adminDummyIters, 32)
 	}
-	// 옮기는 동안: ADMIN_TOKENS의 토큰을 그 이름의 비밀번호로 받는다
+	return ok && name != "" && password != ""
+}
+
+// adminTokenLoginOK는 비밀번호 칸에 든 값이 ADMIN_TOKENS에 있는 그 이름의 토큰인지 본다(옮기는 동안, 그리고 잠겼을 때 들어갈 길)
+func adminTokenLoginOK(name, password string) bool {
+	ok := false
 	sum := sha256.Sum256([]byte(password))
 	for _, pair := range strings.Split(os.Getenv("ADMIN_TOKENS"), ",") {
 		who, token, found := strings.Cut(strings.TrimSpace(pair), ":")
@@ -117,45 +132,75 @@ func adminPasswordOK(name, password string) bool {
 	return ok && name != "" && password != ""
 }
 
-// adminLoginAllowed는 지금 이 이름으로 로그인을 시도해도 되는지 본다(해시를 계산하기 전에 부른다)
-func adminLoginAllowed(name string, now time.Time) bool {
+// adminClient는 요청이 온 곳이다. 앞단(프록시)이 붙인 X-Forwarded-For의 마지막 값을 쓴다(앞의 값들은 보내는 쪽이 지어낼 수 있다).
+// 없으면 연결의 주소다. 지어낸 주소로 제한을 피해 가는 것은 이름마다의 상한이 막는다
+func adminClient(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" && len(last) <= 64 {
+			return last
+		}
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+// 실패 표의 열쇠: 이름 하나(이름 상한)와 접속한 곳+이름(그곳만 잠금). 이름에는 줄바꿈이 없어 둘이 겹치지 않는다
+func adminFailKeys(client, name string) (byName, byClient string) {
+	return "n\n" + name, "c\n" + client + "\n" + name
+}
+
+// adminLoginAllowed는 지금 이곳에서 이 이름으로 비밀번호를 시도해도 되는지 본다(해시를 계산하기 전에 부른다)
+func adminLoginAllowed(client, name string, now time.Time) bool {
 	adminLogin.Lock()
 	defer adminLogin.Unlock()
+	count := func(key string) int {
+		f := adminLogin.fails[key]
+		if f.n > 0 && now.Sub(f.first) >= adminFailWindow {
+			delete(adminLogin.fails, key)
+			return 0
+		}
+		return f.n
+	}
+	byName, byClient := adminFailKeys(client, name)
+	if count(byClient) >= adminFailLimit || count(byName) >= adminNameFailLimit {
+		return false
+	}
 	if now.Sub(adminLogin.minute) >= time.Minute {
 		adminLogin.minute, adminLogin.inMinute = now, 0
 	}
-	if adminLogin.inMinute >= adminLoginsPerMin {
+	if adminLogin.inMinute >= adminHashesPerMin {
 		return false
 	}
 	adminLogin.inMinute++
-	f := adminLogin.fails[name]
-	if f.n > 0 && now.Sub(f.first) >= adminFailWindow {
-		delete(adminLogin.fails, name)
-		f = adminFails{}
-	}
-	return f.n < adminFailLimit
+	return true
 }
 
-func adminLoginFailed(name string, now time.Time) {
+func adminLoginFailed(client, name string, now time.Time) {
 	adminLogin.Lock()
 	defer adminLogin.Unlock()
-	// 아무 이름이나 넣어 표를 키우지 못하게 한다(이름은 64자까지만 받고, 표가 크면 오래된 것부터 비운다)
-	if len(adminLogin.fails) > 1000 {
+	// 아무 이름·주소나 넣어 표를 키우지 못하게 한다(표가 크면 기한이 지난 것부터 비운다)
+	if len(adminLogin.fails) > adminFailTableLimit {
 		for k, f := range adminLogin.fails {
 			if now.Sub(f.first) >= adminFailWindow {
 				delete(adminLogin.fails, k)
 			}
 		}
-		if len(adminLogin.fails) > 1000 {
+		if len(adminLogin.fails) > adminFailTableLimit {
 			adminLogin.fails = map[string]adminFails{}
 		}
 	}
-	f := adminLogin.fails[name]
-	if f.n == 0 {
-		f.first = now
+	byName, byClient := adminFailKeys(client, name)
+	for _, key := range []string{byName, byClient} {
+		f := adminLogin.fails[key]
+		if f.n == 0 {
+			f.first = now
+		}
+		f.n++
+		adminLogin.fails[key] = f
 	}
-	f.n++
-	adminLogin.fails[name] = f
 }
 
 // adminLoginHandler는 이름과 비밀번호를 받아 세션 값을 준다. POST /admin/login {"name":"...","password":"..."}
@@ -176,14 +221,18 @@ func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error
 		return adminBadLogin
 	}
 	now := time.Now()
-	if !adminLoginAllowed(name, now) {
-		log.Printf("admin login: who=%q ok=false (limited)", name)
-		return adminLoginBusy
-	}
-	if !adminPasswordOK(name, in.Password) {
-		adminLoginFailed(name, now)
-		log.Printf("admin login: who=%q ok=false", name)
-		return adminBadLogin
+	client := adminClient(r)
+	// 토큰은 제한을 받지 않는다(잠겼을 때 들어갈 길). 그 밖에는 제한을 먼저 보고 해시를 계산한다
+	if !adminTokenLoginOK(name, in.Password) {
+		if !adminLoginAllowed(client, name, now) {
+			log.Printf("admin login: who=%q ok=false (limited)", name)
+			return adminLoginBusy
+		}
+		if !adminPasswordOK(name, in.Password) {
+			adminLoginFailed(client, name, now)
+			log.Printf("admin login: who=%q ok=false", name)
+			return adminBadLogin
+		}
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -191,7 +240,9 @@ func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error
 	}
 	session := hex.EncodeToString(raw)
 	adminLogin.Lock()
-	delete(adminLogin.fails, name)
+	// 맞게 들어온 곳의 실패 수만 지운다(이름 상한은 그대로: 남이 맞히는 중일 수 있다)
+	_, byClient := adminFailKeys(client, name)
+	delete(adminLogin.fails, byClient)
 	for k, v := range adminLogin.sessions {
 		if now.After(v.exp) {
 			delete(adminLogin.sessions, k)

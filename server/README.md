@@ -30,8 +30,8 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
   ```
   python3 -c 'import hashlib,os,getpass;p=getpass.getpass("비밀번호: ");s=os.urandom(16);print("pbkdf2.600000."+s.hex()+"."+hashlib.pbkdf2_hmac("sha256",p.encode(),s,600000).hex(),end="")' | pbcopy
   ```
-  - 15분 안에 5번 틀린 이름은 15분 동안 잠기고, 로그인 시도는 서버 전체로 1분에 20번까지만 받는다. 로그인 성공·실패는 로그에 남는다(`admin login: who="이름" ok=true`)
-  - 옮기는 동안 `ADMIN_TOKENS`의 `이름:토큰`도 그 이름의 비밀번호로 받는다. `ADMIN_USERS`를 넣은 뒤에는 `ADMIN_TOKENS`를 지워도 된다(스크립트가 `X-Admin-Token`으로 부르는 것이 없다면)
+  - 맞히기 방지는 접속한 곳마다 센다: 같은 곳에서 같은 이름으로 15분 안에 5번 틀리면 그곳만 15분 동안 받지 않는다(남이 일부러 틀려서 운영자를 잠글 수 없다). 주소를 바꿔 가며 맞히면 이름마다의 상한(15분에 30번)에 닿아 그 이름의 비밀번호 로그인이 잠시 멈춘다. 이때도 `ADMIN_TOKENS`의 토큰을 비밀번호 칸에 넣으면 들어간다(잠겼을 때 들어갈 길이라 한 사람 것은 남겨 둔다). 로그인 성공·실패는 로그에 남는다(`admin login: who="이름" ok=true`)
+  - 옮기는 동안 `ADMIN_TOKENS`의 `이름:토큰`도 그 이름의 비밀번호로 받는다. `ADMIN_USERS`를 넣은 뒤에도 토큰은 잠겼을 때 들어갈 길로 남겨 두기를 권한다
 - `ADMIN_TOKEN`이 비어 있으면 페이지는 열리지만 모든 조회가 404다. 값은 `openssl rand -hex 32`로 만든다. 운영자끼리 메신저로 보내지 말고 각자 KoDeploy 환경 변수 화면에서 본다
 - 운영자가 둘 이상이면 `ADMIN_TOKENS`에 `이름:토큰,이름:토큰`으로 각자 값을 준다(이름에는 `:`와 `,`를 쓰지 않는다). `ADMIN_TOKEN`도 계속 되고 이름은 `admin`으로 남는다. 둘 다 비면 운영 경로는 없다
 - 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다. 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다

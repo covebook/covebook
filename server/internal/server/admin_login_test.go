@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+func init() { adminDummyIters = 1000 } // 시험이 실제 시간(1분 창)을 넘기지 않게
+
 func resetAdminLogin() {
 	adminLogin.Lock()
 	adminLogin.sessions = map[[32]byte]adminSession{}
@@ -110,47 +112,78 @@ func TestAdminLogin(t *testing.T) {
 	}
 }
 
-// 비밀번호 맞히기 막기: 5번 틀리면 맞는 비밀번호도 15분 동안 받지 않는다. 다른 이름은 영향이 없다
+// 비밀번호 맞히기 막기. 남이 일부러 틀려서 운영자를 잠그지 못하게 접속한 곳마다 따로 센다
 func TestAdminLoginLimit(t *testing.T) {
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
 	t.Setenv("ADMIN_USERS", "beomsu:"+adminHash(t, "correct horse", adminMinIters)+",other:"+adminHash(t, "pw2", adminMinIters))
-	t.Setenv("ADMIN_TOKENS", "")
+	t.Setenv("ADMIN_TOKENS", "beomsu:long-random-token")
 	h := New(nil).Handler()
-	login := func(name, password string) int {
+	login := func(from, name, password string) int {
 		var buf bytes.Buffer
 		_ = json.NewEncoder(&buf).Encode(map[string]string{"name": name, "password": password})
+		req := httptest.NewRequest("POST", "/admin/login", &buf)
+		// 앞의 값은 보내는 쪽이 지어낼 수 있다. 앞단이 붙인 마지막 값을 본다
+		req.Header.Set("X-Forwarded-For", "9.9.9.9, "+from)
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("POST", "/admin/login", &buf))
+		h.ServeHTTP(w, req)
 		return w.Code
 	}
+	const attacker, office = "203.0.113.7", "198.51.100.2"
 	for i := 0; i < adminFailLimit; i++ {
-		if code := login("beomsu", "guess"); code != 401 {
+		if code := login(attacker, "beomsu", "guess"); code != 401 {
 			t.Fatalf("try %d: %d", i, code)
 		}
 	}
-	if code := login("beomsu", "correct horse"); code != 429 {
-		t.Fatalf("locked name answered %d", code)
+	// 틀린 곳은 맞는 비밀번호도 받지 않는다
+	if code := login(attacker, "beomsu", "correct horse"); code != 429 {
+		t.Fatalf("locked client answered %d", code)
 	}
-	if code := login("other", "pw2"); code != 200 {
+	// 운영자는 다른 곳에서 그대로 들어간다(남이 틀려도 잠기지 않는다). 다른 이름도 영향이 없다
+	if code := login(office, "beomsu", "correct horse"); code != 200 {
+		t.Fatalf("owner from elsewhere %d", code)
+	}
+	if code := login(attacker, "other", "pw2"); code != 200 {
 		t.Fatalf("other name %d", code)
 	}
 	// 15분이 지나면 풀린다
 	adminLogin.Lock()
-	f := adminLogin.fails["beomsu"]
-	f.first = time.Now().Add(-adminFailWindow - time.Second)
-	adminLogin.fails["beomsu"] = f
+	for k, f := range adminLogin.fails {
+		f.first = time.Now().Add(-adminFailWindow - time.Second)
+		adminLogin.fails[k] = f
+	}
 	adminLogin.Unlock()
-	if code := login("beomsu", "correct horse"); code != 200 {
+	if code := login(attacker, "beomsu", "correct horse"); code != 200 {
 		t.Fatalf("after window %d", code)
 	}
-	// 서버 전체: 1분에 정해진 횟수까지만
+
+	// 주소를 바꿔 가며 맞히면 이름 상한에 닿는다: 그 이름의 비밀번호 로그인은 멈추지만 토큰으로는 들어간다
 	resetAdminLogin()
-	for i := 0; i < adminLoginsPerMin; i++ {
-		login("n"+itoa(i), "x")
+	for i := 0; i < adminNameFailLimit; i++ {
+		if code := login("10.0.0."+itoa(i), "beomsu", "guess"); code != 401 {
+			t.Fatalf("spread try %d: %d", i, code)
+		}
 	}
-	if code := login("beomsu", "correct horse"); code != 429 {
-		t.Fatalf("global limit answered %d", code)
+	if code := login(office, "beomsu", "correct horse"); code != 429 {
+		t.Fatalf("name cap answered %d", code)
+	}
+	if code := login(office, "beomsu", "long-random-token"); code != 200 {
+		t.Fatalf("token while capped %d", code)
+	}
+	if code := login(office, "other", "pw2"); code != 200 {
+		t.Fatalf("other name while capped %d", code)
+	}
+
+	// 서버 전체: 해시 계산은 1분에 정해진 횟수까지만. 토큰은 계산이 가벼워 받는다
+	resetAdminLogin()
+	for i := 0; i < adminHashesPerMin; i++ {
+		login("10.1.0."+itoa(i), "n"+itoa(i), "x")
+	}
+	if code := login(office, "beomsu", "correct horse"); code != 429 {
+		t.Fatalf("hash budget answered %d", code)
+	}
+	if code := login(office, "beomsu", "long-random-token"); code != 200 {
+		t.Fatalf("token over budget %d", code)
 	}
 }
 
