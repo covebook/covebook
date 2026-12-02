@@ -25,14 +25,14 @@ import (
 //     다른 사이트가 운영자 브라우저로 요청을 보내게 하는 공격(CSRF)이 닿지 않는다
 //   - 비밀번호 맞히기를 막는다. 남이 일부러 틀려서 운영자를 잠그지 못하게 접속한 곳마다 따로 센다:
 //     같은 곳에서 같은 이름으로 15분 안에 5번 틀리면 그곳만 15분 동안 받지 않는다.
-//     접속 주소를 속여 가며 맞히는 것은 이름마다의 상한(15분에 30번)이 막는다. 이때 그 이름의 비밀번호 로그인은 잠시 멈춘다
+//     접속 주소를 속여 가며 맞히는 것은 이름마다의 상한(15분에 20번)이 막는다. 이때 그 이름의 비밀번호 로그인은 잠시 멈춘다
 //   - 해시 계산이 무거워 서버 전체로 1분에 60번까지만 계산한다(요청 폭주 방지)
 //   - 잠겨도 들어갈 길: ADMIN_TOKENS의 토큰은 위 제한을 받지 않는다(길고 무작위라 맞힐 수 없고 비교가 가볍다)
 const (
 	adminSessionTTL     = 12 * time.Hour
 	adminMaxSessions    = 100
 	adminFailLimit      = 5
-	adminNameFailLimit  = 30
+	adminNameFailLimit  = 20
 	adminFailWindow     = 15 * time.Minute
 	adminHashesPerMin   = 60
 	adminMinIters       = 100000
@@ -132,19 +132,31 @@ func adminTokenLoginOK(name, password string) bool {
 	return ok && name != "" && password != ""
 }
 
-// adminClient는 요청이 온 곳이다. 앞단(프록시)이 붙인 X-Forwarded-For의 마지막 값을 쓴다(앞의 값들은 보내는 쪽이 지어낼 수 있다).
-// 없으면 연결의 주소다. 지어낸 주소로 제한을 피해 가는 것은 이름마다의 상한이 막는다
+// adminClient는 요청이 온 곳이다(로그인 제한을 세는 단위).
+//   - 연결이 사설 · 로컬 주소에서 왔을 때만(앞단 프록시를 거쳤을 때만) X-Forwarded-For를 본다. 밖에서 바로 온 연결의 헤더는 믿지 않는다
+//   - 헤더에서는 오른쪽부터 보아 사설 주소(안쪽 프록시)가 아닌 첫 주소를 쓴다. 왼쪽 값들은 보내는 쪽이 지어낼 수 있다
+//   - 주소 모양이 아닌 값은 버린다
+//
+// 프록시 구성에 따라 이 값이 정확하지 않을 수 있다. 그래서 맞히기를 실제로 막는 것은 이름마다의 상한이고, 이 값은 남이 운영자를 잠그기 어렵게 하는 데 쓴다
 func adminClient(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" && len(last) <= 64 {
-			return last
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	remote := net.ParseIP(host)
+	inner := func(ip net.IP) bool { return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() }
+	if remote != nil && inner(remote) {
+		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if ip := net.ParseIP(strings.TrimSpace(parts[i])); ip != nil && !inner(ip) {
+				return ip.String()
+			}
 		}
 	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
+	if remote != nil {
+		return remote.String()
 	}
-	return r.RemoteAddr
+	return "unknown"
 }
 
 // 실패 표의 열쇠: 이름 하나(이름 상한)와 접속한 곳+이름(그곳만 잠금). 이름에는 줄바꿈이 없어 둘이 겹치지 않는다

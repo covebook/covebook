@@ -124,7 +124,8 @@ func TestAdminLoginLimit(t *testing.T) {
 		_ = json.NewEncoder(&buf).Encode(map[string]string{"name": name, "password": password})
 		req := httptest.NewRequest("POST", "/admin/login", &buf)
 		// 앞의 값은 보내는 쪽이 지어낼 수 있다. 앞단이 붙인 마지막 값을 본다
-		req.Header.Set("X-Forwarded-For", "9.9.9.9, "+from)
+		req.Header.Set("X-Forwarded-For", "9.9.9.9, "+from+", 10.0.0.3")
+		req.RemoteAddr = "10.0.0.9:4000" // 앞단 프록시(사설 주소)를 거쳐 왔다
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		return w.Code
@@ -160,7 +161,7 @@ func TestAdminLoginLimit(t *testing.T) {
 	// 주소를 바꿔 가며 맞히면 이름 상한에 닿는다: 그 이름의 비밀번호 로그인은 멈추지만 토큰으로는 들어간다
 	resetAdminLogin()
 	for i := 0; i < adminNameFailLimit; i++ {
-		if code := login("10.0.0."+itoa(i), "beomsu", "guess"); code != 401 {
+		if code := login("203.0.114."+itoa(i), "beomsu", "guess"); code != 401 {
 			t.Fatalf("spread try %d: %d", i, code)
 		}
 	}
@@ -177,7 +178,7 @@ func TestAdminLoginLimit(t *testing.T) {
 	// 서버 전체: 해시 계산은 1분에 정해진 횟수까지만. 토큰은 계산이 가벼워 받는다
 	resetAdminLogin()
 	for i := 0; i < adminHashesPerMin; i++ {
-		login("10.1.0."+itoa(i), "n"+itoa(i), "x")
+		login("203.0.115."+itoa(i), "n"+itoa(i), "x")
 	}
 	if code := login(office, "beomsu", "correct horse"); code != 429 {
 		t.Fatalf("hash budget answered %d", code)
@@ -196,5 +197,26 @@ func TestAdminLoginOff(t *testing.T) {
 	New(nil).Handler().ServeHTTP(w, httptest.NewRequest("POST", "/admin/login", bytes.NewBufferString(`{"name":"a","password":"b"}`)))
 	if w.Code != 404 {
 		t.Fatalf("off %d", w.Code)
+	}
+}
+
+// 접속한 곳: 프록시를 거친 연결만 헤더를 보고, 오른쪽부터 안쪽 프록시가 아닌 첫 주소를 쓴다. 밖에서 바로 온 연결의 헤더는 믿지 않는다
+func TestAdminClient(t *testing.T) {
+	for name, c := range map[string][3]string{
+		"through proxy":           {"10.0.0.9:1", "1.1.1.1, 203.0.113.7, 10.0.0.3", "203.0.113.7"},
+		"direct, header ignored":  {"198.51.100.2:1", "203.0.113.7", "198.51.100.2"},
+		"proxy, no header":        {"10.0.0.9:1", "", "10.0.0.9"},
+		"proxy, junk header":      {"127.0.0.1:1", "not-an-ip, <script>", "127.0.0.1"},
+		"proxy, only inner hops":  {"10.0.0.9:1", "192.168.0.4, 10.0.0.3", "10.0.0.9"},
+		"unparseable remote addr": {"", "203.0.113.7", "unknown"},
+	} {
+		r := httptest.NewRequest("POST", "/admin/login", nil)
+		r.RemoteAddr = c[0]
+		if c[1] != "" {
+			r.Header.Set("X-Forwarded-For", c[1])
+		}
+		if got := adminClient(r); got != c[2] {
+			t.Fatalf("%s: %q, want %q", name, got, c[2])
+		}
 	}
 }
