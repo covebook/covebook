@@ -3,6 +3,7 @@ package iapkit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,22 +15,29 @@ import (
 // probeStore는 연결 시험을 할 수 있는 가짜 스토어다. results는 ProbeResult를 부를 때마다 앞에서 하나씩 준다
 type probeStore struct {
 	*iap.Fake
-	requestErr error
-	statusErr  error
-	results    []string     // "": 아직 보내 보지 않음
-	requests   atomic.Int32 // 루프 시험에서 다른 고루틴이 읽는다
-	statuses   int
+	requestErrs []error  // Probe를 부를 때마다 앞에서 하나씩. 다 쓰면 성공
+	statusErrs  []error  // ProbeResult를 부를 때마다 앞에서 하나씩. nil이면 results를 본다
+	results     []string // "": 아직 보내 보지 않음
+	panics      bool
+	requests    atomic.Int32 // 루프 시험에서 다른 고루틴이 읽는다
+	statuses    int
 }
 
 func (p *probeStore) Probe(ctx context.Context) (string, error) {
-	p.requests.Add(1)
-	return "tok", p.requestErr
+	n := int(p.requests.Add(1))
+	if p.panics {
+		panic("boom")
+	}
+	if n <= len(p.requestErrs) {
+		return "", p.requestErrs[n-1]
+	}
+	return "tok", nil
 }
 
 func (p *probeStore) ProbeResult(ctx context.Context, token string) (string, bool, bool, error) {
 	p.statuses++
-	if p.statusErr != nil {
-		return "", false, false, p.statusErr
+	if p.statuses <= len(p.statusErrs) && p.statusErrs[p.statuses-1] != nil {
+		return "", false, false, p.statusErrs[p.statuses-1]
 	}
 	if token != "tok" || len(p.results) == 0 {
 		return "", false, false, nil
@@ -41,29 +49,66 @@ func (p *probeStore) ProbeResult(ctx context.Context, token string) (string, boo
 
 func TestIAPProbe(t *testing.T) {
 	ctx := context.Background()
+	down := errors.New("secret detail 4040009")
 	for name, c := range map[string]struct {
 		store    *probeStore
 		want     string
+		skipped  bool
+		requests int32
 		statuses int
 	}{
-		"delivered":             {&probeStore{results: []string{"SUCCESS"}}, "", 1},
-		"delivered on 2nd look": {&probeStore{results: []string{"", "SUCCESS"}}, "", 2},
-		"our server refused":    {&probeStore{results: []string{"UNSUCCESSFUL_HTTP_RESPONSE_CODE"}}, "delivery UNSUCCESSFUL_HTTP_RESPONSE_CODE", 1},
-		"never attempted":       {&probeStore{}, "no delivery attempt recorded", 2},
-		"request refused":       {&probeStore{requestErr: errors.New("secret detail 4040009")}, "request failed", 0},
-		"status unavailable":    {&probeStore{statusErr: errors.New("secret detail")}, "status check failed", 1},
+		"delivered":             {&probeStore{results: []string{"SUCCESS"}}, "", false, 1, 1},
+		"delivered on 3rd look": {&probeStore{results: []string{"", "", "SUCCESS"}}, "", false, 1, 3},
+		"our server refused":    {&probeStore{results: []string{"UNSUCCESSFUL_HTTP_RESPONSE_CODE"}}, "delivery UNSUCCESSFUL_HTTP_RESPONSE_CODE", false, 1, 1},
+		"odd result value":      {&probeStore{results: []string{"oops <b>secret</b>\n"}}, "delivery UNKNOWN", false, 1, 1},
+		"never attempted":       {&probeStore{}, "no delivery attempt recorded", false, 1, 3},
+		// 통신이 한 번 끊긴 것은 문제가 아니다. 다시 해 본다
+		"request blip":       {&probeStore{requestErrs: []error{down}, results: []string{"SUCCESS"}}, "", false, 2, 1},
+		"request refused":    {&probeStore{requestErrs: []error{down, down}}, "request failed", false, 2, 0},
+		"status blip":        {&probeStore{statusErrs: []error{down}, results: []string{"SUCCESS"}}, "", false, 1, 2},
+		"status unavailable": {&probeStore{statusErrs: []error{down, down, down}}, "status check failed", false, 1, 3},
+		// 출시 전: 시험할 수 없다. 문제로 적지 않고 다시 해 보지도 않는다
+		"not released yet": {&probeStore{requestErrs: []error{fmt.Errorf("401: %w", iap.ErrProbeNotReady)}}, "", true, 1, 0},
 	} {
-		got := iapProbe(ctx, c.store, time.Millisecond)
-		if (c.want == "") != (got == "") || !strings.HasPrefix(got, c.want) {
-			t.Fatalf("%s: got %q want %q", name, got, c.want)
+		got, skipped := iapProbe(ctx, c.store, time.Millisecond)
+		if (c.want == "") != (got == "") || !strings.HasPrefix(got, c.want) || skipped != c.skipped {
+			t.Fatalf("%s: got %q skipped=%v want %q", name, got, skipped, c.want)
 		}
-		if c.store.statuses != c.statuses {
-			t.Fatalf("%s: asked status %d times, want %d", name, c.store.statuses, c.statuses)
+		if c.store.statuses != c.statuses || c.store.requests.Load() != c.requests {
+			t.Fatalf("%s: requests %d statuses %d", name, c.store.requests.Load(), c.store.statuses)
 		}
-		// 스토어 오류 원문은 운영자 통계로 나가는 이유에 넣지 않는다
-		if strings.Contains(got, "secret") {
-			t.Fatalf("%s: store error text leaked: %q", name, got)
+		// 스토어 오류 원문과 이상한 결과 값은 운영자 통계로 나가는 이유에 넣지 않는다
+		if strings.Contains(got, "secret") || strings.ContainsAny(got, "<>\n") {
+			t.Fatalf("%s: store text leaked: %q", name, got)
 		}
+	}
+}
+
+// 시험이 패닉하면 서버는 살고, 조용히 지나가지 않고 그 스토어의 문제로 남는다
+func TestIAPProbePanic(t *testing.T) {
+	apple := &probeStore{Fake: &iap.Fake{R: iap.RouteApple}, panics: true}
+	k := &Kit{IAP: map[iap.Route]iap.Store{iap.RouteApple: apple}}
+	if k.iapProbeSafely(context.Background(), time.Millisecond) {
+		t.Fatalf("a panicking probe must not count as passed")
+	}
+	var b iapBacklog
+	k.iapFillBacklog(&b)
+	if b.ProbeProblems["apple"] != "probe panicked" {
+		t.Fatalf("problems %v", b.ProbeProblems)
+	}
+}
+
+// 출시 전이라 시험할 수 없으면 경보가 없고, 전에 있던 문제도 지운다. 다음 시험은 하루 뒤다(통과로 센다)
+func TestIAPProbeNotReady(t *testing.T) {
+	apple := &probeStore{Fake: &iap.Fake{R: iap.RouteApple}, requestErrs: []error{iap.ErrProbeNotReady}}
+	k := &Kit{IAP: map[iap.Route]iap.Store{iap.RouteApple: apple}, iapProbeProblems: map[string]string{"apple": "old"}}
+	if !k.iapProbeOnce(context.Background(), time.Millisecond) {
+		t.Fatalf("not-ready should not ask for an early retry")
+	}
+	var b iapBacklog
+	k.iapFillBacklog(&b)
+	if len(b.ProbeProblems) != 0 || len(iapAlerts(b)) != 0 {
+		t.Fatalf("not-ready raised an alert: %v", b.ProbeProblems)
 	}
 }
 
@@ -142,6 +187,7 @@ func TestIAPProbeLoop(t *testing.T) {
 		case <-time.After(2 * time.Millisecond):
 		}
 	}
+	time.Sleep(50 * time.Millisecond) // 다시 해 보는 간격(5ms)의 열 배. 성공 뒤에도 짧은 간격으로 돌면 여기서 요청이 더 생긴다
 	cancel()
 	select {
 	case <-done:

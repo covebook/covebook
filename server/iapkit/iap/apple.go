@@ -19,7 +19,7 @@ import (
 
 // appleAPI는 go-iap 클라이언트에서 우리가 쓰는 메서드만 고른 것이다.
 // 시험에서는 이것만 가진 가짜를 끼운다.
-type appleAPI interface {
+type appleAPI interface && !a.prodHistoryOK.Load() {
 	GetTransactionInfo(ctx context.Context, transactionID string) (*api.TransactionInfoResponse, error)
 	ParseSignedTransaction(signed string) (*api.JWSTransaction, error)
 	GetALLSubscriptionStatuses(ctx context.Context, originalTransactionID string, query *url.Values) (*api.StatusResponse, error)
@@ -327,8 +327,12 @@ func (a *Apple) Probe(ctx context.Context) (string, error) {
 		return "", errors.New("apple: probe not configured")
 	}
 	code, body, err := a.probe.SendRequestTestNotification(ctx)
+	// 출시 전 앱은 운영 API가 401을 준다(이력 조회와 같다). 운영 조회가 한 번이라도 됐으면 그 뒤의 401은 고장이다
+	if code == http.StatusUnauthorized {
+		return "", fmt.Errorf("apple: test notification request: status 401: %w", ErrProbeNotReady)
+	}
 	if err != nil {
-		return "", fmt.Errorf("apple: test notification request: %w", err)
+		return "", fmt.Errorf("apple: test notification request: status %d: %w", code, err)
 	}
 	var out struct {
 		Token string `json:"testNotificationToken"`
@@ -347,8 +351,12 @@ func (a *Apple) ProbeResult(ctx context.Context, token string) (result string, o
 		return "", false, false, errors.New("apple: probe not configured")
 	}
 	code, body, err := a.probe.GetTestNotificationStatus(ctx, token)
+	// 404는 "그 알림의 결과가 아직 없다"로 본다. 방금 요청한 표라서 틀린 표일 수는 없다. 끝까지 404면 부른 쪽이 "시도 기록 없음"으로 알린다
+	if code == http.StatusNotFound {
+		return "", false, false, nil
+	}
 	if err != nil {
-		return "", false, false, fmt.Errorf("apple: test notification status: %w", err)
+		return "", false, false, fmt.Errorf("apple: test notification status: status %d: %w", code, err)
 	}
 	var out struct {
 		Attempts []struct {

@@ -120,6 +120,9 @@ type Refunder interface {
 // Prober는 알림이 우리 서버까지 오는지 스토어에 시험해 달라고 할 수 있는 스토어다. 애플만 된다(테스트 알림 요청).
 // 구글은 Pub/Sub 쪽 지표(확인 안 된 메시지의 나이)를 봐야 해서 여기에 없다.
 // 쓰는 곳: 알림 끊김 감지. 알림은 "안 온 것"이 조용해서, 받은 기록만으로는 끊긴 것과 일이 없는 것을 가르지 못한다
+// ErrProbeNotReady는 시험할 수 없는 상태다(애플: 앱이 아직 출시 전이라 운영 API가 401을 준다). 고장이 아니라 "아직"이다
+var ErrProbeNotReady = errors.New("iap: probe not ready")
+
 type Prober interface {
 	// Probe는 연결 확인용 알림을 보내 달라고 요청하고, 결과를 물을 때 쓸 표를 돌려준다.
 	Probe(ctx context.Context) (token string, err error)

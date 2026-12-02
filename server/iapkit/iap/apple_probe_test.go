@@ -59,7 +59,8 @@ func TestAppleProbeResult(t *testing.T) {
 		"refused":    {`{"sendAttempts":[{"attemptDate":10,"sendAttemptResult":"UNSUCCESSFUL_HTTP_RESPONSE_CODE"}]}`, 200, "UNSUCCESSFUL_HTTP_RESPONSE_CODE", false, true, false},
 		"not yet":    {`{"sendAttempts":[]}`, 200, "", false, false, false},
 		"no field":   {`{}`, 200, "", false, false, false},
-		"http error": {`{"errorCode":4040008}`, 404, "", false, false, true},
+		"not found":  {`{"errorCode":4040008}`, 404, "", false, false, false}, // 결과가 아직 없다로 본다
+		"http error": {`{"errorCode":5000001}`, 500, "", false, false, true},
 		"not json":   {`oops`, 200, "", false, false, true},
 		// 순서와 상관없이 가장 늦은 시도를 본다: 처음에는 실패했다가 다시 보내 성공한 경우와 그 반대
 		"retry won":   {`{"sendAttempts":[{"attemptDate":20,"sendAttemptResult":"SUCCESS"},{"attemptDate":10,"sendAttemptResult":"TIMED_OUT"}]}`, 200, "SUCCESS", true, true, false},
@@ -76,5 +77,22 @@ func TestAppleProbeResult(t *testing.T) {
 	}
 	if _, _, _, err := (&Apple{}).ProbeResult(ctx, "abc"); err == nil {
 		t.Fatalf("not configured should fail")
+	}
+}
+
+// 출시 전(운영 조회가 된 적 없음)의 401은 "아직"이고, 운영 조회가 된 뒤의 401은 고장이다
+func TestAppleProbeNotReady(t *testing.T) {
+	ctx := context.Background()
+	a := &Apple{probe: &fakeProbeAPI{code: 401, err: errors.New("unauthorized")}}
+	if _, err := a.Probe(ctx); !errors.Is(err, ErrProbeNotReady) {
+		t.Fatalf("before release: %v", err)
+	}
+	a.prodHistoryOK.Store(true)
+	if _, err := a.Probe(ctx); err == nil || errors.Is(err, ErrProbeNotReady) {
+		t.Fatalf("after production worked, 401 is a failure: %v", err)
+	}
+	b := &Apple{probe: &fakeProbeAPI{code: 500, err: errors.New("down")}}
+	if _, err := b.Probe(ctx); err == nil || errors.Is(err, ErrProbeNotReady) {
+		t.Fatalf("500 is a failure: %v", err)
 	}
 }
