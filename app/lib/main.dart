@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 
+import 'services/usage_log.dart';
 import 'services/frame_log.dart';
 
 import 'scene_config/spine_look.dart';
@@ -72,6 +73,8 @@ Future<void> main() async {
 final appNavigator = GlobalKey<NavigatorState>();
 final _miniTimerObserver = MiniTimerObserver();
 final _refocusGuard = KeyboardRefocusGuard();
+// 화면별 이용 기록(services/usage_log.dart): 연 화면 이름만 서버에 보낸다
+final _usageObserver = UsageObserver();
 
 /// 머티리얼 기본 문구 한국어(앱은 한국어만): 화면 읽기가 시트 뒤 덮개를 영어 'Scrim', 시트를 'Dialog'로 읽었다(2026-11-16 QA 영숙 F10).
 /// 글자 고르기 메뉴(복사·붙여넣기)도 한국어로
@@ -171,7 +174,7 @@ class ChaekjangApp extends StatelessWidget {
         localizationsDelegates: const [KoMaterialLocalizations.delegate],
         navigatorKey: appNavigator,
         // _refocusGuard: 돌아온 화면 입력칸이 초점을 되찾아 키보드가 저절로 뜨지 않게(ui/kit.dart, 2026-11-16 QA 영숙 F14)
-        navigatorObservers: [_miniTimerObserver, _refocusGuard],
+        navigatorObservers: [_miniTimerObserver, _refocusGuard, _usageObserver],
         // 서버가 있는 빌드는 로그인해야 책장이 열린다(2026-11-16)
         home: const AuthGate(child: AppShell()),
         // 공통 작은 타이머: 모든 화면 위에 한 겹(읽기 화면·읽기 탭에서는 숨는다)

@@ -13,6 +13,7 @@ import '../domain/library.dart';
 import '../features/book/place_books.dart' show enforceShelfLimit;
 import '../features/iap/notice.dart' show checkIapNotice;
 import '../features/iap/subscription_screen.dart' show iapPriceOf;
+import '../services/usage_log.dart';
 import '../services/reading_widget.dart';
 import '../services/renewal_reminder.dart' show syncRenewalReminder;
 import '../store/entitlement_store.dart' show EntitlementStore;
@@ -80,6 +81,9 @@ final _tabs = <_Tab>[
 /// 탭마다 경로(작은 타이머 자리·숨김을 정한다, mini_timer.dart 탭 목록과 같게)
 const tabPaths = ['/', '/books', '/read', '/records', '/stats'];
 
+/// 화면별 이용 기록에 남기는 탭 이름(services/usage_log.dart)
+const usageTabNames = ['tab/shelf', 'tab/books', 'tab/read', 'tab/records', 'tab/stats'];
+
 /// 시험 빌드 전용: --dart-define=QA_SEED_YEAR=2025로 빌드하면 켤 때 지금 책장을 그해 책장으로 남긴다(지난 책장 화면 확인용)
 const _qaSeedYear = int.fromEnvironment('QA_SEED_YEAR');
 
@@ -113,6 +117,7 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     // 목표·소리 크기·장면 설정은 앱을 켤 때 읽는다(읽기 탭을 열기 전에 복구 창에서 이어 읽으면 기본값으로 보였다, 2026-11-15 QA 수아 F2)
     SettingsStore.instance.load();
+    UsageLog.instance.screen(usageTabNames[_index]); // 켜면 보이는 첫 탭
     ReadingStore.instance.onInterrupted = _callCut;
     ReadingStore.instance.watchInterruptions();
     // 홈 화면 '읽는 책' 위젯: 놓여 있으면 타이머를 실제 시계로 잰다(앱이 꺼져 있던 동안도)
@@ -184,6 +189,7 @@ class _AppShellState extends State<AppShell> {
       _opened.add(i);
       MiniTimerPlace.instance.setTab(tabPaths[i]);
     });
+    UsageLog.instance.screen(usageTabNames[i]);
     // 가만히 있으면 아래를 비우는 건 책장 탭만(다른 탭으로 가면 올리고 재지 않는다)
     i == AppTab.shelf ? IdleBars.instance.poke() : IdleBars.instance.stop();
   }
