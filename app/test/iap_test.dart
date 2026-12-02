@@ -100,6 +100,21 @@ void _reset() {
 void main() {
   setUpAll(_fonts);
   setUp(_reset);
+
+  test('결제를 시작할 수 없으면 말없이 끝내지 않는다: 스토어 상품 정보가 없을 때 다시 시도하라고 알린다', () async {
+    final iap = IapService.instance;
+    // 스토어 상품 정보(details)를 받지 못했다
+    await iap.buy(const IapProduct(route: 'apple', productId: 'plus', kind: 'subscription'));
+    expect(iap.lastResult, IapResult.retryLater);
+    expect(iap.lastMessage, isNotEmpty);
+    expect(iap.busy, isFalse);
+    // 상품 정보는 있는데 계정 연결 값이 없다(구독)
+    _reset();
+    iap.details = {'plus': _detail('plus', '책장 한켠 플러스 (월)', '스토어 가격')};
+    await iap.buy(const IapProduct(route: 'apple', productId: 'plus', kind: 'subscription'));
+    expect(iap.lastResult, IapResult.retryLater);
+    expect(iap.busy, isFalse);
+  });
   _resetAfterLogout();
 
   test('거래를 끝내도 되는 때: 지급됐거나, 다시 내도 결과가 같을 때만', () {

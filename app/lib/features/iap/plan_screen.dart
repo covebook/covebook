@@ -148,7 +148,9 @@ class _PlanScreenState extends State<PlanScreen> {
           disabled: _iap.busy || p == null,
           onPress: () {
             final product = p == null ? null : _productOf(p);
-            if (product != null) _iap.buy(product, plan: p);
+            if (p == null) return;
+            // 스토어가 준 요금제가 서버 상품 목록에 없다: 말없이 끝내지 않고 알린다
+            product == null ? _iap.couldNotStart() : _iap.buy(product, plan: p);
           },
         ),
       ),

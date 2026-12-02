@@ -234,7 +234,12 @@ class IapService extends ChangeNotifier {
   Future<void> buy(IapProduct product, {IapPlan? plan, String? target}) async {
     final d = plan?.details ?? details[product.productId];
     final once = product.kind != 'subscription';
-    if (busy || d == null || (!once && EntitlementStore.instance.accountToken.isEmpty)) return;
+    if (busy) return;
+    if (d == null || (!once && EntitlementStore.instance.accountToken.isEmpty)) {
+      // 스토어 상품 정보나 계정 연결 값을 아직 받지 못했다. 말없이 끝내면 버튼이 고장 난 것처럼 보인다: 알리고 다시 받아 둔다
+      couldNotStart();
+      return;
+    }
     _busy(true);
     _active = product.productId;
     final epoch = _epoch;
@@ -317,6 +322,12 @@ class IapService extends ChangeNotifier {
 
   /// 취소·오류 이벤트가 가리키는 상품. 상품 ID가 비었고 결제 중이면 지금 결제의 상품이다
   String _eventProduct(PurchaseDetails d) => d.productID.isEmpty && busy && !_restoring ? (_active ?? '') : d.productID;
+
+  /// 결제를 시작할 수 없을 때(상품 정보를 받지 못함 등) 화면에 알린다. 상품과 권한은 다시 받아 둬 다음 시도가 되게 한다
+  void couldNotStart() {
+    _done(IapResult.retryLater, IapKit.text('start_failed'));
+    unawaited(refresh());
+  }
 
   void _failStart() {
     unawaited(_release());
