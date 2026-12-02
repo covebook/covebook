@@ -251,9 +251,11 @@ class DecoratePanel extends StatefulWidget {
     this.onSizeReset,
   });
 
-  /// 책장에서 고치는 크기(높이 mm) · 두께(mm): 지금 값과 고쳐 둔 값인지(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정').
+  /// 책장에서 고치는 크기 · 두께: 지금 값과 고쳐 둔 값인지(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정').
+  /// 크기는 표지 세로 mm(value)와 가로/세로 비(aspect): 앞뒤 표지가 가로 · 세로 함께 커지고 작아진다('높이가 왜 필요해 … 좌우 상하가 표지쪽이랑 뒷면이 커져야지').
   /// 없으면 그 줄을 그리지 않는다
-  final ({double value, bool custom})? size, thick;
+  final ({double value, bool custom, double aspect})? size;
+  final ({double value, bool custom})? thick;
   final ValueChanged<double>? onSize, onThick;
 
   /// 크기 · 두께를 판형 · 쪽수대로(원래 크기로)
@@ -328,7 +330,7 @@ class _DecoratePanelState extends State<DecoratePanel> {
     final hasSize = (w.size != null && w.onSize != null) || (w.thick != null && w.onThick != null);
     final sizeTab = _sizeTab && hasSize;
     // 줄 이름 칸 폭: 보이는 이름 중 가장 긴 것('앞뒤 위치')이 한 줄로 들어가게 글자 크기대로 잰다
-    final names = sizeTab ? ['높이', '두께'] : ['돌리기', if (w.depth != null) '앞뒤 위치'];
+    final names = sizeTab ? ['크기', '두께'] : ['돌리기', if (w.depth != null) '앞뒤 위치'];
     final labelW = _labelWidth(context, names) + Space.m;
     final tabs = [(_MoveTab.stand, '세우기'), (_MoveTab.lie, '눕히기'), if (hasSize) (_MoveTab.size, '크기')];
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -348,15 +350,26 @@ class _DecoratePanelState extends State<DecoratePanel> {
     ]);
   }
 
-  /// 크기 칸: 높이(세로, 폭은 같은 비율) · 두께 'N mm', 고쳐 두면 '원래 크기로'. 놓으면 바뀌고 칸에 안 들어가면 그대로 두고 까닭을 보인다(2026-12-02)
+  /// 크기 칸: 크기(앞뒤 표지 가로 × 세로 'N × N mm', 같은 비율로) · 두께 'N mm', 고쳐 두면 '원래 크기로'. 놓으면 바뀌고 칸에 안 들어가면 그대로 두고 까닭을 보인다(2026-12-02)
   List<Widget> _sizeRows(double labelW) {
     final w = widget;
+    final size = w.size;
+    int across(int tall) => (tall * (size?.aspect ?? 0.68)).clamp(bookSizeMm.minW, bookSizeMm.maxW).round();
     return [
-      if (w.size != null && w.onSize != null)
+      if (size != null && w.onSize != null)
         _Row(
-          label: '높이',
+          label: '크기',
           width: labelW,
-          child: _MmSlider(key: ValueKey(('h', w.bookKey)), label: '높이', lo: shelfHeightRange.lo, hi: shelfHeightRange.hi, value: w.size!.value, onChange: w.onSize!),
+          child: _MmSlider(
+            key: ValueKey(('h', w.bookKey)),
+            label: '크기',
+            lo: shelfHeightRange.lo,
+            hi: shelfHeightRange.hi,
+            value: size.value,
+            onChange: w.onSize!,
+            text: (v) => '${across(v)} × $v mm',
+            spoken: (v) => '가로 ${across(v)} 세로 $v밀리미터',
+          ),
         ),
       if (w.thick != null && w.onThick != null)
         _Row(
@@ -719,10 +732,13 @@ class _DepthSliderState extends State<_DepthSlider> {
 /// mm 막대(크기 · 두께, 2026-12-02): 왼쪽 lo ~ 오른쪽 hi, 손잡이까지 채움. 끄는 동안은 값 글자만 바뀌고 놓으면 onChange(1mm 단위).
 /// 빈 트랙을 누르면 그 자리 값. 화면 읽기는 위아래로 5mm씩
 class _MmSlider extends StatefulWidget {
-  const _MmSlider({super.key, required this.label, required this.lo, required this.hi, required this.value, required this.onChange});
+  const _MmSlider({super.key, required this.label, required this.lo, required this.hi, required this.value, required this.onChange, this.text, this.spoken});
   final String label;
   final double lo, hi, value;
   final ValueChanged<double> onChange;
+
+  /// 값 글자(없으면 'N mm')와 화면 읽기 글(없으면 'N밀리미터'): 크기는 '가로 × 세로 mm'
+  final String Function(int v)? text, spoken;
 
   @override
   State<_MmSlider> createState() => _MmSliderState();
@@ -736,6 +752,7 @@ class _MmSliderState extends State<_MmSlider> {
   @override
   Widget build(BuildContext context) {
     final w0 = widget, shown = _clamp(_live ?? w0.value);
+    String say(int v) => w0.spoken?.call(v) ?? '$v밀리미터';
     return Row(children: [
       Expanded(
         child: LayoutBuilder(builder: (context, box) {
@@ -751,9 +768,9 @@ class _MmSliderState extends State<_MmSlider> {
           return Semantics(
             slider: true,
             label: w0.label,
-            value: '${shown.toInt()}밀리미터',
-            increasedValue: '${_clamp(w0.value + 5).toInt()}밀리미터',
-            decreasedValue: '${_clamp(w0.value - 5).toInt()}밀리미터',
+            value: say(shown.toInt()),
+            increasedValue: say(_clamp(w0.value + 5).toInt()),
+            decreasedValue: say(_clamp(w0.value - 5).toInt()),
             onIncrease: () => w0.onChange(_clamp(w0.value + 5)),
             onDecrease: () => w0.onChange(_clamp(w0.value - 5)),
             child: GestureDetector(
@@ -774,9 +791,11 @@ class _MmSliderState extends State<_MmSlider> {
           );
         }),
       ),
+      // 손잡이가 끝에 와도 값 글자에 붙지 않게
+      const SizedBox(width: Space.xs),
       ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 52),
-        child: Text('${shown.toInt()} mm', softWrap: false, textAlign: TextAlign.right, style: _labelStyle.tnum),
+        child: Text(w0.text?.call(shown.toInt()) ?? '${shown.toInt()} mm', softWrap: false, textAlign: TextAlign.right, style: _labelStyle.tnum),
       ),
     ]);
   }

@@ -1559,20 +1559,28 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       onBinding: () {
         if (id != null) openBindingEditor(context, id);
       },
-      size: _shelfSizeNow(id, thick: false),
-      thick: _shelfSizeNow(id, thick: true),
+      size: _shelfCoverNow(id),
+      thick: _shelfThickNow(id),
       onSize: (v) => _editShelfSize(heightMm: v),
       onThick: (v) => _editShelfSize(thickMm: v),
       onSizeReset: () => _editShelfSize(reset: true),
     );
   }
 
-  /// 고른 책의 책장 크기: 높이(thick false) · 두께 mm와 고쳐 둔 값인지(꾸미기 › 책 배치 › 배치)
-  ({double value, bool custom})? _shelfSizeNow(String? id, {required bool thick}) {
+  /// 고른 책의 표지 크기(꾸미기 › 책 배치 › 크기): 세로 mm · 가로/세로 비(앞뒤 표지가 같은 비율로 커진다)와 고쳐 둔 값인지
+  ({double value, bool custom, double aspect})? _shelfCoverNow(String? id) {
+    final d = id == null ? null : PlacementStore.instance.books[id]?.dims;
+    final mine = id == null ? null : LibraryModel.instance.lib.books[id];
+    if (d == null || mine == null || d.height <= 0) return null;
+    return (value: d.height / duPerMm, custom: mine.shelfHeightMm != null, aspect: d.coverWidth / d.height);
+  }
+
+  /// 고른 책의 두께 mm와 고쳐 둔 값인지
+  ({double value, bool custom})? _shelfThickNow(String? id) {
     final d = id == null ? null : PlacementStore.instance.books[id]?.dims;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
     if (d == null || mine == null) return null;
-    return thick ? (value: d.thickness / duPerMm, custom: mine.shelfThickMm != null) : (value: d.height / duPerMm, custom: mine.shelfHeightMm != null);
+    return (value: d.thickness / duPerMm, custom: mine.shelfThickMm != null);
   }
 
   /// 책장에서 크기 · 두께 고치기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정'): 새 크기로도 지금 자리에 들어가는지 먼저 보고

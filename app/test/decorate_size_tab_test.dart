@@ -1,4 +1,5 @@
-// 꾸미기 › 책 배치 › 배치: 세우기 | 눕히기 | 크기(2026-12-02 사용자 '세우기 눕히기 크기 이런식으로 3개로 나눠서 … 두께 크기 알맞는 단어')
+// 꾸미기 › 책 배치 › 배치: 세우기 | 눕히기 | 크기(2026-12-02 사용자 '세우기 눕히기 크기 이런식으로 3개로 나눠서 … 두께 크기 알맞는 단어').
+// 크기는 앞뒤 표지가 가로 · 세로 함께('높이가 왜 필요해 … 좌우 상하가 표지쪽이랑 뒷면이 커져야지'): 값은 '가로 × 세로 mm'
 import 'package:chaekjang/domain/types.dart';
 import 'package:chaekjang/features/home/decorate_panel.dart';
 import 'package:chaekjang/scene_config/spine_look.dart';
@@ -33,27 +34,27 @@ void main() {
         spine: SpineLook.color,
         onSpine: (_) {},
         onBinding: () {},
-        size: (value: 200, custom: custom),
+        size: (value: 200, custom: custom, aspect: 0.7),
         thick: (value: 40, custom: false),
         onSize: heights.add,
         onThick: (_) {},
         onSizeReset: onReset,
       ));
 
-  testWidgets('세 칸 전환: 크기를 누르면 자세는 그대로 높이 · 두께만, 세우기로 돌아오면 돌리기 · 기대기', (t) async {
+  testWidgets('세 칸 전환: 크기를 누르면 자세는 그대로 크기 · 두께만, 세우기로 돌아오면 돌리기 · 기대기', (t) async {
     final poses = <Pose>[], heights = <double>[];
     await t.pumpWidget(panel(poses: poses, heights: heights));
     for (final s in ['세우기', '눕히기', '크기', '돌리기', '앞뒤 위치']) {
       expect(find.text(s), findsOneWidget, reason: s);
     }
-    expect(find.text('높이'), findsNothing);
     expect(find.text('두께'), findsNothing);
 
     await t.tap(find.text('크기'));
     await t.pump();
-    expect(find.text('높이'), findsOneWidget);
+    expect(find.text('크기'), findsNWidgets(2)); // 전환 칸과 줄 이름
     expect(find.text('두께'), findsOneWidget);
-    expect(find.text('200 mm'), findsOneWidget);
+    expect(find.text('140 × 200 mm'), findsOneWidget); // 앞뒤 표지 가로 × 세로
+    expect(find.text('높이'), findsNothing);
     expect(find.text('40 mm'), findsOneWidget);
     expect(find.text('돌리기'), findsNothing);
     expect(find.text('기본'), findsNothing); // 기대기 칸도 숨긴다
@@ -63,7 +64,7 @@ void main() {
     await t.tap(find.text('세우기'));
     await t.pump();
     expect(find.text('돌리기'), findsOneWidget);
-    expect(find.text('높이'), findsNothing);
+    expect(find.text('두께'), findsNothing);
     expect(t.takeException(), isNull);
   });
 
