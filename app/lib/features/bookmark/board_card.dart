@@ -68,9 +68,15 @@ List<BoxShadow> _shadow(double a1, double a2, double y2, double b2) => [
       BoxShadow(color: Color.fromRGBO(60, 50, 45, a2), offset: Offset(0, y2), blurRadius: b2),
     ];
 
+/// 하늘 위 글 카드 종이: 흰 86%(2026-12-02 사용자 '갈피 메모장은 조금 투명끼'. 시안 깊은 밤 카드 색에서 잰 값)
+const boardGlassPaper = Color(0xDBFFFFFF);
+
 class BoardCard extends StatelessWidget {
-  const BoardCard({super.key, required this.mark, this.color, this.minHeight = 0, this.width, this.open = false});
+  const BoardCard({super.key, required this.mark, this.color, this.minHeight = 0, this.width, this.open = false, this.glass = false});
   final Bookmark mark;
+
+  /// 하늘 바탕 위: 글 카드 종이가 조금 비친다(사진 카드는 인화지라 그대로)
+  final bool glass;
   final String? color;
   final double minHeight;
 
@@ -116,10 +122,11 @@ class BoardCard extends StatelessWidget {
     return Stack(clipBehavior: Clip.none, children: [
       Container(
         constraints: BoxConstraints(minHeight: minHeight),
-        decoration: BoxDecoration(color: cardPaper, borderRadius: BorderRadius.circular(3), border: border, boxShadow: _shadow(0.10, 0.07, 4, 10)),
+        // 비치는 종이는 종이 그림(BookmarkPaper)만 칠한다(상자 바탕까지 칠하면 두 겹이라 거의 안 비친다)
+        decoration: BoxDecoration(color: glass ? null : cardPaper, borderRadius: BorderRadius.circular(3), border: border, boxShadow: _shadow(0.10, 0.07, 4, 10)),
         // passthrough: 카드 최소 높이가 안쪽 글 칸까지 내려가야 쪽수가 맨 아래로 간다
         child: Stack(fit: StackFit.passthrough, children: [
-          Positioned.fill(child: BookmarkPaper(color: cardPaper, radius: 3, seed: '${mark.id}-front')),
+          Positioned.fill(child: BookmarkPaper(color: glass ? boardGlassPaper : cardPaper, radius: 3, seed: '${mark.id}-front')),
           // 쪽수는 카드 맨 아래(카드가 글보다 크면 사이가 벌어진다)
           IntrinsicHeight(
             child: Padding(

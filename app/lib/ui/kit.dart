@@ -106,8 +106,11 @@ class MetaBar extends StatelessWidget {
 
 /// [metaSep]으로 이은 정보 줄: 세로줄만 한 단계 옅게 그리고, 화면 읽기는 쉼표로 읽는다('세로 막대'라고 읽지 않게)
 class MetaText extends StatelessWidget {
-  const MetaText(this.text, {super.key, this.style, this.maxLines, this.overflow, this.textAlign, this.softWrap});
+  const MetaText(this.text, {super.key, this.style, this.maxLines, this.overflow, this.textAlign, this.softWrap, this.barColor = AppColors.metaBar});
   final String text;
+
+  /// 세로줄 색(어두운 바탕 위는 [AppColors.skyBar])
+  final Color barColor;
   final TextStyle? style;
   final int? maxLines;
   final TextOverflow? overflow;
@@ -119,7 +122,7 @@ class MetaText extends StatelessWidget {
     final parts = text.split(metaSep);
     if (parts.length == 1) return WordText(text, style: style, maxLines: maxLines, overflow: overflow, textAlign: textAlign, softWrap: softWrap);
     final base = DefaultTextStyle.of(context).style.merge(style);
-    final bar = AppFonts.style(AppFonts.ui).copyWith(color: AppColors.metaBar);
+    final bar = AppFonts.style(AppFonts.ui).copyWith(color: barColor);
     final spans = <InlineSpan>[];
     for (final (i, p) in parts.indexed) {
       if (i > 0) spans.add(TextSpan(text: metaSep, style: bar));
@@ -468,8 +471,11 @@ List<Widget> _padded(List<Widget> children) {
 /// 밀어 넣은 화면의 위 줄(높이 60): 뒤로(꺾쇠 28, 누르는 자리 48) · 가운데 제목(navTitle 18) · 오른쪽 행동.
 /// Screen이 쓰고, Screen을 쓰지 않는 화면(갈피 상세 · 갈피 보드)도 이것을 쓴다(2026-11-19 공통 규칙: 제목 26 · 줄 56 · 꺾쇠 22가 섞여 있었다)
 class NavBar extends StatelessWidget {
-  const NavBar({super.key, this.title, this.left, this.back = true, this.onBack, this.headerField, this.right});
+  const NavBar({super.key, this.title, this.left, this.back = true, this.onBack, this.headerField, this.right, this.onDark = false});
   final String? title;
+
+  /// 어두운 그림 위(갈피 보드 어두운 하늘): 제목 · 뒤로 꺾쇠를 흰색으로
+  final bool onDark;
 
   /// 뒤로 대신 왼쪽에 둘 것(고르는 중 '취소')
   final Widget? left;
@@ -498,7 +504,7 @@ class NavBar extends StatelessWidget {
               right: 64,
               top: 4,
               bottom: 0,
-              child: Center(child: Semantics(header: true, child: Text(title!, style: AppType.navTitle, maxLines: 1, overflow: TextOverflow.ellipsis))),
+              child: Center(child: Semantics(header: true, child: Text(title!, style: onDark ? AppType.navTitle.copyWith(color: AppColors.white) : AppType.navTitle, maxLines: 1, overflow: TextOverflow.ellipsis))),
             ),
           Positioned.fill(
             top: 4,
@@ -517,7 +523,7 @@ class NavBar extends StatelessWidget {
                     excludeSemantics: true,
                     child: Pressable(
                       onPress: pop,
-                      child: const SizedBox(width: Space.hit, height: Space.hit, child: Center(child: LucideIcon('ChevronLeft', size: IconSize.back))),
+                      child: SizedBox(width: Space.hit, height: Space.hit, child: Center(child: LucideIcon('ChevronLeft', size: IconSize.back, color: onDark ? AppColors.white : AppColors.ink))),
                     ),
                   ),
                 ),
@@ -1016,6 +1022,8 @@ class H2 extends StatelessWidget {
 ///                 TDS dark weak(반투명 회색 바탕) 대신 원래 앱의 회색 선 단추(2026-11-20 사용자 '회색 배경 말고 지금까지 쓰던 회색 선으로 전부')
 ///  - 'danger'     danger weak(옅은 주의색 바탕 · 주의색 글자)
 ///  - 'ghost'      글자 단추(TDS TextButton)
+///  - 'glass'      그림 위 반투명 흰 막 + 흰 테두리 · 제목색 글자(갈피 보드 밝은 하늘, 2026-12-02 사용자 시안)
+///  - 'glassDark'  어두운 그림 위 더 옅은 흰 막 + 흰 테두리 · 흰 글자(갈피 보드 초저녁 · 깊은 밤)
 /// 눌림: 바탕 위에 딤 레이어(--button-pressed-background-color · --button-pressed-opacity). 꺼짐: 바탕 · 글자 투명도.
 /// 불러오는 중: 점 3개가 차례로 움직이고 단추 폭은 그대로(Button 절 '로딩').
 /// 높이 · 모서리 · 글자 크기는 공식 글에 없다 → 지금 앱 값: xlarge 52 · large 48 · medium 40 · small 40(앱의 가장 작은 조작 높이), 모서리 10.
@@ -1051,6 +1059,8 @@ class _BtnState extends State<Btn> {
       'primary' => (AppColors.accent, AppColors.onAccent),
       'secondary' => (AppColors.bg, AppColors.title),
       'danger' => (AppColors.dangerWeak, AppColors.danger),
+      'glass' => (AppColors.skyFill, AppColors.title),
+      'glassDark' => (AppColors.skyFillDark, AppColors.white),
       _ => (Colors.transparent, AppColors.inkSoft),
     };
     final h = Btn.heightOf(widget.size);
@@ -1081,7 +1091,7 @@ class _BtnState extends State<Btn> {
               constraints: BoxConstraints(minHeight: h),
               // 위아래 여백은 글자 줄(t5 25.5)이 보이는 높이(ControlSize)를 넘지 않게: large 48 = 10 + 25.5 + 10 안(12였으면 50으로 커진다)
               padding: EdgeInsets.symmetric(horizontal: pad, vertical: big ? 10 : 8),
-              decoration: BoxDecoration(color: fill, borderRadius: radius, border: kind == 'secondary' ? Border.all(color: AppColors.line) : null),
+              decoration: BoxDecoration(color: fill, borderRadius: radius, border: kind == 'secondary' ? Border.all(color: AppColors.line) : kind.startsWith('glass') ? Border.all(color: AppColors.skyLine) : null),
               // 눌림: 바탕 위 딤 레이어(글자 단추는 옅어짐). 덧칠 칸은 늘 두고 색만 바꾼다(안쪽을 새로 만들지 않게)
               foregroundDecoration: BoxDecoration(color: pressed && !text ? AppColors.pressDim : const Color(0x00000000), borderRadius: radius),
               child: Stack(
@@ -1233,8 +1243,11 @@ class _IconBtnState extends State<IconBtn> {
 /// = TDS Result 모양(제목 · 설명 · 단추). Result의 글자 · 단추 크기는 공식 글에 없어 가장 가까운 규칙에서:
 /// 제목 t4 Bold grey800(Dialog · BottomSheet 제목) · 설명 t6 grey600(Dialog 설명) · 단추 large(ConfirmDialog · Top.LowerCTAButton 기본값)
 class Empty extends StatelessWidget {
-  const Empty({super.key, required this.title, this.body, this.action, this.onAction, this.actionKind = 'primary', this.link, this.onLink});
+  const Empty({super.key, required this.title, this.body, this.action, this.onAction, this.actionKind = 'primary', this.link, this.onLink, this.onDark = false});
   final String title;
+
+  /// 어두운 그림 위(갈피 보드 어두운 하늘): 제목 흰색 · 본문 흰 80%
+  final bool onDark;
   final String? body;
   final String? action;
   final VoidCallback? onAction;
@@ -1251,8 +1264,8 @@ class Empty extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 제목은 옅은 굵은 글자(emptyTitle): 먹색 큰 제목이 너무 진했다(2026-11-20 사용자 '색 너무 진하지 않나')
-            Semantics(header: true, child: WordText(title, textAlign: TextAlign.center, style: AppType.emptyTitle)),
-            if (body != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(body!, textAlign: TextAlign.center, style: AppType.sub)),
+            Semantics(header: true, child: WordText(title, textAlign: TextAlign.center, style: onDark ? AppType.emptyTitle.copyWith(color: AppColors.white) : AppType.emptyTitle)),
+            if (body != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(body!, textAlign: TextAlign.center, style: onDark ? AppType.sub.copyWith(color: AppColors.onSkySoft) : AppType.sub)),
             if (action != null && onAction != null)
               Padding(
                 padding: const EdgeInsets.only(top: Space.xl),
@@ -1368,7 +1381,11 @@ class BookRow extends StatelessWidget {
     this.onLongPress,
     this.checked,
     this.titleTrailing,
+    this.onDark = false,
   });
+
+  /// 어두운 그림 위(갈피 보드 어두운 하늘): 제목 흰색 · 둘째 · 셋째 줄 흰 80%
+  final bool onDark;
 
   /// 제목 줄 오른쪽 끝 작은 단추(내 책 목록의 메모, 그림 18 · 누르는 칸 48). 오른쪽 칸([trailing])과 달리 둘째 · 셋째 줄은 줄 폭을 다 쓴다
   /// (2026-11-20 사용자 '메모 제목 라인에 넣어놓고 한줄평이나 이런 거 더 길게 보이게')
@@ -1421,10 +1438,10 @@ class BookRow extends StatelessWidget {
                 // 제목 줄 단추 자리만큼 제목 오른쪽을 비운다(둘째 · 셋째 줄은 줄 폭 그대로)
                 Padding(
                   padding: EdgeInsets.only(right: titleTrailing != null ? Space.touch - Space.s : 0),
-                  child: Text(title, maxLines: titleLines ?? (size == BookRowSize.small ? 1 : 2), overflow: TextOverflow.ellipsis, style: AppType.bookTitle),
+                  child: Text(title, maxLines: titleLines ?? (size == BookRowSize.small ? 1 : 2), overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookTitle.copyWith(color: AppColors.white) : AppType.bookTitle),
                 ),
-                if (meta != null && meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(meta!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookAuthor)),
-                if (third != null && third!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(third!, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.bookNote)),
+                if (meta != null && meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(meta!, maxLines: 1, overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookAuthor.copyWith(color: AppColors.onSkySoft) : AppType.bookAuthor, barColor: onDark ? AppColors.skyBar : AppColors.metaBar)),
+                if (third != null && third!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(third!, maxLines: 2, overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookNote.copyWith(color: AppColors.onSkySoft) : AppType.bookNote, barColor: onDark ? AppColors.skyBar : AppColors.metaBar)),
               ]),
             ),
             // 누르는 칸 48의 가운데가 제목 첫 줄 가운데, 그림 오른쪽 끝이 글 묶음 오른쪽 끝

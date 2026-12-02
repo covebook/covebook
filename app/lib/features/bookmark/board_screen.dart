@@ -4,6 +4,8 @@
 // 옮긴 자리는 갈피 기록에 저장돼 다른 기기로 간다. 마지막 위치·배율은 기기마다 기억한다.
 // 가로로 끌면 옆 책의 보드로 넘어간다(2026-11-05 사용자). 보드가 화면보다 넓으면 보드 끝까지 움직인 뒤 넘어간다. 두 손가락은 언제나 보드만 움직인다.
 // 손가락 판정은 포인터를 직접 읽어 한곳에서 한다(지금 앱의 보드 끌기·두 손가락·카드 꾹 끌기·손잡이 네 몸짓이 서로 겨루지 않게)
+// 머리 오른쪽 해 · 달 아이콘을 누르면 지금 시각의 하늘(domain/board_sky)이 보드 뒤에 깔리고, 다시 누르면 흰 바탕(2026-12-02 사용자 시안).
+// 하늘 위에서는 글 카드가 조금 비치고, 초저녁 · 깊은 밤은 머리 · 책 줄 · 단추 글자가 흰색
 library;
 
 import 'dart:async';
@@ -14,9 +16,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../../app/app_nav.dart';
 import '../../db/kv_store.dart';
+import '../../domain/board_sky.dart';
 import '../../domain/bookmark_board.dart';
 import '../../domain/library.dart';
 import '../../store/library_model.dart';
@@ -49,6 +53,18 @@ const _tapSlop = 8.0;
 // '더보기' · '접기'로 치는 카드 아래 끝 높이(보드 좌표: 쪽수 줄 글 19.5 + 위 8 + 아래 여백 12에 손가락 여유).
 // 2026-12-01 글 끝으로 옮겼다가 같은 날 사용자 '기존처럼'으로 다시 쪽수 줄 왼쪽 반
 const _foldZone = 48.0;
+// 하늘이 바뀔 때 겹쳐 바뀌는 시간
+const _skyFadeMs = 400;
+// 어두운 하늘: 위 상태 표시줄 · 아래 내비 막대 글자를 밝게(앱 기본은 어두운 글자, main.dart)
+const _darkBars = SystemUiOverlayStyle(
+  statusBarColor: Color(0x00000000),
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemNavigationBarColor: Color(0x00000000),
+  systemNavigationBarDividerColor: Color(0x00000000),
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemNavigationBarContrastEnforced: false,
+);
 
 Future<void> openBookmarkBoard(BuildContext context, String bookId) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark/board'), builder: (_) => BookmarkBoardScreen(first: bookId)));
@@ -72,6 +88,13 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
   late final AnimationController _anim = AnimationController(vsync: this);
   Timer? _nearTimer;
 
+  /// 시간대별 하늘을 켰는지(기기에 기억, [boardSkyKey]). 처음 읽은 값은 앱이 떠 있는 동안 둔다(다시 열 때 흰 바탕이 먼저 보이지 않게)
+  static bool? _skyCache;
+  bool _skyOn = _skyCache ?? false;
+
+  /// 보는 동안 시간대가 넘어가면 다시 그린다
+  Timer? _skyTimer;
+
   List<String> get _pages => [for (final x in _order) if (_model.lib.books.containsKey(x)) x];
   int get _index => _pages.indexOf(_id);
   bool get canPrev => _index > 0;
@@ -92,12 +115,40 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
     _nearTimer = Timer(const Duration(milliseconds: 300), () {
       if (mounted) setState(() => _near = true);
     });
+    if (_skyCache == null) {
+      // 켜 둔 기록은 편의라 읽지 못하면 흰 바탕
+      KvStore.get(boardSkyKey).then((v) {
+        _skyCache ??= v == '1';
+        if (mounted && _skyCache! != _skyOn) setState(() => _skyOn = _skyCache!);
+      }, onError: (Object _) {
+        _skyCache ??= false;
+      });
+    }
+    _scheduleSky();
+  }
+
+  void _scheduleSky() {
+    _skyTimer?.cancel();
+    final now = DateTime.now();
+    _skyTimer = Timer(boardSkyNextChange(now).difference(now) + const Duration(seconds: 1), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleSky();
+    });
+  }
+
+  void _toggleSky() {
+    final on = !_skyOn;
+    _skyCache = on;
+    setState(() => _skyOn = on);
+    KvStore.set(boardSkyKey, on ? '1' : '0').ignore();
   }
 
   @override
   void dispose() {
     _model.removeListener(_changed);
     _nearTimer?.cancel();
+    _skyTimer?.cancel();
     _anim.dispose();
     super.dispose();
   }
@@ -155,9 +206,9 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
     final insets = MediaQuery.paddingOf(context);
     final lib = _model.lib;
     final pages = _pages, index = _index;
-    // 공통 규칙: 위 줄은 다른 밀어 넣은 화면과 같은 NavBar(줄 60 · 꺾쇠 28, 2026-11-19. 줄 56 · 꺾쇠 22였다)
-    const head = NavBar(title: '갈피 보드');
     if (index < 0) {
+      // 공통 규칙: 위 줄은 다른 밀어 넣은 화면과 같은 NavBar(줄 60 · 꺾쇠 28, 2026-11-19. 줄 56 · 꺾쇠 22였다)
+      const head = NavBar(title: '갈피 보드');
       // Material: 글자 기본 모양(없으면 제목·빈 화면 글에 노란 밑줄). 찾을 수 없음 틀(공통 규칙 9장, '책을 찾지 못했어요'였다)
       return Material(
         color: AppColors.bg,
@@ -173,9 +224,23 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
       );
     }
     final title = lib.editions[lib.books[_id]?.editionId]?.title ?? '';
-    return Material(
+    // 하늘은 볼 때마다 지금 시각으로(시간대가 넘어가면 _skyTimer가 다시 그린다)
+    final sky = _skyOn ? boardSkyAt(DateTime.now()) : null;
+    final dark = sky?.dark ?? false;
+    final head = NavBar(title: '갈피 보드', onDark: dark, right: _skyButton(sky));
+    final page = Material(
       color: AppColors.bg,
       child: Stack(children: [
+        // 바탕: 흰색 또는 하늘 그림(머리 · 상태 표시줄 뒤까지). 바꿀 때는 겹쳐 바뀐다
+        Positioned.fill(
+          child: AnimatedSwitcher(
+            duration: Duration(milliseconds: _reduce ? 0 : _skyFadeMs),
+            layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+            child: sky == null
+                ? const ColoredBox(key: ValueKey('white'), color: AppColors.bg)
+                : Image.asset(sky.asset, key: ValueKey(sky), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true),
+          ),
+        ),
         Column(children: [
           // 다른 상세 화면과 같은 머리줄: 왼쪽 뒤로, 가운데 작은 제목(2026-11-17)
           Padding(padding: EdgeInsets.only(top: insets.top), child: head),
@@ -192,7 +257,7 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
                         width: box.maxWidth,
                         top: 0,
                         bottom: 0,
-                        child: _BoardPage(id: pages[i], host: this, lib: lib),
+                        child: _BoardPage(id: pages[i], host: this, lib: lib, sky: sky),
                       ),
                 ]);
               }),
@@ -211,13 +276,21 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
                 label: '${pages.length}권 중 ${index + 1}번째 책, $title',
                 onIncrease: canNext ? () => _go(1) : null,
                 onDecrease: canPrev ? () => _go(-1) : null,
-                child: PageDots(count: pages.length, index: index, color: markInk(lib, _id)),
+                child: PageDots(count: pages.length, index: index, color: dark ? AppColors.white : markInk(lib, _id)),
               ),
             ),
           ),
       ]),
     );
+    return dark ? AnnotatedRegion<SystemUiOverlayStyle>(value: _darkBars, child: page) : page;
   }
+
+  /// 머리 오른쪽 해 · 달(겹친 그림): 누르면 시간대별 하늘 ↔ 흰 바탕
+  Widget _skyButton(BoardSky? sky) => IconBtn(
+        label: sky == null ? '시간대별 하늘 켜기' : '시간대별 하늘 끄기, 지금 ${sky.label}',
+        onPress: _toggleSky,
+        child: HeadIcon('SunMoon', color: sky == null ? AppColors.icon : sky.dark ? AppColors.white : AppColors.title),
+      );
 }
 
 /// 크기를 잰 뒤 알린다(카드 실제 높이: 손잡이 자리·누르기 판정)
@@ -244,10 +317,13 @@ class _RenderMeasured extends RenderProxyBox {
 }
 
 class _BoardPage extends StatefulWidget {
-  const _BoardPage({required this.id, required this.host, required this.lib});
+  const _BoardPage({required this.id, required this.host, required this.lib, this.sky});
   final String id;
   final _BoardScreenState host;
   final Library lib;
+
+  /// 하늘 바탕(없으면 흰 바탕)
+  final BoardSky? sky;
 
   @override
   State<_BoardPage> createState() => _BoardPageState();
@@ -746,7 +822,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
-                  BoardCard(mark: m, color: color, minHeight: _minHeightOf(m, w), width: w, open: _unfolded.contains(m.id)),
+                  BoardCard(mark: m, color: color, minHeight: _minHeightOf(m, w), width: w, open: _unfolded.contains(m.id), glass: widget.sky != null),
                   if (m.id == _picked)
                     Positioned(
                       left: -3,
@@ -794,7 +870,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
               child: ClipRect(
                 child: Stack(children: [
                   if (_marks.isEmpty)
-                    const Center(child: Empty(title: '아직 남긴 갈피가 없어요'))
+                    Center(child: Empty(title: '아직 남긴 갈피가 없어요', onDark: _dark))
                   else
                     Positioned.fill(
                       child: Opacity(
@@ -821,6 +897,11 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     ]);
   }
 
+  bool get _dark => widget.sky?.dark ?? false;
+
+  /// 단추 모양: 흰 바탕은 회색 선, 하늘 위는 비치는 흰 막
+  String get _btnKind => widget.sky == null ? 'secondary' : _dark ? 'glassDark' : 'glass';
+
   /// 보드 위 책 줄: 표지 · 제목 · '저자 | 갈피 N개' · 목록 보기
   /// 공통 규칙: 책 줄은 BookRow small, 저자는 모두(2026-11-19. 표지 34 · 첫 저자만이었다)
   Widget _bookRow(Library lib, Edition e) => Padding(
@@ -829,9 +910,10 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
           cover: LinkedCover(lib: lib, id: widget.id, width: BookRow.coverWidth(BookRowSize.small)),
           title: e.title,
           meta: [if (e.authors.isNotEmpty) authorLine(e.authors), '갈피 ${_marks.length}개'].join(metaSep),
+          onDark: _dark,
           trailing: Btn(
             label: '목록 보기',
-            kind: 'secondary',
+            kind: _btnKind,
             size: 'medium',
             onPress: () {
               Navigator.of(context).popUntil((r) => r.isFirst);
@@ -896,14 +978,14 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
           child: Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 16),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Btn(label: '전체 보기', kind: 'secondary', size: 'medium', disabled: _marks.isEmpty, onPress: _fit),
+              Btn(label: '전체 보기', kind: _btnKind, size: 'medium', disabled: _marks.isEmpty, onPress: _fit),
               // 화면 읽기 이름은 '갈피 추가'(단추 글은 '+ 갈피'라 '갈피'로만 읽혔다. Btn에 이름을 따로 줄 길이 없어 바깥에서 준다)
               Semantics(
                 button: true,
                 label: '갈피 추가',
                 onTap: _addHere,
                 excludeSemantics: true,
-                child: Btn(label: '갈피', kind: 'secondary', size: 'medium', icon: const LucideIcon('Plus', size: 18), onPress: _addHere),
+                child: Btn(label: '갈피', kind: _btnKind, size: 'medium', icon: LucideIcon('Plus', size: 18, color: _dark ? AppColors.white : AppColors.ink), onPress: _addHere),
               ),
             ]),
           ),

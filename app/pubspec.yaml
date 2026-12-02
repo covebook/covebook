@@ -68,6 +68,8 @@ flutter:
     - assets/covers/artworks/
     # 공유 그림 바탕·오버레이(지금 앱 assets/share: 시안에서 글자·책을 지운 바탕, 책 빛 지도, 선반 그늘)
     - assets/share/
+    # 갈피 보드 시간대별 하늘(2026-12-02 사용자 그림 6장: 새벽 · 아침 · 한낮 · 노을 · 초저녁 · 깊은 밤, webp 90으로 다시 저장)
+    - assets/board_sky/
     # Google 로그인 공식 단추 그림(지금 앱 assets/google-signin-light.png)
 
   # 제목 글꼴(지금 앱과 같은 함렛 SemiBold)

@@ -88,6 +88,14 @@ abstract final class AppColors {
   /// 문장 고르기 형광펜(2026-12-01 시안): 옅은 노랑 60%를 곱하기로 칠해 아래 글자가 그대로 비친다
   static const marker = Color(0x99F5D36E);
 
+  /// 갈피 보드 하늘 위(2026-12-02 사용자 시안 '시간대별 하늘'): 단추는 하늘이 비치는 흰 막 + 흰 테두리,
+  /// 어두운 하늘(초저녁 · 깊은 밤)에서는 글자 · 아이콘을 흰색으로. 숫자는 시안에서 잰 우리 값
+  static const skyFill = Color(0x59FFFFFF);
+  static const skyFillDark = Color(0x1FFFFFFF);
+  static const skyLine = Color(0xB3FFFFFF);
+  static const onSkySoft = Color(0xCCFFFFFF);
+  static const skyBar = Color(0x80FFFFFF);
+
   /// 이름 → (값, 쓰임). 토큰 내보내기 · 검사용(test/design_tokens_test.dart). 색을 더하면 여기에도 넣는다
   static const all = <String, (Color, String)>{
     'bg': (bg, '화면 바탕'),
@@ -123,6 +131,11 @@ abstract final class AppColors {
     'toast': (toast, '토스트(짧은 알림) 바탕'),
     'onToast': (onToast, '토스트 글자'),
     'marker': (marker, '문장 고르기 형광펜(노랑 60%, 곱하기로 칠한다)'),
+    'skyFill': (skyFill, '갈피 보드 밝은 하늘 위 단추 바탕(흰 35%)'),
+    'skyFillDark': (skyFillDark, '갈피 보드 어두운 하늘 위 단추 바탕(흰 12%)'),
+    'skyLine': (skyLine, '갈피 보드 하늘 위 단추 테두리(흰 70%)'),
+    'onSkySoft': (onSkySoft, '어두운 하늘 위 보조 글자(흰 80%)'),
+    'skyBar': (skyBar, '어두운 하늘 위 정보 사이 세로줄(흰 50%)'),
     'grey50': (grey50, 'TDS 회색 단계'),
     'grey100': (grey100, 'TDS 회색 단계'),
     'grey200': (grey200, 'TDS 회색 단계'),

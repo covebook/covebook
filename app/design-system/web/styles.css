@@ -37,6 +37,11 @@
   --ck-toast: #2B323C; /* 토스트(짧은 알림) 바탕 */
   --ck-on-toast: #FFFFFF; /* 토스트 글자 */
   --ck-marker: #F5D36E99; /* 문장 고르기 형광펜(노랑 60%, 곱하기로 칠한다) */
+  --ck-sky-fill: #FFFFFF59; /* 갈피 보드 밝은 하늘 위 단추 바탕(흰 35%) */
+  --ck-sky-fill-dark: #FFFFFF1F; /* 갈피 보드 어두운 하늘 위 단추 바탕(흰 12%) */
+  --ck-sky-line: #FFFFFFB3; /* 갈피 보드 하늘 위 단추 테두리(흰 70%) */
+  --ck-on-sky-soft: #FFFFFFCC; /* 어두운 하늘 위 보조 글자(흰 80%) */
+  --ck-sky-bar: #FFFFFF80; /* 어두운 하늘 위 정보 사이 세로줄(흰 50%) */
   --ck-grey50: #F9FAFB; /* TDS 회색 단계 */
   --ck-grey100: #F2F4F6; /* TDS 회색 단계 */
   --ck-grey200: #E5E8EB; /* TDS 회색 단계 */
