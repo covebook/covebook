@@ -18,7 +18,8 @@ import (
 //   - 페이지는 누구에게나 같은 정적 HTML이다. 비밀은 들어 있지 않다. 자료는 페이지가 X-Admin-Token을 붙여 /admin/... JSON 경로에서 받아 온다
 //     (신고 /admin/reports, 결제 /admin/iap/..., 문의 /admin/inquiries). 토큰이 틀리면 그 경로들은 없는 경로처럼 404다
 //   - 토큰은 쿠키가 아니라 요청 헤더로만 간다. 브라우저가 알아서 붙이는 값이 아니라서 다른 사이트가 운영자 브라우저를 시켜 요청을 보내도 토큰이 실리지 않는다
-//   - 운영자 토큰은 하나다. 누가 했는지는 남지 않으니 손으로 권한을 주거나 뺏는 경로는 두지 않는다(결제는 조회와 스토어에 다시 묻기뿐)
+//   - 운영자마다 토큰을 따로 줄 수 있다(ADMIN_TOKENS). 무언가를 바꾸는 요청은 누가 했는지와 함께 로그에 남는다(community.go의 adminAudit).
+//     기록이 로그뿐이라(지워질 수 있다) 손으로 권한을 주거나 뺏는 경로는 아직 두지 않는다(결제는 조회와 스토어에 다시 묻기뿐)
 
 // adminCSP는 페이지에 든 <script>와 <style>의 해시만 허용하는 정책을 만든다. 페이지를 고치면 해시도 따라 바뀐다.
 // 밖에서 스크립트·그림·글꼴을 불러올 수 없고, 요청은 같은 출처로만 가며, 다른 사이트가 이 페이지를 틀 안에 넣을 수 없다
@@ -140,7 +141,7 @@ func (s *Server) adminReply(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// 운영자 토큰이 하나라 누가 답했는지는 남지 않는다. 언제 어느 문의에 답했는지만 로그에 둔다(본문은 남기지 않는다)
+	// 누가 답했는지는 adminAudit가 남긴다. 여기서는 어느 사용자의 문의인지와 글자 수를 둔다(본문은 남기지 않는다)
 	log.Printf("admin inquiry reply: inquiry=%d user=%d chars=%d", id, user, utf8.RuneCountInString(reply))
 	writeJSON(w, 200, map[string]any{"id": id, "status": "answered"})
 	return nil

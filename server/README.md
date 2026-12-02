@@ -27,6 +27,8 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 
 - 주소: `/admin`. 정적 페이지 한 장이고 비밀은 들어 있지 않다. 운영자 토큰(`ADMIN_TOKEN`)을 넣으면 그 탭을 닫을 때까지 기억하고, 요청마다 `X-Admin-Token` 헤더로 보낸다
 - `ADMIN_TOKEN`이 비어 있으면 페이지는 열리지만 모든 조회가 404다. 값은 `openssl rand -hex 32`로 만든다. 운영자끼리 메신저로 보내지 말고 각자 KoDeploy 환경 변수 화면에서 본다
+- 운영자가 둘 이상이면 `ADMIN_TOKENS`에 `이름:토큰,이름:토큰`으로 각자 값을 준다(이름에는 `:`와 `,`를 쓰지 않는다). `ADMIN_TOKEN`도 계속 되고 이름은 `admin`으로 남는다. 둘 다 비면 운영 경로는 없다
+- 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다. 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다
 - 할 수 있는 일
   - 문의 보기·답하기: `GET /admin/inquiries?status=open|answered`, `POST /admin/inquiries/{id}/reply`. 답은 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다
   - 신고 처리: `/admin/reports`(커뮤니티가 켜져 있을 때)

@@ -9,8 +9,10 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -849,11 +851,71 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// 운영자: 환경 변수 ADMIN_TOKEN과 같은 X-Admin-Token. 없으면 운영 경로는 없다(404)
+// 운영자: 환경 변수의 토큰과 같은 X-Admin-Token. 없으면 운영 경로는 없다(404)
+//   - ADMIN_TOKENS: "이름:토큰,이름:토큰". 운영자마다 토큰을 따로 주면 누가 했는지가 조작 기록(adminAudit)에 남는다
+//   - ADMIN_TOKEN: 토큰 하나(전부터 쓰던 값). 이름은 "admin"으로 남는다
 func adminOK(r *http.Request) bool {
-	want := os.Getenv("ADMIN_TOKEN")
+	_, ok := adminWho(r)
+	return ok
+}
+
+// adminWho는 요청의 토큰이 누구 것인지 준다. 맞는 토큰이 없으면 ok가 false다.
+// 양쪽을 SHA-256으로 줄여 비교한다. 길이가 다른 값을 바로 거절하면 응답 시간으로 토큰 길이가 드러나기 때문이다.
+// 맞는 것을 찾아도 끝까지 다 비교한다(몇 번째에서 맞았는지가 시간으로 드러나지 않게)
+func adminWho(r *http.Request) (name string, ok bool) {
 	got := r.Header.Get("X-Admin-Token")
-	return want != "" && len(got) == len(want) && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	if got == "" {
+		return "", false
+	}
+	sum := sha256.Sum256([]byte(got))
+	check := func(who, token string) {
+		if who == "" || token == "" {
+			return
+		}
+		want := sha256.Sum256([]byte(token))
+		if subtle.ConstantTimeCompare(sum[:], want[:]) == 1 && !ok {
+			name, ok = who, true
+		}
+	}
+	for _, pair := range strings.Split(os.Getenv("ADMIN_TOKENS"), ",") {
+		who, token, found := strings.Cut(strings.TrimSpace(pair), ":")
+		if found {
+			check(strings.TrimSpace(who), strings.TrimSpace(token))
+		}
+	}
+	check("admin", os.Getenv("ADMIN_TOKEN"))
+	return name, ok
+}
+
+// adminAudit는 운영자가 무언가를 바꾸는 요청(/admin/ 아래의 GET이 아닌 요청)을 한곳에서 기록한다: 누가, 무엇을, 결과.
+// 경로마다 따로 적지 않는 이유: 새 운영자 경로를 만들 때 기록을 빠뜨릴 수 없게 하려는 것이다.
+// 토큰이 틀린 요청은 적지 않는다(없는 경로처럼 답하는 요청이라 누구인지도 모른다). 본문은 적지 않는다(문의 답변, 사용자 글)
+func adminAudit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || !strings.HasPrefix(r.URL.Path, "/admin/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		who, ok := adminWho(r)
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rec := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		log.Printf("admin action: who=%q method=%s path=%q status=%d", who, r.Method, r.URL.Path, rec.status)
+	})
+}
+
+// statusWriter는 응답 상태 코드를 기억한다
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
 }
 
 func (s *Server) adminReports(w http.ResponseWriter, r *http.Request) error {
