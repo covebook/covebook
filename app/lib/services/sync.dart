@@ -45,6 +45,21 @@ const _pauseKey = 'sync-paused:v1';
 
 String get _base => syncBase.replaceAll(RegExp(r'/+$'), '');
 
+/// 서버 오류 본문({"error": {"code", "message", "files"?}})을 ApiError로. JSON이 아니면 상태 번호로
+ApiError apiErrorOf(int status, String text) {
+  var code = 'http', message = '서버 응답 $status';
+  var files = const <String>[];
+  try {
+    final e = (jsonDecode(text) as Map)['error'] as Map?;
+    code = (e?['code'] as String?) ?? code;
+    message = (e?['message'] as String?) ?? message;
+    files = [for (final f in (e?['files'] as List?) ?? const []) '$f'];
+  } catch (_) {
+    // 서버가 JSON 오류 본문을 보내지 않을 수 있다
+  }
+  return ApiError(status, code, message, files: files);
+}
+
 /// 사진 올리기 실패: 서버가 보낸 까닭(사진 저장 공간이 가득 참 등, 2026-12-02 기록 한도)을 그대로, 없으면 상태 번호
 ApiError uploadError(int status, String text) {
   try {
@@ -69,17 +84,7 @@ Future<Object?> api(String method, String path, String? token, [Object? body]) a
     }
     final res = await req.close().timeout(const Duration(seconds: 15));
     final text = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      var code = 'http', message = '서버 응답 ${res.statusCode}';
-      try {
-        final e = (jsonDecode(text) as Map)['error'] as Map?;
-        code = (e?['code'] as String?) ?? code;
-        message = (e?['message'] as String?) ?? message;
-      } catch (_) {
-        // 서버가 JSON 오류 본문을 보내지 않을 수 있다
-      }
-      throw ApiError(res.statusCode, code, message);
-    }
+    if (res.statusCode < 200 || res.statusCode >= 300) throw apiErrorOf(res.statusCode, text);
     if (res.statusCode == 204 || res.statusCode == 202 || text.isEmpty) return null;
     return jsonDecode(text);
   } on TimeoutException {
@@ -311,6 +316,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await KvStore.set(_filesKey, jsonEncode(done.toList()));
   }
 
+  // 서버는 지운 기록의 사진을 지운다. 다른 기기가 그 기록을 나중에 고쳐 되살리면 서버가 그 사진 id를 돌려준다:
+  // 올린 표시를 지워 다음 올리기에서 기기에 있는 사진을 다시 올린다(기기에도 없으면 _dropMissingFiles가 연결을 뺀다)
+  Future<void> _forgetUploaded(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final done = await _doneFiles()..removeAll(ids);
+    await KvStore.set(_filesKey, jsonEncode(done.toList()));
+  }
+
   List<String> _filesIn(Map<String, Object?> body) => {
         for (final x in (body['bookmarks'] as List?) ?? const []) (x as Map)['photoFileId'],
         for (final x in (body['editions'] as List?) ?? const []) (x as Map)['coverFileId'],
@@ -515,6 +528,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
           if (e.status == 401) {
             if (!deletionPending) await _pauseCloud();
             throw StateError('계정 인증이 만료됐거나 삭제되어 동기화를 중지했어요. 기기의 기록은 남아 있어요.');
+          }
+          if (e.code == 'missing_files' && attempt == 0) {
+            await _forgetUploaded(e.files); // 서버가 정리한 사진을 되살린 기록이 쓴다 → 다시 올린다
+            continue;
           }
           if (e.code == 'missing_reference' && attempt == 0) {
             await queueAllChanges(fullDirty(LibraryModel.instance.lib)); // 부모가 서버에 없다 → 전부 올려 참조를 채운다

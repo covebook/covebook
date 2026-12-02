@@ -8,7 +8,7 @@ import 'package:chaekjang/domain/photo_crop.dart';
 import 'package:chaekjang/features/bookmark/new_bookmark_screen.dart';
 import 'package:chaekjang/services/photo_crop_file.dart';
 import 'package:chaekjang/services/photo_size.dart';
-import 'package:chaekjang/services/sync.dart' show uploadError;
+import 'package:chaekjang/services/sync.dart' show apiErrorOf, uploadError;
 import 'package:chaekjang/store/files.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:chaekjang/ui/kit.dart';
@@ -152,6 +152,18 @@ void main() {
     expect((full.status, full.code, full.message), (413, 'storage_full', '사진 저장 공간(5GB)이 가득 찼어요. 기록은 기기에 남아 있어요.'));
     final plain = uploadError(502, 'bad gateway');
     expect((plain.code, plain.message), ('upload', '사진을 올리지 못했어요(502)'));
+  });
+
+  test('서버가 정리한 사진을 다시 올려 달라는 오류(missing_files)는 사진 id를 함께 읽는다', () {
+    final e = apiErrorOf(409, '{"error":{"code":"missing_files","message":"사진 일부가 서버에 없어 다시 올려야 해요.","files":["p1.jpg","p2.png"]}}');
+    expect((e.status, e.code), (409, 'missing_files'));
+    expect(e.files, ['p1.jpg', 'p2.png']);
+    final other = apiErrorOf(409, '{"error":{"code":"missing_reference","message":"참조하는 항목이 서버에 아직 없어요"}}');
+    expect(other.code, 'missing_reference');
+    expect(other.files, isEmpty);
+    final plain = apiErrorOf(500, 'oops');
+    expect((plain.code, plain.message), ('http', '서버 응답 500'));
+    expect(plain.files, isEmpty);
   });
 
   group('개수 한도', () {
