@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 읽는 책 위젯: 재생 · 멈춤 단추 바탕(앱 테마색 accent) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="#6C534A" />
+  <corners android:radius="12dp" />
+</shape>

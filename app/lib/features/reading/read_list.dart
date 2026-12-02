@@ -347,22 +347,8 @@ class _ReadListState extends State<ReadList> {
       if (picked.isNotEmpty) _addToList(picked);
     }
 
-    // 최근 읽던 책: 재는 책 → 오늘·최근에 읽은 책 → 목록 첫 책
-    String? featured;
-    var hasFeatured = false;
-    if (active != null) {
-      featured = active.myBookId;
-      hasFeatured = true;
-    } else {
-      final recent = lib.sessions.values.where((x) => x.myBookId != null && ids.contains(x.myBookId)).toList()..sort((a, c) => c.startedAt.compareTo(a.startedAt));
-      if (recent.isNotEmpty) {
-        featured = recent.first.myBookId;
-        hasFeatured = true;
-      } else if (ids.isNotEmpty) {
-        featured = ids.first;
-        hasFeatured = true;
-      }
-    }
+    // 최근 읽던 책: 재는 책 → 오늘·최근에 읽은 책 → 목록 첫 책(홈 화면 위젯도 같은 책, domain featuredRead)
+    final (id: featured, has: hasFeatured) = featuredRead(lib, ids, active);
     final rest = [for (final id in ids) if (!(hasFeatured && id == featured)) id];
     final restNoBook = showNoBook && !(hasFeatured && featured == null);
 

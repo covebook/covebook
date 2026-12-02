@@ -13,6 +13,7 @@ import '../domain/library.dart';
 import '../features/book/place_books.dart' show enforceShelfLimit;
 import '../features/iap/notice.dart' show checkIapNotice;
 import '../features/iap/subscription_screen.dart' show iapPriceOf;
+import '../services/reading_widget.dart';
 import '../services/renewal_reminder.dart' show syncRenewalReminder;
 import '../store/entitlement_store.dart' show EntitlementStore;
 import '../domain/reading.dart' show FinishDraft, withJosa;
@@ -114,6 +115,8 @@ class _AppShellState extends State<AppShell> {
     SettingsStore.instance.load();
     ReadingStore.instance.onInterrupted = _callCut;
     ReadingStore.instance.watchInterruptions();
+    // 홈 화면 '읽는 책' 위젯: 놓여 있으면 타이머를 실제 시계로 잰다(앱이 꺼져 있던 동안도)
+    ReadingStore.wallClock = ReadingWidget.installed;
     Ambient.instance.onExternal = _soundToggledOutside;
     if (_cover && shelfReady.value) _cover = false;
     if (_cover) {
@@ -122,6 +125,8 @@ class _AppShellState extends State<AppShell> {
     }
     // 지난 독서가 중간에 멈췄거나 멈춰 뒀거나 끝낸 기록을 저장하지 않았으면 다시 켰을 때 묻지 않고 거기까지 기록한다(2026-11-26)
     AppNav.instance.addListener(_nav);
+    // 위젯에 책 · 갈피 · 타이머를 넘기고, 위젯의 '앱으로 이동'으로 켜졌으면 읽기 탭으로(탭 바꾸기를 듣기 시작한 뒤에)
+    ReadingWidget.instance.start();
     final reading = ReadingStore.instance;
     // 서재는 첫 화면이 뜬 뒤 미리 읽어 둔다(복구 창·다른 탭이 책을 바로 찾게)
     // 책장이 뜬 뒤 쉬는 동안 나중에 처음 쓰는 큰 글꼴을 미리 읽는다(기록 탭 첫 진입 멈춤, services/warmup.dart)

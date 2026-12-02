@@ -50,6 +50,9 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
   void Function(num at, {required bool running})? onInterrupted;
   StreamSubscription<AudioInterruptionEvent>? _interruptions;
 
+  /// 홈 화면 '읽는 책' 위젯이 놓여 있는지(services/reading_widget.dart가 채운다). 놓여 있으면 앱이 꺼져 있던 동안도 잰다(recoverOnLoad wall)
+  static Future<bool> Function()? wallClock;
+
   bool get running => active?.runningSince != null;
   num get elapsed => active == null ? 0 : elapsedMs(active!, _now());
 
@@ -106,7 +109,13 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
           p = op == null ? null : FinishDraft.fromJson((jsonDecode(op) as Map).cast());
           if (a != null && p != null && a.id == p.id) a = null;
         }
-        final r = recoverOnLoad(a, _now());
+        var wall = false;
+        try {
+          wall = await (wallClock?.call() ?? Future.value(false));
+        } catch (_) {
+          // 위젯을 물어보지 못하면 예전처럼 마지막 확인 시각까지
+        }
+        final r = recoverOnLoad(a, _now(), wall: wall);
         var ra = r.active;
         stale = false;
         // 멈춰 둔 독서(일시정지, 꺼짐 복구 아님): 1분도 안 읽은 것은 남길 기록이 없어 지우고, 나머지는 앱 틀이 멈춘 때까지 기록한다

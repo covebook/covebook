@@ -1,0 +1,78 @@
+package app.covebook.readingwidget
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.util.Log
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.random.Random
+
+// 앱이 꺼져 있을 때 위젯 단추가 앱의 진행 중 독서(lib/store/reading_store.dart, 키 reading-state:v2)를 직접 고친다.
+// 앱 엔진이 떠 있으면 이 길을 쓰지 않는다(ReadingWidgetChannel이 앱으로 보내 한 곳에서만 쓴다). 앱은 다시 켤 때 이 값을 읽는다.
+// 시간은 실제 시계로 센다(위젯이 놓여 있으면 앱도 그렇게 센다: domain/reading.dart recoverOnLoad wall)
+object ReadingWidgetStore {
+  private const val TAG = "ReadingWidget"
+  private const val KEY = "reading-state:v2"
+
+  // 앱 KvStore 파일(lib/db/local_db.dart libraryPath: getApplicationSupportDirectory = filesDir, SQLite/ExpoSQLiteStorage)
+  private fun dbFile(ctx: Context) = File(ctx.filesDir, "SQLite/ExpoSQLiteStorage")
+
+  /** 시작(없으면) · 멈춤(재는 중) · 이어 하기(멈춰 있으면). 바뀐 진행 중 독서(JSON)를 돌려준다. 못 했으면 null */
+  fun toggle(ctx: Context, bookId: String?, page: Double?): JSONObject? {
+    val file = dbFile(ctx)
+    if (!file.exists()) return null
+    return try {
+      SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+        db.execSQL("CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY NOT NULL, value TEXT)")
+        val raw = db.rawQuery("SELECT value FROM storage WHERE key = ?", arrayOf(KEY)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        val state = if (raw != null) JSONObject(raw) else JSONObject().put("version", 2).put("active", JSONObject.NULL).put("pending", JSONObject.NULL)
+        if (state.optInt("version") != 2) return null
+        val now = System.currentTimeMillis()
+        val a = state.optJSONObject("active")
+        val next = when {
+          a == null -> JSONObject().apply {
+            put("id", newId("ss"))
+            if (bookId != null) put("myBookId", bookId)
+            put("startedAt", iso(now))
+            put("accumulatedMs", 0)
+            put("runningSince", now)
+            put("lastBeat", now)
+            if (bookId != null && page != null) put("startPage", page)
+          }
+          !a.isNull("runningSince") -> a.apply {
+            val since = getDouble("runningSince").toLong()
+            put("accumulatedMs", getDouble("accumulatedMs").toLong() + maxOf(0L, now - since))
+            put("runningSince", JSONObject.NULL)
+            put("lastBeat", now)
+          }
+          else -> a.apply {
+            put("runningSince", now)
+            put("lastBeat", now)
+            remove("interruptedAt")
+          }
+        }
+        state.put("active", next)
+        if (!state.has("pending")) state.put("pending", JSONObject.NULL)
+        db.execSQL("INSERT INTO storage (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", arrayOf(KEY, state.toString()))
+        next
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "toggle failed", e)
+      null
+    }
+  }
+
+  // 앱 newId와 같은 모양: 앞글자_지금(36진수)+무작위 6자
+  private fun newId(prefix: String): String {
+    val r = StringBuilder()
+    while (r.length < 6) r.append(Random.nextInt(36).toString(36))
+    return "${prefix}_${System.currentTimeMillis().toString(36)}$r"
+  }
+
+  // 앱 isoOf와 같은 모양(UTC, 밀리초까지)
+  private fun iso(ms: Long): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(ms)
+}

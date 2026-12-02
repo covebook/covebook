@@ -76,6 +76,15 @@ String clock(num ms) {
   return h > 0 ? '$h:${_p2(m)}:${_p2(s)}' : '${_p2(m)}:${_p2(s)}';
 }
 
+/// 읽기 탭 '최근 읽던 책'(위젯도 같은 책): 재는 책 → 오늘 · 최근에 읽은 책(줄에 오른 것) → 줄 첫 책. has: 고른 것이 있다(재는 독서가 책 없이 읽기면 id는 null)
+({String? id, bool has}) featuredRead(Library lib, List<String> ids, Active? active) {
+  if (active != null) return (id: active.myBookId, has: true);
+  final recent = lib.sessions.values.where((x) => x.myBookId != null && ids.contains(x.myBookId)).toList()..sort((a, c) => c.startedAt.compareTo(a.startedAt));
+  if (recent.isNotEmpty) return (id: recent.first.myBookId, has: true);
+  if (ids.isNotEmpty) return (id: ids.first, has: true);
+  return (id: null, has: false);
+}
+
 /// 책 고르기 차례: 최근 읽은 책(읽는 중인데 기록이 없으면 바뀐 때)
 List<String> recentBookIds(Library lib) {
   final last = <String, String>{};
@@ -291,8 +300,11 @@ class FinishDraft {
 num elapsedMs(Active a, num now) => a.accumulatedMs + (a.runningSince != null ? math.max(0, now - a.runningSince!) : 0);
 
 /// 저장본을 다시 읽을 때: 달리는 상태로 남아 있으면 앱이 꺼진 것 → 마지막 확인 시각까지만 세고 일시정지로
-({Active? active, Interrupted? interrupted}) recoverOnLoad(Active? saved, num now) {
+/// wall: 홈 화면 '읽는 책' 위젯이 놓여 있다(services/reading_widget.dart). 위젯이 시계를 스스로 보여 주므로 앱이 꺼져 있던 동안도 잰 것으로 본다
+/// (위젯에 보인 시간과 앱 기록이 같게, 2026-12-02 사용자 '앱이랑 동기화해서')
+({Active? active, Interrupted? interrupted}) recoverOnLoad(Active? saved, num now, {bool wall = false}) {
   if (saved == null) return (active: null, interrupted: null);
+  if (wall && saved.runningSince != null && saved.interruptedAt == null) return (active: saved.copyWith(lastBeat: now), interrupted: null);
   if (saved.runningSince != null) {
     final lastBeat = math.max(saved.runningSince!, saved.lastBeat);
     final counted = saved.accumulatedMs + (lastBeat - saved.runningSince!);

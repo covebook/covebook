@@ -37,6 +37,12 @@ final _memory = <String, ui.Image>{};
 const _memoryMax = 128;
 final _running = <String, Future<ui.Image?>>{};
 
+/// 기기에 받아 둔 표지 파일(없으면 null). 홈 화면 '읽는 책' 위젯이 이 파일을 읽는다
+Future<File?> coverFileOf(String uri) async {
+  final f = File('${(await _coverDir()).path}/${coverFileName(uri)}');
+  return f.existsSync() && f.lengthSync() > 0 ? f : null;
+}
+
 /// 이미 읽어 둔 그림(없으면 null)
 ui.Image? coverInMemory(String uri) => _memory[uri];
 

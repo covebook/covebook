@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 읽는 책 위젯(2026-12-02 사용자 시안 세 장): 책(표지 · 제목 · 지은이 · 갈피 · 재생), 재는 중(작은 제목 · 흐르는 시계 · 갈피 · 멈춤),
+     갈피(‹ 책 제목 · 문장 · 읽는 중 시간 · ‹ 1/3 ›). 세 화면 모두 오른쪽 위 '앱으로 이동'. 그리기는 ReadingWidgetProvider.draw -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/rw_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/rw_bg"
+  android:padding="14dp">
+
+  <!-- 책 · 재는 중 -->
+  <LinearLayout
+    android:id="@+id/rw_book"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal">
+
+    <ImageView
+      android:id="@+id/rw_cover"
+      android:layout_width="wrap_content"
+      android:layout_height="match_parent"
+      android:adjustViewBounds="true"
+      android:importantForAccessibility="no"
+      android:maxWidth="96dp"
+      android:scaleType="fitStart" />
+
+    <RelativeLayout
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_marginStart="14dp"
+      android:layout_weight="1">
+
+      <TextView
+        android:id="@+id/rw_open"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentEnd="true"
+        android:background="@drawable/rw_pill"
+        android:drawableEnd="@drawable/rw_ic_arrow_up_right"
+        android:drawablePadding="3dp"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp"
+        android:text="@string/reading_widget_open"
+        android:textColor="#4E5968"
+        android:textSize="12sp" />
+
+      <LinearLayout
+        android:id="@+id/rw_buttons"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true"
+        android:orientation="horizontal">
+
+        <ImageView
+          android:id="@+id/rw_marks_btn"
+          android:layout_width="44dp"
+          android:layout_height="44dp"
+          android:background="@drawable/rw_btn_grey"
+          android:contentDescription="갈피 보기"
+          android:padding="11dp"
+          android:src="@drawable/rw_ic_bookmark" />
+
+        <ImageView
+          android:id="@+id/rw_play"
+          android:layout_width="44dp"
+          android:layout_height="44dp"
+          android:layout_marginStart="8dp"
+          android:background="@drawable/rw_btn_accent"
+          android:contentDescription="읽기 시작"
+          android:padding="13dp"
+          android:src="@drawable/rw_ic_play" />
+      </LinearLayout>
+
+      <LinearLayout
+        android:id="@+id/rw_texts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_above="@id/rw_buttons"
+        android:layout_below="@id/rw_open"
+        android:layout_marginTop="2dp"
+        android:orientation="vertical">
+
+        <TextView
+          android:id="@+id/rw_title"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:ellipsize="end"
+          android:maxLines="2"
+          android:text="@string/reading_widget_label"
+          android:textColor="#191F28"
+          android:textSize="22sp"
+          android:textStyle="bold" />
+
+        <TextView
+          android:id="@+id/rw_author"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
+          android:ellipsize="end"
+          android:maxLines="1"
+          android:textColor="#8B95A1"
+          android:textSize="15sp" />
+
+        <TextView
+          android:id="@+id/rw_title_small"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:ellipsize="end"
+          android:maxLines="1"
+          android:textColor="#4E5968"
+          android:textSize="15sp"
+          android:visibility="gone" />
+
+        <Chronometer
+          android:id="@+id/rw_timer"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:fontFeatureSettings="tnum"
+          android:includeFontPadding="false"
+          android:textColor="#191F28"
+          android:textSize="34sp"
+          android:visibility="gone" />
+      </LinearLayout>
+    </RelativeLayout>
+  </LinearLayout>
+
+  <!-- 갈피 -->
+  <RelativeLayout
+    android:id="@+id/rw_marks"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone">
+
+    <TextView
+      android:id="@+id/rw_open2"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_alignParentTop="true"
+      android:layout_alignParentEnd="true"
+      android:background="@drawable/rw_pill"
+      android:drawableEnd="@drawable/rw_ic_arrow_up_right"
+      android:drawablePadding="3dp"
+      android:gravity="center_vertical"
+      android:paddingStart="10dp"
+      android:paddingTop="4dp"
+      android:paddingEnd="8dp"
+      android:paddingBottom="4dp"
+      android:text="@string/reading_widget_open"
+      android:textColor="#4E5968"
+      android:textSize="12sp" />
+
+    <TextView
+      android:id="@+id/rw_back"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_alignParentStart="true"
+      android:layout_alignParentTop="true"
+      android:layout_marginEnd="8dp"
+      android:layout_toStartOf="@id/rw_open2"
+      android:drawableStart="@drawable/rw_ic_back"
+      android:drawablePadding="4dp"
+      android:ellipsize="end"
+      android:gravity="center_vertical"
+      android:maxLines="1"
+      android:paddingTop="2dp"
+      android:paddingEnd="8dp"
+      android:paddingBottom="2dp"
+      android:textColor="#6B7684"
+      android:textSize="15sp" />
+
+    <RelativeLayout
+      android:id="@+id/rw_marks_foot"
+      android:layout_width="match_parent"
+      android:layout_height="36dp"
+      android:layout_alignParentBottom="true">
+
+      <Chronometer
+        android:id="@+id/rw_mark_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentStart="true"
+        android:layout_centerVertical="true"
+        android:fontFeatureSettings="tnum"
+        android:textColor="#8B95A1"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+      <LinearLayout
+        android:id="@+id/rw_pager"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_alignParentEnd="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+          android:id="@+id/rw_prev"
+          android:layout_width="36dp"
+          android:layout_height="36dp"
+          android:contentDescription="이전 갈피"
+          android:padding="8dp"
+          android:src="@drawable/rw_ic_chevron_left" />
+
+        <TextView
+          android:id="@+id/rw_count"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:fontFeatureSettings="tnum"
+          android:paddingStart="2dp"
+          android:paddingEnd="2dp"
+          android:textColor="#6B7684"
+          android:textSize="14sp" />
+
+        <ImageView
+          android:id="@+id/rw_next"
+          android:layout_width="36dp"
+          android:layout_height="36dp"
+          android:contentDescription="다음 갈피"
+          android:padding="8dp"
+          android:src="@drawable/rw_ic_chevron_right" />
+      </LinearLayout>
+    </RelativeLayout>
+
+    <TextView
+      android:id="@+id/rw_mark_text"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:layout_above="@id/rw_marks_foot"
+      android:layout_below="@id/rw_open2"
+      android:layout_marginTop="14dp"
+      android:ellipsize="end"
+      android:fontFamily="serif"
+      android:gravity="top|start"
+      android:lineSpacingExtra="3dp"
+      android:maxLines="3"
+      android:textColor="#191F28"
+      android:textSize="18sp" />
+  </RelativeLayout>
+
+  <!-- 고를 책이 없을 때 · 앱을 아직 열지 않았을 때 -->
+  <LinearLayout
+    android:id="@+id/rw_empty"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <TextView
+      android:id="@+id/rw_empty_text"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:textColor="#4E5968"
+      android:textSize="15sp" />
+
+    <TextView
+      android:id="@+id/rw_open3"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="12dp"
+      android:background="@drawable/rw_pill"
+      android:drawableEnd="@drawable/rw_ic_arrow_up_right"
+      android:drawablePadding="3dp"
+      android:gravity="center_vertical"
+      android:paddingStart="10dp"
+      android:paddingTop="4dp"
+      android:paddingEnd="8dp"
+      android:paddingBottom="4dp"
+      android:text="@string/reading_widget_open"
+      android:textColor="#4E5968"
+      android:textSize="12sp" />
+  </LinearLayout>
+</FrameLayout>

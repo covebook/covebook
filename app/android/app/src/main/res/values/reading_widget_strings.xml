@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="reading_widget_label">읽는 책</string>
+  <string name="reading_widget_description">읽는 책과 갈피, 독서 시간을 홈 화면에 둬요</string>
+  <string name="reading_widget_open">앱으로 이동</string>
+</resources>
