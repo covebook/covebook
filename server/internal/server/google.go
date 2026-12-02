@@ -107,6 +107,10 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	if state == "" || len(state) > 200 {
 		return expired
 	}
+	// 운영자 로그인(admin_login.go)이 시작한 요청이면 거기서 끝낸다
+	if s.adminGoogleCallback(w, r, state) {
+		return nil
+	}
 	var source int64
 	var ret, nonceHash, verifier string
 	err := s.DB.QueryRow(r.Context(), "DELETE FROM google_logins WHERE state_hash=$1 AND expires_at>now() RETURNING user_id,return_url,nonce_hash,upstream_verifier", hash(state)).Scan(&source, &ret, &nonceHash, &verifier)

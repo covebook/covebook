@@ -17,6 +17,7 @@ func resetAdminLogin() {
 	adminLogin.Lock()
 	adminLogin.sessions = map[[32]byte]adminSession{}
 	adminLogin.fails = map[string]adminFails{}
+	adminLogin.oauth = map[string]adminOAuth{}
 	adminLogin.minute, adminLogin.inMinute = time.Time{}, 0
 	adminLogin.Unlock()
 }

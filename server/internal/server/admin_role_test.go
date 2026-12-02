@@ -1,0 +1,285 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// 사용자 등급: 운영자만 바꾸고, 구글 로그인이 연결된 계정만 운영자로 올린다
+func TestAdminRoles(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	resetAdminLogin()
+	t.Cleanup(resetAdminLogin)
+	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	h := New(db).Handler()
+	call := func(method, path string, admin bool, body any) (int, map[string]any) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		if admin {
+			req.Header.Set("X-Admin-Token", "admin-secret")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	var plain, linked int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&plain); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&linked); err != nil {
+		t.Fatal(err)
+	}
+	subject := "g-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider,subject,user_id) VALUES('google',$1,$2)", subject, linked); err != nil {
+		t.Fatal(err)
+	}
+	role := func(id int64) string {
+		var r string
+		if err := db.QueryRow(ctx, "SELECT role FROM users WHERE id=$1", id).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	path := func(id int64) string { return "/admin/users/" + strconv.FormatInt(id, 10) + "/role" }
+	if role(plain) != "user" {
+		t.Fatalf("new account is %q", role(plain))
+	}
+	// 운영자가 아니면 없는 경로다. 등급은 그대로다
+	if code, _ := call("POST", path(linked), false, map[string]string{"role": "admin"}); code != 404 || role(linked) != "user" {
+		t.Fatalf("without admin %d %s", code, role(linked))
+	}
+	if code, _ := call("GET", "/admin/roles", false, nil); code != 404 {
+		t.Fatalf("roles without admin %d", code)
+	}
+	for name, c := range map[string]struct {
+		path string
+		body any
+		code int
+	}{
+		"unknown role":    {path(linked), map[string]string{"role": "owner"}, 400},
+		"no body":         {path(linked), nil, 400},
+		"bad id":          {"/admin/users/x/role", map[string]string{"role": "admin"}, 400},
+		"missing user":    {"/admin/users/999999999/role", map[string]string{"role": "user"}, 404},
+		"no google login": {path(plain), map[string]string{"role": "admin"}, 409},
+	} {
+		if code, out := call("POST", c.path, true, c.body); code != c.code {
+			t.Fatalf("%s: %d %v", name, code, out)
+		}
+	}
+	if role(plain) != "user" || role(linked) != "user" {
+		t.Fatal("role changed by a refused request")
+	}
+	if code, _ := call("POST", path(linked), true, map[string]string{"role": "admin"}); code != 200 || role(linked) != "admin" {
+		t.Fatalf("grant %d %s", code, role(linked))
+	}
+	code, out := call("GET", "/admin/roles", true, nil)
+	found := false
+	for _, it := range out["items"].([]any) {
+		m := it.(map[string]any)
+		if int64(m["userId"].(float64)) == linked {
+			found = m["logins"] == "google"
+		}
+		if int64(m["userId"].(float64)) == plain {
+			t.Fatal("plain user listed as admin")
+		}
+	}
+	if code != 200 || !found {
+		t.Fatalf("roles %d %v", code, out)
+	}
+	if code, _ := call("POST", path(linked), true, map[string]string{"role": "user"}); code != 200 || role(linked) != "user" {
+		t.Fatalf("revoke %d %s", code, role(linked))
+	}
+
+	// 사용자가 보내는 요청으로는 등급이 바뀌지 않는다(동기화에 role을 실어 보내도)
+	codeDev, dev := call("POST", "/auth/device", false, nil)
+	if codeDev != 201 {
+		t.Fatalf("device %d", codeDev)
+	}
+	me := int64(dev["userId"].(float64))
+	var buf bytes.Buffer
+	_ = json.NewEncoder(&buf).Encode(map[string]any{"role": "admin", "user": map[string]any{"role": "admin"}, "changes": []any{}})
+	req := httptest.NewRequest("POST", "/sync", &buf)
+	req.Header.Set("Authorization", "Bearer "+dev["token"].(string))
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if role(me) != "user" {
+		t.Fatalf("user request changed role to %q", role(me))
+	}
+}
+
+// 운영자 구글 로그인: 등급이 admin인 계정만 세션을 받는다. 앱 계정을 만들거나 잇지 않는다
+func TestAdminGoogleLogin(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	resetAdminLogin()
+	t.Cleanup(resetAdminLogin)
+	t.Setenv("GOOGLE_CLIENT_ID", "client-test")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "secret-test")
+	t.Setenv("PUBLIC_BASE_URL", "https://api.example.test")
+	subject := "admin-g-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	s := New(db)
+	nonce, wrongNonce := "", false
+	s.HTTP = fakeGoogle(t, func() (string, string) {
+		if wrongNonce {
+			return subject, "someone-elses-nonce"
+		}
+		return subject, nonce
+	})
+	h := s.Handler()
+	var users int
+	count := func() int {
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&users); err != nil {
+			t.Fatal(err)
+		}
+		return users
+	}
+	// 구글로 보내고, 돌아와서 /admin#... 의 # 뒤를 준다
+	login := func(query string) url.Values {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/login/google", nil))
+		if w.Code != 302 {
+			t.Fatalf("start %d %s", w.Code, w.Body)
+		}
+		auth, _ := url.Parse(w.Header().Get("Location"))
+		q := auth.Query()
+		if auth.Host != "accounts.google.com" || q.Get("code_challenge_method") != "S256" || q.Get("redirect_uri") != "https://api.example.test/auth/google/callback" || q.Get("scope") != "openid" {
+			t.Fatalf("auth url %s", auth)
+		}
+		nonce = q.Get("nonce")
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/auth/google/callback?state="+url.QueryEscape(q.Get("state"))+query, nil))
+		loc := w.Header().Get("Location")
+		if w.Code != 302 || !strings.HasPrefix(loc, "/admin#") {
+			t.Fatalf("callback %d %q", w.Code, loc)
+		}
+		// 같은 state는 한 번만 쓴다
+		w2 := httptest.NewRecorder()
+		h.ServeHTTP(w2, httptest.NewRequest("GET", "/auth/google/callback?state="+url.QueryEscape(q.Get("state"))+query, nil))
+		if strings.HasPrefix(w2.Header().Get("Location"), "/admin#") {
+			t.Fatal("state reused")
+		}
+		f, _ := url.ParseQuery(strings.TrimPrefix(loc, "/admin#"))
+		return f
+	}
+	before := count()
+	// 앱에서 이 구글 계정으로 로그인한 적이 없다: 계정을 만들지 않고 돌려보낸다
+	if f := login("&code=ok"); f.Get("error") != "unknown" || f.Get("session") != "" {
+		t.Fatalf("unknown account: %v", f)
+	}
+	if count() != before {
+		t.Fatal("admin login created an account")
+	}
+	var user int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider,subject,user_id) VALUES('google',$1,$2)", subject, user); err != nil {
+		t.Fatal(err)
+	}
+	// 등급이 없다: 사용자 번호를 알려 주고 세션은 주지 않는다
+	if f := login("&code=ok"); f.Get("error") != "forbidden" || f.Get("user") != strconv.FormatInt(user, 10) || f.Get("session") != "" {
+		t.Fatalf("not admin: %v", f)
+	}
+	if f := login("&error=access_denied"); f.Get("error") != "denied" {
+		t.Fatalf("denied: %v", f)
+	}
+	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	f := login("&code=ok")
+	session := f.Get("session")
+	if len(session) != 64 {
+		t.Fatalf("admin login: %v", f)
+	}
+	req := httptest.NewRequest("GET", "/admin/roles", nil)
+	req.Header.Set("X-Admin-Session", session)
+	if who, ok := adminWho(req); !ok || who != "user:"+strconv.FormatInt(user, 10) {
+		t.Fatalf("session is %q %v", who, ok)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("roles with google session %d", w.Code)
+	}
+	// 구글이 준 토큰이 이 요청의 것이 아니면(nonce가 다르면) 받지 않는다
+	wrongNonce = true
+	if f := login("&code=ok"); f.Get("error") != "failed" || f.Get("session") != "" {
+		t.Fatalf("wrong nonce: %v", f)
+	}
+}
+
+// fakeGoogle은 구글의 토큰 교환과 서명 키 주소를 흉내 낸다. claims가 그때그때의 (sub, nonce)를 준다
+func fakeGoogle(t *testing.T, claims func() (subject, nonce string)) *http.Client {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	jwks, _ := json.Marshal(map[string]any{"keys": []any{map[string]any{"kty": "RSA", "kid": "key1", "use": "sig", "alg": "RS256", "n": enc(key.N.Bytes()), "e": enc(big.NewInt(int64(key.E)).Bytes())}}})
+	sign := func() string {
+		sub, nonce := claims()
+		header, _ := json.Marshal(map[string]any{"alg": "RS256", "kid": "key1", "typ": "JWT"})
+		body, _ := json.Marshal(map[string]any{"iss": "https://accounts.google.com", "sub": sub, "aud": "client-test", "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce})
+		payload := enc(header) + "." + enc(body)
+		sum := sha256.Sum256([]byte(payload))
+		sig, e := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+		if e != nil {
+			t.Fatal(e)
+		}
+		return payload + "." + enc(sig)
+	}
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := string(jwks)
+		if r.URL.Host == "oauth2.googleapis.com" {
+			b, _ := json.Marshal(map[string]any{"access_token": "test", "token_type": "Bearer", "id_token": sign()})
+			body = string(b)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{"Content-Type": []string{"application/json"}}}, nil
+	})}
+}
