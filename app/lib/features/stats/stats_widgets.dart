@@ -233,7 +233,7 @@ class _ChartPainter extends CustomPainter {
       if (bars[i].ms <= 0) continue;
       final h = barH(bars[i].ms);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(cx(i) - barW / 2, base - h, barW, h), Radius.circular(barW / 2)),
+        statsBarShape(cx(i) - barW / 2, base - h, barW, h, barW / 2),
         Paint()..color = i == sel ? AppColors.accent : AppColors.track,
       );
     }
@@ -366,7 +366,7 @@ class _MiniPainter extends CustomPainter {
       if (b.value <= 0) continue;
       final bh = barH(b.value);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(cell * (i + 0.5) - barW / 2, plotH - bh, barW, bh), Radius.circular(math.min(barW / 2, 8))),
+        statsBarShape(cell * (i + 0.5) - barW / 2, plotH - bh, barW, bh, math.min(barW / 2, 8)),
         Paint()..color = b.key == shownKey ? AppColors.accent : AppColors.track,
       );
     }
@@ -473,4 +473,10 @@ class SessionRow extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// 그래프 막대 모양: 위만 둥글고 바닥 선에 닿는 아래는 반듯하게(2026-12-02 사용자 '맨 밑부분은 모서리에 곡선 없는 게 낫지 않나')
+RRect statsBarShape(double left, double top, double width, double height, double radius) {
+  final r = Radius.circular(math.min(radius, height));
+  return RRect.fromLTRBAndCorners(left, top, left + width, top + height, topLeft: r, topRight: r);
 }
