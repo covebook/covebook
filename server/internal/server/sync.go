@@ -193,6 +193,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 	}
 	applied := 0
 	skipped := []string{}
+	drop := []string{}
 	for _, k := range kinds {
 		var items []map[string]any
 		if raw := body[k.name]; len(raw) > 0 && string(raw) != "null" {
@@ -200,7 +201,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 				return bad
 			}
 		}
-		n, e := pushKind(ctx, tx, user, k, items, &skipped)
+		n, e := pushKind(ctx, tx, user, k, items, &skipped, &drop)
 		if e != nil {
 			return e
 		}
@@ -225,6 +226,11 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 		}
 		applied += n
 	}
+	// 바꾸거나 지워 쓰지 않게 된 사진을 지운다(files_gc.go). 저장소 파일은 커밋한 뒤
+	gone, err := dropFiles(ctx, tx, user, drop)
+	if err != nil {
+		return err
+	}
 	var rev int64
 	e := tx.QueryRow(ctx, `SELECT COALESCE(MAX(r),0) FROM (SELECT MAX(rev) r FROM editions WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM my_books WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bindings WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM rounds WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM sessions WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bookmarks WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM essays WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM shelf_layouts WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bookcases WHERE user_id=$1) t`, user).Scan(&rev)
 	if e != nil {
@@ -233,6 +239,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 	if err = tx.Commit(ctx); err != nil {
 		return err
 	}
+	s.removeBlobs(gone)
 	writeJSON(w, 200, map[string]any{"rev": rev, "applied": applied, "skipped": skipped})
 	return nil
 }
@@ -261,7 +268,7 @@ var upsertSQL = func() map[string]string {
 
 // 한 종류를 묶어서 쓴다: 값 검사를 먼저 다 하고, upsert·삭제 표시를 한 번의 batch로 보낸다(항목마다 왕복하지 않게).
 // 반영된 판본은 저자 표를 그 판본만 지우고 다시 넣는다(두 번째 batch).
-func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[string]any, skipped *[]string) (int, error) {
+func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[string]any, skipped *[]string, drop *[]string) (int, error) {
 	if len(items) == 0 {
 		return 0, nil
 	}
@@ -271,6 +278,7 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 		authors []string
 	}
 	list := make([]pending, 0, len(items))
+	uses := []fileUse{} // 반영할 기록이 쓰는 사진(files_gc.go)
 	batch := &pgx.Batch{}
 	for _, item := range items {
 		id, ok := item["id"].(string)
@@ -314,6 +322,9 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 					return 0, tooLong(l)
 				}
 			}
+			for _, fid := range usedFiles(k.table, f, parsed) {
+				uses = append(uses, fileUse{id, fid, at.(time.Time)})
+			}
 			args = append(args, parsed)
 		}
 		if k.name == "editions" {
@@ -334,6 +345,26 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 		}
 		batch.Queue(upsertSQL[k.name], args...)
 		list = append(list, p)
+	}
+	// 사진 정리(files_gc.go): 바꾸거나 지우기 전에 쓰던 사진을 후보로 모은다(모든 종류를 반영한 뒤 쓰지 않게 된 것만 지운다).
+	// 반영될 기록이 서버에 없는(정리된) 사진을 쓰면 거절해 앱이 다시 올리게 한다(외래키에 걸려 동기화가 통째로 막히지 않게)
+	if _, ok := fileRefs[k.table]; ok {
+		ids := make([]string, len(list))
+		for i, p := range list {
+			ids[i] = p.id
+		}
+		old, err := oldFileRefs(ctx, tx, user, k.table, ids)
+		if err != nil {
+			return 0, err
+		}
+		*drop = append(*drop, old...)
+		missing, err := missingFiles(ctx, tx, user, k.table, uses)
+		if err != nil {
+			return 0, err
+		}
+		if len(missing) > 0 {
+			return 0, missingFilesError{missing}
+		}
 	}
 	// 개수 한도(limits.go): 이 요청으로 지우지 않은 행이 늘어 한도를 넘으면 거절한다(이미 넘은 계정도 고치기 · 지우기는 된다)
 	adds := false

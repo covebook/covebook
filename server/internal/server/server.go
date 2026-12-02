@@ -40,6 +40,7 @@ type Server struct {
 	deletionWorkMu    sync.Mutex
 	deletions         map[string]deletionEntry
 	deletionWake      chan struct{}
+	blobs             sync.WaitGroup // 커밋 뒤 저장소에서 지우는 사진(files_gc.go)
 }
 type apiError struct {
 	status        int
@@ -59,6 +60,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func fail(w http.ResponseWriter, err error) {
+	var mf missingFilesError
+	if errors.As(err, &mf) {
+		writeJSON(w, 409, map[string]any{"error": map[string]any{"code": "missing_files", "message": mf.Error(), "files": mf.ids}})
+		return
+	}
 	var ae apiError
 	if !errors.As(err, &ae) {
 		var pe *pgconn.PgError

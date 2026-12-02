@@ -142,6 +142,15 @@ func TestIntegration(t *testing.T) {
 		"books":  []any{map[string]any{"id": "book_tags", "editionId": "ed1", "status": "reading", "tags": []any{"소설", "다시 읽기"}, "updatedAt": at}},
 		"essays": []any{map[string]any{"id": "essay_photo", "myBookId": "book_tags", "body": "사진 감상", "photos": []any{map[string]any{"fileId": "essay_a.jpg", "ratio": 0.75}, map[string]any{"fileId": "essay_b.png"}}, "updatedAt": at}},
 	}
+	// 감상 사진도 서버에 있는 사진만 쓴다(files_gc.go: 없으면 missing_files로 다시 올리게 한다)
+	if status, out := request("POST", "/sync/push", one, tagged); status != 409 || fmt.Sprint(out["error"].(map[string]any)["files"]) != "[essay_a.jpg essay_b.png]" {
+		t.Fatalf("photos before upload %d %+v", status, out)
+	}
+	for _, id := range []string{"essay_a.jpg", "essay_b.png"} {
+		if status, body := request("PUT", "/files/"+id, one, []byte("image")); status != 204 {
+			t.Fatalf("essay photo upload %d %+v", status, body)
+		}
+	}
 	if status, out := request("POST", "/sync/push", one, tagged); status != 200 || out["applied"] != float64(2) {
 		t.Fatalf("tags/photos push %d %+v", status, out)
 	}
