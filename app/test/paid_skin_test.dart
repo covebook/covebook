@@ -1,6 +1,7 @@
 // 구독(플러스) 모양: 선반 · 벽 · 벽지 가운데 일부만 구독으로 쓴다(2026-12-02 '보고 예쁜 것을 유료로').
 // 결제를 끈 빌드는 전부 무료, 켠 빌드에서 구독하지 않은 사람은 미리 보기만(저장되지 않는다), 구독이 끝나면 고른 값은 두고 기본 모양으로 보인다
 import 'package:chaekjang/features/home/decorate_panel.dart';
+import 'package:chaekjang/features/iap/plan_screen.dart' show plusBenefitText;
 import 'package:chaekjang/gen/skin_lights.g.dart';
 import 'package:chaekjang/scene_config/skin.dart';
 import 'package:chaekjang/store/skin_store.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  planCopyTests();
   test('구독 모양 목록은 실제로 있는 모양이고, 기본 모양은 무료다', () {
     expect(plankSkins.keys, containsAll(paidPlanks));
     expect(frameSkins.keys, containsAll(paidFrames));
@@ -81,5 +83,20 @@ void main() {
     await tester.ensureVisible(find.text('플러스 보기'));
     await tester.tap(find.text('플러스 보기'));
     expect(opened, 1);
+  });
+}
+
+// 결제 화면 첫 줄은 실제로 잠겨 있는 혜택만 적는다: 투명 위젯은 안드로이드에만 있다. 소리(ASMR)는 구독 전용이 없어 적지 않는다
+void planCopyTests() {
+  test('결제 화면 혜택 문구: 안드로이드만 투명 위젯을 적고, 없는 혜택은 적지 않는다', () {
+    final android = plusBenefitText(android: true), ios = plusBenefitText(android: false);
+    expect(android, contains('투명한 책장 위젯'));
+    expect(ios, isNot(contains('위젯')));
+    for (final t in [android, ios]) {
+      expect(t, contains('유료 벽지와 선반 색'));
+      expect(t, contains('구독하지 않아도 그대로 쓸 수 있어요'));
+      expect(t, isNot(contains('소리')));
+      expect(t, isNot(contains('ASMR')));
+    }
   });
 }

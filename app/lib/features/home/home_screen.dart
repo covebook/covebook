@@ -1967,6 +1967,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     BookcaseStore.instance.addListener(_bookcasesChanged);
     // 환불로 쓸 수 있는 선반 칸이 줄면 그 칸을 닫는다(책은 내 책에 보관)
     if (iapOn) EntitlementStore.instance.addListener(_entitlementChanged);
+    // 앱을 켤 때의 구독 상태를 위젯에 알린다(구독이 앱 밖에서 끝났을 수 있다)
+    if (iapOn) setShelfWidgetLocked(!EntitlementStore.instance.plus);
     if (!BookcaseStore.instance.loaded) BookcaseStore.instance.load();
     _loadSnap();
     WidgetsBinding.instance.addPostFrameCallback((_) => _run());
@@ -2176,6 +2178,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   void _entitlementChanged() {
     enforceShelfLimit().catchError((Object _) => 0);
+    setShelfWidgetLocked(!EntitlementStore.instance.plus);
     if (!mounted) return;
     if (_skinPreview) {
       // 미리 보던 중에 구독했으면 보던 모양이 곧 고른 모양이다

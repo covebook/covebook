@@ -83,6 +83,20 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       return Row(p[0], p[1], p[2], p[3].toIntOrNull() ?: return null, p[4].toIntOrNull() ?: return null)
     }
 
+    // 투명 위젯은 구독(플러스) 혜택이다(2026-12-02). 앱이 '구독하지 않음'을 알려 두면 놓여 있는 투명 위젯을 '벽 없이' 모양으로 그린다
+    // (지우거나 글을 띄우지 않는다. 다시 구독하면 투명 모양으로 돌아온다, ADR-0002 D12). 결제를 끈 빌드는 알리지 않으므로 늘 투명이다
+    private const val CUT_LOCKED = "cut_locked"
+
+    fun setCutLocked(context: Context, locked: Boolean): Boolean {
+      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      if (prefs.getBoolean(CUT_LOCKED, false) == locked) return false
+      prefs.edit().putBoolean(CUT_LOCKED, locked).commit()
+      return true
+    }
+
+    internal fun shownKind(context: Context, kind: ShelfWidgetKind): ShelfWidgetKind =
+      if (kind == ShelfWidgetKind.CUT && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(CUT_LOCKED, false)) ShelfWidgetKind.NICHE else kind
+
     // 놓인 위젯(세 가지 모두)을 다시 그린다(놓인 수)
     fun updateAll(context: Context): Int {
       val manager = AppWidgetManager.getInstance(context)
@@ -96,8 +110,9 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       return n
     }
 
-    internal fun draw(context: Context, manager: AppWidgetManager, id: Int, kind: ShelfWidgetKind) {
+    internal fun draw(context: Context, manager: AppWidgetManager, id: Int, placed: ShelfWidgetKind) {
       try {
+        val kind = shownKind(context, placed)
         // 꽉 찬 위젯만 시스템 바탕(둥근 모서리로 깎임), 나머지는 바탕 없는 틀
         val views = RemoteViews(context.packageName, if (kind == ShelfWidgetKind.FILL) R.layout.shelf_widget else R.layout.shelf_widget_cut)
         // 세로 화면 기준 크기: 폭은 가장 좁을 때, 높이는 가장 높을 때(런처가 알려 준 dp)

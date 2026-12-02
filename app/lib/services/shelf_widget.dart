@@ -89,3 +89,14 @@ Future<int?> sendShelfWidget(ui.Image shelf, double dpr, List<WidgetRow> rows, u
     _busy = false;
   }
 }
+
+/// 투명 위젯은 구독(플러스) 혜택이다. 구독하지 않은 사람의 투명 위젯은 '벽 없이' 모양으로 보인다(위젯 쪽이 그린다).
+/// locked: 결제를 켠 빌드에서 구독하지 않았는지. 같은 값을 다시 보내도 위젯은 다시 그리지 않는다. 안드로이드만
+Future<void> setShelfWidgetLocked(bool locked) async {
+  if (!Platform.isAndroid) return;
+  try {
+    await _channel.invokeMethod<bool>('setCutLocked', {'locked': locked});
+  } catch (_) {
+    // 위젯은 꾸밈이다. 알리지 못해도 앱은 그대로 쓴다(다음에 구독 상태가 바뀌거나 앱을 켤 때 다시 알린다)
+  }
+}

@@ -36,6 +36,12 @@ object ShelfWidgetChannel {
             main.post { result.success(n) }
           }
         }
+        "setCutLocked" -> {
+          // 구독 상태가 바뀌었을 때만 다시 그린다
+          val changed = ShelfWidgetProvider.setCutLocked(app, call.argument<Boolean>("locked") ?: false)
+          if (changed) ShelfWidgetProvider.updateAll(app)
+          result.success(changed)
+        }
         else -> result.notImplemented()
       }
     }

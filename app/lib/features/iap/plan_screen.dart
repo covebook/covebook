@@ -5,6 +5,7 @@
 // - 이미 구독 중인 계정에는 구독 버튼 대신 구독 중임을 알린다(ADR-0002 D16: 두 스토어에서 겹쳐 결제하지 않게).
 library;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -114,7 +115,7 @@ class _PlanScreenState extends State<PlanScreen> {
     return Screen(title: '책장 한켠 플러스', children: [
       Padding(
         padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
-        child: WordText('유료 벽지와 선반 색을 쓸 수 있어요. 책을 기록하고 진열하는 기능은 구독하지 않아도 그대로 쓸 수 있어요.', style: AppType.body),
+        child: WordText(plusBenefitText(android: defaultTargetPlatform == TargetPlatform.android), style: AppType.body),
       ),
       for (final plan in plans)
         Padding(
@@ -157,3 +158,8 @@ class _PlanScreenState extends State<PlanScreen> {
     ]);
   }
 }
+
+/// 결제 화면 첫 줄: 구독으로 쓰는 것. 실제로 잠겨 있는 것만 적는다(없는 혜택을 적지 않는다).
+/// 투명 책장 위젯은 안드로이드에만 있어 안드로이드에서만 적는다
+String plusBenefitText({required bool android}) =>
+    '${android ? '유료 벽지와 선반 색, 투명한 책장 위젯을' : '유료 벽지와 선반 색을'} 쓸 수 있어요. 책을 기록하고 진열하는 기능은 구독하지 않아도 그대로 쓸 수 있어요.';
