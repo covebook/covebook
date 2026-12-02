@@ -25,6 +25,7 @@ import '../../ui/feedback.dart' show errorText, showToast;
 import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax, showSheet;
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
+import '../iap/plan_screen.dart' show openPlans;
 import '../book/place_books.dart' show enforceShelfLimit;
 import '../iap/shelf_purchase_sheet.dart' show showShelfPurchase;
 import 'lock_icon.dart';
@@ -68,7 +69,7 @@ import '../../ui/book_key.dart';
 import '../../ui/cover_photo.dart';
 import '../../scene_config/spine_look.dart';
 import '../../scene_config/skin.dart' show SkinChoice, setSkin, skinChoice;
-import '../../store/skin_store.dart' show saveSkin;
+import '../../store/skin_store.dart' show saveSkin, skinLocked, syncSkinEntitlement;
 import '../../domain/ribbon_design.dart' show ribbonDesign;
 import '../../services/shelf_widget.dart';
 import 'row_tween.dart';
@@ -150,6 +151,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 이번 꾸미기에서 스킨·책 옆면을 바꿨다: 마칠 때 빛을 새로 굽는다(고르는 동안은 그리는 값만 바꿔 바로 보인다)
   bool _skinChanged = false;
+
+  /// 구독 모양 미리 보기 중인지와 미리 보기 전의 모양. 미리 보기는 저장하지 않고, 꾸미기를 마치면 전 모양으로 돌아간다
+  SkinChoice? _skinBeforePreview;
+  bool get _skinPreview => _skinBeforePreview != null;
   String? _editId;
   String? _editMsg;
   ({
@@ -741,6 +746,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   void _exitDecorate() {
     _clearPreview();
+    _endSkinPreview();
     // 고른 스킨·책 옆면으로 빛을 다시 굽고 시작 사진을 버린다(지난 '선반, 벽지' 화면의 적용하기와 같다)
     if (_skinChanged) {
       _skinChanged = false;
@@ -1425,11 +1431,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return deg == 0 ? '똑바로 서 있어요' : '뒤로 $deg° 젖혀 있어요';
   }
 
-  bool get _canUndo => _decoUndo.isNotEmpty || PlacementStore.instance.canUndo;
+  bool get _canUndo => _skinPreview || _decoUndo.isNotEmpty || PlacementStore.instance.canUndo;
 
   /// 되돌리기: 이번 꾸미기에서 마지막에 바꾼 것(배치·스킨·책 옆면)부터 한 번에 하나씩, 여러 번(배치는 PlacementStore가 30번까지 쌓는다,
   /// 2026-11-21 사용자 '되돌리기 1번밖에 안 되는 게 좀 별론데'). 이번에 바꾼 것이 없으면 지난 배치 편집
   Future<void> _undo() async {
+    if (_skinPreview) {
+      // 미리 보기는 되돌리기 한 번으로 걷는다
+      if (_endSkinPreview()) setState(() {});
+      return;
+    }
     final last = _decoUndo.isEmpty ? _placeUndo : _decoUndo.removeLast();
     switch (last) {
       case SkinChoice prev:
@@ -1446,9 +1457,39 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 선반·벽지 고르기: 책장에 바로 보이고(그리는 값) 바로 저장한다. 빛은 꾸미기를 마칠 때 다시 굽는다
   void _pickSkin(SkinChoice next) {
-    final prev = skinChoice;
-    if (next == prev || !_applySkin(next)) return;
+    if (skinLocked(next)) {
+      // 구독 모양: 책장에 보여 주기만 한다(저장하지 않는다)
+      final before = _skinBeforePreview ?? skinChoice;
+      if (!setSkin(next)) return;
+      _skinBeforePreview = before;
+      _skinChanged = true;
+      setState(() {});
+      return;
+    }
+    final prev = _skinBeforePreview ?? skinChoice;
+    _skinBeforePreview = null;
+    if (next == prev) {
+      // 미리 보다가 원래 모양을 다시 골랐다
+      if (setSkin(next)) setState(() {});
+      return;
+    }
+    if (!_applySkin(next)) return;
     _decoUndo.add(prev);
+  }
+
+  /// 미리 보기를 끝낸다: 그사이 구독했으면 보던 모양을 저장하고, 아니면 전 모양으로 돌아간다. 모양이 바뀌었으면 true
+  bool _endSkinPreview() {
+    final before = _skinBeforePreview;
+    if (before == null) return false;
+    _skinBeforePreview = null;
+    if (!skinLocked(skinChoice)) {
+      saveSkin(skinChoice);
+      _decoUndo.add(before);
+      return false;
+    }
+    setSkin(before);
+    _skinChanged = true;
+    return true;
   }
 
   bool _applySkin(SkinChoice c) {
@@ -1475,7 +1516,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 꾸미기 아래 칸: 책 배치는 고른 책 조작부(고르기 전에는 안내 하나), 선반·벽지는 고르기 칸
   Widget _decoBottom() {
-    if (_decoTab != DecorateTab.books) return SkinSheet(tab: _decoTab, choice: skinChoice, onPick: _pickSkin);
+    if (_decoTab != DecorateTab.books) {
+      return SkinSheet(
+        tab: _decoTab,
+        choice: skinChoice,
+        onPick: _pickSkin,
+        paidLocked: iapOn && !EntitlementStore.instance.plus,
+        preview: _skinPreview,
+        onPlans: () => openPlans(context),
+      );
+    }
     final p = _panel;
     if (p == null) return DecorateHint(msg: _editMsg);
     final id = _editId;
@@ -2126,6 +2176,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   void _entitlementChanged() {
     enforceShelfLimit().catchError((Object _) => 0);
+    if (!mounted) return;
+    if (_skinPreview) {
+      // 미리 보던 중에 구독했으면 보던 모양이 곧 고른 모양이다
+      if (!skinLocked(skinChoice)) setState(() => _endSkinPreview());
+      return;
+    }
+    // 구독이 시작되거나 끝났다: 구독 모양을 고른 값대로, 또는 기본 모양으로 다시 보인다(고른 값은 지우지 않는다)
+    if (syncSkinEntitlement()) {
+      dropHomeSnapshot();
+      shelfRefresh.value++;
+      setState(() {});
+    }
   }
 
   // 잠긴 선반 시트(지금 앱 LockedShelfSheet): 세 칸까지는 바로 열고, 그 위는 유료 예정이라 준비 중으로 알린다(2026-11-15 사용자 결정).

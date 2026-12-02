@@ -29,6 +29,7 @@ NAMES = {
     # 2026-12-01: 갈피 사진 자르기(사진 메뉴 · 문장 고르기 머리), 자르기 화면 '원본으로'
     'Crop': 'crop', 'RotateCcw': 'rotate-ccw',
     'Mail': 'mail',  # 문의하기 '메일로 보내기'(2026-12-02 전후 페이지 댓글)
+    'Lock': 'lock',  # 꾸미기 선반·벽지의 구독 모양 표시(2026-12-02)
 }
 
 root = os.path.dirname(os.path.abspath(__file__))

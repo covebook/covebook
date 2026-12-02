@@ -136,12 +136,19 @@ class DecorateHint extends StatelessWidget {
 
 /// 선반·벽지 탭: 고르는 대로 책장에 바로 보인다(실시간 스킨). 저장은 고를 때, 빛 다시 굽기는 꾸미기를 마칠 때(home_screen)
 class SkinSheet extends StatelessWidget {
-  const SkinSheet({super.key, required this.tab, required this.choice, required this.onPick});
+  const SkinSheet({super.key, required this.tab, required this.choice, required this.onPick, this.paidLocked = false, this.preview = false, this.onPlans});
   final DecorateTab tab;
   final SkinChoice choice;
   final ValueChanged<SkinChoice> onPick;
 
-  Widget _section(BuildContext context, String label, Map<String, SkinPart?> table, String value, SkinChoice Function(String k) next) => Padding(
+  /// 구독 모양이 잠겨 있는지(결제를 켠 빌드에서 구독하지 않은 사람). 잠겨 있으면 그 칸에 자물쇠를 그린다. 눌러서 미리 보기는 된다
+  final bool paidLocked;
+
+  /// 지금 책장에 보이는 것이 구독 모양의 미리 보기인지. 아래에 안내와 구독 화면으로 가는 단추를 둔다
+  final bool preview;
+  final VoidCallback? onPlans;
+
+  Widget _section(BuildContext context, String label, Map<String, SkinPart?> table, Set<String> paid, String value, SkinChoice Function(String k) next) => Padding(
         padding: const EdgeInsets.only(bottom: Space.m),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // 묶음 이름은 꾸미기 시안 모양 그대로(DESIGN 16장 예외)
@@ -156,7 +163,9 @@ class SkinSheet extends StatelessWidget {
                     width: (box.maxWidth - Space.s * 3) / 4,
                     child: Choice(
                       compact: true,
+                      // 잠긴 칸은 화면 읽기에도 '플러스'를 알린다(자물쇠 그림만으로 알리지 않는다)
                       label: e.value!.name,
+                      sub: paidLocked && paid.contains(e.key) ? '플러스' : null,
                       selected: value == e.key,
                       onPress: () => onPick(next(e.key)),
                       child: Container(
@@ -167,6 +176,8 @@ class SkinSheet extends StatelessWidget {
                           borderRadius: BorderRadius.circular(Shape.tag),
                           border: Border.all(color: AppColors.line, width: Hairline.of(context)),
                         ),
+                        alignment: Alignment.center,
+                        child: paidLocked && paid.contains(e.key) ? const LucideIcon('Lock', size: 14, color: AppColors.icon) : null,
                       ),
                     ),
                   ),
@@ -180,10 +191,19 @@ class SkinSheet extends StatelessWidget {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (tab == DecorateTab.shelf) ...[
-              _section(context, '선반', plankSkins, choice.plank, (k) => choice.copyWith(plank: k)),
-              _section(context, '벽', frameSkins, choice.frame, (k) => choice.copyWith(frame: k)),
+              _section(context, '선반', plankSkins, paidPlanks, choice.plank, (k) => choice.copyWith(plank: k)),
+              _section(context, '벽', frameSkins, paidFrames, choice.frame, (k) => choice.copyWith(frame: k)),
             ] else
-              _section(context, '벽지', wallSkins, choice.wall, (k) => choice.copyWith(wall: k)),
+              _section(context, '벽지', wallSkins, paidWalls, choice.wall, (k) => choice.copyWith(wall: k)),
+            // 미리 보기 안내: 결제 전에 적용된 모습을 보여 준다(시험 사용, ADR-0003 L19). 권유 문구나 창은 두지 않는다
+            if (preview) ...[
+              const NoticeText('플러스 구독으로 쓰는 모양을 미리 보고 있어요. 꾸미기를 마치면 원래 모양으로 돌아가요.'),
+              if (onPlans != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: Space.s, bottom: Space.m),
+                  child: Btn(label: '플러스 보기', kind: 'secondary', size: 'large', onPress: onPlans!),
+                ),
+            ],
           ]),
         ),
       );

@@ -69,6 +69,22 @@ class SkinChoice {
 
 const defaultSkin = SkinChoice(plank: 'pine', frame: 'white', wall: 'white');
 
+// 구독(플러스)으로 쓰는 모양. 여기 적힌 것만 잠긴다(2026-12-02 결정 '보고 예쁜 것을 유료로'). 기본 모양(defaultSkin)은 늘 무료다.
+// 결제를 끈 빌드에서는 전부 무료다(잠금은 store/skin_store의 skinLocked가 정한다)
+const paidPlanks = {'oak', 'walnut'};
+const paidFrames = {'walnut'};
+const paidWalls = {'cream', 'sage'};
+
+/// 이 조합에 구독으로 쓰는 모양이 하나라도 들어 있는지
+bool skinPaid(SkinChoice c) => paidPlanks.contains(c.plank) || paidFrames.contains(c.frame) || paidWalls.contains(c.wall);
+
+/// 구독으로 쓰는 부분만 기본 모양으로 바꾼 조합(구독이 끝났을 때 보이는 모양, ADR-0002 D12)
+SkinChoice freeSkin(SkinChoice c) => SkinChoice(
+  plank: paidPlanks.contains(c.plank) ? defaultSkin.plank : c.plank,
+  frame: paidFrames.contains(c.frame) ? defaultSkin.frame : c.frame,
+  wall: paidWalls.contains(c.wall) ? defaultSkin.wall : c.wall,
+);
+
 /// 지금 스킨(시작할 때 저장된 값, 스토어에서 바꾼다)
 var skinChoice = defaultSkin;
 
