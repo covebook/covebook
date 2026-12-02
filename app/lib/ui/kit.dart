@@ -3225,40 +3225,107 @@ class BrandFooter extends StatelessWidget {
       );
 }
 
-/// 별점(1~5, 같은 별을 다시 누르면 지운다). onChange가 없으면 보이기만
+/// 별점(0.5 ~ 5, 반 개 단위. 2026-12-02 사용자 '1개 단위로 되는 거 같은데 반개 단위로 설정할 수 있게'):
+/// 별의 왼쪽 반을 누르면 반 개, 오른쪽 반이면 한 개, 같은 값을 다시 누르면 지운다. 옆으로 끌면 손가락을 따라 바뀐다.
+/// 화면 읽기는 별마다 '별점 n점'(누르면 n개) + 위아래 밀기로 반 개씩. onChange가 없으면 보이기만.
+/// half: false면 한 개 단위(공개 후기: 서버 별점이 정수)
 class Stars extends StatelessWidget {
-  const Stars({super.key, this.value, this.onChange, this.size = 24});
+  const Stars({super.key, this.value, this.onChange, this.size = 24, this.half = true});
   final num? value;
-  final ValueChanged<int?>? onChange;
+  final ValueChanged<num?>? onChange;
   final double size;
+  final bool half;
   static const color = AppColors.star;
 
+  double get _step => half ? 0.5 : 1;
+
+  /// 3 → '3', 3.5 → '3.5'
+  static String label(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+
+  /// 화면 읽기 값: '3.5점', 0 이하는 '없음'
+  static String _say(num v) => v < 0.5 ? '없음' : '${label(v)}점';
+
+  // 별 하나: 테두리 별 위에 채운 별을 채운 만큼(왼쪽부터) 잘라 얹는다
+  Widget _star(int n) {
+    final part = ((value ?? 0) - (n - 1)).clamp(0, 1).toDouble();
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(children: [
+        LucideIcon('Star', size: size, color: color, stroke: 1.3),
+        if (part > 0) ClipRect(clipper: _LeftPart(part), child: LucideIcon('Star', size: size, color: color, stroke: 1.3, fill: color)),
+      ]),
+    );
+  }
+
   // 누를 수 있는 별은 별마다 48×48 칸(별 크기는 그대로, 칸 가운데). 24 칸이라 4점을 주려다 3·5점이 눌리기 쉬웠다(2026-11-16 QA 영숙 F12)
+  double get _cell => math.max(Space.hit, size);
+
+  /// 줄 안 가로 위치 → 별점(칸의 왼쪽 반은 반 개)
+  num _at(double x) {
+    final i = (x / _cell).floor().clamp(0, 4);
+    final inCell = x - i * _cell;
+    return half && inCell < _cell / 2 ? i + 0.5 : i + 1;
+  }
+
+  void _set(num? v) {
+    if (v != value) onChange!(v);
+  }
+
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        for (var n = 1; n <= 5; n++) ...[
-          if (n > 1 && onChange == null) const SizedBox(width: 4),
+  Widget build(BuildContext context) {
+    if (onChange == null) {
+      return Semantics(
+        label: value == null ? '별점 없음' : '별점 ${label(value!)}점',
+        excludeSemantics: true,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var n = 1; n <= 5; n++) ...[if (n > 1) const SizedBox(width: 4), _star(n)],
+        ]),
+      );
+    }
+    final v = value ?? 0;
+    final up = math.min(5, v + _step), down = v - _step;
+    return GestureDetector(
+      onHorizontalDragStart: (d) => _set(_at(d.localPosition.dx)),
+      onHorizontalDragUpdate: (d) => _set(_at(d.localPosition.dx)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var n = 1; n <= 5; n++)
           Semantics(
             container: true,
-            button: onChange != null,
+            button: true,
             selected: value != null && n <= value!,
             label: '별점 $n점',
-            onTap: onChange == null ? null : () => onChange!(value == n ? null : n),
+            value: _say(v),
+            increasedValue: v >= 5 ? null : _say(up),
+            decreasedValue: value == null ? null : _say(down),
+            onTap: () => onChange!(value == n ? null : n),
+            onIncrease: v >= 5 ? null : () => onChange!(up),
+            onDecrease: value == null ? null : () => onChange!(down < _step ? null : down),
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: onChange == null ? null : () => onChange!(value == n ? null : n),
-              child: onChange == null
-                  ? LucideIcon('Star', size: size, color: color, stroke: 1.3, fill: value != null && n <= value! ? color : null)
-                  : SizedBox(
-                      width: math.max(Space.hit, size),
-                      height: math.max(Space.hit, size),
-                      child: Center(child: LucideIcon('Star', size: size, color: color, stroke: 1.3, fill: value != null && n <= value! ? color : null)),
-                    ),
+              onTapUp: (d) {
+                final t = _at((n - 1) * _cell + d.localPosition.dx);
+                onChange!(value == t ? null : t);
+              },
+              child: SizedBox(width: _cell, height: _cell, child: Center(child: _star(n))),
             ),
           ),
-        ],
-      ]);
+      ]),
+    );
+  }
+}
+
+/// 왼쪽부터 part(0~1)만큼만 보이게
+class _LeftPart extends CustomClipper<Rect> {
+  const _LeftPart(this.part);
+  final double part;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, 0, size.width * part, size.height);
+
+  @override
+  bool shouldReclip(_LeftPart old) => old.part != part;
 }
 
 /// 요일 이름(일요일부터). 앱의 요일 글자는 이것 하나(달력 · 통계 · 읽기 탭 날짜)

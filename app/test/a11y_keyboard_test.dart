@@ -264,7 +264,7 @@ void main() {
     testWidgets('아이콘 버튼 48, 별은 별마다 48(별 크기는 그대로), 스위치 높이 48', (t) async {
       final s = t.ensureSemantics();
       phone(t);
-      int? rating;
+      num? rating;
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
           body: Center(

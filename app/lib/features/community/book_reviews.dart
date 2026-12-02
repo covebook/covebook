@@ -253,7 +253,7 @@ class _ReviewFormState extends State<_ReviewForm> {
     final body = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.symmetric(vertical: Space.xl),
-        child: Center(child: Stars(value: _rating, size: 34, onChange: (v) => setState(() => _rating = v))),
+        child: Center(child: Stars(value: _rating, size: 34, half: false, onChange: (v) => setState(() => _rating = v?.toInt()))),
       ),
       Field(label: '후기 (선택)', value: _body, multiline: true, onChange: (v) => setState(() => _body = v.length > 500 ? v.substring(0, 500) : v)),
       if (noStar) const NoticeText('별점을 골라야 저장할 수 있어요.'),
