@@ -298,6 +298,16 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 			if e != nil {
 				return 0, e
 			}
+			// 별점은 0.5 간격(V24): 옛 앱의 정수도, 범위 밖 값은 없음으로
+			if k.name == "books" && f.json == "rating" {
+				if n, ok := parsed.(float64); ok {
+					if h := halfStar(&n); h != nil {
+						parsed = *h
+					} else {
+						parsed = nil
+					}
+				}
+			}
 			// 글 칸 길이 한도(limits.go)
 			if str, ok := parsed.(string); ok && (f.typ == "string" || f.typ == "text") {
 				if l := textLimitOf(k, f); utf8.RuneCountInString(str) > l.max {

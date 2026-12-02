@@ -59,6 +59,18 @@ type layoutBody struct {
 
 func validLayoutID(id string) bool { return strings.TrimSpace(id) != "" && len(id) <= 80 }
 
+// halfStar는 별점을 0.5 간격(0.5 ~ 5)으로 맞춘다. 범위 밖 · 0은 없음(2026-12-02 반 개 단위)
+func halfStar(v *float64) *float64 {
+	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
+		return nil
+	}
+	n := math.Round(*v*2) / 2
+	if n < 0.5 || n > 5 {
+		return nil
+	}
+	return &n
+}
+
 func roundInt(v *float64) *int32 {
 	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
 		return nil

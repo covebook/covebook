@@ -69,7 +69,8 @@ func pushBookcases(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessa
 		var books struct {
 			id, status            []string
 			binding, note, ribbon []*string
-			rating, page          []*int32
+			page                  []*int32
+			rating                []*float64
 		}
 		known := map[string]bool{}
 		for _, b := range c.Books {
@@ -83,10 +84,7 @@ func pushBookcases(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessa
 				continue
 			}
 			known[b.BookID] = true
-			rating := roundInt(b.Rating)
-			if rating != nil && (*rating < 1 || *rating > 5) {
-				rating = nil
-			}
+			rating := halfStar(b.Rating)
 			page := roundInt(b.CurrentPage)
 			if page != nil && *page < 0 {
 				page = nil
@@ -129,7 +127,7 @@ func pushBookcases(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessa
 		b := &pgx.Batch{}
 		b.Queue("INSERT INTO bookcase_shelves(user_id,bookcase_id,id,position) SELECT $1,$2,s.id,s.position FROM unnest($3::text[],$4::int[]) AS s(id,position)", user, c.ID, rows.shelfIDs, rows.shelfPos)
 		b.Queue(`INSERT INTO bookcase_books(user_id,bookcase_id,book_id,binding_id,status,rating,note,ribbon_color,current_page)
-			SELECT $1,$2,b.* FROM unnest($3::text[],$4::text[],$5::text[],$6::int[],$7::text[],$8::text[],$9::int[]) AS b(book_id,binding_id,status,rating,note,ribbon_color,current_page)`,
+			SELECT $1,$2,b.* FROM unnest($3::text[],$4::text[],$5::text[],$6::numeric[],$7::text[],$8::text[],$9::int[]) AS b(book_id,binding_id,status,rating,note,ribbon_color,current_page)`,
 			user, c.ID, books.id, books.binding, books.status, books.rating, books.note, books.ribbon, books.page)
 		b.Queue(`INSERT INTO bookcase_placements(user_id,bookcase_id,book_id,`+placementCols+`)
 			SELECT $1,$21,p.* FROM `+placementUnnest, append(append([]any{user}, rows.args()...), c.ID)...)
@@ -181,14 +179,10 @@ func readBookcases(ctx context.Context, tx pgx.Tx, user, since, cut int64) ([]ma
 		}
 		for r.Next() {
 			var b wireBookcaseBook
-			var rating, page *int32
-			if e = r.Scan(&b.BookID, &b.BindingID, &b.Status, &rating, &b.Note, &b.RibbonColor, &page); e != nil {
+			var page *int32
+			if e = r.Scan(&b.BookID, &b.BindingID, &b.Status, &b.Rating, &b.Note, &b.RibbonColor, &page); e != nil {
 				r.Close()
 				return nil, 0, e
-			}
-			if rating != nil {
-				v := float64(*rating)
-				b.Rating = &v
 			}
 			if page != nil {
 				v := float64(*page)
