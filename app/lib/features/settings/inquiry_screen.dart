@@ -102,11 +102,11 @@ class _InquiryScreenState extends State<InquiryScreen> {
         ]),
       );
 
+  // 내용 칸 아래 한 줄 왼쪽(2026-12-02 전후 페이지 댓글 '너무 더럽게 설명하고 있어 깔끔하게'): 남은 수만. 하루 한도 · 다시 채워지는 때는 다 썼을 때만
   String get _quotaLine {
-    final q = _quota;
-    if (q == null) return '문의는 하루 3개까지 보낼 수 있어요.';
-    if (_left == 0) return '오늘은 문의를 ${q.limit}개 다 보냈어요. 밤 12시가 지나면 다시 보낼 수 있어요.';
-    return '오늘 $_left개 더 보낼 수 있어요. 문의는 하루 ${q.limit}개까지, 밤 12시에 다시 채워져요.';
+    if (_quota == null) return '';
+    if (_left == 0) return '오늘은 다 보냈어요. 밤 12시에 다시 보낼 수 있어요.';
+    return '오늘 $_left번 더 보낼 수 있어요';
   }
 
   @override
@@ -127,15 +127,21 @@ class _InquiryScreenState extends State<InquiryScreen> {
           placeholder: '어떤 화면에서 무엇을 하다가 어떤 일이 있었는지 적어 주세요',
           multiline: true,
           minHeight: 220,
-          hint: '$count/$inquiryBodyMax자',
+          bottom: Space.s,
           error: count > inquiryBodyMax ? '$inquiryBodyMax자까지 보낼 수 있어요. 지금 $count자예요.' : _tried && count == 0 ? '내용을 적어 주세요.' : null,
         ),
-        NoticeText(_quotaLine),
-        const NoticeText('답은 이 화면 아래 ‘내 문의’에서 볼 수 있어요. 보낼 때 앱 버전과 기기 정보(기종 · 안드로이드나 iOS 버전)가 함께 전달돼요.'),
+        // 칸 아래 한 줄: 왼쪽 남은 수 · 오른쪽 글자 수
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: WordText(_quotaLine, style: AppType.caption)),
+          const SizedBox(width: Space.s),
+          Text('$count/$inquiryBodyMax', style: AppType.caption.tnum),
+        ]),
+        const SizedBox(height: Space.xs),
+        const NoticeText('앱 버전과 기기 정보가 함께 전달돼요.'),
         if (_error != null) NoticeText(_error!, error: true),
         const SizedBox(height: Space.m),
         // 사진을 붙이고 싶거나 서버에 닿지 않을 때(전에 쓰던 메일 문의)
-        TextLink(label: '메일로 보내기', soft: true, start: true, onPress: widget.mail),
+        TextLink(label: '메일로 보내기', icon: 'Mail', soft: true, start: true, onPress: widget.mail),
         // 내 문의: 보낸 문의와 답(최신 먼저). 답이 오면 내 정보 › 문의하기 줄에 '새 답변 N'
         if (_mine != null && _mine!.isNotEmpty) ...[
           const SizedBox(height: Space.block),

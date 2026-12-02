@@ -85,6 +85,9 @@ class _FontSheetState extends State<_FontSheet> {
     }
   }
 
+  // 묶음 이름 아래 글꼴 줄은 16 들여 쓴다(오른쪽 고름 표시 자리는 다른 줄과 같다, 2026-12-01 전후 페이지 댓글 '그 밑에 있는 것들을 들여쓰기')
+  Widget _indent(Widget row) => Padding(padding: const EdgeInsets.only(left: Space.l), child: row);
+
   @override
   Widget build(BuildContext context) {
     final font = _s.font;
@@ -92,7 +95,7 @@ class _FontSheetState extends State<_FontSheet> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       FilterOption(label: '책장 한켠 글꼴', selected: font == 'app', onPress: () => _choose({'font': 'app'})),
       FilterOption(label: '휴대폰 기본 글꼴', selected: font == 'system', onPress: () => _choose({'font': 'system'})),
-      if (font == 'file' && _s.fontPath != null) FilterOption(label: '넣은 글꼴 · ${_s.fontName ?? '내 글꼴'}', selected: true, onPress: () => Navigator.of(context).pop()),
+      if (font == 'file' && _s.fontPath != null && !Platform.isAndroid) FilterOption(label: '넣은 글꼴 · ${_s.fontName ?? '내 글꼴'}', selected: true, onPress: () => Navigator.of(context).pop()),
       if (Platform.isAndroid) ...[
         const SizedBox(height: Space.l),
         const SheetLabel('휴대폰에 있는 한글 글꼴', list: true),
@@ -102,14 +105,17 @@ class _FontSheetState extends State<_FontSheet> {
           const EmptyLine('찾은 한글 글꼴이 없어요.')
         else
           for (final d in device)
-            FilterOption(
+            _indent(FilterOption(
               label: d.name,
               selected: font == 'device' && _s.fontPath == d.path,
               onPress: () => _choose({'font': 'device', 'fontPath': d.path, 'fontName': d.name}),
-            ),
+            )),
+        // 넣은 글꼴 파일도 같은 묶음으로
+        if (font == 'file' && _s.fontPath != null) _indent(FilterOption(label: '넣은 글꼴 · ${_s.fontName ?? '내 글꼴'}', selected: true, onPress: () => Navigator.of(context).pop())),
       ],
       const SizedBox(height: Space.s),
-      TextLink(label: _picking ? '여는 중…' : '글꼴 파일 넣기(.ttf · .otf)', soft: true, start: true, disabled: _picking, onPress: _pickFile),
+      // 묶음 밖 동작: 들여 쓰지 않고 '+'(2026-12-02 전후 페이지 댓글)
+      TextLink(label: _picking ? '여는 중…' : '글꼴 파일 넣기(.ttf · .otf)', icon: 'Plus', soft: true, start: true, disabled: _picking, onPress: _pickFile),
       if (_note != null) NoticeText(_note!),
       const SizedBox(height: Space.s),
     ]);

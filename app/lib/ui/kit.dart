@@ -2805,7 +2805,10 @@ class SubAction extends StatelessWidget {
 }
 
 class TextLink extends StatelessWidget {
-  const TextLink({super.key, required this.label, required this.onPress, this.soft = false, this.disabled = false, this.start = false, this.end = false, this.bottom = false, this.ink = false, this.bold = false, this.danger = false});
+  const TextLink({super.key, required this.label, required this.onPress, this.soft = false, this.disabled = false, this.start = false, this.end = false, this.bottom = false, this.ink = false, this.bold = false, this.danger = false, this.icon});
+
+  /// 글자 앞 아이콘(Lucide 이름, 글자와 같은 색): 글이 아니라 누르는 것으로 보이게(문의하기 '메일로 보내기' · 글씨체 '글꼴 파일 넣기', 2026-12-02 전후 페이지 댓글)
+  final String? icon;
 
   /// 본문 색(내 책 '선택', 2026-11-17 시안)
   final bool ink;
@@ -2851,16 +2854,27 @@ class TextLink extends StatelessWidget {
                   padding: EdgeInsets.symmetric(horizontal: start || end ? 0 : 8),
                   // 회색 글자 단추(soft: 장정 직접 고르기 · 계속 추가 · 나중에 정하기 · 조건 지우기 · 원문 보기 …)는 작고 보통 굵기 subLink 15(토스 '평생 수수료 무료'처럼,
                   // 2026-11-21 사용자 '서브 글씨들 토스랑 다르게 너무 두껍지 않나 크기랑 반영해서'). 갈색 · 본문색 · 주의색 글자 단추는 link 17 굵게
-                  child: Align(alignment: bottom ? Alignment.bottomCenter : Alignment.center, widthFactor: 1, child: WordText(label,
-                      style: soft && !danger
-                          ? (bold ? AppType.subLink.face(AppFonts.uiTitle) : AppType.subLink)
-                          : (bold ? AppType.link.face(AppFonts.uiTitle) : AppType.link).copyWith(color: danger ? AppColors.danger : ink ? AppColors.ink : null))),
+                  child: Align(alignment: bottom ? Alignment.bottomCenter : Alignment.center, widthFactor: 1, child: _text()),
                 ),
               ),
             ),
           ),
         ),
       );
+}
+
+extension on TextLink {
+  TextStyle get _style => soft && !danger
+      ? (bold ? AppType.subLink.face(AppFonts.uiTitle) : AppType.subLink)
+      : (bold ? AppType.link.face(AppFonts.uiTitle) : AppType.link).copyWith(color: danger ? AppColors.danger : ink ? AppColors.ink : null);
+
+  Widget _text() {
+    final st = _style;
+    final t = WordText(label, style: st);
+    if (icon == null) return t;
+    final size = (st.fontSize ?? 15) + 2;
+    return Row(mainAxisSize: MainAxisSize.min, children: [LucideIcon(icon!, size: size, color: st.color ?? AppColors.inkSoft), const SizedBox(width: 6), Flexible(child: t)]);
+  }
 }
 
 /// 구역 머리줄 = TDS ListHeader: 왼쪽 제목 TitleParagraph t4 Bold grey800, 제목 옆 작은 회색 개수('감상 1개', 공식 없음 → 우리 값),
