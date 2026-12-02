@@ -303,7 +303,7 @@ gcloud pubsub subscriptions describe play-rtdn-push --format='value(pushConfig)'
 - [ ] `GET /admin/iap/stats`로 숫자가 나오는지
 - [ ] 선반 숫자(키트 이름): `overCap`(3칸을 넘은 거래), `overCapRefunded`(구글 자동 환불 요청), `overCapApple`(애플, 사용자 환불 요청 안내), `noTarget`(연도를 모르거나 주인이 없어 주지 않은 거래), `noPlan`(요금제 주기를 모르는 구독). 0이 아니면 거래를 확인
 - [ ] 확인·샌드박스 숫자: `oldestUnconfirmedSeconds`(확인 못 한 구글 구매 중 가장 오래된 것, 86400을 넘으면 거래를 확인. 3일이면 구글이 환불), `sandboxPurchases30Days`(최근 30일 샌드박스 거래, 갑자기 늘면 확인)
-- DB 상품 줄 [Claude, 운영 DB 접속은 사람이 연다]
+- DB 상품 줄: 서버가 켤 때 없는 줄만 스스로 넣는다(`server/internal/server/iap.go`의 `covebookIAPProducts`·`covebookIAPPlans`). 손으로 넣지 않는다. 아래 SQL은 그 목록과 같은 내용이다(참고용). 상품을 바꾸면 그 목록을 PR로 고친다
 
 ```sql
 -- 상품이 주는 것. 가격은 넣지 않는다

@@ -127,7 +127,10 @@ func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 		return err
 	}
 	// 결제 키트의 테이블(iap_*)은 키트가 따로 관리한다(iapkit_schema_history). users 테이블을 가리켜서 앱 마이그레이션 뒤에 돈다
-	return iapkit.Migrate(ctx, db)
+	if err = iapkit.Migrate(ctx, db); err != nil {
+		return err
+	}
+	return seedIAPCatalog(ctx, db)
 }
 
 // legacyIAPTables는 main에 2026-11-23부터 있던 결제 V21이 만든 테이블이다(지우는 순서: FK를 받는 쪽부터)
