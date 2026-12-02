@@ -29,7 +29,8 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - 운영자는 사용자 등급으로 정한다(V26 `users.role`, `user` 또는 `admin`). 앱에서 쓰는 구글 계정으로 로그인하고(`GET /admin/login/google`, 구글에 등록한 돌아올 주소는 앱 로그인과 같은 `/auth/google/callback`), 그 계정의 등급이 `admin`이어야 들어간다. 2단계 인증은 구글 계정의 것을 쓰므로 운영자는 구글 계정에 2단계 인증을 켠다
   - 등급을 주고 빼는 길은 `POST /admin/users/{id}/role {"role":"admin"|"user"}` 하나다(운영자만, 조작 기록에 남는다). 목록은 `GET /admin/roles`. 구글 로그인이 연결된 계정만 올릴 수 있다. 사용자가 보내는 요청은 이 칸을 바꾸지 못한다
   - 처음 한 번: 아래 비상용 로그인으로 들어가 `운영자` 탭에서 자기 사용자 번호를 올린다. 번호는 구글 로그인을 한 번 해 보면 안내에 나온다
-- 비상용 로그인(구글 로그인을 쓸 수 없을 때): 이름과 비밀번호
+  - 2단계 인증: 구글 로그인 뒤 인증 앱의 6자리 코드(TOTP)를 받아야 세션을 준다(V27 `admin_totp`). 구글은 2단계 인증을 했는지 알려 주지 않아 서버가 직접 받는다. 처음 로그인 때 한 번 등록하고, 기기를 잃으면 다른 운영자가 `운영자` 탭에서 초기화한다(`POST /admin/users/{id}/totp/reset`). 비밀 키는 `ADMIN_TOTP_KEY`(없으면 `APPLE_TOKEN_ENCRYPTION_KEY`에서 갈라 낸 키)로 암호화해 둔다. 그 키를 바꾸면 모두 다시 등록한다
+- 비상용 로그인(구글 로그인을 쓸 수 없을 때): 이름과 비밀번호. 이 길은 2단계 인증을 거치지 않으므로 값을 길고 무작위로 두고 평소에는 쓰지 않는다
 - 운영자 계정: 환경 변수 `ADMIN_USERS=이름:해시,이름:해시`. 비밀번호 자체는 어디에도 저장하지 않고 PBKDF2 해시만 둔다. 해시는 자기 터미널에서 만든다(비밀번호를 물어보고 해시를 클립보드에 넣는다):
   ```
   python3 -c 'import hashlib,os,getpass;p=getpass.getpass("비밀번호: ");s=os.urandom(16);print("pbkdf2.600000."+s.hex()+"."+hashlib.pbkdf2_hmac("sha256",p.encode(),s,600000).hex(),end="")' | pbcopy
@@ -41,6 +42,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다. 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다
 - 할 수 있는 일
   - 이용 현황: `GET /admin/overview`. 가입자·활성 사용자(로그인 토큰을 마지막으로 쓴 시각 기준)·책·독서 기록·갈피·감상 수와 최근 14일 날짜별 수. 이미 있는 테이블을 센 숫자뿐이고 새로 모으는 것은 없다
+- 화면별 이용(V28 `events`): 앱이 연 화면 이름을 모아 `POST /events`로 보낸다(화면 이름 · 시각 · 사용자 번호만, 정해진 모양의 이름만 저장, 한 사람 하루 2000줄, 90일 보관). 운영자는 `GET /admin/events?days=14`로 화면별 연 횟수와 사람 수를 본다. 받는 것을 늘리면 처리방침(`site/privacy.html` '이용 기록')도 같이 고친다
   - 문의 보기·답하기: `GET /admin/inquiries?status=open|answered`, `POST /admin/inquiries/{id}/reply`. 답은 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다
   - 신고 처리: `/admin/reports`(커뮤니티가 켜져 있을 때)
   - 결제 현황과 한 사용자의 결제 기록, 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)

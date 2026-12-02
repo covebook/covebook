@@ -54,9 +54,25 @@ th{color:var(--sub);font-weight:600}
   <div id="loginMsg" class="msg" role="alert"></div>
 </section>
 
+<section id="step" class="hide">
+  <p class="meta">2단계 인증: 인증 앱(Google Authenticator, 1Password, 애플 암호 앱 등)의 6자리 코드를 넣어 주세요.</p>
+  <div id="enroll" class="hide">
+    <p class="meta">처음이라 인증 앱에 등록해야 해요. 인증 앱에서 "키 직접 입력"을 골라 아래 키를 넣거나(종류: 시간 기준), 휴대폰에서 이 페이지를 열었다면 링크를 누르세요. 등록 뒤 앱에 나오는 코드를 넣으면 끝나요.</p>
+    <p><code id="secret"></code></p>
+    <p><a id="otpauth" href="#">인증 앱에서 열기</a></p>
+  </div>
+  <div class="row">
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" size="8" placeholder="6자리 코드" aria-label="인증 코드">
+    <button id="codeEnter" class="on">확인</button>
+    <button id="codeCancel">취소</button>
+  </div>
+  <div id="stepMsg" class="msg" role="alert"></div>
+</section>
+
 <section id="app" class="hide">
   <div class="row tabs">
     <button data-tab="overview">이용 현황</button>
+    <button data-tab="events">화면별 이용</button>
     <button data-tab="inquiries">문의</button>
     <button data-tab="reports">신고</button>
     <button data-tab="stats">결제 현황</button>
@@ -270,16 +286,45 @@ function roles() {
   $('view').appendChild(el('p', { cls: 'meta', text: '운영자로 올릴 사람이 먼저 앱에서 구글로 로그인해 있어야 해요. 사용자 번호는 그 사람이 이 페이지에서 구글 로그인을 해 보면 안내에 나와요.' }));
   $('view').appendChild(el('div', { cls: 'row' }, [input,
     el('button', { text: '운영자로 올리기', click: function () { set('admin'); } }),
-    el('button', { text: '운영자 등급 빼기', click: function () { set('user'); } })]));
+    el('button', { text: '운영자 등급 빼기', click: function () { set('user'); } }),
+    el('button', { text: '2단계 인증 초기화', click: function () {
+      var n = parseInt(input.value, 10);
+      if (!(n > 0)) { say('사용자 번호를 넣어 주세요.', true); return; }
+      api('POST', '/admin/users/' + n + '/totp/reset').then(function (d) { roles(); say(d.reset ? n + '번의 인증 앱 등록을 지웠어요. 다음 로그인 때 다시 등록해요.' : n + '번은 등록한 인증 앱이 없어요.'); }).catch(function (e) { failed(e); });
+    } })]));
+  $('view').appendChild(el('p', { cls: 'meta', text: '2단계 인증 초기화: 인증 앱이 든 기기를 잃은 운영자를 위해 다른 운영자가 눌러 줘요.' }));
   var list = el('div');
   $('view').appendChild(list);
   api('GET', '/admin/roles').then(function (d) {
     list.appendChild(el('h2', { text: '운영자 계정' }));
-    list.appendChild(table((d.items || []).map(function (r) { return { '사용자 번호': r.userId, '닉네임': r.nickname, '연결된 로그인': r.logins, '가입': r.createdAt }; })));
+    list.appendChild(table((d.items || []).map(function (r) { return { '사용자 번호': r.userId, '닉네임': r.nickname, '연결된 로그인': r.logins, '2단계 인증': r.totp ? '등록됨' : '아직', '가입': r.createdAt }; })));
   }).catch(function (e) { failed(e); });
 }
 
-var tabs = { roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
+// 화면별 이용: 앱이 보낸 화면 기록의 합계(내용은 없다: 화면 이름 · 연 횟수 · 사람 수)
+var screenNames = { 'tab/shelf': '책장 탭', 'tab/books': '내 책 탭', 'tab/read': '읽기 탭', 'tab/records': '기록 탭', 'tab/stats': '통계 탭',
+  '/book': '책 상세', '/book/add': '책 추가', '/book/scan': '바코드 찍기', '/book/import': '책 가져오기', '/book/edit': '책 정보 수정', '/book/binding': '책 모양', '/book/share': '공유 카드',
+  '/bookmark': '갈피', '/bookmark/new': '갈피 쓰기', '/bookmark/camera': '페이지 찍기', '/bookmark/crop': '사진 자르기', '/bookmark/sentence': '문장 고르기', '/bookmark/board': '갈피 보드',
+  '/essay': '감상', '/essay/new': '감상 쓰기', '/essay/edit': '감상 고치기', '/session': '읽은 기록', '/session/new': '읽은 기록 쓰기', '/reading/session': '읽기(타이머)', '/reading/finish': '읽기 마침',
+  '/me': '내 정보', '/me/plans': '요금제', '/me/subscription': '구독 관리', '/me/purchases': '구매 내역', '/me/notices': '알림', '/me/inquiry': '문의', '/me/consent': '동의',
+  '/backup': '백업', '/terms': '약관', '/privacy': '처리방침', '/community/post': '모임 글' };
+function events(days) {
+  clear();
+  days = days || 14;
+  var row = el('div', { cls: 'row' }, [7, 14, 30, 90].map(function (n) {
+    return el('button', { text: '최근 ' + n + '일', cls: n === days ? 'on' : '', click: function () { events(n); } });
+  }));
+  $('view').appendChild(row);
+  $('view').appendChild(el('p', { cls: 'meta', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요.' }));
+  api('GET', '/admin/events?days=' + days).then(function (d) {
+    $('view').appendChild(el('p', { text: '기록을 남긴 사람: ' + show(d.users) + '명' }));
+    $('view').appendChild(table((d.items || []).map(function (r) {
+      return { '화면': screenNames[r.name] || r.name, '이름': r.name, '연 횟수': r.views, '사람 수': r.users, '한 사람당': r.users ? (r.views / r.users).toFixed(1) : '' };
+    })));
+  }).catch(function (e) { failed(e); });
+}
+
+var tabs = { events: function () { events(14); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
 function open(name) {
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.className = b.getAttribute('data-tab') === name ? 'on' : ''; });
   tabs[name]();
@@ -325,12 +370,8 @@ $('google').addEventListener('click', function () { location.href = '/admin/logi
   var h = new URLSearchParams(location.hash.slice(1));
   if (!location.hash) return;
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
-  var s = h.get('session'), err = h.get('error');
-  if (s && /^[0-9a-f]{64}$/.test(s)) {
-    token = s;
-    try { sessionStorage.setItem(KEY, s); } catch (e) {}
-    return;
-  }
+  var err = h.get('error'), step = h.get('step');
+  if (step && /^[0-9a-f]{64}$/.test(step)) { codeStep(step, h.get('enroll') === '1'); return; }
   var id = h.get('user');
   var texts = {
     forbidden: '이 계정은 운영자 등급이 아니에요.' + (/^[0-9]+$/.test(id || '') ? ' 운영자에게 사용자 번호 ' + id + '번을 운영자로 올려 달라고 하세요.' : ''),
@@ -340,6 +381,39 @@ $('google').addEventListener('click', function () { location.href = '/admin/logi
   };
   if (err) loginSay(texts[err] || '구글 로그인을 끝내지 못했어요.');
 })();
+// 2단계: 구글 로그인을 지난 뒤 인증 앱 코드를 받는다. pending은 이 화면에서만 들고 있다(저장하지 않는다)
+function codeStep(pending, enroll) {
+  function stepSay(text) { var m = $('stepMsg'); m.textContent = text || ''; m.className = text ? 'msg err' : 'msg'; }
+  function back(text) { $('step').className = 'hide'; $('login').className = ''; $('code').value = ''; $('secret').textContent = ''; pending = ''; loginSay(text || ''); }
+  $('login').className = 'hide';
+  $('step').className = '';
+  token = '';
+  if (enroll) {
+    api('POST', '/admin/login/totp/setup', { pending: pending }).then(function (d) {
+      $('secret').textContent = d.secret.replace(/(.{4})/g, '$1 ').trim();
+      $('otpauth').setAttribute('href', d.uri);
+      $('enroll').className = '';
+    }).catch(function (e) { if (e.status === 409) stepSay(e.message); else back(e.message); });
+  }
+  function send() {
+    var code = $('code').value.replace(/[^0-9]/g, '');
+    if (code.length !== 6) { stepSay('6자리 코드를 넣어 주세요.'); return; }
+    stepSay('');
+    $('codeEnter').disabled = true;
+    api('POST', '/admin/login/totp', { pending: pending, code: code }).then(function (d) {
+      token = d.session;
+      try { sessionStorage.setItem(KEY, token); } catch (e) {}
+      $('step').className = 'hide'; $('code').value = ''; $('secret').textContent = ''; pending = '';
+      start();
+    }).catch(function (e) {
+      if (e.status === 401 && !/코드가/.test(e.message || '')) back(e.message); else { stepSay(e.message || '확인하지 못했어요.'); $('code').value = ''; }
+    }).then(function () { $('codeEnter').disabled = false; });
+  }
+  $('codeEnter').addEventListener('click', send);
+  $('code').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+  $('codeCancel').addEventListener('click', function () { back(''); });
+  $('code').focus();
+}
 if (token) start();
 </script>
 </body>

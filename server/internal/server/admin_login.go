@@ -78,9 +78,10 @@ var adminLogin = struct {
 	sessions map[[32]byte]adminSession
 	fails    map[string]adminFails
 	oauth    map[string]adminOAuth
+	pending  map[string]adminPending
 	minute   time.Time
 	inMinute int
-}{sessions: map[[32]byte]adminSession{}, fails: map[string]adminFails{}, oauth: map[string]adminOAuth{}}
+}{sessions: map[[32]byte]adminSession{}, fails: map[string]adminFails{}, oauth: map[string]adminOAuth{}, pending: map[string]adminPending{}}
 
 var (
 	adminBadLogin  = apiError{401, "admin_bad_login", "이름이나 비밀번호가 맞지 않아요."}
@@ -462,12 +463,20 @@ func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, sta
 		// 사용자 번호를 알려 준다: 운영자에게 등급을 달라고 할 때 필요하다
 		return back("error=forbidden&user=" + strconv.FormatInt(user, 10))
 	}
-	session, err := adminNewSession(name, user, time.Now())
+	// 등급까지 맞다. 세션은 인증 앱 코드를 받은 뒤에 준다(admin_totp.go)
+	var enrolled bool
+	if err = s.DB.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM admin_totp WHERE user_id=$1 AND confirmed_at IS NOT NULL)", user).Scan(&enrolled); err != nil {
+		return back("error=failed")
+	}
+	ticket, err := adminNewPending(user, time.Now())
 	if err != nil {
 		return back("error=failed")
 	}
-	log.Printf("admin login: who=%q ok=true (google)", name)
-	return back("session=" + session)
+	log.Printf("admin login: who=%q google ok, waiting for code", name)
+	if enrolled {
+		return back("step=" + ticket)
+	}
+	return back("step=" + ticket + "&enroll=1")
 }
 
 // adminRoles는 운영자 등급인 계정을 준다. GET /admin/roles
@@ -476,7 +485,8 @@ func (s *Server) adminRoles(w http.ResponseWriter, r *http.Request) error {
 		return notFound
 	}
 	rows, err := s.DB.Query(r.Context(), `SELECT u.id, COALESCE(u.nickname,''), u.created_at,
-			COALESCE((SELECT string_agg(DISTINCT a.provider, ',') FROM auth_identities a WHERE a.user_id=u.id), '')
+			COALESCE((SELECT string_agg(DISTINCT a.provider, ',') FROM auth_identities a WHERE a.user_id=u.id), ''),
+			EXISTS(SELECT 1 FROM admin_totp t WHERE t.user_id=u.id AND t.confirmed_at IS NOT NULL)
 		FROM users u WHERE u.role='admin' ORDER BY u.id LIMIT 200`)
 	if err != nil {
 		return err
@@ -486,10 +496,11 @@ func (s *Server) adminRoles(w http.ResponseWriter, r *http.Request) error {
 		Nickname  string    `json:"nickname"`
 		CreatedAt time.Time `json:"createdAt"`
 		Logins    string    `json:"logins"`
+		TOTP      bool      `json:"totp"`
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
 		var o item
-		err := row.Scan(&o.ID, &o.Nickname, &o.CreatedAt, &o.Logins)
+		err := row.Scan(&o.ID, &o.Nickname, &o.CreatedAt, &o.Logins, &o.TOTP)
 		return o, err
 	})
 	if err != nil {
@@ -536,6 +547,9 @@ func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.Role != "admin" {
 		adminDropUserSessions(id) // 등급을 뺀 계정의 세션은 바로 끝낸다
+		if _, err := s.DB.Exec(r.Context(), "DELETE FROM admin_totp WHERE user_id=$1", id); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, 200, map[string]any{"userId": id, "role": in.Role})
 	return nil

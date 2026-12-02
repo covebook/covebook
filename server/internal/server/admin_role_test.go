@@ -206,6 +206,35 @@ func TestAdminGoogleLogin(t *testing.T) {
 		f, _ := url.ParseQuery(strings.TrimPrefix(loc, "/admin#"))
 		return f
 	}
+	post := func(path string, body any) (int, map[string]any) {
+		b, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", path, bytes.NewReader(b)))
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	var secret []byte
+	// 같은 30초 구간의 코드는 한 번만 통한다. 시험은 여러 번 들어가야 하므로 새 코드를 낼 때마다 "쓴 구간" 기록을 지운다
+	code := func() string {
+		if _, err := db.Exec(ctx, "UPDATE admin_totp SET last_step=0"); err != nil {
+			t.Fatal(err)
+		}
+		return totpAt(secret, time.Now().Unix()/totpPeriod)
+	}
+	// 구글 로그인 뒤 코드까지 넣어 세션을 받는다
+	enter := func() string {
+		f := login("&code=ok")
+		if len(f.Get("step")) != 64 || f.Get("session") != "" {
+			t.Fatalf("no code step: %v", f)
+		}
+		if c, out := post("/admin/login/totp", map[string]string{"pending": f.Get("step"), "code": code()}); c != 200 {
+			t.Fatalf("code refused %d %v", c, out)
+		} else {
+			return out["session"].(string)
+		}
+		return ""
+	}
 	before := count()
 	// 앱에서 이 구글 계정으로 로그인한 적이 없다: 계정을 만들지 않고 돌려보낸다
 	if f := login("&code=ok"); f.Get("error") != "unknown" || f.Get("session") != "" {
@@ -231,10 +260,64 @@ func TestAdminGoogleLogin(t *testing.T) {
 	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
 		t.Fatal(err)
 	}
+	// 등급이 맞아도 구글 로그인만으로는 세션을 주지 않는다. 처음에는 인증 앱 등록부터 한다
 	f := login("&code=ok")
-	session := f.Get("session")
-	if len(session) != 64 {
-		t.Fatalf("admin login: %v", f)
+	pending := f.Get("step")
+	if len(pending) != 64 || f.Get("enroll") != "1" || f.Get("session") != "" {
+		t.Fatalf("first admin login: %v", f)
+	}
+	if c, _ := post("/admin/login/totp", map[string]string{"pending": pending, "code": "000000"}); c != 409 {
+		t.Fatalf("code before setup %d", c)
+	}
+	if c, _ := post("/admin/login/totp/setup", map[string]string{"pending": strings.Repeat("0", 64)}); c != 401 {
+		t.Fatalf("setup without a pending login %d", c)
+	}
+	c, out := post("/admin/login/totp/setup", map[string]string{"pending": pending})
+	if c != 200 || !strings.HasPrefix(out["uri"].(string), "otpauth://totp/") {
+		t.Fatalf("setup %d %v", c, out)
+	}
+	if secret, err = b32.DecodeString(out["secret"].(string)); err != nil || len(secret) != 20 {
+		t.Fatalf("secret %v", err)
+	}
+	var stored string
+	if err = db.QueryRow(ctx, "SELECT secret FROM admin_totp WHERE user_id=$1", user).Scan(&stored); err != nil || strings.Contains(stored, out["secret"].(string)) != (totpKey() == nil) {
+		t.Fatalf("stored secret %q %v", stored[:2], err)
+	}
+	wrong := "000000"
+	if wrong == code() {
+		wrong = "000001"
+	}
+	if c, _ := post("/admin/login/totp", map[string]string{"pending": pending, "code": wrong}); c != 401 {
+		t.Fatalf("wrong code %d", c)
+	}
+	good := code()
+	c, out = post("/admin/login/totp", map[string]string{"pending": pending, "code": good})
+	if c != 200 {
+		t.Fatalf("right code %d %v", c, out)
+	}
+	session := out["session"].(string)
+	// 쓴 표와 쓴 코드는 다시 통하지 않는다
+	if c, _ := post("/admin/login/totp", map[string]string{"pending": pending, "code": good}); c != 401 {
+		t.Fatalf("pending reused %d", c)
+	}
+	f = login("&code=ok")
+	if f.Get("enroll") != "" {
+		t.Fatalf("enrolled account asked to enroll: %v", f)
+	}
+	if c, _ := post("/admin/login/totp", map[string]string{"pending": f.Get("step"), "code": good}); c != 401 {
+		t.Fatalf("code reused %d", c)
+	}
+	// 등록을 끝낸 계정은 키를 다시 받지 못한다(구글 계정만 빼앗은 사람이 인증 앱을 바꿔치지 못하게)
+	if c, _ := post("/admin/login/totp/setup", map[string]string{"pending": f.Get("step")}); c != 409 {
+		t.Fatalf("second setup %d", c)
+	}
+	// 다섯 번 틀리면 표가 버려진다: 맞는 코드도 늦다
+	f = login("&code=ok")
+	for i := 0; i < adminPendingTries; i++ {
+		post("/admin/login/totp", map[string]string{"pending": f.Get("step"), "code": wrong})
+	}
+	if c, _ := post("/admin/login/totp", map[string]string{"pending": f.Get("step"), "code": code()}); c != 401 {
+		t.Fatalf("after too many wrong codes %d", c)
 	}
 	req := httptest.NewRequest("GET", "/admin/roles", nil)
 	req.Header.Set("X-Admin-Session", session)
@@ -264,7 +347,21 @@ func TestAdminGoogleLogin(t *testing.T) {
 	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
 		t.Fatal(err)
 	}
-	session = login("&code=ok").Get("session")
+	// 등급을 빼면 인증 앱 등록도 지워진다: 다시 올리면 처음부터 등록한다
+	f = login("&code=ok")
+	if f.Get("enroll") != "1" {
+		t.Fatalf("after revoke: %v", f)
+	}
+	if c, out := post("/admin/login/totp/setup", map[string]string{"pending": f.Get("step")}); c != 200 {
+		t.Fatalf("setup again %d", c)
+	} else {
+		secret, _ = b32.DecodeString(out["secret"].(string))
+	}
+	if c, out := post("/admin/login/totp", map[string]string{"pending": f.Get("step"), "code": code()}); c != 200 {
+		t.Fatalf("enroll again %d %v", c, out)
+	} else {
+		session = out["session"].(string)
+	}
 	if !alive() {
 		t.Fatal("fresh session refused")
 	}
@@ -292,13 +389,31 @@ func TestAdminGoogleLogin(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/admin/login/google", nil))
 	}
 	adminLogin.Lock()
-	pending := len(adminLogin.oauth)
+	waiting := len(adminLogin.oauth)
 	adminLogin.Unlock()
-	if pending > adminOAuthPerClient {
-		t.Fatalf("one client holds %d pending logins", pending)
+	if waiting > adminOAuthPerClient {
+		t.Fatalf("one client holds %d pending logins", waiting)
 	}
-	if f := login("&code=ok"); len(f.Get("session")) != 64 {
-		t.Fatalf("login after a flood: %v", f)
+	if len(enter()) != 64 {
+		t.Fatal("login after a flood")
+	}
+	// 초기화: 운영자만. 그 사람의 세션이 끝나고 다음에는 다시 등록한다
+	session = enter()
+	reset := httptest.NewRequest("POST", "/admin/users/"+strconv.FormatInt(user, 10)+"/totp/reset", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, reset)
+	if w.Code != 404 {
+		t.Fatalf("reset without admin %d", w.Code)
+	}
+	reset = httptest.NewRequest("POST", "/admin/users/"+strconv.FormatInt(user, 10)+"/totp/reset", nil)
+	reset.Header.Set("X-Admin-Session", session)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, reset)
+	if w.Code != 200 || alive() {
+		t.Fatalf("reset %d alive=%v", w.Code, alive())
+	}
+	if f := login("&code=ok"); f.Get("enroll") != "1" {
+		t.Fatalf("after reset: %v", f)
 	}
 
 	// 구글이 준 토큰이 이 요청의 것이 아니면(nonce가 다르면) 받지 않는다
@@ -337,4 +452,47 @@ func fakeGoogle(t *testing.T, claims func() (subject, nonce string)) *http.Clien
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{"Content-Type": []string{"application/json"}}}, nil
 	})}
+}
+
+// RFC 6238 부록 B의 값(SHA-1, 비밀 키 "12345678901234567890")의 뒤 6자리
+func TestTOTP(t *testing.T) {
+	secret := []byte("12345678901234567890")
+	for at, want := range map[int64]string{59: "287082", 1111111109: "081804", 1234567890: "005924", 2000000000: "279037"} {
+		if got := totpAt(secret, at/totpPeriod); got != want {
+			t.Fatalf("t=%d: %s, want %s", at, got, want)
+		}
+	}
+	now := time.Unix(1111111109, 0)
+	step := now.Unix() / totpPeriod
+	if got, ok := totpMatch(secret, "081804", now, 0); !ok || got != step {
+		t.Fatalf("match %d %v", got, ok)
+	}
+	// 앞뒤 한 구간까지 봐주고, 그 밖과 이미 쓴 구간은 받지 않는다
+	if _, ok := totpMatch(secret, totpAt(secret, step-1), now, 0); !ok {
+		t.Fatal("previous step refused")
+	}
+	if _, ok := totpMatch(secret, totpAt(secret, step-2), now, 0); ok {
+		t.Fatal("old code accepted")
+	}
+	if _, ok := totpMatch(secret, "081804", now, step); ok {
+		t.Fatal("used code accepted")
+	}
+	for _, bad := range []string{"", "81804", "0818040", "abcdef"} {
+		if _, ok := totpMatch(secret, bad, now, 0); ok {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+	for _, key := range []string{"", "k"} {
+		t.Setenv("ADMIN_TOTP_KEY", key)
+		sealed, err := totpSeal(secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened, err := totpOpen(sealed); err != nil || string(opened) != string(secret) {
+			t.Fatalf("key %q: %v", key, err)
+		}
+		if (key != "") == strings.Contains(sealed, b32.EncodeToString(secret)) {
+			t.Fatalf("key %q: stored as %q", key, sealed[:2])
+		}
+	}
 }
