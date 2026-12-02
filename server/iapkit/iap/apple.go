@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -31,6 +32,12 @@ type appleHistoryAPI interface {
 	GetAllNotificationHistory(ctx context.Context, body api.NotificationHistoryRequest, duration time.Duration) ([]api.NotificationHistoryResponseItem, error)
 }
 
+// appleProbeAPI는 테스트 알림을 요청하고 전달 결과를 묻는 클라이언트다. 라이브러리가 응답을 풀지 않고 상태 코드와 본문을 준다
+type appleProbeAPI interface {
+	SendRequestTestNotification(ctx context.Context) (int, []byte, error)
+	GetTestNotificationStatus(ctx context.Context, testNotificationToken string) (int, []byte, error)
+}
+
 type AppleConfig struct {
 	KeyP8    []byte // .p8 파일 내용
 	KeyID    string
@@ -47,6 +54,8 @@ type Apple struct {
 	verifyNotice func(signed string, into *appstore.SubscriptionNotificationV2DecodedPayload) error
 	// sandboxHistory는 샌드박스 환경의 알림 이력을 묻는다. 라이브러리의 대체 클라이언트는 이력을 운영에만 물어서 따로 둔다. nil이면 묻지 않는다
 	sandboxHistory appleHistoryAPI
+	// probe는 테스트 알림을 요청한다. 운영 주소로만 부르므로 애플은 운영 알림 주소로 보낸다. nil이면 Probe가 오류다(시험)
+	probe appleProbeAPI
 	// prodHistoryOK는 이 프로세스에서 운영 이력 조회가 한 번이라도 성공했는지다. 성공한 뒤의 운영 401은 출시 전이 아니라 고장이다
 	prodHistoryOK atomic.Bool
 	lim           limiter // 한도(429)에 걸리면 Retry-After까지 부르지 않는다. 거래 조회용
@@ -63,13 +72,15 @@ func (a *Apple) ListRestingUntil() time.Time { return a.listLim.restingUntil() }
 // 심사와 TestFlight 구매가 샌드박스 거래라서 필요하다(ADR-0002 D15).
 func NewApple(c AppleConfig) *Apple {
 	verifier := appstore.New()
+	client := api.NewStoreClientWithSandboxFallback(&api.StoreConfig{
+		KeyContent: c.KeyP8,
+		KeyID:      c.KeyID,
+		Issuer:     c.IssuerID,
+		BundleID:   c.BundleID,
+	})
 	return &Apple{
-		api: api.NewStoreClientWithSandboxFallback(&api.StoreConfig{
-			KeyContent: c.KeyP8,
-			KeyID:      c.KeyID,
-			Issuer:     c.IssuerID,
-			BundleID:   c.BundleID,
-		}),
+		api:   client,
+		probe: client,
 		sandboxHistory: api.NewStoreClient(&api.StoreConfig{
 			KeyContent: c.KeyP8,
 			KeyID:      c.KeyID,
@@ -306,4 +317,64 @@ func (a *Apple) ParseNotice(body []byte) (Notice, error) {
 		n.Target = &ref
 	}
 	return n, nil
+}
+
+// Probe는 애플에 테스트 알림을 요청한다(POST /inApps/v1/notifications/test).
+// 운영 주소로 부르면 애플은 App Store Connect에 적은 운영 알림 주소로 TEST 알림을 보낸다.
+// 알림 주소를 적지 않았으면 여기서 오류가 난다. 그것도 "알림이 오지 않는다"는 답이다
+func (a *Apple) Probe(ctx context.Context) (string, error) {
+	if a.probe == nil {
+		return "", errors.New("apple: probe not configured")
+	}
+	code, body, err := a.probe.SendRequestTestNotification(ctx)
+	// 출시 전 앱은 운영 API가 401을 준다(이력 조회와 같다). 운영 조회가 한 번이라도 됐으면 그 뒤의 401은 고장이다
+	if code == http.StatusUnauthorized && !a.prodHistoryOK.Load() {
+		return "", fmt.Errorf("apple: test notification request: status 401: %w", ErrProbeNotReady)
+	}
+	if err != nil {
+		return "", fmt.Errorf("apple: test notification request: status %d: %w", code, err)
+	}
+	var out struct {
+		Token string `json:"testNotificationToken"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &out) != nil || out.Token == "" {
+		return "", fmt.Errorf("apple: test notification request: status %d", code)
+	}
+	return out.Token, nil
+}
+
+// ProbeResult는 테스트 알림의 전달 결과를 묻는다(GET /inApps/v1/notifications/test/{token}).
+// 애플은 전달 시도마다 결과를 적는다(처음 한 번과 다시 보내기). 마지막 시도의 결과를 돌려준다. SUCCESS가 아니면 우리 서버가 받지 못한 것이다
+// (TIMED_OUT, TLS_ISSUE, UNSUCCESSFUL_HTTP_RESPONSE_CODE 등). 아직 시도가 없으면 sent가 false다
+func (a *Apple) ProbeResult(ctx context.Context, token string) (result string, ok, sent bool, err error) {
+	if a.probe == nil {
+		return "", false, false, errors.New("apple: probe not configured")
+	}
+	code, body, err := a.probe.GetTestNotificationStatus(ctx, token)
+	// 404는 "그 알림의 결과가 아직 없다"로 본다. 방금 요청한 표라서 틀린 표일 수는 없다. 끝까지 404면 부른 쪽이 "시도 기록 없음"으로 알린다
+	if code == http.StatusNotFound {
+		return "", false, false, nil
+	}
+	if err != nil {
+		return "", false, false, fmt.Errorf("apple: test notification status: status %d: %w", code, err)
+	}
+	var out struct {
+		Attempts []struct {
+			At     int64  `json:"attemptDate"`
+			Result string `json:"sendAttemptResult"`
+		} `json:"sendAttempts"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &out) != nil {
+		return "", false, false, fmt.Errorf("apple: test notification status: status %d", code)
+	}
+	if len(out.Attempts) == 0 {
+		return "", false, false, nil
+	}
+	last := out.Attempts[0]
+	for _, at := range out.Attempts[1:] {
+		if at.At > last.At {
+			last = at
+		}
+	}
+	return last.Result, last.Result == "SUCCESS", true, nil
 }

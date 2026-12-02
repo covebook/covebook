@@ -43,6 +43,7 @@ type Kit struct {
 	iapRejected       map[string]int                                        // 서버를 켠 뒤 거절한 알림 요청 수("경로/이유"). 운영자 통계에 나온다
 	iapRefundCap      int                                                   // 24시간에 서버가 요청하는 환불의 상한(IAP_REFUND_DAILY_CAP). 0이면 기본값, 음수면 세기만 하고 환불하지 않는다
 	iapAlertedAt      map[string]time.Time                                  // 경보 종류마다 로그를 마지막으로 남긴 때
+	iapProbeProblems  map[string]string                                     // 경로마다 알림 연결 시험이 실패한 이유. 성공하면 지운다. 경보와 운영자 통계에 나온다
 	iapWake           chan struct{}                                         // 새 알림이 오면 처리 작업을 깨운다
 	iapPushAuth       func(ctx context.Context, authorization string) error // 구글 알림 요청의 인증 확인. 없으면 구글 알림을 받지 않는다
 }
