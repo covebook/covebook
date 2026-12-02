@@ -101,6 +101,17 @@ void main() {
   setUpAll(_fonts);
   setUp(_reset);
 
+  test('구독 만료 고지: 실제로 잠기는 것만 적는다(투명 위젯은 구글에서 결제한 구독에만)', () {
+    String body(String route) => IapNotice.from({'id': 1, 'kind': 'expired', 'createdAt': '2027-01-01T00:00:00Z', 'params': {'route': route}})!.text!.$2;
+    expect(body('google'), contains('투명한 책장 위젯'));
+    expect(body('apple'), isNot(contains('위젯')));
+    for (final r in ['google', 'apple']) {
+      expect(body(r), contains('유료 벽지와 선반 색'));
+      expect(body(r), contains('고른 설정은 저장돼 있습니다'));
+      expect(body(r), isNot(contains('다시 구독'))); // 권유 문장을 넣지 않는다
+    }
+  });
+
   test('결제를 시작할 수 없으면 말없이 끝내지 않는다: 스토어 상품 정보가 없을 때 다시 시도하라고 알린다', () async {
     final iap = IapService.instance;
     // 스토어 상품 정보(details)를 받지 못했다

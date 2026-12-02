@@ -451,6 +451,10 @@ class IapService extends ChangeNotifier {
     }
   }
 
+  /// 시험용: 스토어가 준 구매 한 건을 처리한다(스토어 플러그인 없이 서버 응답별 결과를 확인한다)
+  @visibleForTesting
+  Future<void> handleForTest(PurchaseDetails d) => _handle(d);
+
   Future<void> _handle(PurchaseDetails d) async {
     switch (d.status) {
       case PurchaseStatus.pending:

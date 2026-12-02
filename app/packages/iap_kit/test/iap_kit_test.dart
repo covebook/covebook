@@ -1,6 +1,7 @@
 // 결제 키트 시험: 책장 한켠 없이, 대상이 없는 앱(계정 전체에 붙는 상품)으로 돈다.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iap_kit/iap_kit.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
 
 void main() {
   setUp(() async {
@@ -155,6 +156,112 @@ void main() {
       expect(renewalReminderAt(sub(period: 'month'), now), isNull);
       expect(renewalReminderAt(sub(autoRenew: false), now), isNull);
       expect(renewalReminderAt(sub(), now, days: 0), isNull, reason: '결제일까지 하루도 안 남으면 해지할 틈이 없다');
+    });
+  });
+
+  // 스토어가 구매를 알려 준 뒤의 처리: 서버 응답마다 사용자에게 보이는 결과와 권한이 어떻게 되는지.
+  // 스토어 플러그인은 쓰지 않는다(시험 환경은 iOS·Android가 아니라 거래 끝내기를 부르지 않는다)
+  group('구매 결과 처리', () {
+    final iap = IapService.instance;
+    final sent = <Object?>[];
+    void serve(Object? Function(Object? body) purchases) => IapKit.configure(
+          enabled: true,
+          storage: IapKit.storage,
+          api: (method, path, [body]) async {
+            if ('$method $path' != 'POST /iap/purchases') throw const IapApiError(404, 'not_found', '');
+            sent.add(body);
+            return purchases(body);
+          },
+        );
+    PurchaseDetails bought(PurchaseStatus status, {String proof = 'proof-1', String id = 'pro'}) => PurchaseDetails(
+          productID: id,
+          verificationData: PurchaseVerificationData(localVerificationData: '', serverVerificationData: proof, source: 'test'),
+          transactionDate: null,
+          status: status,
+        );
+    setUp(() {
+      iap.reset();
+      sent.clear();
+    });
+
+    test('구매: 서버가 받아 주면 권한이 켜지고, 낸 것은 증거 · 상품 · 복원 아님', () async {
+      serve((_) => {'status': 'granted', 'entitlements': ['pro']});
+      iap.busy = true;
+      await iap.handleForTest(bought(PurchaseStatus.purchased));
+      expect((iap.lastResult, iap.lastMessage, iap.busy), (IapResult.granted, null, false));
+      expect(EntitlementStore.instance.has('pro'), isTrue);
+      final body = sent.single as Map;
+      expect((body['productId'], body['proof'], body['restore'], body['route']), ('pro', 'proof-1', false, iapRoute));
+    });
+
+    test('복원: 복원으로 내고, 되살아났다고 알린다. 이미 반영된 것도 같다', () async {
+      for (final status in ['granted', 'already']) {
+        iap.reset();
+        sent.clear();
+        serve((_) => {'status': status, 'entitlements': ['pro']});
+        await iap.handleForTest(bought(PurchaseStatus.restored));
+        expect((sent.single as Map)['restore'], isTrue);
+        expect(iap.lastResult, status == 'already' ? IapResult.already : IapResult.granted);
+        expect(iap.lastMessage, IapKit.text('restored'));
+        expect(EntitlementStore.instance.has('pro'), isTrue);
+      }
+    });
+
+    test('끝난 구독의 구매: 권한을 켜지 않고 끝났다고 알린다', () async {
+      serve((_) => {'status': 'inactive', 'entitlements': <String>[]});
+      await iap.handleForTest(bought(PurchaseStatus.restored));
+      expect((iap.lastResult, iap.lastMessage), (IapResult.inactive, IapKit.text('expired')));
+      expect(EntitlementStore.instance.has('pro'), isFalse);
+    });
+
+    test('서버가 아직 확인 중(202)이면 실패가 아니라 기다리는 중이다', () async {
+      serve((_) => null);
+      await iap.handleForTest(bought(PurchaseStatus.purchased));
+      expect((iap.lastResult, iap.lastMessage), (IapResult.pending, IapKit.text('checking')));
+      expect(EntitlementStore.instance.has('pro'), isFalse);
+    });
+
+    test('서버에 닿지 못하거나 잠깐 안 되면 다시 시도, 서버가 거절하면 거절(서버가 준 말 그대로)', () async {
+      serve((_) => throw const IapApiError(503, 'unavailable', '잠시 뒤 다시'));
+      await iap.handleForTest(bought(PurchaseStatus.purchased));
+      expect((iap.lastResult, iap.lastMessage), (IapResult.retryLater, '잠시 뒤 다시'));
+      iap.reset();
+      serve((_) => throw const IapApiError(409, 'iap_cap_full', '이미 모두 열었어요'));
+      await iap.handleForTest(bought(PurchaseStatus.purchased));
+      expect((iap.lastResult, iap.lastMessage), (IapResult.rejected, '이미 모두 열었어요'));
+      iap.reset();
+      serve((_) => throw Exception('network'));
+      await iap.handleForTest(bought(PurchaseStatus.purchased));
+      expect((iap.lastResult, iap.lastMessage), (IapResult.retryLater, IapKit.text('submit_failed')));
+      expect(EntitlementStore.instance.has('pro'), isFalse);
+    });
+
+    test('증거가 비었으면 서버에 내지 않는다', () async {
+      serve((_) => {'status': 'granted', 'entitlements': ['pro']});
+      await iap.handleForTest(bought(PurchaseStatus.purchased, proof: ''));
+      expect(sent, isEmpty);
+      expect((iap.lastResult, iap.lastMessage), (IapResult.retryLater, IapKit.text('submit_failed')));
+    });
+
+    test('결제 대기와 취소: 서버에 내지 않고, 대기는 안내를 · 취소는 말없이 버튼만 푼다', () async {
+      serve((_) => fail('서버에 내면 안 된다'));
+      iap.busy = true;
+      await iap.handleForTest(bought(PurchaseStatus.pending));
+      expect((iap.lastResult, iap.lastMessage, iap.busy), (IapResult.pending, IapKit.text('pending'), false));
+      iap.busy = true;
+      await iap.handleForTest(bought(PurchaseStatus.canceled));
+      expect((iap.lastResult, iap.lastMessage, iap.busy), (IapResult.rejected, null, false));
+      expect(sent, isEmpty);
+    });
+
+    test('구매를 확인하는 사이 로그아웃하면 앞 계정의 결과를 새 계정에 넣지 않는다', () async {
+      serve((_) {
+        iap.reset(); // 서버가 답하기 전에 계정이 바뀌었다
+        return {'status': 'granted', 'entitlements': ['pro']};
+      });
+      await iap.handleForTest(bought(PurchaseStatus.purchased));
+      expect(EntitlementStore.instance.has('pro'), isFalse);
+      expect((iap.lastResult, iap.lastMessage), (null, null));
     });
   });
 }
