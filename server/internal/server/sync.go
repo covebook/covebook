@@ -25,7 +25,7 @@ type kind struct {
 var common = []field{{"createdAt", "created_at", "time", false}, {"updatedAt", "updated_at", "time", true}}
 var kinds = []kind{
 	{"editions", "editions", []field{{"isbn13", "isbn13", "string", false}, {"title", "title", "string", true}, {"publisher", "publisher", "string", false}, {"publishedAt", "published_at", "string", false}, {"pageCount", "page_count", "number", false}, {"widthMm", "width_mm", "number", false}, {"heightMm", "height_mm", "number", false}, {"category", "category", "string", false}, {"seriesTitle", "series_title", "string", false}, {"coverUrl", "cover_url", "string", false}, {"coverFileId", "cover_file_id", "string", false}, {"coverSource", "cover_source", "string", false}, {"source", "source", "string", true}, {"sourceName", "source_name", "string", false}, {"productId", "product_id", "string", false}, {"link", "link", "string", false}, {"art.baseColor", "art_base_color", "string", false}, {"art.inkColor", "art_ink_color", "string", false}, {"art.accentColor", "art_accent_color", "string", false}, {"art.motifId", "art_motif_id", "string", false}, {"art.layoutVariant", "art_layout", "string", false}, {"art.version", "art_version", "number", false}, {"art.generatedAt", "art_generated_at", "time", false}}},
-	{"books", "my_books", []field{{"editionId", "edition_id", "string", true}, {"status", "status", "string", true}, {"rating", "rating", "number", false}, {"note", "note", "string", false}, {"ribbonColor", "ribbon_color", "string", false}, {"currentPage", "current_page", "number", false}, {"bindingId", "binding_id", "string", false}, {"hiddenAt", "hidden_at", "time", false}, {"tags", "tags", "tags", false}}},
+	{"books", "my_books", []field{{"editionId", "edition_id", "string", true}, {"status", "status", "string", true}, {"rating", "rating", "number", false}, {"note", "note", "string", false}, {"ribbonColor", "ribbon_color", "string", false}, {"currentPage", "current_page", "number", false}, {"bindingId", "binding_id", "string", false}, {"hiddenAt", "hidden_at", "time", false}, {"tags", "tags", "tags", false}, {"shelfHeightMm", "shelf_height_mm", "number", false}, {"shelfThickMm", "shelf_thick_mm", "number", false}}},
 	{"bindings", "bindings", []field{{"myBookId", "my_book_id", "string", true}, {"spineColor", "spine_color", "string", true}, {"inkColor", "ink_color", "string", false}, {"accentColor", "accent_color", "string", false}, {"motif", "motif", "string", true}, {"layout", "layout", "string", false}, {"material", "material", "string", false}, {"coverArtId", "cover_art_id", "string", false}, {"source", "source", "string", true}, {"status", "status", "string", true}, {"seed", "seed", "seed", false}, {"coverArtFileId", "cover_art_file_id", "string", false}, {"spineArtFileId", "spine_art_file_id", "string", false}}},
 	{"rounds", "rounds", []field{{"myBookId", "my_book_id", "string", true}, {"index", "idx", "number", true}, {"startedAt", "started_on", "date", false}, {"finishedAt", "finished_on", "date", false}, {"paused", "paused", "bool", false}}},
 	{"sessions", "sessions", []field{{"myBookId", "my_book_id", "string", false}, {"roundId", "round_id", "string", false}, {"startedAt", "started_at", "time", true}, {"endedAt", "ended_at", "time", true}, {"durationMs", "duration_ms", "number", true}, {"startPage", "start_page", "number", false}, {"pagesRead", "pages_read", "number", false}, {"memo", "memo", "string", false}}},
@@ -314,6 +314,12 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 					} else {
 						parsed = nil
 					}
+				}
+			}
+			// 책장에서 고친 크기(V25): mm로 말이 되는 값만(아니면 판형대로)
+			if k.name == "books" && (f.json == "shelfHeightMm" || f.json == "shelfThickMm") {
+				if n, ok := parsed.(float64); ok && (n < 1 || n > 1000) {
+					parsed = nil
 				}
 			}
 			// 글 칸 길이 한도(limits.go)
