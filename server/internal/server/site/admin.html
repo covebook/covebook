@@ -43,11 +43,13 @@ th{color:var(--sub);font-weight:600}
 <h1>책장 한켠 관리자</h1>
 
 <section id="login">
-  <p class="meta">운영자 토큰을 넣으면 이 탭을 닫을 때까지만 기억합니다. 토큰은 이 서버로만 보냅니다.</p>
+  <p class="meta">운영자 이름과 비밀번호로 들어갑니다. 이 탭을 닫으면 다시 로그인합니다.</p>
   <div class="row">
-    <input id="token" type="password" autocomplete="off" spellcheck="false" size="40" aria-label="운영자 토큰">
-    <button id="enter" class="on">들어가기</button>
+    <input id="name" type="text" autocomplete="username" spellcheck="false" autocapitalize="off" size="16" placeholder="이름" aria-label="운영자 이름">
+    <input id="password" type="password" autocomplete="current-password" size="28" placeholder="비밀번호" aria-label="비밀번호">
+    <button id="enter" class="on">로그인</button>
   </div>
+  <div id="loginMsg" class="msg" role="alert"></div>
 </section>
 
 <section id="app" class="hide">
@@ -66,7 +68,7 @@ th{color:var(--sub);font-weight:600}
 </main>
 <script>
 'use strict';
-var KEY = 'covebook-admin-token';
+var KEY = 'covebook-admin-session';
 var token = '';
 try { token = sessionStorage.getItem(KEY) || ''; } catch (e) {}
 
@@ -92,9 +94,9 @@ function show(v) {
   return String(v);
 }
 
-// 요청마다 토큰을 헤더에 붙인다. 쿠키는 쓰지 않는다
+// 요청마다 로그인 때 받은 세션 값을 헤더에 붙인다. 쿠키는 쓰지 않는다
 function api(method, path, body) {
-  var opt = { method: method, headers: { 'X-Admin-Token': token }, credentials: 'omit', cache: 'no-store' };
+  var opt = { method: method, headers: { 'X-Admin-Session': token }, credentials: 'omit', cache: 'no-store' };
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   return fetch(path, opt).then(function (res) {
     return res.json().catch(function () { return {}; }).then(function (data) {
@@ -106,7 +108,7 @@ function api(method, path, body) {
   });
 }
 function failed(err, off) {
-  if (err.status === 404) say(off || '찾을 수 없어요. 토큰이 틀렸거나 이 기능이 꺼져 있어요.', true);
+  if (err.status === 404) say(off || '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 이 기능이 꺼져 있어요.', true);
   else say(err.message || '요청하지 못했어요.', true);
 }
 
@@ -173,7 +175,7 @@ function reports() {
         el('div', { cls: 'row' }, [act('hide', '대상 숨기기'), act('dismiss', '기각')])
       ]));
     });
-  }).catch(function (e) { failed(e, '찾을 수 없어요. 토큰이 틀렸거나 커뮤니티가 꺼져 있어요.'); });
+  }).catch(function (e) { failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 커뮤니티가 꺼져 있어요.'); });
 }
 
 // 결제 현황: 서버가 준 숫자를 그대로 보여 준다. 뜻은 server/iapkit/history.go의 iapBacklog에 있다
@@ -213,7 +215,7 @@ function stats() {
       dl.appendChild(el('dd', { text: show(d[k]) }));
     });
     $('view').appendChild(dl);
-  }).catch(function (e) { failed(e, '찾을 수 없어요. 토큰이 틀렸거나 결제가 꺼져 있어요.'); });
+  }).catch(function (e) { failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
 }
 
 // 결제 사용자 조회: 한 사람의 거래·구독·알림·고지. 거래 줄은 스토어에 다시 물어 맞출 수 있다
@@ -244,7 +246,7 @@ function user(id) {
       out.appendChild(el('h2', { text: '구독' })); out.appendChild(table(d.subscriptions));
       out.appendChild(el('h2', { text: '받은 스토어 알림(최근 50건)' })); out.appendChild(table(d.notifications));
       out.appendChild(el('h2', { text: '사용자에게 보낸 고지' })); out.appendChild(table(d.notices));
-    }).catch(function (e) { out.replaceChildren(); failed(e, '찾을 수 없어요. 토큰이 틀렸거나 결제가 꺼져 있어요.'); });
+    }).catch(function (e) { out.replaceChildren(); failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
   }
   input.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(); });
   $('view').appendChild(el('div', { cls: 'row' }, [input, el('button', { text: '조회', cls: 'on', click: load })]));
@@ -260,9 +262,10 @@ function open(name) {
 function start() {
   $('login').className = 'hide';
   $('app').className = '';
-  open('inquiries');
+  open('overview');
 }
 function leave() {
+  if (token) api('POST', '/admin/logout').catch(function () {});
   token = '';
   try { sessionStorage.removeItem(KEY); } catch (e) {}
   $('view').replaceChildren();
@@ -273,16 +276,24 @@ document.querySelectorAll('[data-tab]').forEach(function (b) {
   b.addEventListener('click', function () { open(b.getAttribute('data-tab')); });
 });
 $('leave').addEventListener('click', leave);
+function loginSay(text) { var m = $('loginMsg'); m.textContent = text || ''; m.className = text ? 'msg err' : 'msg'; }
 function enter() {
-  var v = $('token').value.trim();
-  if (!v) return;
-  token = v;
-  $('token').value = '';
-  try { sessionStorage.setItem(KEY, v); } catch (e) {}
-  start();
+  var name = $('name').value.trim(), password = $('password').value;
+  if (!name || !password) { loginSay('이름과 비밀번호를 넣어 주세요.'); return; }
+  loginSay('');
+  $('enter').disabled = true;
+  token = '';
+  api('POST', '/admin/login', { name: name, password: password }).then(function (d) {
+    token = d.session;
+    $('password').value = '';
+    try { sessionStorage.setItem(KEY, token); } catch (e) {}
+    start();
+  }).catch(function (e) {
+    loginSay(e.status === 404 ? '운영자 로그인이 설정되지 않았어요.' : (e.message || '로그인하지 못했어요.'));
+  }).then(function () { $('enter').disabled = false; });
 }
 $('enter').addEventListener('click', enter);
-$('token').addEventListener('keydown', function (e) { if (e.key === 'Enter') enter(); });
+['name', 'password'].forEach(function (id) { $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') enter(); }); });
 if (token) start();
 </script>
 </body>

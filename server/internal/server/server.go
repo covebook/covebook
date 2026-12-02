@@ -212,6 +212,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /terms", terms)
 	m.HandleFunc("GET /icon.png", page("icon.png", "image/png"))
 	m.HandleFunc("GET /admin", adminPage())
+	m.HandleFunc("POST /admin/login", wrap(s.adminLoginHandler))
+	m.HandleFunc("POST /admin/logout", wrap(s.adminLogoutHandler))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
 	m.HandleFunc("GET /admin/inquiries", wrap(s.adminInquiries))
 	m.HandleFunc("POST /admin/inquiries/{id}/reply", wrap(s.adminReply))

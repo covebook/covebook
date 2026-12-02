@@ -863,6 +863,10 @@ func adminOK(r *http.Request) bool {
 // 양쪽을 SHA-256으로 줄여 비교한다. 길이가 다른 값을 바로 거절하면 응답 시간으로 토큰 길이가 드러나기 때문이다.
 // 맞는 것을 찾아도 끝까지 다 비교한다(몇 번째에서 맞았는지가 시간으로 드러나지 않게)
 func adminWho(r *http.Request) (name string, ok bool) {
+	// 로그인한 운영자(admin_login.go): 관리자 페이지는 이쪽으로 온다
+	if who, ok := adminSessionWho(r.Header.Get("X-Admin-Session")); ok {
+		return who, true
+	}
 	got := r.Header.Get("X-Admin-Token")
 	if got == "" {
 		return "", false

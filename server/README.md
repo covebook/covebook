@@ -25,7 +25,13 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 
 ## 관리자 페이지
 
-- 주소: `/admin`. 정적 페이지 한 장이고 비밀은 들어 있지 않다. 운영자 토큰(`ADMIN_TOKEN`)을 넣으면 그 탭을 닫을 때까지 기억하고, 요청마다 `X-Admin-Token` 헤더로 보낸다
+- 주소: `/admin`. 정적 페이지 한 장이고 비밀은 들어 있지 않다. 운영자 이름과 비밀번호로 로그인하면(`POST /admin/login`) 서버가 세션 값을 주고, 페이지는 그 탭을 닫을 때까지 기억해 요청마다 `X-Admin-Session` 헤더로 보낸다(쿠키를 쓰지 않는다). 세션은 12시간이고 서버가 다시 뜨면 다시 로그인한다
+- 운영자 계정: 환경 변수 `ADMIN_USERS=이름:해시,이름:해시`. 비밀번호 자체는 어디에도 저장하지 않고 PBKDF2 해시만 둔다. 해시는 자기 터미널에서 만든다(비밀번호를 물어보고 해시를 클립보드에 넣는다):
+  ```
+  python3 -c 'import hashlib,os,getpass;p=getpass.getpass("비밀번호: ");s=os.urandom(16);print("pbkdf2.600000."+s.hex()+"."+hashlib.pbkdf2_hmac("sha256",p.encode(),s,600000).hex(),end="")' | pbcopy
+  ```
+  - 15분 안에 5번 틀린 이름은 15분 동안 잠기고, 로그인 시도는 서버 전체로 1분에 20번까지만 받는다. 로그인 성공·실패는 로그에 남는다(`admin login: who="이름" ok=true`)
+  - 옮기는 동안 `ADMIN_TOKENS`의 `이름:토큰`도 그 이름의 비밀번호로 받는다. `ADMIN_USERS`를 넣은 뒤에는 `ADMIN_TOKENS`를 지워도 된다(스크립트가 `X-Admin-Token`으로 부르는 것이 없다면)
 - `ADMIN_TOKEN`이 비어 있으면 페이지는 열리지만 모든 조회가 404다. 값은 `openssl rand -hex 32`로 만든다. 운영자끼리 메신저로 보내지 말고 각자 KoDeploy 환경 변수 화면에서 본다
 - 운영자가 둘 이상이면 `ADMIN_TOKENS`에 `이름:토큰,이름:토큰`으로 각자 값을 준다(이름에는 `:`와 `,`를 쓰지 않는다). `ADMIN_TOKEN`도 계속 되고 이름은 `admin`으로 남는다. 둘 다 비면 운영 경로는 없다
 - 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다. 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다
