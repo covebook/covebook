@@ -304,8 +304,14 @@ class DecoratePanel extends StatefulWidget {
   State<DecoratePanel> createState() => _DecoratePanelState();
 }
 
+/// 배치 칸 맨 위 전환: 세우기 | 눕히기 | 크기(2026-12-02 사용자 '세우기 눕히기 크기 이런식으로 3개로 나눠서')
+enum _MoveTab { stand, lie, size }
+
 class _DecoratePanelState extends State<DecoratePanel> {
   DecoPart _part = DecoPart.move;
+
+  /// 크기 칸을 열었는지(자세는 그대로 두고 높이 · 두께만 보인다). 세우기 · 눕히기를 누르면 닫힌다
+  bool _sizeTab = false;
 
   /// 세운 책(책등 · 표지 자세). 표지 자세를 다 젖혀 누운 책은 눕히기
   bool get _standing => widget.pose != Pose.horizontal;
@@ -319,17 +325,54 @@ class _DecoratePanelState extends State<DecoratePanel> {
 
   Widget _move(BuildContext context, bool big) {
     final w = widget, standing = _standing;
+    final hasSize = (w.size != null && w.onSize != null) || (w.thick != null && w.onThick != null);
+    final sizeTab = _sizeTab && hasSize;
     // 줄 이름 칸 폭: 보이는 이름 중 가장 긴 것('앞뒤 위치')이 한 줄로 들어가게 글자 크기대로 잰다
-    final names = ['돌리기', if (w.depth != null) '앞뒤 위치', if (w.size != null) '크기', if (w.thick != null) '두께'];
+    final names = sizeTab ? ['높이', '두께'] : ['돌리기', if (w.depth != null) '앞뒤 위치'];
     final labelW = _labelWidth(context, names) + Space.m;
+    final tabs = [(_MoveTab.stand, '세우기'), (_MoveTab.lie, '눕히기'), if (hasSize) (_MoveTab.size, '크기')];
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      // 세우기 | 눕히기: 폭 가득(2026-11-26 사용자 시안). 세우기는 책등이 앞인 자세로 시작한다(돌리기로 표지까지)
-      Segmented<bool>(
-        items: const [(false, '세우기'), (true, '눕히기')],
-        value: !standing,
-        onChange: (lying) => w.onPose(lying ? Pose.horizontal : Pose.upright),
+      // 세우기 | 눕히기 | 크기: 폭 가득(2026-11-26 사용자 시안, 크기는 2026-12-02). 세우기는 책등이 앞인 자세로 시작한다(돌리기로 표지까지).
+      // 크기는 자세를 바꾸지 않고 아래 줄만 높이 · 두께로 바꾼다
+      Segmented<_MoveTab>(
+        items: tabs,
+        value: sizeTab ? _MoveTab.size : standing ? _MoveTab.stand : _MoveTab.lie,
+        onChange: (t) {
+          if (t == _MoveTab.size) return setState(() => _sizeTab = true);
+          setState(() => _sizeTab = false);
+          w.onPose(t == _MoveTab.lie ? Pose.horizontal : Pose.upright);
+        },
       ),
       const SizedBox(height: Space.s),
+      if (sizeTab) ..._sizeRows(labelW) else ..._poseRows(context, big, labelW),
+    ]);
+  }
+
+  /// 크기 칸: 높이(세로, 폭은 같은 비율) · 두께 'N mm', 고쳐 두면 '원래 크기로'. 놓으면 바뀌고 칸에 안 들어가면 그대로 두고 까닭을 보인다(2026-12-02)
+  List<Widget> _sizeRows(double labelW) {
+    final w = widget;
+    return [
+      if (w.size != null && w.onSize != null)
+        _Row(
+          label: '높이',
+          width: labelW,
+          child: _MmSlider(key: ValueKey(('h', w.bookKey)), label: '높이', lo: shelfHeightRange.lo, hi: shelfHeightRange.hi, value: w.size!.value, onChange: w.onSize!),
+        ),
+      if (w.thick != null && w.onThick != null)
+        _Row(
+          label: '두께',
+          width: labelW,
+          child: _MmSlider(key: ValueKey(('t2', w.bookKey)), label: '두께', lo: shelfThickRange.lo, hi: shelfThickRange.hi, value: w.thick!.value, onChange: w.onThick!),
+        ),
+      if (((w.size?.custom ?? false) || (w.thick?.custom ?? false)) && w.onSizeReset != null)
+        Align(alignment: Alignment.centerRight, child: TextLink(label: '원래 크기로', onPress: w.onSizeReset!, soft: true, end: true)),
+    ];
+  }
+
+  /// 세우기 · 눕히기 칸: 돌리기 · 앞뒤 위치 · (세우면) 기대기
+  List<Widget> _poseRows(BuildContext context, bool big, double labelW) {
+    final w = widget, standing = _standing;
+    return [
       if (standing && w.onTurn != null)
         _Row(
           label: '돌리기',
@@ -345,21 +388,6 @@ class _DecoratePanelState extends State<DecoratePanel> {
       if (w.depth != null)
         // 앞뒤만 옮긴다(좌우는 책을 끌어서). 2026-11-26 시안 이름 '앞뒤 위치'(2026-11-18 '위치'는 좌우로 읽혀 '앞뒤'였다)
         _Row(label: '앞뒤 위치', width: labelW, child: _DepthSlider(key: ValueKey(('d', w.bookKey)), lo: w.depth!.lo, hi: w.depth!.hi, back: w.depth!.back, value: w.depth!.z, onChange: w.onDepth)),
-      // 크기(세로 높이, 폭은 같은 비율) · 두께: 놓으면 바뀌고, 칸에 안 들어가면 그대로 두고 까닭을 보인다(2026-12-02)
-      if (w.size != null && w.onSize != null)
-        _Row(
-          label: '크기',
-          width: labelW,
-          child: _MmSlider(key: ValueKey(('h', w.bookKey)), label: '크기, 세로', lo: shelfHeightRange.lo, hi: shelfHeightRange.hi, value: w.size!.value, onChange: w.onSize!),
-        ),
-      if (w.thick != null && w.onThick != null)
-        _Row(
-          label: '두께',
-          width: labelW,
-          child: _MmSlider(key: ValueKey(('t2', w.bookKey)), label: '두께', lo: shelfThickRange.lo, hi: shelfThickRange.hi, value: w.thick!.value, onChange: w.onThick!),
-        ),
-      if ((w.size?.custom ?? false) || (w.thick?.custom ?? false))
-        if (w.onSizeReset != null) Align(alignment: Alignment.centerRight, child: TextLink(label: '원래 크기로', onPress: w.onSizeReset!, soft: true, end: true)),
       // 기대기: 기본 · 왼쪽 · 오른쪽(옆 책에, 기댈 옆 책이 없는 쪽은 흐리게) · 뒤(뒤 벽에).
       // 줄 이름 '기대기'는 빼고 세우기 | 눕히기처럼 폭 가득(2026-11-27 사용자 댓글 '기대기 글자 빼는 거 어때'). 화면 읽기 이름은 '기대기'로 남긴다
       if (standing)
@@ -382,7 +410,7 @@ class _DecoratePanelState extends State<DecoratePanel> {
           padding: EdgeInsets.only(left: big || standing ? 0 : labelW, top: standing ? Space.xs : 0),
           child: Align(alignment: Alignment.centerLeft, child: Text(note, style: AppType.caption)),
         ),
-    ]);
+    ];
   }
 
   /// 기댄 각도 글: 표지가 앞인 책은 뒤로 젖힌 각도, 책등이 앞인 책은 기댄 쪽과 각도(각도는 옆 책과의 틈만큼이라 늘 같지 않다)
