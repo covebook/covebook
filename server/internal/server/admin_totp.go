@@ -259,6 +259,7 @@ func (s *Server) adminTOTPLogin(w http.ResponseWriter, r *http.Request) error {
 	step, ok := totpMatch(secret, strings.TrimSpace(in.Code), time.Now(), last)
 	if !ok {
 		log.Printf("admin login: who=%q ok=false (totp)", name)
+		s.auditLogin(name, user, "/admin/login/totp", http.StatusUnauthorized, "totp: wrong code")
 		return apiError{401, "admin_totp_wrong", "코드가 맞지 않아요. 인증 앱의 지금 코드를 넣어 주세요."}
 	}
 	if _, err = tx.Exec(r.Context(), "UPDATE admin_totp SET last_step=$2, confirmed_at=COALESCE(confirmed_at, now()) WHERE user_id=$1", user, step); err != nil {
@@ -275,6 +276,7 @@ func (s *Server) adminTOTPLogin(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	log.Printf("admin login: who=%q ok=true (google+totp)", name)
+	s.auditLogin(name, user, "/admin/login/totp", 200, "google+totp")
 	writeJSON(w, 200, map[string]any{"session": session, "name": name, "expiresInSec": int(adminSessionTTL.Seconds())})
 	return nil
 }
@@ -294,6 +296,7 @@ func (s *Server) adminTOTPReset(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	adminDropUserSessions(id)
+	auditDetail(r, "reset="+strconv.FormatBool(tag.RowsAffected() > 0))
 	writeJSON(w, 200, map[string]any{"userId": id, "reset": tag.RowsAffected() > 0})
 	return nil
 }

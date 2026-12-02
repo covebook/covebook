@@ -39,10 +39,14 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
   - 옮기는 동안 `ADMIN_TOKENS`의 `이름:토큰`도 그 이름의 비밀번호로 받는다. `ADMIN_USERS`를 넣은 뒤에도 토큰은 잠겼을 때 들어갈 길로 남겨 두기를 권한다
 - `ADMIN_TOKEN`이 비어 있으면 페이지는 열리지만 모든 조회가 404다. 값은 `openssl rand -hex 32`로 만든다. 운영자끼리 메신저로 보내지 말고 각자 KoDeploy 환경 변수 화면에서 본다
 - 운영자가 둘 이상이면 `ADMIN_TOKENS`에 `이름:토큰,이름:토큰`으로 각자 값을 준다(이름에는 `:`와 `,`를 쓰지 않는다). `ADMIN_TOKEN`도 계속 되고 이름은 `admin`으로 남는다. 둘 다 비면 운영 경로는 없다
-- 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다. 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다
+- 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다.
+  - 같은 내용이 DB에도 남는다(V29 `admin_audit`: 누가(세션 이름, 등급 세션이면 사용자 번호) · 언제 · method · path · 상태 코드 · 짧은 설명). 로그인 성공·실패(비상용 · 구글 · 인증 앱 코드)는 method `LOGIN`, 로그아웃과 바꾸는 요청은 그대로 남고, 등급 변경은 path에 대상 번호, 설명에 `role=admin|user`, 2단계 초기화는 path에 대상 번호가 있다. 요청 본문 · 토큰 · 코드 · 비밀번호 · IP는 남기지 않는다(이름 칸에 아무 글이나 넣은 실패는 `(unknown)`으로 적고, 15분 5번 제한에 걸려 막힌 시도는 로그에만 남는다). 운영자 계정을 지워도 남도록 users를 가리키지 않고 번호만 둔다. 3년이 지난 줄은 계정 삭제 작업이 도는 김에 한 시간에 한 번 지운다. DB에 못 써도 요청은 그대로 처리되고 `admin audit: db write failed`가 로그에 남는다. `조작 기록` 탭: `GET /admin/audit?limit=100`(1~500, 최신순)
+  - 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다
 - 할 수 있는 일
   - 이용 현황: `GET /admin/overview`. 가입자·활성 사용자(로그인 토큰을 마지막으로 쓴 시각 기준)·책·독서 기록·갈피·감상 수와 최근 14일 날짜별 수. 이미 있는 테이블을 센 숫자뿐이고 새로 모으는 것은 없다
-- 화면별 이용(V28 `events`): 앱이 연 화면 이름을 모아 `POST /events`로 보낸다(화면 이름 · 시각 · 사용자 번호만, 정해진 모양의 이름만 저장, 한 사람 하루 2000줄, 90일 보관). 운영자는 `GET /admin/events?days=14`로 화면별 연 횟수와 사람 수를 본다. 받는 것을 늘리면 처리방침(`site/privacy.html` '이용 기록')도 같이 고친다
+- 화면별 이용(V28 `events`): 앱이 연 화면 이름을 모아 `POST /events`로 보낸다(화면 이름 · 시각 · 사용자 번호만, 정해진 모양의 이름만 저장, 한 사람 하루 2000줄, 90일 보관). 운영자는 `GET /admin/events?days=14`로 화면별 연 횟수와 사람 수를 본다.
+  - `사용자 행동` 탭: `GET /admin/usage?days=14`(1~90, 한국 날짜). 날마다 활성 사용자(DAU) · 화면 열람 수 · 신규 가입, 화면별 열람 수 · 사람 수 · 사람당 평균, 가입 1일차 · 7일차 재방문 비율(가입한 날 화면 기록이 있는 신규 가입자 기준, 대상이 0명이면 rate는 null), 결제 화면(`/me/plans` · `/me/subscription` · `/me/consent`)을 연 사람 수와 같은 기간 실결제 구매자 수(`iap_purchases` 읽기만). 집계뿐이고 한 사람씩의 목록은 없다. 새로 모으는 값은 없다(events · users 읽기)
+  - 받는 것을 늘리면 처리방침(`site/privacy.html` '이용 기록')도 같이 고친다
   - 문의 보기·답하기: `GET /admin/inquiries?status=open|answered`, `POST /admin/inquiries/{id}/reply`. 답은 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다
   - 신고 처리: `/admin/reports`(커뮤니티가 켜져 있을 때)
   - 결제 현황과 한 사용자의 결제 기록, 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)

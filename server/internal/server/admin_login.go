@@ -186,6 +186,19 @@ func adminTokenLoginOK(name, password string) bool {
 	return ok && name != "" && password != ""
 }
 
+// adminAuditName은 로그인에 실패한 이름을 조작 기록에 적어도 되는지 가른다. 설정에 있는 운영자 이름만 적는다
+// (이름 칸에 비밀번호를 잘못 넣은 경우나 아무 글을 넣은 요청이 기록에 남지 않게)
+func adminAuditName(name string) string {
+	for _, list := range []string{os.Getenv("ADMIN_USERS"), os.Getenv("ADMIN_TOKENS")} {
+		for _, pair := range strings.Split(list, ",") {
+			if who, _, found := strings.Cut(strings.TrimSpace(pair), ":"); found && name != "" && strings.TrimSpace(who) == name {
+				return name
+			}
+		}
+	}
+	return "(unknown)"
+}
+
 // adminClient는 요청이 온 곳이다(로그인 제한을 세는 단위).
 //   - 연결이 사설 · 로컬 주소에서 왔을 때만(앞단 프록시를 거쳤을 때만) X-Forwarded-For를 본다. 밖에서 바로 온 연결의 헤더는 믿지 않는다
 //   - 헤더에서는 오른쪽부터 보아 사설 주소(안쪽 프록시)가 아닌 첫 주소를 쓴다. 왼쪽 값들은 보내는 쪽이 지어낼 수 있다
@@ -292,11 +305,13 @@ func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error
 	if !adminTokenLoginOK(name, in.Password) {
 		if !adminLoginAllowed(client, name, now) {
 			log.Printf("admin login: who=%q ok=false (limited)", name)
+			// 막힌 요청은 DB에 적지 않는다(남이 일부러 많이 보내 기록 표를 키우지 못하게). 로그에만 남는다
 			return adminLoginBusy
 		}
 		if !adminPasswordOK(name, in.Password) {
 			adminLoginFailed(client, name, now)
 			log.Printf("admin login: who=%q ok=false", name)
+			s.auditLogin(adminAuditName(name), 0, "/admin/login", adminBadLogin.status, "password")
 			return adminBadLogin
 		}
 	}
@@ -310,6 +325,7 @@ func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error
 	delete(adminLogin.fails, byClient)
 	adminLogin.Unlock()
 	log.Printf("admin login: who=%q ok=true", name)
+	s.auditLogin(name, 0, "/admin/login", 200, "password")
 	writeJSON(w, 200, map[string]any{"session": session, "name": name, "expiresInSeconds": int(adminSessionTTL.Seconds())})
 	return nil
 }
@@ -451,6 +467,7 @@ func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, sta
 	if errors.Is(err, pgx.ErrNoRows) {
 		// 앱에서 이 구글 계정으로 로그인한 적이 없다
 		log.Printf("admin login: google account without app account ok=false")
+		s.auditLogin("(unknown)", 0, "/admin/login/google", http.StatusNotFound, "google: no app account")
 		return back("error=unknown")
 	}
 	if err != nil {
@@ -460,6 +477,7 @@ func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, sta
 	name := "user:" + strconv.FormatInt(user, 10)
 	if role != "admin" {
 		log.Printf("admin login: who=%q ok=false (not admin)", name)
+		s.auditLogin(name, user, "/admin/login/google", http.StatusForbidden, "google: not admin")
 		// 사용자 번호를 알려 준다: 운영자에게 등급을 달라고 할 때 필요하다
 		return back("error=forbidden&user=" + strconv.FormatInt(user, 10))
 	}
@@ -473,6 +491,7 @@ func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, sta
 		return back("error=failed")
 	}
 	log.Printf("admin login: who=%q google ok, waiting for code", name)
+	s.auditLogin(name, user, "/admin/login/google", 200, "google ok, waiting for code")
 	if enrolled {
 		return back("step=" + ticket)
 	}
@@ -551,6 +570,7 @@ func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	auditDetail(r, "role="+in.Role)
 	writeJSON(w, 200, map[string]any{"userId": id, "role": in.Role})
 	return nil
 }

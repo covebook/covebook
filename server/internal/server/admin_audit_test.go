@@ -54,7 +54,7 @@ func TestAdminAudit(t *testing.T) {
 	log.SetOutput(&buf)
 	defer log.SetOutput(old)
 
-	h := adminAudit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := (&Server{}).adminAudit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/missing") {
 			w.WriteHeader(404)
 			return

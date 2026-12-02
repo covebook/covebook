@@ -217,6 +217,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/login/google", wrap(s.adminGoogleStart))
 	m.HandleFunc("GET /admin/roles", wrap(s.adminRoles))
 	m.HandleFunc("GET /admin/events", wrap(s.adminEvents))
+	m.HandleFunc("GET /admin/usage", wrap(s.adminUsage))
+	m.HandleFunc("GET /admin/audit", wrap(s.adminAuditList))
 	m.HandleFunc("POST /events", wrap(s.events))
 	m.HandleFunc("POST /admin/login/totp", wrap(s.adminTOTPLogin))
 	m.HandleFunc("POST /admin/login/totp/setup", wrap(s.adminTOTPSetup))
@@ -254,7 +256,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /auth/kakao/claim", wrap(s.kakaoClaim))
 	s.routeCommunity(m)
 	s.IAP.Routes(m)
-	return adminAudit(m)
+	return s.adminAudit(m)
 }
 func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 	// community: 커뮤니티를 열어 두었다(앱은 이것으로 커뮤니티 화면을 켠다. 닫혀 있거나 예전 서버면 없음)

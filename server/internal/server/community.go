@@ -12,7 +12,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -889,26 +888,6 @@ func adminWho(r *http.Request) (name string, ok bool) {
 	}
 	check("admin", os.Getenv("ADMIN_TOKEN"))
 	return name, ok
-}
-
-// adminAudit는 운영자가 무언가를 바꾸는 요청(/admin/ 아래의 GET이 아닌 요청)을 한곳에서 기록한다: 누가, 무엇을, 결과.
-// 경로마다 따로 적지 않는 이유: 새 운영자 경로를 만들 때 기록을 빠뜨릴 수 없게 하려는 것이다.
-// 토큰이 틀린 요청은 적지 않는다(없는 경로처럼 답하는 요청이라 누구인지도 모른다). 본문은 적지 않는다(문의 답변, 사용자 글)
-func adminAudit(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet || !strings.HasPrefix(r.URL.Path, "/admin/") {
-			next.ServeHTTP(w, r)
-			return
-		}
-		who, ok := adminWho(r)
-		if !ok {
-			next.ServeHTTP(w, r)
-			return
-		}
-		rec := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		log.Printf("admin action: who=%q method=%s path=%q status=%d", who, r.Method, r.URL.Path, rec.status)
-	})
 }
 
 // statusWriter는 응답 상태 코드를 기억한다

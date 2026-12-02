@@ -36,6 +36,10 @@ th{color:var(--sub);font-weight:600}
 .kv dd{margin:0;overflow-wrap:anywhere}
 .grow{flex:1}
 .hide{display:none}
+.chart{width:100%;max-width:640px;height:auto;display:block}
+.bar{fill:var(--accent)}
+.bar2{fill:#b9a79f}
+.axis{fill:var(--sub);font-size:10px}
 </style>
 </head>
 <body>
@@ -72,12 +76,13 @@ th{color:var(--sub);font-weight:600}
 <section id="app" class="hide">
   <div class="row tabs">
     <button data-tab="overview">이용 현황</button>
-    <button data-tab="events">화면별 이용</button>
+    <button data-tab="events">사용자 행동</button>
     <button data-tab="inquiries">문의</button>
     <button data-tab="reports">신고</button>
     <button data-tab="stats">결제 현황</button>
     <button data-tab="user">결제 사용자 조회</button>
     <button data-tab="roles">운영자</button>
+    <button data-tab="audit">조작 기록</button>
     <span class="grow"></span>
     <button id="leave">나가기</button>
   </div>
@@ -308,6 +313,34 @@ var screenNames = { 'tab/shelf': '책장 탭', 'tab/books': '내 책 탭', 'tab/
   '/essay': '감상', '/essay/new': '감상 쓰기', '/essay/edit': '감상 고치기', '/session': '읽은 기록', '/session/new': '읽은 기록 쓰기', '/reading/session': '읽기(타이머)', '/reading/finish': '읽기 마침',
   '/me': '내 정보', '/me/plans': '요금제', '/me/subscription': '구독 관리', '/me/purchases': '구매 내역', '/me/notices': '알림', '/me/inquiry': '문의', '/me/consent': '동의',
   '/backup': '백업', '/terms': '약관', '/privacy': '처리방침', '/community/post': '모임 글' };
+// 간단한 막대 그림(인라인 SVG, 외부 라이브러리 없음). 막대에 올리면 날짜와 값이 뜬다
+function svgEl(tag, attrs, text) {
+  var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function bars(rows, key, cls) {
+  var W = 640, H = 130, top = 14, bottom = 16, n = rows.length || 1;
+  var max = Math.max.apply(null, rows.map(function (r) { return r[key]; }).concat([1]));
+  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '날짜별 ' + key });
+  var bw = W / n;
+  rows.forEach(function (r, i) {
+    var h = Math.round((H - top - bottom) * r[key] / max);
+    var rect = svgEl('rect', { 'class': cls, x: (i * bw + bw * 0.12).toFixed(1), y: H - bottom - h, width: (bw * 0.76).toFixed(1), height: h });
+    rect.appendChild(svgEl('title', {}, r.date + ' · ' + r[key]));
+    svg.appendChild(rect);
+  });
+  svg.appendChild(svgEl('text', { 'class': 'axis', x: 0, y: 10 }, '최대 ' + max));
+  if (rows.length) {
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: 0, y: H - 3 }, rows[0].date));
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: W, y: H - 3, 'text-anchor': 'end' }, rows[rows.length - 1].date));
+  }
+  return svg;
+}
+function pct(b) { return b.rate === null || b.rate === undefined ? '표본 없음' : (b.rate * 100).toFixed(1) + '% (' + b.returned + '/' + b.eligible + ')'; }
+
+// 사용자 행동: events(앱이 연 화면 이름 · 시각)와 users를 센 집계. 한 사람씩의 목록은 없다
 function events(days) {
   clear();
   days = days || 14;
@@ -315,16 +348,49 @@ function events(days) {
     return el('button', { text: '최근 ' + n + '일', cls: n === days ? 'on' : '', click: function () { events(n); } });
   }));
   $('view').appendChild(row);
-  $('view').appendChild(el('p', { cls: 'meta', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요.' }));
-  api('GET', '/admin/events?days=' + days).then(function (d) {
-    $('view').appendChild(el('p', { text: '기록을 남긴 사람: ' + show(d.users) + '명' }));
-    $('view').appendChild(table((d.items || []).map(function (r) {
-      return { '화면': screenNames[r.name] || r.name, '이름': r.name, '연 횟수': r.views, '사람 수': r.users, '한 사람당': r.users ? (r.views / r.users).toFixed(1) : '' };
+  $('view').appendChild(el('p', { cls: 'meta', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓이고, 날짜는 한국 날짜예요. 오늘 포함 ' + days + '일.' }));
+  api('GET', '/admin/usage?days=' + days).then(function (d) {
+    var v = $('view');
+    v.appendChild(el('p', { text: '기록을 남긴 사람 ' + show(d.users) + '명 · 화면 열람 ' + show(d.views) + '번' }));
+    v.appendChild(el('h2', { text: '날마다 활성 사용자(DAU)' }));
+    v.appendChild(bars(d.daily, 'users', 'bar'));
+    v.appendChild(el('h2', { text: '날마다 화면 열람 수' }));
+    v.appendChild(bars(d.daily, 'views', 'bar2'));
+    v.appendChild(el('h2', { text: '날마다 신규 가입' }));
+    v.appendChild(bars(d.daily, 'signups', 'bar'));
+    v.appendChild(el('div', { cls: 'meta', text: '아래 표는 같은 숫자예요.' }));
+    v.appendChild(table(d.daily.slice().reverse().map(function (r) { return { '날짜': r.date, '활성 사용자': r.users, '화면 열람': r.views, '신규 가입': r.signups }; })));
+    v.appendChild(el('h2', { text: '재방문' }));
+    v.appendChild(el('p', { cls: 'meta', text: '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + show(d.retention.activeOnSignupDay) + '명, 기간 가입자 ' + show(d.retention.signups) + '명) 중, 가입 다음 날(1일차)과 7일 뒤(7일차)에 화면 기록이 또 있는 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요.' }));
+    v.appendChild(table([{ '1일차 재방문': pct(d.retention.day1), '7일차 재방문': pct(d.retention.day7) }]));
+    v.appendChild(el('h2', { text: '화면별 열람' }));
+    v.appendChild(table((d.screens || []).map(function (r) {
+      return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? r.perUser.toFixed(1) : '' };
+    })));
+    v.appendChild(el('h2', { text: '결제 화면' }));
+    v.appendChild(el('p', { cls: 'meta', text: '요금제 · 구독 관리 · 결제 동의 화면을 연 사람 ' + show(d.payment.users) + '명. 같은 기간(실결제만, 환불 포함)에 산 사람 ' + show(d.payment.buyers) + '명 중 이 화면들을 연 기록이 있는 사람 ' + show(d.payment.buyersViewed) + '명. 선반 구매는 화면이 아니라 시트라서 화면 기록에 없어요.' }));
+    v.appendChild(table((d.payment.screens || []).map(function (r) {
+      return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? r.perUser.toFixed(1) : '' };
     })));
   }).catch(function (e) { failed(e); });
 }
 
-var tabs = { events: function () { events(14); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
+// 조작 기록: 운영자가 한 일(로그인 · 로그아웃 · 바꾸는 요청)을 최신순으로. 본문 · 토큰 · IP는 남기지 않는다(3년 보관)
+function audit(limit) {
+  clear();
+  limit = limit || 100;
+  $('view').appendChild(el('div', { cls: 'row' }, [100, 300, 500].map(function (n) {
+    return el('button', { text: '최근 ' + n + '건', cls: n === limit ? 'on' : '', click: function () { audit(n); } });
+  })));
+  $('view').appendChild(el('p', { cls: 'meta', text: '누가 · 언제 · 무엇을(방식 · 경로 · 상태 코드)만 남아요. 요청 내용, 토큰, 코드, 비밀번호, IP는 남기지 않고 3년 보관해요. 방식이 LOGIN인 줄은 로그인 시도예요.' }));
+  api('GET', '/admin/audit?limit=' + limit).then(function (d) {
+    $('view').appendChild(table((d.items || []).map(function (r) {
+      return { '시각': r.at, '누가': r.actor, '사용자 번호': r.userId || '', '방식': r.method, '경로': r.path, '상태': r.status, '설명': r.detail };
+    })));
+  }).catch(function (e) { failed(e); });
+}
+
+var tabs = { events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
 function open(name) {
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.className = b.getAttribute('data-tab') === name ? 'on' : ''; });
   tabs[name]();
