@@ -117,6 +117,17 @@ type Refunder interface {
 	Refund(ctx context.Context, orderID string) error
 }
 
+// Prober는 알림이 우리 서버까지 오는지 스토어에 시험해 달라고 할 수 있는 스토어다. 애플만 된다(테스트 알림 요청).
+// 구글은 Pub/Sub 쪽 지표(확인 안 된 메시지의 나이)를 봐야 해서 여기에 없다.
+// 쓰는 곳: 알림 끊김 감지. 알림은 "안 온 것"이 조용해서, 받은 기록만으로는 끊긴 것과 일이 없는 것을 가르지 못한다
+type Prober interface {
+	// Probe는 연결 확인용 알림을 보내 달라고 요청하고, 결과를 물을 때 쓸 표를 돌려준다.
+	Probe(ctx context.Context) (token string, err error)
+	// ProbeResult는 그 알림을 스토어가 우리 서버에 전달했는지 묻는다.
+	// sent가 false면 스토어가 아직 보내 보지 않았다. true면 result가 마지막 전달 시도의 결과이고 ok가 성공 여부다.
+	ProbeResult(ctx context.Context, token string) (result string, ok, sent bool, err error)
+}
+
 // Notice는 스토어가 보낸 알림에서 꺼낸 것이다. 알림 내용으로 상태를 판단하지 않는다.
 // "이 거래를 다시 물어보라"는 신호로만 쓰고, 상태는 Lookup·Subscription의 답으로 정한다.
 type Notice struct {

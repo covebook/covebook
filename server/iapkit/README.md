@@ -211,6 +211,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | 알림 실패 지속 | 8일 넘게 처리하지 못한 알림(`notificationsGaveUp30Days`). 앱이 제출하기 전에 환불된 구글 거래의 알림은 할 일이 없어 뺀다 | 30일 전에 원인(키·권한)을 고친다. 고치면 다음 재시도에서 반영된다 |
 | 알림 버려짐 | 30일이 지나 다시 시도하지 않는 알림(`notificationsAbandoned90Days`, 받은 지 90일 안) | 그 알림의 거래를 스토어 화면과 맞춰 보고 권한을 손으로 고친다. 90일이 지나면 경보에서 빠진다 |
 | 알림 침묵 | 운영 구독이 1~8일 전에 끝났는데, 끝나기 하루 전부터 그 스토어의 알림이 한 건도 없음(`silentRoutes`) | 알림 주소(애플 서버 알림 URL, 구글 Pub/Sub 구독)와 인증 값을 본다. `rejectedNotificationsSinceStart`에 `auth`·`unverified`가 쌓였으면 인증·서명 설정 문제다 |
+| 알림 연결 시험 실패 | 애플에 테스트 알림을 요청했는데 우리 서버에 전달되지 않음(`notificationProbeProblems`). 서버를 켠 뒤 10분에 처음, 그 뒤 하루 한 번, 실패하면 한 시간마다 시험한다(`probe.go`) | 이유를 본다. `request failed`: App Store Connect의 운영 서버 알림 URL이 비었거나 API 키가 틀림. `delivery ...`: 애플이 보냈지만 우리 서버가 받지 못함(주소, 인증서, 서버 응답 코드). 고치면 한 시간 안에 사라진다 |
 | 환불 상한 | 24시간에 요청한 환불이 상한에 닿음(`refundsRequested24Hours` ≥ `refundDailyCap`). 자동 환불이 멈춘다 | 환불이 왜 몰렸는지(버그인지 실제인지) 먼저 본다. 실제면 `IAP_REFUND_DAILY_CAP`을 올리고 재배포한다. 멈춘 거래는 원장에 남아 이어서 환불된다 |
 | 알림 처리 멈춤 | 한 번도 처리하지 않은 알림이 2시간을 넘음(`oldestUnprocessedSeconds`) | 대조가 도는지(로그의 `iap sweep:`) 본다 |
 | 설정 문제 | 틀린 스토어 설정, 구글 알림 인증 없음(`configProblems`) | 환경 변수를 고치고 재배포한다 |

@@ -156,6 +156,7 @@ func (s *Kit) StartIAPWorker(ctx context.Context) {
 	if len(s.IAP) == 0 {
 		return
 	}
+	go s.iapProbeLoop(ctx, iapProbeFirst, iapProbeEvery, iapProbeRetry, iapProbeWait)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
