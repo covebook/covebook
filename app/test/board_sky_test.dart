@@ -6,6 +6,8 @@ import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/bookmark/board_card.dart';
 import 'package:chaekjang/features/bookmark/board_screen.dart';
 import 'package:chaekjang/store/library_model.dart';
+import 'package:chaekjang/ui/kit.dart';
+import 'package:chaekjang/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -76,6 +78,12 @@ void main() {
     expect((img.image as AssetImage).assetName, boardSkyAt(DateTime.now()).asset);
     expect(t.widget<BoardCard>(find.byType(BoardCard)).glass, isTrue);
     expect(find.bySemanticsLabel(RegExp('^시간대별 하늘 끄기')), findsOneWidget);
+    // 하늘 위 단추는 바탕 없이 선만(2026-12-03 사용자 '버튼 배경이 없어 선만 있고 불투명이 아니라')
+    final dark = boardSkyAt(DateTime.now()).dark;
+    final box = t.widget<Container>(find.descendant(of: find.widgetWithText(Btn, '목록 보기'), matching: find.byType(Container)).first);
+    final deco = box.decoration! as BoxDecoration;
+    expect(deco.color, Colors.transparent);
+    expect((deco.border! as Border).top.color, dark ? AppColors.skyLineDark : AppColors.skyLine);
 
     await t.tap(find.bySemanticsLabel(RegExp('^시간대별 하늘 끄기')));
     await t.pumpAndSettle();

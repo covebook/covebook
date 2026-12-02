@@ -1022,8 +1022,8 @@ class H2 extends StatelessWidget {
 ///                 TDS dark weak(반투명 회색 바탕) 대신 원래 앱의 회색 선 단추(2026-11-20 사용자 '회색 배경 말고 지금까지 쓰던 회색 선으로 전부')
 ///  - 'danger'     danger weak(옅은 주의색 바탕 · 주의색 글자)
 ///  - 'ghost'      글자 단추(TDS TextButton)
-///  - 'glass'      그림 위 반투명 흰 막 + 흰 테두리 · 제목색 글자(갈피 보드 밝은 하늘, 2026-12-02 사용자 시안)
-///  - 'glassDark'  어두운 그림 위 더 옅은 흰 막 + 흰 테두리 · 흰 글자(갈피 보드 초저녁 · 깊은 밤)
+///  - 'glass'      그림 위 바탕 없이 먹색 18% 선 · 제목색 글자(갈피 보드 밝은 하늘, 2026-12-02 사용자 시안, 12-03 '버튼 배경이 없어 선만')
+///  - 'glassDark'  어두운 그림 위 바탕 없이 흰 45% 선 · 흰 글자(갈피 보드 초저녁 · 깊은 밤)
 /// 눌림: 바탕 위에 딤 레이어(--button-pressed-background-color · --button-pressed-opacity). 꺼짐: 바탕 · 글자 투명도.
 /// 불러오는 중: 점 3개가 차례로 움직이고 단추 폭은 그대로(Button 절 '로딩').
 /// 높이 · 모서리 · 글자 크기는 공식 글에 없다 → 지금 앱 값: xlarge 52 · large 48 · medium 40 · small 40(앱의 가장 작은 조작 높이), 모서리 10.
@@ -1059,8 +1059,8 @@ class _BtnState extends State<Btn> {
       'primary' => (AppColors.accent, AppColors.onAccent),
       'secondary' => (AppColors.bg, AppColors.title),
       'danger' => (AppColors.dangerWeak, AppColors.danger),
-      'glass' => (AppColors.skyFill, AppColors.title),
-      'glassDark' => (AppColors.skyFillDark, AppColors.white),
+      'glass' => (Colors.transparent, AppColors.title),
+      'glassDark' => (Colors.transparent, AppColors.white),
       _ => (Colors.transparent, AppColors.inkSoft),
     };
     final h = Btn.heightOf(widget.size);
@@ -1091,7 +1091,7 @@ class _BtnState extends State<Btn> {
               constraints: BoxConstraints(minHeight: h),
               // 위아래 여백은 글자 줄(t5 25.5)이 보이는 높이(ControlSize)를 넘지 않게: large 48 = 10 + 25.5 + 10 안(12였으면 50으로 커진다)
               padding: EdgeInsets.symmetric(horizontal: pad, vertical: big ? 10 : 8),
-              decoration: BoxDecoration(color: fill, borderRadius: radius, border: kind == 'secondary' ? Border.all(color: AppColors.line) : kind.startsWith('glass') ? Border.all(color: AppColors.skyLine) : null),
+              decoration: BoxDecoration(color: fill, borderRadius: radius, border: kind == 'secondary' ? Border.all(color: AppColors.line) : kind == 'glass' ? Border.all(color: AppColors.skyLine) : kind == 'glassDark' ? Border.all(color: AppColors.skyLineDark) : null),
               // 눌림: 바탕 위 딤 레이어(글자 단추는 옅어짐). 덧칠 칸은 늘 두고 색만 바꾼다(안쪽을 새로 만들지 않게)
               foregroundDecoration: BoxDecoration(color: pressed && !text ? AppColors.pressDim : const Color(0x00000000), borderRadius: radius),
               child: Stack(
