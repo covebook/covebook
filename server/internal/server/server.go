@@ -260,5 +260,15 @@ func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1)}
 	s.IAP = s.newIAPKit()
+	if db != nil {
+		// 등급으로 들어온 운영자 세션이 등급을 다시 확인하는 길(admin_login.go)
+		adminRoleOK = func(user int64) (bool, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			var admin bool
+			err := db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND role='admin')", user).Scan(&admin)
+			return admin, err
+		}
+	}
 	return s
 }

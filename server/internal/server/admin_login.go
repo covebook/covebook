@@ -50,11 +50,21 @@ var adminDummyIters = 600000
 type adminSession struct {
 	name string
 	exp  time.Time
+	// 등급으로 들어온 세션의 사용자 번호(비밀번호로 들어온 세션은 0)와 등급을 마지막으로 확인한 때
+	user    int64
+	checked time.Time
 }
+
+// 등급으로 들어온 세션은 1분마다 등급을 다시 본다: 등급을 빼거나 계정을 지우면 세션도 끝난다
+const adminRoleRecheck = time.Minute
+
+// adminRoleOK는 그 사용자가 지금도 운영자 등급인지 본다(New가 DB와 이어 준다. DB가 없으면 다시 보지 않는다)
+var adminRoleOK func(user int64) (admin bool, err error)
 
 // 구글 로그인을 시작해 돌아오기를 기다리는 요청(10분)
 type adminOAuth struct {
 	verifier, nonceHash string
+	client              string
 	exp                 time.Time
 }
 
@@ -89,11 +99,42 @@ func adminSessionWho(session string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if time.Now().After(s.exp) {
+	now := time.Now()
+	if now.After(s.exp) {
 		delete(adminLogin.sessions, key)
 		return "", false
 	}
+	if s.user > 0 && adminRoleOK != nil && now.Sub(s.checked) >= adminRoleRecheck {
+		// DB를 보는 동안 잠금을 쥐지 않는다
+		adminLogin.Unlock()
+		admin, err := adminRoleOK(s.user)
+		adminLogin.Lock()
+		if err != nil {
+			return "", false // 확인하지 못하면 이번 요청은 받지 않는다(세션은 둔다)
+		}
+		if !admin {
+			delete(adminLogin.sessions, key)
+			return "", false
+		}
+		if cur, still := adminLogin.sessions[key]; still {
+			cur.checked = now
+			adminLogin.sessions[key] = cur
+		} else {
+			return "", false // 그사이 지워졌다(등급을 뺐거나 나갔다)
+		}
+	}
 	return s.name, true
+}
+
+// adminDropUserSessions는 그 사용자의 등급 세션을 모두 끝낸다(등급을 뺐을 때 바로)
+func adminDropUserSessions(user int64) {
+	adminLogin.Lock()
+	defer adminLogin.Unlock()
+	for k, v := range adminLogin.sessions {
+		if v.user == user {
+			delete(adminLogin.sessions, k)
+		}
+	}
 }
 
 // adminPasswordOK는 이름과 비밀번호가 맞는지 본다. 모르는 이름이어도 해시를 한 번 계산한다(이름이 있는지가 응답 시간으로 드러나지 않게)
@@ -258,7 +299,7 @@ func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error
 			return adminBadLogin
 		}
 	}
-	session, err := adminNewSession(name, now)
+	session, err := adminNewSession(name, 0, now)
 	if err != nil {
 		return err
 	}
@@ -284,7 +325,7 @@ func (s *Server) adminLogoutHandler(w http.ResponseWriter, r *http.Request) erro
 }
 
 // adminNewSession은 운영자 세션을 만든다(서버 메모리, 12시간)
-func adminNewSession(name string, now time.Time) (string, error) {
+func adminNewSession(name string, user int64, now time.Time) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -300,7 +341,7 @@ func adminNewSession(name string, now time.Time) (string, error) {
 	if len(adminLogin.sessions) >= adminMaxSessions {
 		adminLogin.sessions = map[[32]byte]adminSession{}
 	}
-	adminLogin.sessions[sha256.Sum256([]byte(session))] = adminSession{name: name, exp: now.Add(adminSessionTTL)}
+	adminLogin.sessions[sha256.Sum256([]byte(session))] = adminSession{name: name, exp: now.Add(adminSessionTTL), user: user, checked: now}
 	return session, nil
 }
 
@@ -309,7 +350,11 @@ func adminNewSession(name string, now time.Time) (string, error) {
 //   - 구글에 등록한 돌아올 주소는 앱 로그인과 같다(/auth/google/callback). 콜백이 state를 보고 운영자 로그인인지 가린다
 //   - 앱 로그인 흐름(기기 계정 · 계정 연결)은 타지 않는다: 여기서는 계정을 만들거나 잇지 않고, 이미 있는 계정의 등급만 본다
 //   - 결과는 /admin#session=... 으로 돌려준다. 주소의 # 뒤는 서버로 가지 않고, 페이지가 읽은 뒤 바로 지운다
-const adminOAuthTTL = 10 * time.Minute
+const (
+	adminOAuthTTL       = 10 * time.Minute
+	adminOAuthMax       = 5000
+	adminOAuthPerClient = 10
+)
 
 // adminGoogleStart는 구글 로그인 화면으로 보낸다. GET /admin/login/google
 func (s *Server) adminGoogleStart(w http.ResponseWriter, r *http.Request) error {
@@ -338,16 +383,35 @@ func (s *Server) adminGoogleStart(w http.ResponseWriter, r *http.Request) error 
 			delete(adminLogin.oauth, k)
 		}
 	}
-	// 시작만 하고 돌아오지 않는 요청으로 표를 키우지 못하게 한다
-	full := len(adminLogin.oauth) >= 200
-	if !full {
-		adminLogin.oauth[hash(state)] = adminOAuth{verifier: verifier, nonceHash: hash(nonce), exp: now.Add(adminOAuthTTL)}
+	// 시작만 하고 돌아오지 않는 요청이 다른 사람의 로그인을 막지 못하게 한다: 꽉 차면 거절하지 않고 가장 오래된 것을 버린다.
+	// 한곳에서 기다릴 수 있는 수도 따로 둔다(한곳이 표를 다 차지하지 못하게)
+	client := adminClient(r)
+	evict := func(match func(adminOAuth) bool) {
+		oldest, found := "", false
+		var at time.Time
+		for k, v := range adminLogin.oauth {
+			if match(v) && (!found || v.exp.Before(at)) {
+				oldest, at, found = k, v.exp, true
+			}
+		}
+		if found {
+			delete(adminLogin.oauth, oldest)
+		}
 	}
+	mine := 0
+	for _, v := range adminLogin.oauth {
+		if v.client == client {
+			mine++
+		}
+	}
+	if mine >= adminOAuthPerClient {
+		evict(func(v adminOAuth) bool { return v.client == client })
+	}
+	if len(adminLogin.oauth) >= adminOAuthMax {
+		evict(func(adminOAuth) bool { return true })
+	}
+	adminLogin.oauth[hash(state)] = adminOAuth{verifier: verifier, nonceHash: hash(nonce), client: client, exp: now.Add(adminOAuthTTL)}
 	adminLogin.Unlock()
-	if full {
-		http.Redirect(w, r, "/admin#error=busy", http.StatusFound)
-		return nil
-	}
 	sum := sha256.Sum256([]byte(verifier))
 	values := url.Values{"response_type": {"code"}, "client_id": {os.Getenv("GOOGLE_CLIENT_ID")}, "redirect_uri": {googleCallbackURL()}, "scope": {"openid"}, "state": {state}, "nonce": {nonce},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "prompt": {"select_account"}}
@@ -398,7 +462,7 @@ func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, sta
 		// 사용자 번호를 알려 준다: 운영자에게 등급을 달라고 할 때 필요하다
 		return back("error=forbidden&user=" + strconv.FormatInt(user, 10))
 	}
-	session, err := adminNewSession(name, time.Now())
+	session, err := adminNewSession(name, user, time.Now())
 	if err != nil {
 		return back("error=failed")
 	}
@@ -469,6 +533,9 @@ func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return notFound
+	}
+	if in.Role != "admin" {
+		adminDropUserSessions(id) // 등급을 뺀 계정의 세션은 바로 끝낸다
 	}
 	writeJSON(w, 200, map[string]any{"userId": id, "role": in.Role})
 	return nil

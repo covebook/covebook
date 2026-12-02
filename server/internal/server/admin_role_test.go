@@ -246,6 +246,61 @@ func TestAdminGoogleLogin(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("roles with google session %d", w.Code)
 	}
+	alive := func() bool {
+		r := httptest.NewRequest("GET", "/admin/roles", nil)
+		r.Header.Set("X-Admin-Session", session)
+		_, ok := adminWho(r)
+		return ok
+	}
+	// 등급을 빼면 그 계정의 세션은 바로 끝난다
+	revoke := httptest.NewRequest("POST", "/admin/users/"+strconv.FormatInt(user, 10)+"/role", strings.NewReader(`{"role":"user"}`))
+	revoke.Header.Set("X-Admin-Session", session)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, revoke)
+	if w.Code != 200 || alive() {
+		t.Fatalf("revoke %d, session alive=%v", w.Code, alive())
+	}
+	// DB에서 직접 등급을 빼거나 계정을 지워도, 다음 확인(1분) 때 세션이 끝난다
+	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	session = login("&code=ok").Get("session")
+	if !alive() {
+		t.Fatal("fresh session refused")
+	}
+	if _, err = db.Exec(ctx, "UPDATE users SET role='user' WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	if !alive() {
+		t.Fatal("rechecked before the interval")
+	}
+	adminLogin.Lock()
+	for k, v := range adminLogin.sessions {
+		v.checked = time.Now().Add(-adminRoleRecheck - time.Second)
+		adminLogin.sessions[k] = v
+	}
+	adminLogin.Unlock()
+	if alive() {
+		t.Fatal("session survived a revoked role")
+	}
+	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+
+	// 로그인 대기 표: 시작만 하고 돌아오지 않는 요청이 쌓여도 새 로그인을 막지 않는다(한곳의 대기 수는 상한까지만)
+	for i := 0; i < adminOAuthPerClient*3; i++ {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/admin/login/google", nil))
+	}
+	adminLogin.Lock()
+	pending := len(adminLogin.oauth)
+	adminLogin.Unlock()
+	if pending > adminOAuthPerClient {
+		t.Fatalf("one client holds %d pending logins", pending)
+	}
+	if f := login("&code=ok"); len(f.Get("session")) != 64 {
+		t.Fatalf("login after a flood: %v", f)
+	}
+
 	// 구글이 준 토큰이 이 요청의 것이 아니면(nonce가 다르면) 받지 않는다
 	wrongNonce = true
 	if f := login("&code=ok"); f.Get("error") != "failed" || f.Get("session") != "" {
