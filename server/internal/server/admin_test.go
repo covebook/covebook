@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -185,5 +186,86 @@ func TestAdminInquiries(t *testing.T) {
 	call("POST", reply, "", map[string]any{"reply": "고친 답"}, true)
 	if !fresh() {
 		t.Fatalf("edited reply should be new again")
+	}
+}
+
+// 이용 현황: 토큰 없이는 404, 숫자는 이미 있는 기록을 센 값이고 날짜 표는 14일(없는 날은 0)
+func TestAdminOverview(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	h := New(db).Handler()
+	get := func(admin bool) (int, map[string]any) {
+		req := httptest.NewRequest("GET", "/admin/overview", nil)
+		if admin {
+			req.Header.Set("X-Admin-Token", "admin-secret")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	if code, _ := get(false); code != 404 {
+		t.Fatalf("without token %d", code)
+	}
+	code, before := get(true)
+	if code != 200 {
+		t.Fatalf("overview %d %v", code, before)
+	}
+	num := func(o map[string]any, k string) int64 { return int64(o["totals"].(map[string]any)[k].(float64)) }
+	ex := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 오늘 가입해 방금 쓴 사람 하나, 40일 전에 가입해 10일 전에 마지막으로 쓴 사람 하나
+	var fresh, old int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&fresh); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(ctx, "INSERT INTO users(created_at,last_seen_at) VALUES(now()-interval '40 days',now()) RETURNING id").Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	ex("INSERT INTO api_tokens(token_hash,user_id) VALUES(md5(random()::text),$1)", fresh)
+	// 한 사람이 기기 둘을 써도 한 사람으로 센다
+	ex("INSERT INTO api_tokens(token_hash,user_id) VALUES(md5(random()::text),$1)", fresh)
+	ex("INSERT INTO api_tokens(token_hash,user_id,last_used_at) VALUES(md5(random()::text),$1,now()-interval '10 days')", old)
+	ex("INSERT INTO inquiries(user_id,category,body) VALUES($1,'bug','x')", fresh)
+	_, after := get(true)
+	for k, want := range map[string]int64{
+		"users": 2, "newToday": 1, "new7d": 1, "new30d": 1, "active1d": 1, "active7d": 1, "active30d": 2, "openInquiries": 1,
+		"books": 0, "sessions": 0,
+	} {
+		if got := num(after, k) - num(before, k); got != want {
+			t.Fatalf("%s grew by %d, want %d", k, got, want)
+		}
+	}
+	days := after["days"].([]any)
+	if len(days) != 14 {
+		t.Fatalf("days %d", len(days))
+	}
+	first := days[0].(map[string]any)
+	if first["date"].(string) != time.Now().In(time.FixedZone("KST", 9*3600)).Format("2006-01-02") || first["signups"].(float64) < 1 {
+		t.Fatalf("today row %v", first)
+	}
+	// 개인을 가리키는 값은 내보내지 않는다
+	raw, _ := json.Marshal(after)
+	for _, bad := range []string{"userId", "email", "nickname", "token"} {
+		if strings.Contains(string(raw), bad) {
+			t.Fatalf("overview leaks %q", bad)
+		}
 	}
 }

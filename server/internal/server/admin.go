@@ -146,3 +146,85 @@ func (s *Server) adminReply(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, map[string]any{"id": id, "status": "answered"})
 	return nil
 }
+
+// adminOverview는 이용 현황을 준다. GET /admin/overview
+// 새로 모으는 것은 없다. 이미 있는 테이블을 센 숫자뿐이고 개인을 가리키는 값은 내보내지 않는다.
+// - 활성 사용자: 로그인 토큰을 마지막으로 쓴 시각(api_tokens.last_used_at, 한 시간에 한 번 갱신)으로 센다
+// - 날짜는 한국 시간으로 자른다. 지운 기록(deleted_at)은 세지 않는다
+func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	ctx := r.Context()
+	var o struct {
+		Users      int64 `json:"users"`
+		New1       int64 `json:"newToday"`
+		New7       int64 `json:"new7d"`
+		New30      int64 `json:"new30d"`
+		Active1    int64 `json:"active1d"`
+		Active7    int64 `json:"active7d"`
+		Active30   int64 `json:"active30d"`
+		Books      int64 `json:"books"`
+		Sessions   int64 `json:"sessions"`
+		Bookmarks  int64 `json:"bookmarks"`
+		Essays     int64 `json:"essays"`
+		ReadMin7   int64 `json:"readMinutes7d"`
+		OpenAsks   int64 `json:"openInquiries"`
+		WithBooks  int64 `json:"usersWithBooks"`
+		WithReads7 int64 `json:"usersReading7d"`
+	}
+	const today = "date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'"
+	err := s.DB.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM users),
+		(SELECT count(*) FROM users WHERE created_at >= `+today+`),
+		(SELECT count(*) FROM users WHERE created_at >= now()-interval '7 days'),
+		(SELECT count(*) FROM users WHERE created_at >= now()-interval '30 days'),
+		(SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at >= now()-interval '1 day'),
+		(SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at >= now()-interval '7 days'),
+		(SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at >= now()-interval '30 days'),
+		(SELECT count(*) FROM my_books WHERE deleted_at IS NULL),
+		(SELECT count(*) FROM sessions WHERE deleted_at IS NULL),
+		(SELECT count(*) FROM bookmarks WHERE deleted_at IS NULL),
+		(SELECT count(*) FROM essays WHERE deleted_at IS NULL),
+		(SELECT COALESCE(sum(duration_ms),0)/60000 FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days'),
+		(SELECT count(*) FROM inquiries WHERE status='open'),
+		(SELECT count(DISTINCT user_id) FROM my_books WHERE deleted_at IS NULL),
+		(SELECT count(DISTINCT user_id) FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days')`).
+		Scan(&o.Users, &o.New1, &o.New7, &o.New30, &o.Active1, &o.Active7, &o.Active30, &o.Books, &o.Sessions, &o.Bookmarks, &o.Essays, &o.ReadMin7, &o.OpenAsks, &o.WithBooks, &o.WithReads7)
+	if err != nil {
+		return err
+	}
+	// 최근 14일, 날마다 새로 생긴 수(한국 날짜). 없는 날은 0으로 채운다
+	rows, err := s.DB.Query(ctx, `WITH days AS (
+			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - 13, (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS d)
+		SELECT to_char(d, 'YYYY-MM-DD'),
+			(SELECT count(*) FROM users WHERE (created_at AT TIME ZONE 'Asia/Seoul')::date = d),
+			(SELECT count(*) FROM my_books WHERE deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Seoul')::date = d),
+			(SELECT count(*) FROM sessions WHERE deleted_at IS NULL AND (started_at AT TIME ZONE 'Asia/Seoul')::date = d),
+			(SELECT count(DISTINCT user_id) FROM sessions WHERE deleted_at IS NULL AND (started_at AT TIME ZONE 'Asia/Seoul')::date = d),
+			(SELECT count(*) FROM bookmarks WHERE deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Seoul')::date = d),
+			(SELECT count(*) FROM essays WHERE deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Seoul')::date = d)
+		FROM days ORDER BY d DESC`)
+	if err != nil {
+		return err
+	}
+	type day struct {
+		Date      string `json:"date"`
+		Signups   int64  `json:"signups"`
+		Books     int64  `json:"books"`
+		Sessions  int64  `json:"sessions"`
+		Readers   int64  `json:"readers"`
+		Bookmarks int64  `json:"bookmarks"`
+		Essays    int64  `json:"essays"`
+	}
+	days, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (day, error) {
+		var d day
+		err := row.Scan(&d.Date, &d.Signups, &d.Books, &d.Sessions, &d.Readers, &d.Bookmarks, &d.Essays)
+		return d, err
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"totals": o, "days": days})
+	return nil
+}

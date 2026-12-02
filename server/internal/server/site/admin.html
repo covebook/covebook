@@ -52,6 +52,7 @@ th{color:var(--sub);font-weight:600}
 
 <section id="app" class="hide">
   <div class="row tabs">
+    <button data-tab="overview">이용 현황</button>
     <button data-tab="inquiries">문의</button>
     <button data-tab="reports">신고</button>
     <button data-tab="stats">결제 현황</button>
@@ -176,6 +177,33 @@ function reports() {
 }
 
 // 결제 현황: 서버가 준 숫자를 그대로 보여 준다. 뜻은 server/iapkit/history.go의 iapBacklog에 있다
+// 이용 현황: 이미 있는 기록을 센 숫자(새로 모으는 것은 없다). 활성 사용자는 로그인 토큰을 마지막으로 쓴 시각 기준
+var overviewLabels = {
+  users: '가입자(전체)', newToday: '오늘 가입', new7d: '최근 7일 가입', new30d: '최근 30일 가입',
+  active1d: '활성 사용자(24시간)', active7d: '활성 사용자(7일)', active30d: '활성 사용자(30일)',
+  usersWithBooks: '책을 넣은 사용자', usersReading7d: '최근 7일에 독서를 기록한 사용자',
+  books: '책(전체)', sessions: '독서 기록(전체)', bookmarks: '갈피(전체)', essays: '감상(전체)',
+  readMinutes7d: '최근 7일 독서 시간(분)', openInquiries: '답하지 않은 문의'
+};
+var overviewCols = { date: '날짜', signups: '가입', books: '책 추가', sessions: '독서 기록', readers: '독서한 사람', bookmarks: '갈피', essays: '감상' };
+function overview() {
+  clear();
+  api('GET', '/admin/overview').then(function (d) {
+    var dl = el('dl', { cls: 'kv' });
+    Object.keys(overviewLabels).forEach(function (k) {
+      dl.appendChild(el('dt', { text: overviewLabels[k] }));
+      dl.appendChild(el('dd', { text: show(d.totals[k]) }));
+    });
+    $('view').appendChild(dl);
+    $('view').appendChild(el('h2', { text: '최근 14일(한국 날짜)' }));
+    $('view').appendChild(table((d.days || []).map(function (r) {
+      var o = {};
+      Object.keys(overviewCols).forEach(function (k) { o[overviewCols[k]] = r[k]; });
+      return o;
+    })));
+  }).catch(function (e) { failed(e); });
+}
+
 function stats() {
   clear();
   api('GET', '/admin/iap/stats').then(function (d) {
@@ -224,7 +252,7 @@ function user(id) {
   if (id) load();
 }
 
-var tabs = { inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
+var tabs = { overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
 function open(name) {
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.className = b.getAttribute('data-tab') === name ? 'on' : ''; });
   tabs[name]();

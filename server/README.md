@@ -30,6 +30,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - 운영자가 둘 이상이면 `ADMIN_TOKENS`에 `이름:토큰,이름:토큰`으로 각자 값을 준다(이름에는 `:`와 `,`를 쓰지 않는다). `ADMIN_TOKEN`도 계속 되고 이름은 `admin`으로 남는다. 둘 다 비면 운영 경로는 없다
 - 무언가를 바꾸는 운영자 요청(`/admin/` 아래의 GET이 아닌 요청)은 로그에 한 줄 남는다: `admin action: who="이름" method=POST path="..." status=200`. 본문은 남기지 않는다. 한 사람의 토큰만 바꾸려면 `ADMIN_TOKENS`에서 그 값만 바꾸고 다시 띄운다
 - 할 수 있는 일
+  - 이용 현황: `GET /admin/overview`. 가입자·활성 사용자(로그인 토큰을 마지막으로 쓴 시각 기준)·책·독서 기록·갈피·감상 수와 최근 14일 날짜별 수. 이미 있는 테이블을 센 숫자뿐이고 새로 모으는 것은 없다
   - 문의 보기·답하기: `GET /admin/inquiries?status=open|answered`, `POST /admin/inquiries/{id}/reply`. 답은 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다
   - 신고 처리: `/admin/reports`(커뮤니티가 켜져 있을 때)
   - 결제 현황과 한 사용자의 결제 기록, 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)
