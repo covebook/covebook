@@ -89,6 +89,29 @@ class Book {
   /// 고른 기본 정면 장정 그림(cover-artworks id). 있으면 실제 표지 사진 대신 이 그림
   final String? coverArtId;
 
+  /// 크기만 바꾼 같은 책(책장에서 크기 · 두께를 고칠 때 들어가는지 미리 본다)
+  Book withDims(BookDims d) => Book(
+        id: id,
+        title: title,
+        author: author,
+        themeColor: themeColor,
+        heightClass: heightClass,
+        thicknessClass: thicknessClass,
+        coverAspectRatio: coverAspectRatio,
+        physical: physical,
+        coverUri: coverUri,
+        inkColor: inkColor,
+        dims: d,
+        coverArtUri: coverArtUri,
+        ribbonColor: ribbonColor,
+        titleTop: titleTop,
+        quotes: quotes,
+        startedAt: startedAt,
+        finishedAt: finishedAt,
+        material: material,
+        coverArtId: coverArtId,
+      );
+
   /// 갈피(색 · 수)만 바꾼 같은 책(책 꾸미기 › 갈피 미리보기)
   Book withRibbon(String? color, int count) => Book(
         id: id,

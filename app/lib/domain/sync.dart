@@ -90,6 +90,9 @@ Wire bookToWire(MyBook b) => _clean({
       'hiddenAt': b.hiddenAt,
       // 내 태그(서버 V21부터). 비면 보내지 않는다(서버는 없음 = 태그 없음)
       'tags': b.tags.isEmpty ? null : b.tags,
+      // 책장에서 고친 크기(서버 V25부터, 없으면 판형대로)
+      'shelfHeightMm': b.shelfHeightMm,
+      'shelfThickMm': b.shelfThickMm,
       'createdAt': b.createdAt,
       'updatedAt': b.updatedAt,
     });
@@ -271,9 +274,14 @@ Edition editionFromWire(Wire w, String imageDir) {
 List<String> _tagsOf(Wire w, MyBook? local) =>
     !w.containsKey('tags') && local != null ? local.tags : [for (final x in (w['tags'] as List?) ?? const []) if (x is String && x.isNotEmpty) x];
 
+/// 받은 책장 크기. 이 칸을 모르는 옛 서버(V25 전)의 응답에는 칸이 없다: 기기 값을 지킨다
+num? _shelfMm(Wire w, String k, num? local) => w.containsKey(k) ? _num(w[k]) : local;
+
 MyBook bookFromWire(Wire w, [MyBook? local]) => MyBook(
       id: w['id']! as String,
       tags: _tagsOf(w, local),
+      shelfHeightMm: _shelfMm(w, 'shelfHeightMm', local?.shelfHeightMm),
+      shelfThickMm: _shelfMm(w, 'shelfThickMm', local?.shelfThickMm),
       editionId: (w['editionId'] as String?) ?? '',
       status: readStatusOf((w['status'] as String?) ?? 'want'),
       rating: _num(w['rating']),

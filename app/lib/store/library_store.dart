@@ -52,9 +52,17 @@ Pose _poseOf(String? v) => switch (v) {
     };
 
 /// 책 줄에서 읽는 열(책·판본·장정·첫 저자). 갈피 색·갈피 수는 부르는 쪽이 붙인다
-const _bookCols = '''b.id, e.title, e.width_mm, e.height_mm, e.page_count, e.cover_uri,
+const _bookCols = '''b.id, e.title, e.width_mm, e.height_mm, e.page_count, e.cover_uri, b.shelf_height_mm, b.shelf_thick_mm,
            bd.spine_color, bd.ink_color, bd.cover_art_uri, bd.layout AS bd_layout, bd.material AS bd_material, bd.cover_art_id AS bd_art_id, e.art_layout,
            (SELECT name FROM edition_authors a WHERE a.edition_id = e.id ORDER BY a.position LIMIT 1) AS author''';
+
+/// 책장에서 고친 크기를 빼고 판형 · 쪽수대로 잰 크기(_bookOf와 같은 기본값). 책장에서 크기 · 두께를 고칠 때 이 위에 얹는다(shelfDims)
+BookDims baseDimsOf(Book b) => realDimensions(
+      b.physical?.widthMm ?? 128,
+      b.physical?.heightMm ?? 188,
+      b.physical?.pages ?? 250,
+      spineRatioOf(b.coverUri),
+    );
 
 /// 서재 줄 → 책장 책(지금 앱 toShelfBook). 지금 책장과 연도 책장이 같이 쓴다
 Book _bookOf(Map<String, Object?> r) => Book(
@@ -70,11 +78,16 @@ Book _bookOf(Map<String, Object?> r) => Book(
       pages: (r['page_count'] as num?)?.toInt(),
     ),
     // 그리는 크기: 판형이 없으면 흔한 판형(128×188mm, 250쪽), 두께는 책등 사진 비율이 있으면 그것(지금 앱 toShelfBook)
-    dims: realDimensions(
-      (r['width_mm'] as num?)?.toDouble() ?? 128,
-      (r['height_mm'] as num?)?.toDouble() ?? 188,
-      (r['page_count'] as num?)?.toInt() ?? 250,
-      spineRatioOf(r['cover_uri'] as String?),
+    // 책장에서 고친 높이 · 두께가 있으면 그 값(shelfDims, 2026-12-02)
+    dims: shelfDims(
+      realDimensions(
+        (r['width_mm'] as num?)?.toDouble() ?? 128,
+        (r['height_mm'] as num?)?.toDouble() ?? 188,
+        (r['page_count'] as num?)?.toInt() ?? 250,
+        spineRatioOf(r['cover_uri'] as String?),
+      ),
+      heightMm: r['shelf_height_mm'] as num?,
+      thickMm: r['shelf_thick_mm'] as num?,
     ),
     // 기본 정면 장정 그림을 골랐으면 실제 표지 사진은 쓰지 않는다(지금 앱 previewBook·toShelfBook)
     coverArtUri: isCoverArtworkId(r['bd_art_id'] as String?) ? null : (r['cover_art_uri'] as String?) ?? coverAtSize(r['cover_uri'] as String?, 'L'),

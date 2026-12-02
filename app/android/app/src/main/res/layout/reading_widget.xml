@@ -87,6 +87,7 @@
 
         <TextView
           android:id="@+id/rw_title"
+          android:lineBreakWordStyle="phrase"
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:ellipsize="end"
@@ -228,6 +229,7 @@
 
     <TextView
       android:id="@+id/rw_mark_text"
+      android:lineBreakWordStyle="phrase"
       android:layout_width="match_parent"
       android:layout_height="match_parent"
       android:layout_above="@id/rw_marks_foot"
@@ -253,6 +255,7 @@
 
     <TextView
       android:id="@+id/rw_empty_text"
+      android:lineBreakWordStyle="phrase"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:textColor="#4E5968"

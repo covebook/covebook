@@ -183,6 +183,13 @@ class LibraryModel extends ChangeNotifier {
   }
 
   /// 책 태그 바꾸기(다듬어 같은 이름 · 빈 이름을 빼고, 붙인 차례 그대로)
+  /// 책장에서 고친 높이 · 두께(mm, null이면 판형 · 쪽수대로). 꾸미기 › 책 배치 › 배치의 크기 · 두께(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기')
+  Future<void> setShelfSize(String id, {required num? heightMm, required num? thickMm}) {
+    final b = lib.books[id];
+    if (b == null || (b.shelfHeightMm == heightMm && b.shelfThickMm == thickMm)) return Future.value();
+    return commitLib(lib.copy(books: {...lib.books, id: b.patch(shelfHeightMm: heightMm, shelfThickMm: thickMm, updatedAt: nowIso())}));
+  }
+
   Future<void> setTags(String id, List<String> tags) {
     final b = lib.books[id];
     if (b == null) return Future.value();

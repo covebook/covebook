@@ -27,7 +27,7 @@ const libTable = {
 const libColumns = {
   LibKind.editions: ['id', 'isbn13', 'title', 'publisher', 'published_at', 'page_count', 'width_mm', 'height_mm', 'cover_uri', 'cover_source', 'category', 'series_title', 'source', 'source_name',
     'product_id', 'link', 'art_base_color', 'art_ink_color', 'art_accent_color', 'art_motif_id', 'art_layout', 'art_version', 'art_generated_at', 'created_at', 'updated_at'],
-  LibKind.books: ['id', 'edition_id', 'status', 'rating', 'note', 'ribbon_color', 'current_page', 'binding_id', 'hidden_at', 'created_at', 'updated_at', 'tags'],
+  LibKind.books: ['id', 'edition_id', 'status', 'rating', 'note', 'ribbon_color', 'current_page', 'binding_id', 'hidden_at', 'created_at', 'updated_at', 'tags', 'shelf_height_mm', 'shelf_thick_mm'],
   LibKind.bindings: ['id', 'my_book_id', 'spine_color', 'motif', 'ink_color', 'accent_color', 'layout', 'material', 'cover_art_uri', 'cover_art_id', 'spine_art_uri', 'source', 'status', 'seed', 'created_at', 'updated_at'],
   LibKind.rounds: ['id', 'my_book_id', 'idx', 'started_on', 'finished_on', 'paused', 'created_at', 'updated_at'],
   LibKind.sessions: ['id', 'my_book_id', 'round_id', 'started_at', 'ended_at', 'duration_ms', 'start_page', 'pages_read', 'memo', 'created_at', 'updated_at'],
@@ -56,7 +56,7 @@ List<Object?> valuesOf(LibKind kind, Object item) {
         a?.version, a?.generatedAt, e.createdAt, e.updatedAt];
     case LibKind.books:
       final b = item as MyBook;
-      return [b.id, b.editionId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage, b.bindingId, b.hiddenAt, b.createdAt, b.updatedAt, tagsColumn(b.tags)];
+      return [b.id, b.editionId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage, b.bindingId, b.hiddenAt, b.createdAt, b.updatedAt, tagsColumn(b.tags), b.shelfHeightMm, b.shelfThickMm];
     case LibKind.bindings:
       final b = item as Binding;
       return [b.id, b.myBookId, b.spineColor, b.motif, b.inkColor, b.accentColor, b.layout, b.material, b.coverArtUri, b.coverArtId,

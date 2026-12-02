@@ -78,6 +78,8 @@ MyBook myBookOf(DbRow r) => MyBook(
       bindingId: _so(r['binding_id']),
       hiddenAt: _so(r['hidden_at']),
       tags: tagsOfColumn(r['tags']),
+      shelfHeightMm: _n(r['shelf_height_mm']),
+      shelfThickMm: _n(r['shelf_thick_mm']),
     );
 
 Binding bindingOf(DbRow r) => Binding(

@@ -219,10 +219,10 @@ CREATE TABLE IF NOT EXISTS essays (
 CREATE INDEX IF NOT EXISTS essays_book_idx ON essays (my_book_id, created_at)
 ''';
 
-/// Flutter만 있는 열(2026-11-30): 책 태그(my_books.tags, JSON 글자 배열)와 감상 사진(essays.photos, JSON [{uri, ratio}]).
-/// 감상 표처럼 버전 올리기 없이 열 때마다 없으면 붙인다
+/// Flutter만 있는 열(2026-11-30): 책 태그(my_books.tags, JSON 글자 배열)와 감상 사진(essays.photos, JSON [{uri, ratio}]),
+/// 책장에서 고친 크기(2026-12-02 my_books.shelf_height_mm · shelf_thick_mm, mm 수). 감상 표처럼 버전 올리기 없이 열 때마다 없으면 붙인다
 const flutterColumns = {
-  'my_books': ['tags'],
+  'my_books': ['tags', 'shelf_height_mm REAL', 'shelf_thick_mm REAL'],
   'essays': ['photos'],
 };
 
@@ -234,7 +234,9 @@ Future<void> ensureEssayTable(DatabaseExecutor d) async {
   for (final e in flutterColumns.entries) {
     final have = {for (final r in await d.rawQuery('PRAGMA table_info(${e.key})')) r['name']};
     for (final c in e.value) {
-      if (!have.contains(c)) await d.execute('ALTER TABLE ${e.key} ADD COLUMN $c TEXT');
+      // 'name' 만이면 글자 열, 'name TYPE'이면 그 형
+      final name = c.split(' ').first;
+      if (!have.contains(name)) await d.execute('ALTER TABLE ${e.key} ADD COLUMN ${c.contains(' ') ? c : '$c TEXT'}');
     }
   }
 }

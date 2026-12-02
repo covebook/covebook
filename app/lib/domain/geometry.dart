@@ -164,6 +164,20 @@ bool _saneSize(double w, double h) => w >= 70 && h >= 90 && w / h >= 0.45 && w /
 double bookSizeFactor(double w, double h) => math.min(
     bookSizeMm.maxH / h, math.min(bookSizeMm.maxW / w, math.max(1.0, math.max(bookSizeMm.minH / h, bookSizeMm.minW / w))));
 
+/// 책장에서 고칠 수 있는 크기(mm, 책장 축척): 높이는 책 크기 범위, 두께는 책등 제목이 들어가는 값 ~ 가장 두꺼운 책
+final shelfHeightRange = (lo: bookSizeMm.minH, hi: bookSizeMm.maxH);
+final shelfThickRange = (lo: (bookMinT / duPerMm).ceilToDouble(), hi: (bookMaxT / duPerMm).floorToDouble());
+
+/// 책장에서 고친 크기를 얹은 크기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기'): 높이를 바꾸면 폭도 같은 비율로, 두께는 따로.
+/// 둘 다 없으면 base 그대로
+BookDims shelfDims(BookDims base, {num? heightMm, num? thickMm}) {
+  if (heightMm == null && thickMm == null) return base;
+  final h = heightMm == null ? base.height : mm(heightMm.toDouble().clamp(shelfHeightRange.lo, shelfHeightRange.hi));
+  final w = heightMm == null ? base.coverWidth : (base.coverWidth * h / base.height).clamp(mm(bookSizeMm.minW), mm(bookSizeMm.maxW));
+  final t = thickMm == null ? base.thickness : mm(thickMm.toDouble().clamp(shelfThickRange.lo, shelfThickRange.hi));
+  return BookDims(h, t, w);
+}
+
 /// 내 책의 실제 크기: 제공된 mm를 선반과 같은 축척으로. 두께는 책등 사진 비율이 있으면 그 값, 없으면 쪽수로
 BookDims realDimensions(double widthMm, double heightMm, int pages, [double? spineRatio, double minSpine = bookMinT]) {
   final ok = _saneSize(widthMm, heightMm);

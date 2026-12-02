@@ -184,6 +184,17 @@ class ReadingWidgetProvider : AppWidgetProvider() {
       return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
     }
 
+    // 한국어를 어절 단위로 줄바꿈(앱 keepAll과 같은 뜻): 붙어 있는 글자 사이에 줄을 바꾸지 않는 표시(U+2060)를 넣는다.
+    // 위젯 글자 칸에는 앱 글자 규칙을 걸 수 없고, lineBreakWordStyle="phrase"는 한국어 띄어쓰기 단위가 아니어서 '있/어요'로 끊겼다
+    private fun keepAll(s: String): String {
+      val b = StringBuilder(s.length * 2)
+      for ((i, c) in s.withIndex()) {
+        if (i > 0 && !c.isWhitespace() && !s[i - 1].isWhitespace()) b.append('\u2060')
+        b.append(c)
+      }
+      return b.toString()
+    }
+
     private fun JSONObject.optStringOrNull(k: String): String? = if (has(k) && !isNull(k)) optString(k) else null
 
     private fun open(ctx: Context, id: Int, target: String, code: Int): PendingIntent? {
@@ -227,7 +238,7 @@ class ReadingWidgetProvider : AppWidgetProvider() {
       }
       if (d == null || (book == null && !noBook)) {
         show(R.id.rw_empty)
-        v.setTextViewText(R.id.rw_empty_text, if (d == null) "책장 한켠을 열면 읽는 책이 여기에 보여요." else "읽기 목록에 책을 넣으면 여기서 바로 읽을 수 있어요.")
+        v.setTextViewText(R.id.rw_empty_text, keepAll(if (d == null) "책장 한켠을 열면 읽는 책이 여기에 보여요." else "읽기 목록에 책을 넣으면 여기서 바로 읽을 수 있어요."))
         return v
       }
       val now = System.currentTimeMillis()
@@ -243,12 +254,12 @@ class ReadingWidgetProvider : AppWidgetProvider() {
         val marks = d.optJSONArray("marks")
         val n = marks?.length() ?: 0
         if (n == 0) {
-          v.setTextViewText(R.id.rw_mark_text, "이 책에 남긴 문장이 아직 없어요.")
+          v.setTextViewText(R.id.rw_mark_text, keepAll("이 책에 남긴 문장이 아직 없어요."))
           v.setTextColor(R.id.rw_mark_text, 0xFF8B95A1.toInt())
           v.setViewVisibility(R.id.rw_pager, View.GONE)
         } else {
           val idx = p.getInt("idx$id", 0).coerceIn(0, n - 1)
-          v.setTextViewText(R.id.rw_mark_text, marks!!.getJSONObject(idx).optString("text"))
+          v.setTextViewText(R.id.rw_mark_text, keepAll(marks!!.getJSONObject(idx).optString("text")))
           v.setTextColor(R.id.rw_mark_text, 0xFF191F28.toInt())
           v.setViewVisibility(R.id.rw_pager, View.VISIBLE)
           v.setTextViewText(R.id.rw_count, "${idx + 1}/$n")
@@ -286,7 +297,7 @@ class ReadingWidgetProvider : AppWidgetProvider() {
         v.setViewVisibility(R.id.rw_title_small, View.GONE)
         v.setViewVisibility(R.id.rw_timer, View.GONE)
         v.setChronometer(R.id.rw_timer, base, null, false)
-        v.setTextViewText(R.id.rw_title, title)
+        v.setTextViewText(R.id.rw_title, keepAll(title))
         v.setTextViewText(R.id.rw_author, book?.optString("author") ?: "")
       }
       v.setImageViewResource(R.id.rw_play, if (running) R.drawable.rw_ic_pause else R.drawable.rw_ic_play)

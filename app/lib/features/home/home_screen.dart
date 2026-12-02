@@ -42,7 +42,7 @@ import '../../app/startup.dart' show shelfReady, startStep;
 import '../../domain/geometry.dart' show maxFrontSpin, maxSpin;
 import '../../domain/layout.dart' show ShelfLayout, placementOf, shelfItems, sortedShelves;
 import '../../domain/book3_physics.dart' show fromPlaced;
-import '../../domain/geometry.dart' show bookThickness, shelfUsableWidth;
+import '../../domain/geometry.dart' show bookThickness, duPerMm, shelfDims, shelfUsableWidth;
 import '../../domain/layout_engine.dart';
 import '../../domain/types.dart' show Book, Pose, tiltToward;
 import '../../domain/shelf_scene.dart' show computeShelf, resolveLeans;
@@ -1447,6 +1447,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         _applySkin(prev);
       case (String id, SpineLook prev):
         _applySpine(id, prev);
+      case (String id, num? h, num? t):
+        await _setShelfSize(id, h, t);
       default:
         await PlacementStore.instance.undo();
     }
@@ -1557,7 +1559,57 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       onBinding: () {
         if (id != null) openBindingEditor(context, id);
       },
+      size: _shelfSizeNow(id, thick: false),
+      thick: _shelfSizeNow(id, thick: true),
+      onSize: (v) => _editShelfSize(heightMm: v),
+      onThick: (v) => _editShelfSize(thickMm: v),
+      onSizeReset: () => _editShelfSize(reset: true),
     );
+  }
+
+  /// 고른 책의 책장 크기: 높이(thick false) · 두께 mm와 고쳐 둔 값인지(꾸미기 › 책 배치 › 배치)
+  ({double value, bool custom})? _shelfSizeNow(String? id, {required bool thick}) {
+    final d = id == null ? null : PlacementStore.instance.books[id]?.dims;
+    final mine = id == null ? null : LibraryModel.instance.lib.books[id];
+    if (d == null || mine == null) return null;
+    return thick ? (value: d.thickness / duPerMm, custom: mine.shelfThickMm != null) : (value: d.height / duPerMm, custom: mine.shelfHeightMm != null);
+  }
+
+  /// 책장에서 크기 · 두께 고치기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정'): 새 크기로도 지금 자리에 들어가는지 먼저 보고
+  /// (안 들어가면 그대로 두고 까닭을 조작부에), 들어가면 내 책에 남기고(동기화) 책장을 다시 읽는다. reset이면 판형 · 쪽수대로
+  Future<void> _editShelfSize({double? heightMm, double? thickMm, bool reset = false}) async {
+    final s = PlacementStore.instance, l = s.layout, id = _editId;
+    final mine = id == null ? null : LibraryModel.instance.lib.books[id];
+    final b = id == null ? null : s.books[id];
+    if (l == null || id == null || mine == null || b == null) return;
+    final prev = (mine.shelfHeightMm, mine.shelfThickMm);
+    final next = reset ? (null, null) : (heightMm ?? prev.$1, thickMm ?? prev.$2);
+    if (next == prev) return;
+    if (!await _setShelfSize(id, next.$1, next.$2)) return;
+    if (_decorating) _decoUndo.add((id, prev.$1, prev.$2));
+  }
+
+  /// 크기를 바꾼다(들어가는지 먼저 본다). 바꿨으면 true
+  Future<bool> _setShelfSize(String id, num? h, num? t) async {
+    final s = PlacementStore.instance, l = s.layout, b = s.books[id];
+    if (l == null || b == null) return false;
+    final books = {...s.books, id: b.withDims(shelfDims(baseDimsOf(b), heightMm: h, thickMm: t))};
+    if (fitToShelf(keepGaps(l, s.books, books), books).moved.isNotEmpty) {
+      setState(() => _editMsg = '이 크기로는 칸에 들어가지 않아요. 옆 책을 옮기거나 더 작게 해 주세요.');
+      _computePanel();
+      return false;
+    }
+    try {
+      await LibraryModel.instance.setShelfSize(id, heightMm: h, thickMm: t);
+      await s.reload();
+    } catch (e) {
+      if (mounted) appAlert(context, '크기를 저장하지 못했어요', errorText(e));
+      return false;
+    }
+    if (!mounted) return true;
+    setState(() => _editMsg = null);
+    _computePanel();
+    return true;
   }
 
   /// 탭 바꾸기: 선반·벽지 탭에서는 고른 책을 놓는다(아래 칸이 그 탭 것으로 바뀐다)

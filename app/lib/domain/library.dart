@@ -123,11 +123,16 @@ class MyBook {
     this.bindingId,
     this.hiddenAt,
     this.tags = const [],
+    this.shelfHeightMm,
+    this.shelfThickMm,
   });
   final String id, editionId, createdAt, updatedAt;
   final ReadStatus status;
   final num? rating, currentPage;
   final String? note, ribbonColor, bindingId, hiddenAt;
+
+  /// 책장에서 고친 크기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기'): 책장에 그리는 높이 · 두께 mm. 없으면 판형 · 쪽수대로
+  final num? shelfHeightMm, shelfThickMm;
 
   /// 내 태그(2026-11-30 사용자 '태그 느낌으로 유저가 추가하고 필터에서 복수 선택'): 붙인 차례, 같은 이름 없이
   final List<String> tags;
@@ -142,6 +147,8 @@ class MyBook {
           Object? hiddenAt = _keep,
           String? bindingId,
           List<String>? tags,
+          Object? shelfHeightMm = _keep,
+          Object? shelfThickMm = _keep,
           required String updatedAt}) =>
       MyBook(
         id: id,
@@ -156,6 +163,8 @@ class MyBook {
         bindingId: bindingId ?? this.bindingId,
         hiddenAt: identical(hiddenAt, _keep) ? this.hiddenAt : hiddenAt as String?,
         tags: tags ?? this.tags,
+        shelfHeightMm: identical(shelfHeightMm, _keep) ? this.shelfHeightMm : shelfHeightMm as num?,
+        shelfThickMm: identical(shelfThickMm, _keep) ? this.shelfThickMm : shelfThickMm as num?,
       );
 
   /// 연도 책장에서 그때 값으로 본 사본(숨김 표시는 뺀다, 지금 앱 bookcaseLibrary)
@@ -171,6 +180,8 @@ class MyBook {
         currentPage: currentPage,
         bindingId: bindingId,
         tags: tags,
+        shelfHeightMm: shelfHeightMm,
+        shelfThickMm: shelfThickMm,
       );
 
   /// 상태·현재 쪽을 바꾼 사본
@@ -187,6 +198,8 @@ class MyBook {
         bindingId: bindingId,
         hiddenAt: hiddenAt,
         tags: tags,
+        shelfHeightMm: shelfHeightMm,
+        shelfThickMm: shelfThickMm,
       );
 
   Json toJson() {
@@ -198,6 +211,8 @@ class MyBook {
     _put(b, 'bindingId', bindingId);
     _put(b, 'hiddenAt', hiddenAt);
     if (tags.isNotEmpty) b['tags'] = tags;
+    _put(b, 'shelfHeightMm', shelfHeightMm);
+    _put(b, 'shelfThickMm', shelfThickMm);
     return b;
   }
 }

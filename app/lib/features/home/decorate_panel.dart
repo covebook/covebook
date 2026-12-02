@@ -244,7 +244,20 @@ class DecoratePanel extends StatefulWidget {
     this.bookKey,
     this.leanDeg,
     this.frontBack,
+    this.size,
+    this.thick,
+    this.onSize,
+    this.onThick,
+    this.onSizeReset,
   });
+
+  /// 책장에서 고치는 크기(높이 mm) · 두께(mm): 지금 값과 고쳐 둔 값인지(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정').
+  /// 없으면 그 줄을 그리지 않는다
+  final ({double value, bool custom})? size, thick;
+  final ValueChanged<double>? onSize, onThick;
+
+  /// 크기 · 두께를 판형 · 쪽수대로(원래 크기로)
+  final VoidCallback? onSizeReset;
 
   /// 책등 책: 지금 기댄 각도(°, 옆 책과의 틈으로 정해진다)
   final double? leanDeg;
@@ -307,7 +320,7 @@ class _DecoratePanelState extends State<DecoratePanel> {
   Widget _move(BuildContext context, bool big) {
     final w = widget, standing = _standing;
     // 줄 이름 칸 폭: 보이는 이름 중 가장 긴 것('앞뒤 위치')이 한 줄로 들어가게 글자 크기대로 잰다
-    final names = ['돌리기', if (w.depth != null) '앞뒤 위치'];
+    final names = ['돌리기', if (w.depth != null) '앞뒤 위치', if (w.size != null) '크기', if (w.thick != null) '두께'];
     final labelW = _labelWidth(context, names) + Space.m;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       // 세우기 | 눕히기: 폭 가득(2026-11-26 사용자 시안). 세우기는 책등이 앞인 자세로 시작한다(돌리기로 표지까지)
@@ -332,6 +345,21 @@ class _DecoratePanelState extends State<DecoratePanel> {
       if (w.depth != null)
         // 앞뒤만 옮긴다(좌우는 책을 끌어서). 2026-11-26 시안 이름 '앞뒤 위치'(2026-11-18 '위치'는 좌우로 읽혀 '앞뒤'였다)
         _Row(label: '앞뒤 위치', width: labelW, child: _DepthSlider(key: ValueKey(('d', w.bookKey)), lo: w.depth!.lo, hi: w.depth!.hi, back: w.depth!.back, value: w.depth!.z, onChange: w.onDepth)),
+      // 크기(세로 높이, 폭은 같은 비율) · 두께: 놓으면 바뀌고, 칸에 안 들어가면 그대로 두고 까닭을 보인다(2026-12-02)
+      if (w.size != null && w.onSize != null)
+        _Row(
+          label: '크기',
+          width: labelW,
+          child: _MmSlider(key: ValueKey(('h', w.bookKey)), label: '크기, 세로', lo: shelfHeightRange.lo, hi: shelfHeightRange.hi, value: w.size!.value, onChange: w.onSize!),
+        ),
+      if (w.thick != null && w.onThick != null)
+        _Row(
+          label: '두께',
+          width: labelW,
+          child: _MmSlider(key: ValueKey(('t2', w.bookKey)), label: '두께', lo: shelfThickRange.lo, hi: shelfThickRange.hi, value: w.thick!.value, onChange: w.onThick!),
+        ),
+      if ((w.size?.custom ?? false) || (w.thick?.custom ?? false))
+        if (w.onSizeReset != null) Align(alignment: Alignment.centerRight, child: TextLink(label: '원래 크기로', onPress: w.onSizeReset!, soft: true, end: true)),
       // 기대기: 기본 · 왼쪽 · 오른쪽(옆 책에, 기댈 옆 책이 없는 쪽은 흐리게) · 뒤(뒤 벽에).
       // 줄 이름 '기대기'는 빼고 세우기 | 눕히기처럼 폭 가득(2026-11-27 사용자 댓글 '기대기 글자 빼는 거 어때'). 화면 읽기 이름은 '기대기'로 남긴다
       if (standing)
@@ -655,6 +683,72 @@ class _DepthSliderState extends State<_DepthSlider> {
       ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 52),
         child: Text('${mmOf(shown)} mm', softWrap: false, textAlign: TextAlign.right, style: _labelStyle.tnum),
+      ),
+    ]);
+  }
+}
+
+/// mm 막대(크기 · 두께, 2026-12-02): 왼쪽 lo ~ 오른쪽 hi, 손잡이까지 채움. 끄는 동안은 값 글자만 바뀌고 놓으면 onChange(1mm 단위).
+/// 빈 트랙을 누르면 그 자리 값. 화면 읽기는 위아래로 5mm씩
+class _MmSlider extends StatefulWidget {
+  const _MmSlider({super.key, required this.label, required this.lo, required this.hi, required this.value, required this.onChange});
+  final String label;
+  final double lo, hi, value;
+  final ValueChanged<double> onChange;
+
+  @override
+  State<_MmSlider> createState() => _MmSliderState();
+}
+
+class _MmSliderState extends State<_MmSlider> {
+  double? _live;
+
+  double _clamp(double v) => v.clamp(widget.lo, widget.hi).roundToDouble();
+
+  @override
+  Widget build(BuildContext context) {
+    final w0 = widget, shown = _clamp(_live ?? w0.value);
+    return Row(children: [
+      Expanded(
+        child: LayoutBuilder(builder: (context, box) {
+          final w = math.max(1.0, box.maxWidth - _inset * 2);
+          double xOf(double v) => (v - w0.lo) / math.max(1, w0.hi - w0.lo) * w;
+          double toV(double dx) => _clamp(w0.lo + (dx - _inset) / w * (w0.hi - w0.lo));
+          void end() {
+            final v = _live;
+            setState(() => _live = null);
+            if (v != null && v != _clamp(w0.value)) w0.onChange(v);
+          }
+
+          return Semantics(
+            slider: true,
+            label: w0.label,
+            value: '${shown.toInt()}밀리미터',
+            increasedValue: '${_clamp(w0.value + 5).toInt()}밀리미터',
+            decreasedValue: '${_clamp(w0.value - 5).toInt()}밀리미터',
+            onIncrease: () => w0.onChange(_clamp(w0.value + 5)),
+            onDecrease: () => w0.onChange(_clamp(w0.value - 5)),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (e) {
+                setState(() => _live = toV(e.localPosition.dx));
+                end();
+              },
+              onHorizontalDragStart: (e) => setState(() => _live = toV(e.localPosition.dx)),
+              onHorizontalDragUpdate: (e) => setState(() => _live = toV(e.localPosition.dx)),
+              onHorizontalDragEnd: (_) => end(),
+              onHorizontalDragCancel: () => setState(() => _live = null),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _inset),
+                child: SizedBox(height: Space.hit, child: CustomPaint(painter: _BarPainter(band: (0, w), fill: (0, xOf(shown)), thumb: xOf(shown)))),
+              ),
+            ),
+          );
+        }),
+      ),
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 52),
+        child: Text('${shown.toInt()} mm', softWrap: false, textAlign: TextAlign.right, style: _labelStyle.tnum),
       ),
     ]);
   }
