@@ -1,0 +1,45 @@
+name: "iOS: reading widget compile"
+# 홈 화면 '읽는 책' 위젯(iOS 17+, app/ios/ReadingWidget)이 컴파일되는지 본다(2026-12-02).
+# 위젯은 서명(위젯 번들 app.covebook.ReadingWidget · 앱 그룹 group.app.covebook이 든 App Store 프로비저닝)이 준비돼야 TestFlight에 넣을 수 있어서,
+# 그 전에는 여기서만 프로젝트 복사본(CI 작업 폴더)에 위젯 타깃을 붙여(tool/add_reading_widget.rb) 시뮬레이터로 앱과 함께 빌드한다. 저장소의 프로젝트는 바꾸지 않는다
+on:
+  push:
+    branches: [main]
+    paths: ['app/ios/**', 'app/lib/services/reading_widget.dart', '.github/workflows/ios-widget-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-widget-check
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          working-directory: app
+          bundler-cache: true
+      - run: flutter pub get
+      - name: Attach widget target (CI copy only)
+        run: bundle exec ruby ios/tool/add_reading_widget.rb
+      - name: Build app with widget for simulator
+        run: flutter build ios --simulator --debug
+      - name: Widget is embedded
+        run: |
+          ls build/ios/iphonesimulator/Runner.app/PlugIns
+          test -d build/ios/iphonesimulator/Runner.app/PlugIns/ReadingWidgetExtension.appex
+          plutil -p build/ios/iphonesimulator/Runner.app/PlugIns/ReadingWidgetExtension.appex/Info.plist | grep -E "CFBundle(Identifier|ShortVersionString|Version)|NSExtensionPointIdentifier"

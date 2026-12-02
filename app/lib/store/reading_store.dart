@@ -157,6 +157,25 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
     _stopBeat();
   }
 
+  /// 홈 화면 위젯에서 누른 재생 · 멈춤을 그 시각으로 따라 한다(iOS: 위젯은 앱 상자 밖이라 누른 시각만 남기고, 앱이 앞으로 올 때 차례대로 부른다).
+  /// 재는 독서가 없으면 그 책으로 시작, 재는 중이면 멈춤, 멈춰 있으면 이어 하기
+  void toggleAt(String? myBookId, num? startPage, num at) {
+    final a = active;
+    if (a == null) {
+      active = Active(id: newId('ss'), myBookId: myBookId, startedAt: isoOf(at), accumulatedMs: 0, runningSince: at, lastBeat: at, startPage: myBookId != null ? startPage : null);
+      _startBeat();
+    } else if (a.runningSince != null) {
+      active = a.copyWith(accumulatedMs: elapsedMs(a, at), runningSince: null, lastBeat: at);
+      _stopBeat();
+    } else {
+      active = a.copyWith(runningSince: at, lastBeat: at, interruptedAt: null);
+      _startBeat();
+    }
+    interrupted = null;
+    notifyListeners();
+    _save();
+  }
+
   /// 켤 때 멈춰 있던 독서를 기록한 뒤
   void clearStale() {
     if (!stale) return;

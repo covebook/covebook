@@ -1,8 +1,9 @@
-// 홈 화면 '읽는 책' 위젯(Android, 2026-12-02 사용자 시안 '누르면 이런 식으로 … 읽은 시간 … 앱이랑 동기화해서').
+// 홈 화면 '읽는 책' 위젯(Android · iOS 17+, 2026-12-02 사용자 시안 '누르면 이런 식으로 … 읽은 시간 … 앱이랑 동기화해서').
 // 위젯은 서버와 따로 동기화하지 않는다. 앱이 '읽는 책 · 갈피 · 타이머'를 넘기고(update), 위젯 단추는 앱의 타이머(ReadingStore)를 움직인다:
 // 앱 엔진이 떠 있으면 네이티브가 이 채널로 'action'을 보내 여기서 시작 · 멈춤 · 이어 하기를 하고(한 곳에서만 쓴다),
 // 앱이 꺼져 있으면 네이티브(ReadingWidgetStore.kt)가 같은 저장(reading-state:v2)을 직접 고친다. 앱이 다시 켜지면 그 값을 읽는다.
 // 위젯이 놓여 있으면 시간은 실제 시계로 잰다(위젯이 스스로 흐르는 시계를 보여 주므로 앱이 꺼져 있던 동안도 센다, ReadingStore.wallClock).
+// iOS는 위젯이 앱 상자 밖이라 저장을 고치지 못한다: 위젯이 누른 시각을 남기고(rw.pending), 앱이 앞으로 올 때 그 시각으로 따라 한다(takePending).
 // 위젯에서 시작한 독서는 분위기 소리를 켜지 않는다(홈 화면에서 갑자기 소리가 나지 않게)
 library;
 
@@ -68,7 +69,7 @@ class ReadingWidget with WidgetsBindingObserver {
   String _sent = '';
   final _asked = <String>{};
 
-  static bool get _android => Platform.isAndroid;
+  static bool get _android => Platform.isAndroid || Platform.isIOS;
 
   /// 놓인 위젯이 있는지(앱을 켤 때 타이머 복구가 묻는다)
   static Future<bool> installed() async {
@@ -86,12 +87,35 @@ class ReadingWidget with WidgetsBindingObserver {
     SettingsStore.instance.addListener(_schedule);
     WidgetsBinding.instance.addObserver(this);
     _schedule();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpen());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resumed());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _takeOpen();
+    if (state == AppLifecycleState.resumed) _resumed();
+  }
+
+  Future<void> _resumed() async {
+    await _takePending();
+    await _takeOpen();
+  }
+
+  // iOS: 앱이 꺼져 있거나 뒤에 있는 동안 위젯에서 누른 재생 · 멈춤을 누른 차례 · 시각대로 따라 한다
+  Future<void> _takePending() async {
+    if (!Platform.isIOS) return;
+    try {
+      final list = await _channel.invokeMethod<List<Object?>>('takePending');
+      if (list == null || list.isEmpty) return;
+      final rs = ReadingStore.instance;
+      await rs.load();
+      for (final x in list) {
+        final m = (x! as Map).cast<String, Object?>();
+        final at = m['at'] as num?;
+        if (at != null) rs.toggleAt(m['book'] as String?, m['page'] as num?, at);
+      }
+    } catch (_) {
+      // 위젯이 없는 기기 · 시험
+    }
   }
 
   // 위젯의 '앱으로 이동'으로 열렸으면 그 책의 읽기 탭으로(네이티브가 받아 둔 값을 한 번 꺼낸다)

@@ -5,6 +5,7 @@ import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 import Vision
+import WidgetKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -30,8 +31,9 @@ import Vision
 // - app.covebook/gallery: 공유 그림을 사진첩에 저장(추가 권한만)
 // - app.covebook/files: 백업 파일 고르기(파일 앱). '다운로드 폴더에 저장'은 iOS에 없어 false(공유창의 '파일에 저장'을 쓴다)
 // - app.covebook/text_recognition: 기기 안 문장 인식(Vision, 한국어는 iOS 16부터). 사진은 기기 밖으로 보내지 않는다
-// 홈 화면 위젯(app.covebook/shelf_widget)은 Android만(Dart가 부르지 않는다)
-final class ChaekjangChannels: NSObject, FlutterPlugin, ASWebAuthenticationPresentationContextProviding, UIDocumentPickerDelegate {
+// - app.covebook/reading_widget: 홈 화면 '읽는 책' 위젯(ReadingWidgetBridge, iOS 17+ 위젯 ReadingWidget/)
+// 책장 위젯(app.covebook/shelf_widget)은 Android만(Dart가 부르지 않는다)
+final class ChaekjangChannels: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate, ASWebAuthenticationPresentationContextProviding, UIDocumentPickerDelegate {
   private static var shared: ChaekjangChannels?
   private var session: ASWebAuthenticationSession?
   private var pickResult: FlutterResult?
@@ -44,6 +46,19 @@ final class ChaekjangChannels: NSObject, FlutterPlugin, ASWebAuthenticationPrese
     FlutterMethodChannel(name: "app.covebook/gallery", binaryMessenger: m).setMethodCallHandler { call, result in me.gallery(call, result) }
     FlutterMethodChannel(name: "app.covebook/files", binaryMessenger: m).setMethodCallHandler { call, result in me.files(call, result) }
     FlutterMethodChannel(name: "app.covebook/text_recognition", binaryMessenger: m).setMethodCallHandler { call, result in me.text(call, result) }
+    ReadingWidgetBridge.register(m)
+    // 위젯의 '앱으로 이동'(chaekjang://widget/...)을 받는다
+    registrar.addSceneDelegate(me)
+  }
+
+  // MARK: 위젯에서 연 주소(FlutterSceneLifeCycleDelegate)
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions?) -> Bool {
+    ReadingWidgetBridge.opened(connectionOptions?.urlContexts.map { $0.url } ?? [])
+  }
+
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+    ReadingWidgetBridge.opened(URLContexts.map { $0.url })
   }
 
   // MARK: 화면
@@ -233,5 +248,79 @@ final class ChaekjangChannels: NSObject, FlutterPlugin, ASWebAuthenticationPrese
     case .rightMirrored: return .rightMirrored
     @unknown default: return .up
     }
+  }
+}
+
+// 홈 화면 '읽는 책' 위젯(Android ReadingWidgetChannel과 같은 약속, 2026-12-02). 위젯은 앱 상자 밖이라 앱 그룹 저장소로 주고받는다:
+// - update: 읽는 책 · 갈피 · 타이머(JSON)를 rw.data에, 표지는 줄여 rw-cover.jpg로 옮기고 위젯을 다시 그린다
+// - count: 놓인 위젯 수(앱이 켤 때 타이머를 실제 시계로 셀지 정한다)
+// - takeOpen: 위젯의 '앱으로 이동'(chaekjang://widget/open?book=… · /marks?book=…)으로 열렸으면 그 대상을 한 번
+// - takePending: 앱이 꺼져 있거나 뒤에 있는 동안 위젯에서 누른 재생 · 멈춤(누른 시각 순서). 앱이 앞으로 올 때 그대로 따라 한다
+enum ReadingWidgetBridge {
+  static let group = "group.app.covebook"
+  static var pendingOpen: String?
+  private static var coverKey: String?
+
+  static func register(_ m: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "app.covebook/reading_widget", binaryMessenger: m).setMethodCallHandler { call, result in
+      switch call.method {
+      case "update":
+        update(call.arguments as? String)
+        result(0)
+      case "count":
+        WidgetCenter.shared.getCurrentConfigurations { r in
+          let n = ((try? r.get()) ?? []).filter { $0.kind == "ReadingWidget" }.count
+          DispatchQueue.main.async { result(n) }
+        }
+      case "takeOpen":
+        result(pendingOpen)
+        pendingOpen = nil
+      case "takePending":
+        let d = UserDefaults(suiteName: group)
+        let list = d?.array(forKey: "rw.pending") ?? []
+        d?.removeObject(forKey: "rw.pending")
+        result(list)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks?book=… → 'marks:책 id'
+  static func opened(_ urls: [URL]) -> Bool {
+    for url in urls where url.scheme == "chaekjang" && url.host == "widget" {
+      let book = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "book" }?.value ?? ""
+      pendingOpen = url.path == "/marks" ? "marks:\(book)" : book
+      return true
+    }
+    return false
+  }
+
+  private static func update(_ text: String?) {
+    guard let text, let defaults = UserDefaults(suiteName: group),
+          var obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return }
+    // 표지는 위젯이 읽을 수 있는 앱 그룹 폴더로(긴 변 400으로 줄여). 같은 파일이면 다시 쓰지 않는다
+    let path = obj["cover"] as? String
+    obj["cover"] = nil
+    if let path, let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+      let dest = dir.appendingPathComponent("rw-cover.jpg")
+      let stamp = ((try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date)?.timeIntervalSince1970 ?? 0
+      let key = "\(path)|\(stamp)"
+      if key == coverKey, FileManager.default.fileExists(atPath: dest.path) {
+        obj["cover"] = "rw-cover.jpg"
+      } else if let img = UIImage(contentsOfFile: path), img.size.height > 0 {
+        let scale = min(1, 400 / max(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let data = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.85) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        if (try? data.write(to: dest)) != nil {
+          coverKey = key
+          obj["cover"] = "rw-cover.jpg"
+        }
+      }
+    }
+    if let data = try? JSONSerialization.data(withJSONObject: obj), let s = String(data: data, encoding: .utf8) {
+      defaults.set(s, forKey: "rw.data")
+    }
+    WidgetCenter.shared.reloadTimelines(ofKind: "ReadingWidget")
   }
 }

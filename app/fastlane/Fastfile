@@ -7,6 +7,16 @@ platform :ios do
       key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
       key_content: ENV.fetch("ASC_PRIVATE_KEY").gsub('\\n', "\n"), in_house: false
     )
+    # 홈 화면 '읽는 책' 위젯(iOS 17+): 위젯 프로비저닝이 있을 때만 위젯 타깃과 앱 그룹을 붙여 서명한다(ios/tool/add_reading_widget.rb)
+    widget_profile = ENV.fetch("IOS_WIDGET_PROFILE_NAME", "")
+    unless widget_profile.empty?
+      sh("ruby", File.join(root, "ios/tool/add_reading_widget.rb"))
+      update_code_signing_settings(
+        use_automatic_signing: false, path: File.join(root, "ios/Runner.xcodeproj"),
+        team_id: ENV.fetch("APPLE_TEAM_ID"), targets: ["ReadingWidgetExtension"], build_configurations: ["Release"],
+        code_sign_identity: "Apple Distribution", profile_name: widget_profile
+      )
+    end
     update_code_signing_settings(
       use_automatic_signing: false, path: File.join(root, "ios/Runner.xcodeproj"),
       team_id: ENV.fetch("APPLE_TEAM_ID"), targets: ["Runner"], build_configurations: ["Release"],

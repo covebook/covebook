@@ -39,14 +39,38 @@ try:
     dest = Path.home() / 'Library/MobileDevice/Provisioning Profiles' / (info['UUID'] + '.mobileprovision')
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(profile.read_bytes())
+    profiles = {'app.covebook': info['Name']}
+    extra_env = ''
+    # 홈 화면 '읽는 책' 위젯(iOS 17+, 2026-12-02): 위젯 프로비저닝(IOS_WIDGET_PROVISION_PROFILE)이 있을 때만 위젯을 붙여 서명한다(Fastfile).
+    # 위젯과 앱이 앱 그룹으로 값을 주고받아서 두 프로비저닝 모두 그 앱 그룹이 있어야 한다
+    widget_b64 = os.environ.get('IOS_WIDGET_PROVISION_PROFILE', '')
+    if widget_b64:
+        group = 'group.app.covebook'
+        wprofile = tmp / 'widget.mobileprovision'
+        wprofile.write_bytes(base64.b64decode(widget_b64, validate=True))
+        wprofile.chmod(0o600)
+        winfo = plistlib.loads(run('security', 'cms', '-D', '-i', str(wprofile)).stdout)
+        went = winfo['Entitlements']
+        if (winfo['TeamIdentifier'] != [team] or went.get('application-identifier') != team + '.app.covebook.ReadingWidget'
+                or went.get('get-task-allow') or 'ProvisionedDevices' in winfo or winfo.get('ProvisionsAllDevices')
+                or group not in (went.get('com.apple.security.application-groups') or [])
+                or group not in (ent.get('com.apple.security.application-groups') or [])
+                or winfo['ExpirationDate'] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)):
+            raise SystemExit('Widget profile must be an unexpired App Store profile for app.covebook.ReadingWidget, '
+                             'and both profiles must include the app group ' + group + '.')
+        wdest = dest.parent / (winfo['UUID'] + '.mobileprovision')
+        wdest.write_bytes(wprofile.read_bytes())
+        wprofile.unlink(missing_ok=True)
+        profiles['app.covebook.ReadingWidget'] = winfo['Name']
+        extra_env = f'IOS_WIDGET_PROFILE_NAME={winfo["Name"]}\nIOS_INSTALLED_WIDGET_PROFILE={wdest}\n'
     options = dict(method='app-store-connect', teamID=team, signingStyle='manual',
-                   provisioningProfiles={'app.covebook': info['Name']}, uploadSymbols=True,
+                   provisioningProfiles=profiles, uploadSymbols=True,
                    manageAppVersionAndBuildNumber=False)
     (tmp / 'ExportOptions.plist').write_bytes(plistlib.dumps(options))
     # A rerun must get a new monotonically increasing CFBundleVersion too.
     build = str(int(datetime.datetime.now(datetime.timezone.utc).timestamp()))
     with open(os.environ['GITHUB_ENV'], 'a') as env:
-        env.write(f'IOS_PROFILE_NAME={info["Name"]}\nIOS_INSTALLED_PROFILE={dest}\nIOS_BUILD_NUMBER={build}\n')
+        env.write(f'IOS_PROFILE_NAME={info["Name"]}\nIOS_INSTALLED_PROFILE={dest}\nIOS_BUILD_NUMBER={build}\n' + extra_env)
 except subprocess.CalledProcessError:
     raise SystemExit('Apple signing setup failed; check the certificate, password, and provisioning profile.') from None
 finally:
