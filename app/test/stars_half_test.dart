@@ -65,7 +65,7 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: Stars(value: 3.5)))));
     final clips = t.widgetList<ClipRect>(find.descendant(of: find.byType(Stars), matching: find.byType(ClipRect))).toList();
     expect(clips.length, 4, reason: '채운 별 3 + 반 별 1');
-    final rects = [for (final c in clips) (c.clipper! as CustomClipper<Rect>).getClip(const Size(24, 24)).width];
+    final rects = [for (final c in clips) c.clipper!.getClip(const Size(24, 24)).width];
     expect(rects, [24, 24, 24, 12]);
     expect(find.bySemanticsLabel('별점 3.5점'), findsOneWidget);
     s.dispose();
@@ -77,12 +77,16 @@ void main() {
     final star = t.getSemantics(find.bySemanticsLabel('별점 2점'));
     expect(star.value, '3점');
     expect(star.increasedValue, '3.5점');
-    final owner = t.binding.pipelineOwner.semanticsOwner!;
-    owner.performAction(star.id, SemanticsAction.increase);
+    void act(String label, SemanticsAction a) {
+      final n = t.getSemantics(find.bySemanticsLabel(label));
+      n.owner!.performAction(n.id, a);
+    }
+
+    act('별점 2점', SemanticsAction.increase);
     await t.pump();
-    owner.performAction(t.getSemantics(find.bySemanticsLabel('별점 2점')).id, SemanticsAction.decrease);
+    act('별점 2점', SemanticsAction.decrease);
     await t.pump();
-    owner.performAction(t.getSemantics(find.bySemanticsLabel('별점 5점')).id, SemanticsAction.tap);
+    act('별점 5점', SemanticsAction.tap);
     await t.pump();
     expect(got, [3.5, 3, 5]);
     s.dispose();

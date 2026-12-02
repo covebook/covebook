@@ -1,7 +1,6 @@
 // 기록 한도(2026-12-02 사용자 '갯수제한 필요하지 않나' → '제한을 걸어야 하는 건 맞는 거 같아'):
 // 사진 줄이기(남길 때 · 자르기 원본) · 글 칸 한도(입력칸 안내 · 저장 막기) · 개수 한도 · 사진 올리기 실패 안내
 import 'dart:io';
-import 'dart:ui' show Rect, Size;
 
 import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
 import 'package:chaekjang/domain/library.dart';
