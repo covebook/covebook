@@ -60,6 +60,7 @@ class _FinishScreenState extends State<FinishScreen> {
 
   /// 쪽 칸 줄(저장을 눌렀을 때 칸 오류가 있으면 이 줄을 보인다)
   final _pagesKey = GlobalKey();
+  final _memoKey = GlobalKey(); // 메모가 한도를 넘으면 저장을 누를 때 그 칸으로
   Timer? _notes;
   String? _lastBook;
 
@@ -240,7 +241,11 @@ class _FinishScreenState extends State<FinishScreen> {
           size: 'xlarge',
           busy: _saving,
           disabled: !_lib.loaded || tooShort,
-          onPress: () => fieldError != null ? _showError(fieldError) : _save(pending, sp, ep),
+          onPress: () {
+            if (fieldError != null) return _showError(fieldError);
+            if (revealOverLimit(context, [(key: _memoKey, text: _memo, max: readingMemoMax)])) return;
+            _save(pending, sp, ep);
+          },
         ),
         // 버리기는 저장 단추 바로 아래 보조 행동(큰 단추 아래 SubAction, 2026-11-21 사용자 '이 기록 버리기 간격이 이게 맞나':
         // 메모 칸 아래에 따로 떠 있어 위아래 간격이 어디에도 맞지 않았다)
@@ -314,11 +319,13 @@ class _FinishScreenState extends State<FinishScreen> {
           if (amount != null) Transform.translate(offset: const Offset(0, -Space.s), child: Padding(padding: const EdgeInsets.only(bottom: Space.l - Space.s), child: Text('이번에 $amount쪽 읽었어요.', style: AppType.sub))),
         ],
         Field(
+          key: _memoKey,
           label: '짧은 메모 (선택)',
           value: _memo,
           placeholder: '나만 보는 메모예요',
           multiline: true,
           minHeight: 80,
+          maxLength: readingMemoMax,
           onChange: (v) {
             _memo = v;
             _edited();

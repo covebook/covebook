@@ -421,6 +421,36 @@ class EssayPhoto {
 /// 감상 한 편에 붙일 수 있는 사진 수
 const essayPhotoMax = 10;
 
+// 기록 한도(2026-12-02 사용자 '갯수제한 필요하지 않나' → '제한을 걸어야 하는 건 맞는 거 같아'): 보통 쓰는 사람은 닿지 않는 넉넉한 값.
+// 서버(server/internal/server/limits.go)는 조금 더 넉넉히 막는다(서버 한도를 넘으면 동기화가 멈추니 앱이 먼저 막는다)
+
+/// 개수(지운 것은 세지 않는다)
+const bookMax = 20000;
+const bookmarkMax = 100000;
+const essayMax = 10000;
+
+/// 글 칸 길이(글자 = 코드 포인트, 문의하기와 같이 센다). 넘으면 칸 아래 안내하고 저장을 막는다(붙여 넣은 글을 자르지 않는다)
+const markTextMax = 5000;
+const markMemoMax = 2000;
+const essayTitleMax = 100;
+const essayBodyMax = 20000;
+const readingMemoMax = 2000;
+
+/// 책 직접 추가 · 책 정보 고치기의 글 칸(제목 · 저자 · 출판사)
+const bookFieldMax = 200;
+
+/// 글이 한도를 넘었는지
+bool overLimit(String s, int max) => s.runes.length > max;
+
+/// 한도까지만 남긴다(묻지 않고 저장하는 길: 독서 끝 화면을 나갈 때)
+String clipText(String s, int max) => overLimit(s, max) ? String.fromCharCodes(s.runes.take(max)) : s;
+
+/// 1234567 → '1,234,567'
+String groupDigits(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// 개수 한도 안내: (20000, '권') → '2만 권', (1500, '개') → '1,500개'
+String countText(int n, String unit) => n >= 10000 && n % 10000 == 0 ? '${n ~/ 10000}만 $unit' : '${groupDigits(n)}$unit';
+
 /// 태그 한 개의 글자 수(코드 포인트)와 책 한 권의 태그 수
 const tagMaxChars = 20;
 const tagMaxPerBook = 30;

@@ -158,6 +158,11 @@ class LibraryModel extends ChangeNotifier {
 
   /// 독서 기록 저장(회차 확보·쪽 옮기기 포함). 같은 id로 다시 저장해도 하나.
   /// 서재를 다 읽은 뒤에 계산한다(읽기 전이면 책이 없는 것으로 보여 책 연결이 빠진다)
+  /// 기록 한도(domain/library.dart '기록 한도'): 다 찼으면 안내 문장으로 던진다(화면은 errorText로 그 문장을 보인다)
+  void _room(int have, int max, String full) {
+    if (have >= max) throw StateError(full);
+  }
+
   Future<String> addSession(SessionInput input) async {
     await load();
     final r = addSessionTo(lib, input, nowIso());
@@ -226,6 +231,7 @@ class LibraryModel extends ChangeNotifier {
     BindingDraft? binding,
   }) async {
     await load();
+    _room(lib.books.length, bookMax, '책은 ${countText(bookMax, '권')}까지 담을 수 있어요. 지운 책은 세지 않아요.');
     final t = nowIso();
     final e = Edition(
       id: newId('ed'),
@@ -330,6 +336,7 @@ class LibraryModel extends ChangeNotifier {
   /// 갈피 남기기(지금 앱 addBookmark): 새 id를 돌려준다. 저장이 끝날 때까지 기다린다(실패하면 던진다: 화면은 적은 내용을 그대로 둔다)
   Future<String> addBookmark({required String myBookId, required String text, num? page, String? memo, String? photoUri, num? photoRatio, String? sessionId, num? boardX, num? boardY, num? boardRot}) async {
     await load();
+    _room(lib.bookmarks.length, bookmarkMax, '갈피는 ${countText(bookmarkMax, '개')}까지 남길 수 있어요. 지운 갈피는 세지 않아요.');
     final t = nowIso();
     final m = Bookmark(
       id: newId('bm'),
@@ -397,6 +404,7 @@ class LibraryModel extends ChangeNotifier {
   /// 긴 감상 쓰기: 새 id를 돌려준다. 저장이 끝날 때까지 기다린다(실패하면 던진다: 화면은 쓴 글을 그대로 둔다)
   Future<String> addEssay({required String myBookId, String? title, required String body, List<EssayPhoto> photos = const []}) async {
     await load();
+    _room(lib.essays.length, essayMax, '감상은 ${countText(essayMax, '편')}까지 남길 수 있어요. 지운 감상은 세지 않아요.');
     final t = nowIso();
     final e = Essay(id: newId('es'), myBookId: myBookId, title: (title ?? '').trim().isEmpty ? null : title!.trim(), body: body, photos: photos, createdAt: t, updatedAt: t);
     await _commit(lib.copy(essays: {...lib.essays, e.id: e}), [LocalChange.put(LibKind.essays, e.id, e, t)]);

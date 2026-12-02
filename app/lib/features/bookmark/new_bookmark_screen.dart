@@ -17,7 +17,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../services/qa_probe.dart';
-import '../../domain/library.dart' show authorLine;
+import '../../domain/library.dart' show authorLine, markMemoMax, markTextMax;
 import '../../domain/ocr_select.dart';
 import '../../domain/ocr_text.dart';
 import '../../domain/photo_crop.dart';
@@ -73,6 +73,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
   _Photo? _photo;
   late bool _photoOnly = widget.photoOnly;
   bool _keepPhoto = true; // 글자로 저장할 때 원본 사진도 함께 보관
+  final _textKey = GlobalKey(), _memoKey = GlobalKey(); // 글 칸 한도를 넘으면 저장을 누를 때 그 칸으로
   LineMode _lineMode = LineMode.join;
   WordJoin _words = WordJoin.auto;
   bool _modeChosen = false; // 사용자가 방식을 고르면 다음 사진도 그 방식으로(안 고르면 사진 줄 모양으로 짐작)
@@ -257,6 +258,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
   Future<void> _save() async {
     final bookId = _bookId;
     if (!_canSave || bookId == null) return;
+    if (revealOverLimit(context, [if (!_asPhoto) (key: _textKey, text: _text, max: markTextMax), (key: _memoKey, text: _memo, max: markMemoMax)])) return;
     setState(() {
       _saving = true;
       _saveError = null;
@@ -354,7 +356,9 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
           if (photo != null && !_photoOnly) ..._pickParts(),
           if (!_asPhoto)
             // 갈피 수정과 같은 칸(form_parts). 사진이 있으면 이름은 위 줄이 대신한다
-            Field(
+            KeyedSubtree(
+              key: _textKey,
+              child: Field(
               key: ValueKey(('text', _textVersion)),
               label: markTextLabel,
               showLabel: photo == null,
@@ -368,6 +372,8 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
               // 사진 아래 문장 칸은 흰 바탕 회색 테에 글 높이만큼(시안). 사진 없이 적을 때는 다른 칸과 같은 회색 칸 160
               outlined: photo != null,
               minHeight: photo != null ? markTextPickedHeight : markTextHeight,
+              maxLength: markTextMax,
+            ),
             ),
           // 줄바꿈 설정: 고른 구절의 줄을 어떻게 이을지(시트에서 고른다. 칸 두 줄을 늘 펼쳐 두지 않는다, 시안)
           if (photo != null && !_photoOnly && _span != null) ...[
@@ -387,7 +393,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
             number: true,
             hint: _photoPage != null && _page.trim() == '$_photoPage' ? '사진의 쪽번호를 넣었어요' : null,
           ),
-          Field(label: markMemoLabel, value: _memo, onChange: (t) => setState(() => _memo = t), placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight),
+          Field(key: _memoKey, label: markMemoLabel, value: _memo, onChange: (t) => setState(() => _memo = t), placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax),
           if (_saveError != null) NoticeText(_saveError!, error: true),
         ],
       ),

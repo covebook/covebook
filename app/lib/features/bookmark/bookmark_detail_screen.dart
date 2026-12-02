@@ -474,6 +474,7 @@ class _EditBookmarkState extends State<_EditBookmark> {
   ({String text, bool error})? _msg; // 사진을 넣지 못한 이유(갈피 남기기와 같은 안내, form_parts)
   String? _saveError;
   bool _saving = false;
+  final _textKey = GlobalKey(), _memoKey = GlobalKey(); // 글 칸 한도를 넘으면 저장을 누를 때 그 칸으로
 
   /// 이 화면에서 자르거나 바꾼 사진의 원본(저장하면 기기에 남긴다). 저장된 사진의 원본은 자를 때 읽는다(readCropSource)
   PageSource? _source;
@@ -516,6 +517,7 @@ class _EditBookmarkState extends State<_EditBookmark> {
 
   Future<void> _save() async {
     if (_saving) return;
+    if (revealOverLimit(context, [(key: _textKey, text: _text, max: markTextMax), (key: _memoKey, text: _memo, max: markMemoMax)])) return;
     setState(() {
       _saving = true;
       _saveError = null;
@@ -596,15 +598,17 @@ class _EditBookmarkState extends State<_EditBookmark> {
             ),
           // 갈피 남기기와 같은 칸 이름 · 안내 · 높이(form_parts, 2026-11-19 공통 규칙)
           Field(
+            key: _textKey,
             label: isPhoto ? '옮겨 적기 (선택)' : markTextLabel,
             value: _text,
             placeholder: isPhoto ? null : markTextHint,
             multiline: true,
             minHeight: isPhoto ? markTranscribeHeight : markTextHeight,
+            maxLength: markTextMax,
             onChange: (v) => setState(() => _text = v),
           ),
           Field(label: '쪽수 (선택)', unit: '쪽', number: true, value: _page, onChange: (v) => setState(() => _page = v)),
-          Field(label: markMemoLabel, value: _memo, placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, onChange: (v) => setState(() => _memo = v)),
+          Field(key: _memoKey, label: markMemoLabel, value: _memo, placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax, onChange: (v) => setState(() => _memo = v)),
           if (_saveError != null) NoticeText(_saveError!, error: true),
         ],
       ),

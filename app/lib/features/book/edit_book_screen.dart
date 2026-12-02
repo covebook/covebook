@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../store/files.dart' show keepImage;
-import '../../domain/library.dart' show authorLine;
+import '../../domain/library.dart' show authorLine, bookFieldMax;
 import '../../store/library_model.dart';
 import '../../store/placement_store.dart';
 import '../../ui/draft_guard.dart';
@@ -54,6 +54,7 @@ class _EditBookScreenState extends State<EditBookScreen> {
 
   /// 저장을 한 번 눌렀는지(칸 오류는 그 뒤에 보인다: docs/design/DESIGN.md 12장)
   bool _tried = false;
+  final _keys = {for (final k in const ['title', 'authors', 'publisher']) k: GlobalKey()}; // 글 칸 한도를 넘으면 저장을 누를 때 그 칸으로
   bool _saving = false;
 
   bool get _dirty => _f.entries.any((e) => _f0[e.key] != e.value);
@@ -73,6 +74,7 @@ class _EditBookScreenState extends State<EditBookScreen> {
     final b = _model.lib.books[widget.id];
     final e = b == null ? null : _model.lib.editions[b.editionId];
     if (_saving || e == null) return;
+    if (revealOverLimit(context, [for (final k in _keys.keys) (key: _keys[k]!, text: _f[k] ?? '', max: bookFieldMax)])) return;
     if (_sizeError('width') != null || _sizeError('height') != null) {
       setState(() => _tried = true);
       return;
@@ -177,16 +179,16 @@ class _EditBookScreenState extends State<EditBookScreen> {
               const SizedBox(width: Space.l),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Field(label: '제목 (필수)', value: _f['title']!, onChange: (t) => _set('title', t), error: noTitle ? '제목을 적어야 저장할 수 있어요' : null),
+                  Field(key: _keys['title'], label: '제목 (필수)', value: _f['title']!, onChange: (t) => _set('title', t), error: noTitle ? '제목을 적어야 저장할 수 있어요' : null, maxLength: bookFieldMax),
                   // 여러 저자는 쉼표로 나눠 저장한다(책 추가와 같은 안내)
-                  Field(label: '저자', value: _f['authors']!, onChange: (t) => _set('authors', t), placeholder: '여러 명은 쉼표로'),
+                  Field(key: _keys['authors'], label: '저자', value: _f['authors']!, onChange: (t) => _set('authors', t), placeholder: '여러 명은 쉼표로', maxLength: bookFieldMax),
                 ]),
               ),
             ]),
           ),
           if (_msg case final m?) NoticeText(m.text, error: m.error),
           const H2('출판 정보'),
-          Field(label: '출판사', value: _f['publisher']!, onChange: (t) => _set('publisher', t)),
+          Field(key: _keys['publisher'], label: '출판사', value: _f['publisher']!, onChange: (t) => _set('publisher', t), maxLength: bookFieldMax),
           Field(label: '출간일', value: _f['publishedAt']!, onChange: (t) => _set('publishedAt', t), placeholder: 'YYYY 또는 YYYY-MM'),
           Field(label: 'ISBN', value: _f['isbn']!, onChange: (t) => _set('isbn', t), number: true, placeholder: 'ISBN 입력'),
           Field(label: '쪽수', value: _f['pages']!, onChange: (t) => _set('pages', t), number: true, unit: '쪽', hint: '비우면 ‘미입력’으로 표시돼요.'),

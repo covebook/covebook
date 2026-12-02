@@ -96,6 +96,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
   String? _saveError;
   bool _saving = false, _more = false;
   final _find = _FindMemory();
+  final _titleKey = GlobalKey(), _authorsKey = GlobalKey(), _publisherKey = GlobalKey(); // 글 칸 한도를 넘으면 추가를 누를 때 그 칸으로
 
   /// 판본 상세를 읽는 차례(읽는 동안 다른 책을 누르면 마지막에 누른 책만)
   int _detailRun = 0;
@@ -145,6 +146,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
   /// 같은 책 판정은 검색 결과 줄의 '내 책에 있음'과 같은 것(ownedBookId: ISBN, 없으면 제목 · 첫 저자)
   void _confirmDuplicate(VoidCallback go) {
     final d = _draft;
+    if (revealOverLimit(context, [(key: _titleKey, text: d.title, max: bookFieldMax), (key: _authorsKey, text: d.authors, max: bookFieldMax), (key: _publisherKey, text: d.publisher, max: bookFieldMax)])) return;
     final code = cleanIsbn(d.isbn);
     final dup = ownedBookId(LibraryModel.instance.lib, BookCandidate(key: '', title: d.title.trim(), authors: d.authorList, sourceName: '', isbn13: code.isEmpty ? null : code));
     if (dup == null) return go();
@@ -467,8 +469,8 @@ class _AddBookScreenState extends State<AddBookScreen> {
       children: [
         if (_notice != null) Padding(padding: const EdgeInsets.only(top: Space.xs, bottom: Space.l), child: NoticeText(_notice!)),
         _coverBlock(d),
-        Field(label: '제목 (필수)', value: d.title, onChange: (t) => setState(() => d.title = t), placeholder: '책 제목'),
-        Field(label: '저자 (선택)', value: d.authors, onChange: (t) => setState(() => d.authors = t), placeholder: '여러 명은 쉼표로'),
+        Field(key: _titleKey, label: '제목 (필수)', value: d.title, onChange: (t) => setState(() => d.title = t), placeholder: '책 제목', maxLength: bookFieldMax),
+        Field(key: _authorsKey, label: '저자 (선택)', value: d.authors, onChange: (t) => setState(() => d.authors = t), placeholder: '여러 명은 쉼표로', maxLength: bookFieldMax),
         Field(label: '전체 쪽수 (선택)', value: d.pages, onChange: (t) => setState(() => d.pages = t), placeholder: '쪽수 입력', number: true),
         // 접는 줄은 목록 가져오기 안내와 같은 부품(2026-11-19 공통 규칙)
         Padding(
@@ -481,7 +483,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
             child: Padding(
               padding: const EdgeInsets.only(top: Space.s),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Field(label: '출판사', value: d.publisher, onChange: (t) => setState(() => d.publisher = t)),
+                Field(key: _publisherKey, label: '출판사', value: d.publisher, onChange: (t) => setState(() => d.publisher = t), maxLength: bookFieldMax),
                 Field(label: 'ISBN', value: d.isbn, onChange: (t) => setState(() => d.isbn = t), number: true),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: Field(label: '판형 가로(mm)', value: d.width, onChange: (t) => setState(() => d.width = t), number: true)),

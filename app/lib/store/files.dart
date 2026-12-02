@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../services/photo_size.dart';
+
 Future<Directory> imageDir() async {
   final base = Platform.isIOS ? await getApplicationDocumentsDirectory() : await getApplicationSupportDirectory();
   final d = Directory('${base.path}/images');
@@ -12,13 +14,17 @@ Future<Directory> imageDir() async {
   return d;
 }
 
-/// 고른 사진을 앱 안으로 복사하고 새 주소(file://)를 돌려준다
+/// 고른 사진을 앱 안으로 복사하고 새 주소(file://)를 돌려준다.
+/// 크면(긴 변 photoKeepSide · 파일 photoKeepBytes 넘음) 줄인 JPEG로 남긴다(2026-12-02 기록 한도: 서버 한 장 10MB · 올리는 용량)
 Future<String> keepImage(String src, String prefix) async {
   final path = src.startsWith('file://') ? Uri.parse(src).toFilePath() : src;
   final m = RegExp(r'\.(jpe?g|png|webp)$', caseSensitive: false).firstMatch(path.split('?').first);
   final ext = (m?.group(1) ?? 'jpg').toLowerCase();
   final dir = await imageDir();
-  final dest = File('${dir.path}/${prefix}_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}.$ext');
+  final name = '${prefix}_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+  final small = File('${dir.path}/$name.jpg');
+  if (await shrinkPhoto(path, small.path) != null) return Uri.file(small.path).toString();
+  final dest = File('${dir.path}/$name.$ext');
   await File(path).copy(dest.path);
   return Uri.file(dest.path).toString();
 }

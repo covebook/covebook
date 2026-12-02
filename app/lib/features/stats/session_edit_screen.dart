@@ -13,7 +13,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
-import '../../domain/library.dart' show ReadStatus, formatDurationPrecise, today;
+import '../../domain/library.dart' show ReadStatus, formatDurationPrecise, readingMemoMax, today;
 import '../../domain/reading.dart' show SessionInput;
 import '../../domain/session_edit.dart';
 import '../../store/finish_reading.dart' show saveManualReading;
@@ -51,6 +51,7 @@ class SessionEditScreen extends StatefulWidget {
 
 class _SessionEditScreenState extends State<SessionEditScreen> {
   final _pagesKey = GlobalKey();
+  final _memoKey = GlobalKey(); // 메모가 한도를 넘으면 저장을 누를 때 그 칸으로
 
   /// 쪽 칸 오류가 있을 때 저장을 누르면: 저장하지 않고 쪽 칸을 보이고 오류를 읽어 준다(DESIGN 12장)
   void _showPageError() {
@@ -141,6 +142,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
           disabled: patch == null,
           onPress: () {
             if (pageBad) return _showPageError();
+            if (revealOverLimit(context, [(key: _memoKey, text: _f.memo, max: readingMemoMax)])) return;
             if (patch != null) _save(patch);
           },
         ),
@@ -202,7 +204,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
             ),
           ]),
           // 메모 칸은 독서 끝과 같은 칸(같은 값을 적는다: 이름 · 안내 · 여러 줄)
-          Field(label: '짧은 메모 (선택)', value: _f.memo, placeholder: '나만 보는 메모예요', multiline: true, minHeight: 80, onChange: (v) => _set(memo: v)),
+          Field(key: _memoKey, label: '짧은 메모 (선택)', value: _f.memo, placeholder: '나만 보는 메모예요', multiline: true, minHeight: 80, maxLength: readingMemoMax, onChange: (v) => _set(memo: v)),
           // 기록으로 할 일은 줄 목록으로(버튼을 쌓지 않는다). 저장은 아래 고정 버튼 하나
           Padding(
             padding: const EdgeInsets.only(top: Space.tight),
@@ -245,6 +247,7 @@ class SessionAddScreen extends StatefulWidget {
 class _SessionAddScreenState extends State<SessionAddScreen> {
   final _model = LibraryModel.instance;
   final _pagesKey = GlobalKey();
+  final _memoKey = GlobalKey(); // 메모가 한도를 넘으면 저장을 누를 때 그 칸으로
   final _minutesKey = GlobalKey();
   late final SessionForm _initial = (
     bookId: widget.bookId != null && _model.lib.books.containsKey(widget.bookId) ? widget.bookId : null,
@@ -340,6 +343,7 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
           onPress: () {
             if (durationMs == null) return _showError(_minutesKey, '독서 시간을 확인해 주세요');
             if (pageBad) return _showError(_pagesKey, '쪽 칸을 확인해 주세요');
+            if (revealOverLimit(context, [(key: _memoKey, text: _f.memo, max: readingMemoMax)])) return;
             _save(durationMs);
           },
         ),
@@ -401,7 +405,7 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
               ),
             ),
           ]),
-          Field(label: '짧은 메모 (선택)', value: _f.memo, placeholder: '나만 보는 메모예요', multiline: true, minHeight: 80, onChange: (v) => _set(memo: v)),
+          Field(key: _memoKey, label: '짧은 메모 (선택)', value: _f.memo, placeholder: '나만 보는 메모예요', multiline: true, minHeight: 80, maxLength: readingMemoMax, onChange: (v) => _set(memo: v)),
         ],
       ),
     );

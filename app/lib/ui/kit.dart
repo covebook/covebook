@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../domain/library.dart' show groupDigits, overLimit;
 import '../gen/lucide.g.dart';
 import '../services/cover_cache.dart';
 import '../store/mini_timer_store.dart';
@@ -2597,8 +2598,12 @@ class FieldLabel extends StatelessWidget {
 /// 입력칸: 입력칸색 단색 바탕, 테두리 없음, 누르면 갈색 테두리. 이름은 위에, 단위('쪽')는 칸 안 오른쪽, 도움말·오류는 아래
 class Field extends StatefulWidget {
   const Field(
-      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl, this.outlined = false});
+      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl, this.outlined = false, this.maxLength});
   final String label;
+
+  /// 글자 수 한도(2026-12-02 기록 한도, 문의하기와 같은 모양): 80%부터 칸 아래 'n/한도자', 넘으면 칸 오류(12장).
+  /// 글은 자르지 않는다(붙여 넣은 글을 잃지 않게): 저장 단추는 눌리고, 누르면 화면이 revealOverLimit로 이 칸을 보인다
+  final int? maxLength;
 
   /// 흰 바탕 회색 테(OutlineBox와 같은 선): 사진 아래 문장 칸(갈피 남기기, 2026-12-01 사용자 시안 · 댓글 '밤티다'). 그 밖 칸은 회색 바탕
   final bool outlined;
@@ -2649,7 +2654,11 @@ class _FieldState extends State<Field> {
     final l = splitLabel(widget.label);
     final placeholder = widget.placeholder ?? l.note;
     final help = widget.placeholder != null && l.note != null ? l.note : widget.hint;
-    final border = widget.error != null ? AppColors.danger : _focus.hasFocus ? AppColors.accent : widget.outlined ? AppColors.line : AppColors.input;
+    final max = widget.maxLength;
+    final count = max == null ? 0 : _c.text.runes.length;
+    final error = widget.error ?? (max != null && count > max ? '${groupDigits(max)}자까지 적을 수 있어요(지금 ${groupDigits(count)}자)' : null);
+    final hint = max != null && count >= max * 0.8 ? '${groupDigits(count)}/${groupDigits(max)}자' : help;
+    final border = error != null ? AppColors.danger : _focus.hasFocus ? AppColors.accent : widget.outlined ? AppColors.line : AppColors.input;
     return Padding(
       padding: EdgeInsets.only(bottom: widget.bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2664,7 +2673,10 @@ class _FieldState extends State<Field> {
               child: TextField(
                 controller: _c,
                 focusNode: _focus,
-                onChanged: widget.onChange,
+                onChanged: (v) {
+                  widget.onChange(v);
+                  if (widget.maxLength != null) setState(() {}); // 글자 수 안내
+                },
                 maxLines: widget.multiline ? null : 1,
                 keyboardType: widget.number ? TextInputType.number : (widget.multiline ? TextInputType.multiline : TextInputType.text),
                 textInputAction: TextInputAction.done,
@@ -2688,13 +2700,26 @@ class _FieldState extends State<Field> {
           if (widget.unit != null)
             Positioned(right: 16, top: 0, bottom: 0, child: IgnorePointer(child: Center(child: Text(widget.unit!, style: AppType.input.copyWith(color: AppColors.inkSoft))))),
         ]),
-        if (widget.error != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: WordText(widget.error!, style: AppType.caption.copyWith(color: AppColors.danger)))
-        else if (help != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: WordText(help, style: AppType.caption)),
+        if (error != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: WordText(error, style: AppType.caption.copyWith(color: AppColors.danger)))
+        else if (hint != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: WordText(hint, style: AppType.caption)),
       ]),
     );
   }
+}
+
+/// 글 칸 한도를 넘은 첫 칸을 보인다(DESIGN 12장: 저장 단추는 눌리고, 누르면 첫 오류 칸으로. 2026-12-02 기록 한도).
+/// 넘은 칸이 있으면 true(화면은 저장하지 않는다). 칸 아래 오류 글은 `Field(maxLength:)`가 이미 그린다
+bool revealOverLimit(BuildContext context, List<({GlobalKey key, String text, int max})> fields) {
+  for (final f in fields) {
+    if (!overLimit(f.text, f.max)) continue;
+    final c = f.key.currentContext;
+    if (c != null) Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 200), alignmentPolicy: ScrollPositionAlignmentPolicy.explicit, alignment: 0.2);
+    SemanticsService.sendAnnouncement(View.of(context), '${groupDigits(f.max)}자까지 적을 수 있어요', Directionality.of(context));
+    return true;
+  }
+  return false;
 }
 
 /// 고르는 칸(누르면 시트·화면에서 고른다): 입력칸과 같은 모양 + 오른쪽 화살표

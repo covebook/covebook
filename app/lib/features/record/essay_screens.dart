@@ -303,6 +303,7 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
   String? _photoNote;
 
   bool get _canSave => _bookId != null && _body.trim().isNotEmpty && !_saving;
+  final _titleKey = GlobalKey(), _bodyKey = GlobalKey(); // 글 칸 한도를 넘으면 저장을 누를 때 그 칸으로
   bool get _dirty => _old == null
       ? (_title.trim().isNotEmpty || _body.trim().isNotEmpty || _photos.isNotEmpty)
       : (_title.trim() != (_old.title ?? '') || _body != _old.body || !listEquals(_photos, _old.photos));
@@ -326,6 +327,7 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
   Future<void> _save() async {
     final book = _bookId;
     if (!_canSave || book == null) return;
+    if (revealOverLimit(context, [(key: _titleKey, text: _title, max: essayTitleMax), (key: _bodyKey, text: _body, max: essayBodyMax)])) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -378,14 +380,16 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
               if (r.picked && r.id != null && mounted) setState(() => _bookId = r.id);
             },
           ),
-          Field(label: '제목 (선택)', value: _title, onChange: (t) => setState(() => _title = t), placeholder: '없으면 첫 문장이 제목처럼 보여요'),
+          Field(key: _titleKey, label: '제목 (선택)', value: _title, onChange: (t) => setState(() => _title = t), placeholder: '없으면 첫 문장이 제목처럼 보여요', maxLength: essayTitleMax),
           Field(
+            key: _bodyKey,
             label: '감상',
             value: _body,
             onChange: (t) => setState(() => _body = t),
             placeholder: '이 책을 읽고 남기고 싶은 생각을 적어 보세요',
             multiline: true,
             minHeight: 280,
+            maxLength: essayBodyMax,
             // 사진 줄은 감상 칸 바로 아래에 붙인다(2026-12-01 사용자 댓글 '감상문 밑에 바로')
             bottom: Space.s,
           ),

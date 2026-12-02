@@ -16,6 +16,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../domain/photo_crop.dart';
 import '../store/files.dart';
+import 'photo_size.dart';
 
 String _pathOf(String uri) => uri.startsWith('file://') ? Uri.parse(uri).toFilePath() : uri;
 
@@ -92,13 +93,28 @@ Future<Directory> _originals() async {
 
 Future<File> _noteOf(String photoUri) async => File('${(await _originals()).path}/${_pathOf(photoUri).split('/').last}.json');
 
-/// 저장한 사진(photoUri) 옆에 원본(앱 안으로 복사)과 자르기 값을 남긴다
+/// 저장한 사진(photoUri) 옆에 원본(앱 안으로 복사)과 자르기 값을 남긴다.
+/// 원본은 긴 변 cropMaxSide까지 줄여 남기고(카메라 최대 해상도 원본이 갈피마다 수십 MB씩 쌓이지 않게, 2026-12-02 기록 한도) 자르기 값도 같은 배율로 옮긴다
 Future<void> keepCropSource(String photoUri, String sourceUri, PhotoCrop crop) async {
   final dir = await _originals();
   final src = _pathOf(sourceUri);
-  // 이미 원본 폴더에 있는 원본이면 다시 복사하지 않는다(갈피 수정에서 다시 자를 때)
-  final kept = src.startsWith(dir.path) ? src : (await File(src).copy('${dir.path}/src_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.${_ext(src)}')).path;
-  await (await _noteOf(photoUri)).writeAsString(jsonEncode({'source': Uri.file(kept).toString(), 'crop': crop.toJson()}), flush: true);
+  var c = crop;
+  final String kept;
+  if (src.startsWith(dir.path)) {
+    // 이미 원본 폴더에 있는 원본이면 다시 복사하지 않는다(갈피 수정에서 다시 자를 때)
+    kept = src;
+  } else {
+    final name = '${dir.path}/src_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    final s = await shrinkPhoto(src, '$name.jpg', maxSide: cropMaxSide, maxBytes: 8 * 1024 * 1024, quality: 90);
+    if (s != null) {
+      kept = '$name.jpg';
+      final r = crop.rect;
+      c = PhotoCrop(ui.Rect.fromLTRB(r.left * s.sx, r.top * s.sy, r.right * s.sx, r.bottom * s.sy), crop.turns);
+    } else {
+      kept = (await File(src).copy('$name.${_ext(src)}')).path;
+    }
+  }
+  await (await _noteOf(photoUri)).writeAsString(jsonEncode({'source': Uri.file(kept).toString(), 'crop': c.toJson()}), flush: true);
 }
 
 String _ext(String path) => RegExp(r'\.(jpe?g|png|webp|heic)$', caseSensitive: false).firstMatch(path)?.group(1)?.toLowerCase() ?? 'jpg';

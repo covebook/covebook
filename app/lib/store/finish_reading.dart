@@ -3,7 +3,7 @@ library;
 
 import 'dart:async';
 
-import '../domain/library.dart' show today;
+import '../domain/library.dart' show clipText, readingMemoMax, today;
 import '../services/ambient.dart';
 import '../domain/reading.dart';
 import 'library_model.dart';
@@ -50,7 +50,7 @@ Future<bool> saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages,
   var ep = book == null ? null : pageOf(pages ?? n?.pages);
   if (sp != null && max != null && sp > max) sp = null;
   if (ep != null && ((max != null && ep > max) || (sp != null && ep < sp))) ep = null;
-  final m = (memo ?? n?.memo ?? '').trim();
+  final m = clipText((memo ?? n?.memo ?? '').trim(), readingMemoMax); // 화면을 나가며 저장할 때도 한도 안으로(서버 한도를 넘으면 동기화가 멈춘다)
   await saveFinishedReading(draft, startPage: sp, pagesRead: ep, memo: m.isEmpty ? null : m);
   return true;
 }

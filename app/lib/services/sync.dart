@@ -26,6 +26,7 @@ import 'api_error.dart';
 import 'auth_link.dart';
 import 'error_text.dart';
 import 'native_login.dart';
+import 'photo_size.dart';
 
 export 'api_error.dart';
 
@@ -43,6 +44,18 @@ const _pauseKey = 'sync-paused:v1';
 
 
 String get _base => syncBase.replaceAll(RegExp(r'/+$'), '');
+
+/// 사진 올리기 실패: 서버가 보낸 까닭(사진 저장 공간이 가득 참 등, 2026-12-02 기록 한도)을 그대로, 없으면 상태 번호
+ApiError uploadError(int status, String text) {
+  try {
+    final e = (jsonDecode(text) as Map)['error'] as Map?;
+    final m = e?['message'] as String?;
+    if (m != null && m.isNotEmpty) return ApiError(status, (e?['code'] as String?) ?? 'upload', m);
+  } catch (_) {
+    // 서버가 JSON 오류 본문을 보내지 않을 수 있다
+  }
+  return ApiError(status, 'upload', '사진을 올리지 못했어요($status)');
+}
 
 Future<Object?> api(String method, String path, String? token, [Object? body]) async {
   if (_base.isEmpty) throw StateError('서버 주소가 설정되지 않았어요');
@@ -246,6 +259,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (done.contains(id)) continue;
       final f = await _fileOf(id);
       if (!f.existsSync()) continue; // 이 기기에 파일이 없으면(지워짐) 올릴 수 없다
+      // 서버 한 장 한도를 넘는 사진(사진 줄이기 전에 남긴 것)은 그 자리에서 줄여 올린다. 못 줄이면 그대로 보내 서버 안내를 받는다
+      if (f.lengthSync() > photoUploadMaxBytes) await _shrinkInPlace(f);
       final client = HttpClient();
       try {
         final req = await client.putUrl(Uri.parse('$_base/files/${Uri.encodeComponent(id)}'));
@@ -253,14 +268,20 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         req.headers.set(HttpHeaders.contentTypeHeader, _mime(id));
         await req.addStream(f.openRead());
         final res = await req.close();
-        await res.drain<void>();
-        if (res.statusCode < 200 || res.statusCode >= 300) throw ApiError(res.statusCode, 'upload', '사진을 올리지 못했어요(${res.statusCode})');
+        final text = await res.transform(utf8.decoder).join();
+        if (res.statusCode < 200 || res.statusCode >= 300) throw uploadError(res.statusCode, text);
       } finally {
         client.close();
       }
       done.add(id);
     }
     await KvStore.set(_filesKey, jsonEncode(done.toList()));
+  }
+
+  /// 큰 사진을 같은 이름 그대로 줄인 JPEG로 바꾼다(가로세로 비율은 같아 갈피의 사진 비율은 그대로다)
+  Future<void> _shrinkInPlace(File f) async {
+    final tmp = '${f.path}.small';
+    if (await shrinkPhoto(f.path, tmp) != null) await File(tmp).rename(f.path);
   }
 
   Future<void> _downloadFiles(String token, List<String> ids) async {
