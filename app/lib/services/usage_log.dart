@@ -76,4 +76,10 @@ class UsageObserver extends NavigatorObserver {
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is PageRoute) UsageLog.instance.screen(route.settings.name);
   }
+
+  // pushReplacement로 연 화면(책 추가 · 갈피 저장 · 감상 저장 직후의 화면)은 didPush가 아니라 여기로 온다
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (newRoute is PageRoute) UsageLog.instance.screen(newRoute.settings.name);
+  }
 }

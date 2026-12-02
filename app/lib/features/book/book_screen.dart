@@ -711,7 +711,7 @@ class _BookScreenState extends State<BookScreen> {
             link: recent.isNotEmpty ? '전체 보기' : null,
             chevron: true,
             linkLabel: '독서 기록 전체 보기',
-            onLink: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StatsScreen(tab: false, initialBook: id))),
+            onLink: () => Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/stats/book'), builder: (_) => StatsScreen(tab: false, initialBook: id))),
           ),
           Padding(
             padding: const EdgeInsets.only(top: Space.xs, bottom: Space.m, right: Space.hit),

@@ -136,7 +136,7 @@ class _ReadListState extends State<ReadList> {
             }),
             ListItem(label: '독서 기록', onPress: () {
               Navigator.pop(ctx);
-              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StatsScreen(tab: false, initialBook: id)));
+              Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/stats/book'), builder: (_) => StatsScreen(tab: false, initialBook: id)));
             }),
           ],
           // 줄이 목록에서 사라지는 일이라 토스트로 알린다(DESIGN 14장). 되돌리는 기능은 따로 없다(+로 다시 더한다)
