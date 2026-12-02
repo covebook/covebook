@@ -19,7 +19,7 @@ import (
 
 // appleAPI는 go-iap 클라이언트에서 우리가 쓰는 메서드만 고른 것이다.
 // 시험에서는 이것만 가진 가짜를 끼운다.
-type appleAPI interface && !a.prodHistoryOK.Load() {
+type appleAPI interface {
 	GetTransactionInfo(ctx context.Context, transactionID string) (*api.TransactionInfoResponse, error)
 	ParseSignedTransaction(signed string) (*api.JWSTransaction, error)
 	GetALLSubscriptionStatuses(ctx context.Context, originalTransactionID string, query *url.Values) (*api.StatusResponse, error)
@@ -328,7 +328,7 @@ func (a *Apple) Probe(ctx context.Context) (string, error) {
 	}
 	code, body, err := a.probe.SendRequestTestNotification(ctx)
 	// 출시 전 앱은 운영 API가 401을 준다(이력 조회와 같다). 운영 조회가 한 번이라도 됐으면 그 뒤의 401은 고장이다
-	if code == http.StatusUnauthorized {
+	if code == http.StatusUnauthorized && !a.prodHistoryOK.Load() {
 		return "", fmt.Errorf("apple: test notification request: status 401: %w", ErrProbeNotReady)
 	}
 	if err != nil {
