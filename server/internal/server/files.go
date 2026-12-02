@@ -53,6 +53,12 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) error {
 	if !fileID.MatchString(id) || (typ != "image/jpeg" && typ != "image/png" && typ != "image/webp" && typ != "image/heic") {
 		return bad
 	}
+	// 사진 저장 공간 한도(limits.go): 이미 가득 찼으면 본문을 받지 않고 거절한다
+	if used, e := fileUsage(r.Context(), s.DB, user, id); e != nil {
+		return e
+	} else if used >= fileQuotaBytes {
+		return storageFull()
+	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, 10*1024*1024+1))
 	if err != nil {
 		return err
@@ -72,6 +78,12 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) error {
 	var locked int64
 	if err = tx.QueryRow(r.Context(), "SELECT id FROM users WHERE id=$1 FOR KEY SHARE", user).Scan(&locked); err != nil {
 		return unauthorized
+	}
+	// 받은 크기를 더해 한도를 넘는지 다시 본다(같은 사용자의 올리기가 동시에 오면 조금 넘을 수 있다: 사용자 행을 나눠 잠근다)
+	if used, e := fileUsage(r.Context(), tx, user, id); e != nil {
+		return e
+	} else if used+int64(len(data)) > fileQuotaBytes {
+		return storageFull()
 	}
 	key := fmtKey(user, id)
 	sum := sha256.Sum256(data)

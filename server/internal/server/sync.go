@@ -298,20 +298,44 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 			if e != nil {
 				return 0, e
 			}
+			// 글 칸 길이 한도(limits.go)
+			if str, ok := parsed.(string); ok && (f.typ == "string" || f.typ == "text") {
+				if l := textLimitOf(k, f); utf8.RuneCountInString(str) > l.max {
+					return 0, tooLong(l)
+				}
+			}
 			args = append(args, parsed)
 		}
 		if k.name == "editions" {
 			if a, ok := item["authors"].([]any); ok {
+				if len(a) > maxAuthors {
+					return 0, bad
+				}
 				p.authors = make([]string, len(a))
 				for i, v := range a {
 					if p.authors[i], ok = v.(string); !ok {
 						return 0, bad
+					}
+					if utf8.RuneCountInString(p.authors[i]) > textMaxDefault {
+						return 0, tooLong(textLimit{textMaxDefault, "지은이 이름은"})
 					}
 				}
 			}
 		}
 		batch.Queue(upsertSQL[k.name], args...)
 		list = append(list, p)
+	}
+	// 개수 한도(limits.go): 이 요청으로 지우지 않은 행이 늘어 한도를 넘으면 거절한다(이미 넘은 계정도 고치기 · 지우기는 된다)
+	adds := false
+	for _, p := range list {
+		adds = adds || !p.deleted
+	}
+	before := 0
+	if adds {
+		var e error
+		if before, e = liveCount(ctx, tx, user, k); e != nil {
+			return 0, e
+		}
 	}
 	results := tx.SendBatch(ctx, batch)
 	applied := 0
@@ -338,6 +362,15 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 	}
 	if err := results.Close(); err != nil {
 		return 0, err
+	}
+	if adds {
+		after, e := liveCount(ctx, tx, user, k)
+		if e != nil {
+			return 0, e
+		}
+		if l, ok := kindMax[k.name]; ok && after > before && after > l.max {
+			return 0, tooMany(l)
+		}
 	}
 	if authors.Len() > 0 {
 		if err := tx.SendBatch(ctx, authors).Close(); err != nil {
