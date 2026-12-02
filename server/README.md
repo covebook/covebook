@@ -25,6 +25,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 
 ## 관리자 페이지
 
+- API 문서: `/docs`(Swagger UI, 요청 보내기는 꺼 둠)와 `/openapi.yaml`. 명세는 `internal/server/site/openapi.yaml`이고 `openapi_test.go`가 등록된 경로와 같은지 본다. 경로를 더하거나 빼면 명세도 같이 고친다
 - 주소: `/admin`. 정적 페이지 한 장이고 비밀은 들어 있지 않다. 로그인하면 서버가 세션 값을 주고, 페이지는 그 탭을 닫을 때까지 기억해 요청마다 `X-Admin-Session` 헤더로 보낸다(쿠키를 쓰지 않는다). 세션은 12시간이고 서버가 다시 뜨면 다시 로그인한다
 - 운영자는 사용자 등급으로 정한다(V26 `users.role`, `user` 또는 `admin`). 앱에서 쓰는 구글 계정으로 로그인하고(`GET /admin/login/google`, 구글에 등록한 돌아올 주소는 앱 로그인과 같은 `/auth/google/callback`), 그 계정의 등급이 `admin`이어야 들어간다. 2단계 인증은 구글 계정의 것을 쓰므로 운영자는 구글 계정에 2단계 인증을 켠다
   - 등급을 주고 빼는 길은 `POST /admin/users/{id}/role {"role":"admin"|"user"}` 하나다(운영자만, 조작 기록에 남는다). 목록은 `GET /admin/roles`. 구글 로그인이 연결된 계정만 올릴 수 있다. 사용자가 보내는 요청은 이 칸을 바꾸지 못한다

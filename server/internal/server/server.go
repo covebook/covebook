@@ -211,6 +211,10 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /delete-account", page("delete-account.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /terms", terms)
 	m.HandleFunc("GET /icon.png", page("icon.png", "image/png"))
+	// API 문서(docs.go): Swagger UI와 OpenAPI 명세
+	m.HandleFunc("GET /docs", docsPage("docs.html", "text/html; charset=utf-8"))
+	m.HandleFunc("GET /docs.js", docsPage("docs.js", "text/javascript; charset=utf-8"))
+	m.HandleFunc("GET /openapi.yaml", docsPage("openapi.yaml", "application/yaml; charset=utf-8"))
 	m.HandleFunc("GET /admin", adminPage())
 	m.HandleFunc("POST /admin/login", wrap(s.adminLoginHandler))
 	m.HandleFunc("POST /admin/logout", wrap(s.adminLogoutHandler))

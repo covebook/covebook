@@ -13,7 +13,7 @@ import (
 //
 // 관리자 페이지(/admin)는 admin.go가 따로 낸다(보안 헤더가 다르다)
 //
-//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png
+//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {

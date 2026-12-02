@@ -1,0 +1,2700 @@
+openapi: 3.1.0
+info:
+  title: 책장 한켠 서버 API
+  version: "1.0"
+  description: |
+    책장 한켠(Covebook) Go 서버의 REST API 명세다. 경로 등록은 `server/internal/server/server.go`,
+    커뮤니티는 `community.go`, 결제는 `server/iapkit/purchase.go`와 `notify.go`에 있다.
+    `openapi_test.go`가 이 파일의 경로·메서드와 소스에 등록된 경로가 같은지 지킨다.
+
+    ## 공통
+    - 오류 응답은 모두 `{"error":{"code":"...","message":"..."}}` 모양이다(`components.schemas.Error`).
+      `message`는 사용자에게 그대로 보여도 되는 한국어 문장이다. 앱은 `code`로 분기한다.
+    - 예외 둘: `409 missing_files`는 `error.files`(없는 사진 id 목록)가 더 붙고, `409 iap_target_busy`는 최상위에 `retryAfter`(초)가 더 붙는다.
+    - 요청 본문은 JSON(`Content-Type: application/json`)이다. 기본 상한은 16MiB(`decode`), 결제 경로는 1MiB, 관리자 로그인 계열은 1~4KiB, `/events`는 16KiB.
+      상한을 넘거나 JSON이 깨지면 `400 bad_request`다. 본문 크기 때문에 413을 주는 곳은 사진 올리기뿐이다.
+    - 서버 DB 줄은 `deleted_at`으로 지운 표시만 한다. 시각은 RFC 3339(UTC 또는 +09:00)다.
+    - 없는 경로·허용하지 않는 메서드는 Go 표준 `ServeMux`의 평문 404·405이고 위 JSON 모양이 아니다(확인 필요: 앞단 프록시가 바꾸는지).
+    - 속도 제한은 일부 경로에만 있다. 각 경로 설명에 적었다(서버 한 대의 메모리에서 세므로 서버를 다시 켜면 0부터다).
+
+    ## 기능 스위치
+    `x-feature`가 붙은 경로는 환경 변수 스위치가 켜진 서버에서만 등록된다. 꺼져 있으면 경로가 없어 404다.
+    - `community`: 커뮤니티를 연 서버(`/healthz`의 `community`가 `true`)
+    - `iap`: 결제를 켠 서버(`/healthz`의 `iap`가 `true`이고 스토어가 하나 이상 켜짐)
+    - `iap-google-push`: 구글 알림을 받을 인증 설정까지 있는 서버
+
+    ## 인증
+    앱 사용자는 `POST /auth/device`로 받은 `ck_`로 시작하는 불투명 토큰을 `Authorization: Bearer <token>`으로 보낸다.
+    토큰에는 만료가 없고(마지막 사용 시각만 한 시간에 한 번 갱신), 로그인 방식을 바꾸면 이전 계정의 토큰은 서버가 지운다.
+    토큰 갱신(refresh)과 로그아웃 경로는 없다(앱이 토큰을 버리는 것이 로그아웃이다).
+  contact:
+    name: 책장 한켠
+servers:
+  - url: https://covebook.kodeploy.com
+    description: 운영
+tags:
+  - name: 인증
+    description: 기기 계정 만들기, 카카오·구글·애플 로그인과 계정 연결, 내 정보, 회원탈퇴
+  - name: 동기화
+    description: 책·기록·사진을 기기와 서버 사이에 맞춘다(rev 기반 증분)
+  - name: 도서 검색
+    description: YES24 기반 도서 검색(키가 없는 개발 서버는 가짜 목록)
+  - name: 결제
+    description: 인앱결제(구매 검증, 권한 조회, 고지). 결제를 켠 서버에서만 있다
+  - name: 스토어 알림
+    description: 애플·구글이 서버로 보내는 결제 알림 수신(서버 간 경로)
+  - name: 이용 기록
+    description: 앱이 연 화면 이름 수집
+  - name: 문의
+    description: 앱 안 문의하기
+  - name: 커뮤니티
+    description: 공개 프로필, 게시물, 후기, 팔로우, 차단, 신고. 커뮤니티를 연 서버에서만 있다
+  - name: 관리자
+    description: 운영자 로그인과 운영 경로(`/admin/...`)
+  - name: 공개 페이지
+    description: 로그인 없이 보는 정적 페이지와 상태 확인
+
+security:
+  - appToken: []
+
+paths:
+  # ---------------------------------------------------------------- 공개 페이지
+  "/":
+    get:
+      tags: [공개 페이지]
+      operationId: getHome
+      summary: 앱 소개 홈페이지
+      security: []
+      responses:
+        "200":
+          description: "HTML. `Cache-Control: public, max-age=600`"
+          content:
+            text/html:
+              schema: { type: string }
+  /healthz:
+    get:
+      tags: [공개 페이지]
+      operationId: getHealth
+      summary: 상태 확인과 기능 스위치
+      description: 앱은 이 응답으로 커뮤니티·결제 화면을 켠다. 닫혀 있거나 예전 서버면 해당 칸이 없다.
+      security: []
+      responses:
+        "200":
+          description: 정상
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, example: true }
+                  books:
+                    type: string
+                    enum: [yes24, mock]
+                    description: 도서 검색 제공자(키가 없으면 `mock`)
+                  llmKeys:
+                    description: LLM 게이트웨이가 쓸 수 있는 키 현황. 모양은 확인 필요(코드의 `llm.Gateway.Available`).
+                  community: { type: boolean, description: 커뮤니티를 열었는지 }
+                  iap: { type: boolean, description: 결제가 켜졌는지 }
+  /privacy:
+    get:
+      tags: [공개 페이지]
+      operationId: getPrivacy
+      summary: 개인정보 처리방침
+      security: []
+      responses:
+        "200":
+          description: "HTML. `Cache-Control: public, max-age=600`"
+          content:
+            text/html:
+              schema: { type: string }
+  /delete-account:
+    get:
+      tags: [공개 페이지]
+      operationId: getDeleteAccountGuide
+      summary: 계정 삭제 안내(Google Play 계정 삭제 웹 링크용)
+      security: []
+      responses:
+        "200":
+          description: HTML
+          content:
+            text/html:
+              schema: { type: string }
+  /docs:
+    get:
+      tags: [공개 페이지]
+      operationId: getApiDocs
+      summary: API 문서 화면(Swagger UI, 요청 보내기 기능은 꺼 둠)
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            text/html:
+              schema: { type: string }
+  /docs.js:
+    get:
+      tags: [공개 페이지]
+      operationId: getApiDocsScript
+      summary: API 문서 화면의 스크립트
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            text/javascript:
+              schema: { type: string }
+  /openapi.yaml:
+    get:
+      tags: [공개 페이지]
+      operationId: getOpenApiSpec
+      summary: 이 명세 파일
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/yaml:
+              schema: { type: string }
+  /terms:
+    get:
+      tags: [공개 페이지]
+      operationId: getTerms
+      summary: 이용약관
+      description: 결제를 켠 서버(`IAP_ENABLED`)에서는 유료 서비스 조가 더 들어간다.
+      security: []
+      responses:
+        "200":
+          description: HTML
+          content:
+            text/html:
+              schema: { type: string }
+  /icon.png:
+    get:
+      tags: [공개 페이지]
+      operationId: getIcon
+      summary: 앱 아이콘
+      security: []
+      responses:
+        "200":
+          description: PNG
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+
+  # ---------------------------------------------------------------- 인증
+  /auth/device:
+    post:
+      tags: [인증]
+      operationId: createDeviceAccount
+      summary: 기기 계정 만들기
+      description: 로그인 없이 계정과 토큰을 새로 만든다. 본문은 없다. 속도 제한은 코드에서 확인하지 못했다(확인 필요).
+      security: []
+      responses:
+        "201":
+          description: 새 계정
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, token]
+                properties:
+                  userId: { type: integer, format: int64, example: 1024 }
+                  token: { type: string, description: "`ck_` + 43자", example: ck_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE00 }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /auth/providers:
+    get:
+      tags: [인증]
+      operationId: getAuthProviders
+      summary: 켜진 로그인 방식
+      security: []
+      responses:
+        "200":
+          description: 공급자별 사용 가능 여부
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  google: { type: boolean }
+                  apple: { type: boolean }
+                  kakao: { type: boolean }
+                  accountDeletion: { type: boolean, description: 항상 true }
+                  native: { type: boolean, description: "앱 안 SDK 로그인(`/auth/{provider}/native`) 지원. 항상 true" }
+  /auth/google/start:
+    post:
+      tags: [인증]
+      operationId: googleStart
+      summary: 구글 브라우저 로그인 시작
+      description: |
+        구글 로그인 주소를 돌려준다. 앱이 그 주소를 열고, 끝나면 서버가 `chaekjang://auth/google?ticket=...`으로 돌려보낸다
+        (실패는 `?error=denied|failed`). 받은 ticket은 `POST /auth/google/claim`에 낸다.
+        로그인 요청은 `google_logins`에 만료 전까지 둔다(시간 값은 확인 필요).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginStartRequest" }
+            example: { returnUrl: "chaekjang://auth/google", accountLifecycle: "1" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthUrl" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "426": { $ref: "#/components/responses/UpgradeRequired" }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+  /auth/google/callback:
+    get:
+      tags: [인증]
+      operationId: googleCallback
+      summary: 구글이 돌려보내는 주소(브라우저 리디렉션)
+      description: |
+        구글이 사용자를 보내는 주소이지 앱이 직접 부르는 경로가 아니다. 성공·거절·실패는 앱 주소(`chaekjang://auth/google`)로 302다.
+        운영자 구글 로그인(`GET /admin/login/google`)이 시작한 요청이면 같은 주소로 돌아와 `/admin#...`으로 302한다.
+        `state`가 없거나 만료면 리디렉션이 아니라 `400 login_expired` JSON이다.
+      security: []
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: code, in: query, schema: { type: string, maxLength: 4096 } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302":
+          description: 앱(또는 관리자 페이지)으로 되돌림. `Location`에 `ticket` 또는 `error`가 붙는다
+          headers:
+            Location: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/LoginExpired" }
+  /auth/google/claim:
+    post:
+      tags: [인증]
+      operationId: googleClaim
+      summary: 구글 로그인 ticket 교환
+      description: 한 번만 쓸 수 있다. 호출한 기기 계정(source)과 로그인 때 시작한 계정이 같아야 한다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClaimRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/LoginExpired" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/AccountConflict" }
+  /auth/apple/start:
+    post:
+      tags: [인증]
+      operationId: appleStart
+      summary: 애플 브라우저 로그인 시작
+      description: 구글과 같은 흐름이다. `returnUrl`은 `chaekjang://auth/apple`만 받는다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginStartRequest" }
+            example: { returnUrl: "chaekjang://auth/apple", accountLifecycle: "1" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthUrl" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "426": { $ref: "#/components/responses/UpgradeRequired" }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+  /auth/apple/callback:
+    post:
+      tags: [인증]
+      operationId: appleCallback
+      summary: 애플이 돌려보내는 주소(form_post)
+      description: |
+        애플이 `response_mode=form_post`로 보내는 요청이라 본문이 `application/x-www-form-urlencoded`다(최대 16KiB).
+        성공·거절·실패는 `chaekjang://auth/apple`로 302다. 애플 설정이 꺼져 있으면 `502 upstream_error`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                state: { type: string, maxLength: 200 }
+                code: { type: string, maxLength: 4096 }
+                error: { type: string }
+      responses:
+        "302":
+          description: 앱으로 되돌림
+          headers:
+            Location: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/LoginExpired" }
+        "502":
+          description: 애플 로그인 설정이 꺼져 있다(`upstream_error`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /auth/apple/claim:
+    post:
+      tags: [인증]
+      operationId: appleClaim
+      summary: 애플 로그인 ticket 교환
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClaimRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/LoginExpired" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/AccountConflict" }
+  /auth/kakao/start:
+    post:
+      tags: [인증]
+      operationId: kakaoStart
+      summary: 카카오 브라우저 로그인 시작
+      description: '`returnUrl`은 `chaekjang://auth/kakao`만 받는다. 로그인 요청은 15분이 지나면 지운다.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginStartRequest" }
+            example: { returnUrl: "chaekjang://auth/kakao", accountLifecycle: "1" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthUrl" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "426": { $ref: "#/components/responses/UpgradeRequired" }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+  /auth/kakao/callback:
+    get:
+      tags: [인증]
+      operationId: kakaoCallback
+      summary: 카카오가 돌려보내는 주소(브라우저 리디렉션)
+      description: 앱이 직접 부르지 않는다. 성공·거절·실패는 `chaekjang://auth/kakao`로 302(10분 안에). `state`가 틀리면 `400 login_expired` JSON.
+      security: []
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302":
+          description: 앱으로 되돌림. `Location`에 `ticket` 또는 `error=denied|failed`
+          headers:
+            Location: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/LoginExpired" }
+  /auth/kakao/claim:
+    post:
+      tags: [인증]
+      operationId: kakaoClaim
+      summary: 카카오 로그인 ticket 교환
+      description: ticket은 10분 안에 한 번만 쓸 수 있다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClaimRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/LoginExpired" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/AccountConflict" }
+  "/auth/{provider}/native":
+    post:
+      tags: [인증]
+      operationId: nativeLogin
+      summary: 앱 안(SDK) 로그인
+      description: |
+        앱이 공급자 SDK로 받은 토큰을 보내면 서버가 공급자에게 직접 확인한다. 브라우저 흐름의 callback+claim을 한 번에 한다.
+        - `kakao`: `accessToken`(우리 앱에 발급된 토큰인지 확인)
+        - `google`: `idToken`(서명·aud·azp 확인)
+        - `apple`: `idToken` + `authorizationCode` + `nonce`(+처음 로그인 때 `name`)
+        `accountLifecycle`은 `"1"`이어야 한다(아니면 426, 앱을 업데이트하게 하는 표지).
+        로그인 방식을 처음 잇는 계정이면 이전 기기 계정과 합치고(`switched`) 이전 계정의 토큰은 지운다.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [kakao, google, apple] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountLifecycle]
+              properties:
+                accountLifecycle: { type: string, enum: ["1"] }
+                accessToken: { type: string, maxLength: 4096, description: kakao }
+                idToken: { type: string, maxLength: 16000, description: "google, apple" }
+                authorizationCode: { type: string, description: apple }
+                nonce: { type: string, description: apple }
+                name: { type: string, maxLength: 200, description: apple. 애플이 이름을 처음 한 번만 준다 }
+            example: { accountLifecycle: "1", idToken: "<구글 ID 토큰>" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: 토큰 없음(`unauthorized`) 또는 공급자 확인 실패(`login_failed`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: 모르는 공급자(`not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409": { $ref: "#/components/responses/AccountConflict" }
+        "426": { $ref: "#/components/responses/UpgradeRequired" }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+  /auth/kakao/unlink:
+    get:
+      tags: [인증]
+      operationId: kakaoUnlinkGet
+      summary: 카카오 연결 해제 콜백(카카오 서버 → 서버)
+      description: |
+        카카오 개발자 콘솔의 '연결 끊기 알림 URL'이다. 카카오가 보낼 때 `Authorization: KakaoAK <앱 어드민 키>`와
+        `app_id`, `user_id`(회원번호) 폼 값을 붙인다. 맞으면 그 카카오 로그인 연결만 지우고(서재는 지우지 않는다) 200.
+        앱이 쓰는 경로가 아니다.
+      security:
+        - kakaoAdminKey: []
+      parameters:
+        - { name: app_id, in: query, required: true, schema: { type: string } }
+        - { name: user_id, in: query, required: true, schema: { type: string, description: 카카오 회원번호(숫자) } }
+      responses:
+        "200": { description: 연결을 지웠다(본문 없음) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [인증]
+      operationId: kakaoUnlinkPost
+      summary: 카카오 연결 해제 콜백(POST)
+      description: GET과 같다. `app_id`, `user_id`는 폼 본문으로 받는다.
+      security:
+        - kakaoAdminKey: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [app_id, user_id]
+              properties:
+                app_id: { type: string }
+                user_id: { type: string }
+      responses:
+        "200": { description: 연결을 지웠다(본문 없음) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me:
+    get:
+      tags: [인증]
+      operationId: getMe
+      summary: 내 정보
+      responses:
+        "200":
+          description: 연결된 로그인과 이메일
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  kakao: { type: boolean }
+                  google: { type: boolean }
+                  apple: { type: boolean }
+                  nickname: { type: string }
+                  emails:
+                    type: object
+                    description: 공급자별 확인된 이메일. 확인된 것만 있다
+                    additionalProperties: { type: string }
+              example:
+                userId: 1024
+                kakao: false
+                google: true
+                apple: false
+                nickname: 책벌레
+                emails: { google: "reader@example.com" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [인증]
+      operationId: deleteAccount
+      summary: 회원탈퇴 요청
+      description: |
+        탈퇴를 접수하고 바로 202를 돌려준다. 실제 삭제(로그인 연결 끊기, 서버 기록·사진 삭제, 애플 토큰 회수, 카카오 연결 끊기)는
+        서버가 뒤에서 한다. 같은 토큰으로 다시 보내도 접수증이 있으면 202다(재시도해도 안전).
+        탈퇴만으로 스토어 구독이 해지되지는 않는다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmation]
+              properties:
+                confirmation: { type: string, enum: [DELETE] }
+            example: { confirmation: DELETE }
+      responses:
+        "202": { description: 접수했다(본문 없음) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- 동기화
+  /sync/push:
+    post:
+      tags: [동기화]
+      operationId: syncPush
+      summary: 기기의 변경을 서버에 올리기
+      description: |
+        종류마다 항목 배열을 보낸다. 사용자 한 명의 동기화 쓰기는 직렬화된다. 한 요청은 한 트랜잭션이라 값 검사에 걸리면 전체가 반영되지 않는다.
+        - 종류: `editions`, `books`, `bindings`, `rounds`, `sessions`, `bookmarks`, `essays`(각 최대 1000개/요청), `layout`(선반 배치 한 벌), `bookcases`(연도 책장, 최대 50개)
+        - 각 항목은 `id`(80자 이하)와 `updatedAt`(RFC 3339)이 필수이고 `deleted: true`면 지운 표시다.
+          서버 줄의 `updatedAt`이 더 새로우면 그 항목은 반영하지 않는다(마지막 쓴 쪽이 이긴다).
+        - 칸 이름과 형식은 종류마다 다르다(`server/internal/server/sync.go`의 `kinds`). 여기서는 항목 모양을 열어 둔다.
+        - 글 칸 길이는 코드 포인트로 센다(기본 2000자. 갈피 글 10000, 갈피 메모 4000, 감상 제목 200, 감상 40000, 독서 메모 4000, 한줄평 1000).
+        - 계정 하나의 개수 상한(지우지 않은 행): editions 60000, books 30000, bindings 60000, rounds 150000, sessions 300000, bookmarks 150000, essays 15000.
+        - 책 하나의 태그 50개(각 40자), 감상 사진 20장, 판본 저자 100명.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                editions: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                books: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                bindings: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                rounds: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                sessions: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                bookmarks: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                essays: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
+                layout:
+                  type: object
+                  description: 선반과 책 자리 한 벌. 앱 시각(`updatedAt`)이 더 새로울 때만 통째로 바꾼다. `shelves`·`placements`·`drawer` 합쳐 5000개까지. 표 모양이 없으면 `layoutJson`(문자열)을 푼다
+                  additionalProperties: true
+                bookcases:
+                  type: array
+                  maxItems: 50
+                  description: 연도 책장. 한 해에 한 벌, 처음 올린 것이 남는다(같은 해를 다시 올리면 `skipped`)
+                  items: { type: object, additionalProperties: true }
+            example:
+              books:
+                - id: mb_01
+                  editionId: ed_01
+                  status: reading
+                  updatedAt: "2026-12-02T09:00:00.000+09:00"
+      responses:
+        "200":
+          description: 반영 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rev: { type: integer, format: int64, description: 이 사용자의 현재 최대 rev. 다음 `pull`의 `since`로 쓴다 }
+                  applied: { type: integer }
+                  skipped:
+                    type: array
+                    items: { type: string, description: "'반영하지 않은 항목(`종류:id` 또는 `layout`)'" }
+              example: { rev: 4821, applied: 1, skipped: [] }
+        "400":
+          description: 형식이 틀렸거나(`bad_request`) 글이 너무 길다(`too_long`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: 참조하는 책·장정이 서버에 아직 없다(`missing_reference`), 또는 없는 사진이 있다(`missing_files`, `error.files`에 id 목록)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "413":
+          description: 사진 저장 공간(5GB)이 가득 찼다(`storage_full`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: 계정의 개수 상한을 넘었다(`limit`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /sync/pull:
+    get:
+      tags: [동기화]
+      operationId: syncPull
+      summary: 서버의 변경 받기
+      description: |
+        `since` 뒤에 바뀐 줄을 종류별로 돌려준다(같은 스냅샷에서 읽는다). `more`가 true면 같은 `since`를 응답의 `rev`로 올려 다시 부른다.
+        지운 줄은 `deleted: true`와 `id`·`updatedAt`만 있다.
+      parameters:
+        - { name: since, in: query, schema: { type: integer, format: int64, default: 0 }, description: 마지막으로 받은 rev }
+        - { name: limit, in: query, schema: { type: integer, default: 500, minimum: 1, maximum: 1000 }, description: 종류마다 최대 줄 수. 범위를 벗어난 값은 1~1000으로 고친다 }
+      responses:
+        "200":
+          description: 변경분
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  more: { type: boolean }
+                  syncEpoch: { type: integer, example: 2 }
+                  rev: { type: integer, format: int64 }
+                  editions: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  books: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  bindings: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  rounds: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  sessions: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  bookmarks: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  essays: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                  layout: { type: [object, "null"], additionalProperties: true, description: 바뀐 것이 없으면 null }
+                  bookcases: { type: array, items: { type: object, additionalProperties: true } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  "/files/{id}":
+    put:
+      tags: [동기화]
+      operationId: putFile
+      summary: 사진 올리기
+      description: |
+        본문이 사진 원본이다(JSON이 아니다). 같은 id로 다시 올리면 덮어쓴다. 최대 10MB, 계정 합계 5GB.
+        가득 찬 계정은 본문을 읽기 전에 거절한다.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_.-]{1,80}$" } }
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+          image/heic: { schema: { type: string, format: binary } }
+      responses:
+        "204": { description: 저장했다(본문 없음) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413":
+          description: 파일이 10MB를 넘었다(`too_large`) 또는 저장 공간이 가득 찼다(`storage_full`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    get:
+      tags: [동기화]
+      operationId: getFile
+      summary: 사진 내려받기
+      description: "내 사진만 받는다(`Cache-Control: private, max-age=3600`, `ETag`는 sha256). 줄이 없으면 404."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 사진 원본
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/heic: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------------------------------------------------------------- 도서 검색
+  /books/search:
+    get:
+      tags: [도서 검색]
+      operationId: searchBooks
+      summary: 책 검색
+      description: |
+        이 경로는 로그인 토큰을 확인하지 않는다(코드에 `s.user` 호출이 없다). 같은 검색어 결과는 서버 메모리에 10분(`SEARCH_CACHE_TTL`로 바뀜) 캐시한다.
+        속도 제한은 코드에서 확인하지 못했다(확인 필요).
+      security: []
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 }, description: 공백을 자른 뒤 1~100자(글자 수 기준) }
+      responses:
+        "200":
+          description: 검색 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SearchItem" } }
+              example:
+                items:
+                  - isbn13: "9790000000018"
+                    title: 여름의 숲
+                    authors: ["가짜 작가"]
+                    publisher: 샘플 출판
+                    publishedAt: "2021-06-01"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/Upstream" }
+  /books/popular:
+    get:
+      tags: [도서 검색]
+      operationId: popularBooks
+      summary: 인기 책(YES24 베스트셀러)
+      description: 로그인 토큰을 확인하지 않는다. 한 시간 캐시한다. 제공처가 `yes24`가 아니면 빈 목록이다. 못 받으면 지난 목록으로 답한다.
+      security: []
+      responses:
+        "200":
+          description: 인기 책
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SearchItem" } }
+        "502": { $ref: "#/components/responses/Upstream" }
+  "/books/{isbn}":
+    get:
+      tags: [도서 검색]
+      operationId: getBook
+      summary: ISBN으로 책 한 권
+      description: |
+        로그인 토큰을 확인하지 않는다. 서버 DB에 캐시(기본 30일, `BOOKS_CACHE_TTL`)해 두고, 오래됐으면 제공처에 다시 묻는다.
+        제공처가 실패해도 캐시가 있으면 캐시로 답한다. 키·두께 분류, 기본 모티프는 서버가 계산해 넣는다.
+      security: []
+      parameters:
+        - { name: isbn, in: path, required: true, schema: { type: string, pattern: "^[0-9]{13}$" }, description: ISBN-13(검산 숫자까지 맞아야 한다) }
+      responses:
+        "200":
+          description: 책 정보
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "400":
+          description: ISBN-13 형식이 아니다(`invalid_isbn`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/Upstream" }
+
+  # ---------------------------------------------------------------- 이용 기록
+  /events:
+    post:
+      tags: [이용 기록]
+      operationId: postEvents
+      summary: 연 화면 이름 보내기
+      description: |
+        앱이 모아 둔 화면 기록을 보낸다. 담는 것은 사용자 번호, 화면 이름, 시각뿐이다.
+        - 본문 16KiB, 한 요청 50개까지(넘으면 400).
+        - 이름은 정규식 `^(/[a-z]{1,16}){1,4}$|^tab/[a-z]{1,16}$` 모양만 받고, 모양이 틀리거나 `agoSec`이 범위(0~86400)를 벗어난 항목은 조용히 버린다.
+        - 한 사람이 24시간에 2000줄까지, 넘는 분은 저장하지 않는다. 90일 지난 줄은 지운다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [name, agoSec]
+                    properties:
+                      name: { type: string, example: /book }
+                      agoSec: { type: integer, format: int64, minimum: 0, maximum: 86400, description: 지금부터 몇 초 전에 열었는지 }
+            example: { events: [{ name: /book, agoSec: 12 }, { name: tab/shelf, agoSec: 3 }] }
+      responses:
+        "200":
+          description: 저장한 줄 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  saved: { type: integer, format: int64 }
+              example: { saved: 2 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- 문의
+  /inquiries/today:
+    get:
+      tags: [문의]
+      operationId: getInquiryQuota
+      summary: 오늘 보낸 문의 수와 한도
+      responses:
+        "200":
+          description: 한국 시간 하루 기준
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InquiryQuota" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inquiries:
+    post:
+      tags: [문의]
+      operationId: postInquiry
+      summary: 문의 보내기
+      description: 한국 시간 하루 3개까지(0시에 다시 채워진다). 넘으면 `429 inquiry_limit`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category, body]
+              properties:
+                category: { type: string, enum: [bug, idea, account, other] }
+                body: { type: string, maxLength: 2000, description: 공백을 자른 뒤 1~2000자(글자 수 기준) }
+                replyEmail: { type: string, description: 선택. 적으면 주소 모양이어야 한다(200자 이하) }
+                appVersion: { type: string, description: 200자까지만 저장(넘으면 자른다) }
+                platform: { type: string }
+                osVersion: { type: string }
+            example: { category: idea, body: "책장 배경을 더 늘려 주세요", appVersion: "1.4.0", platform: ios }
+      responses:
+        "201":
+          description: 접수
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/InquiryQuota" }
+                  - type: object
+                    properties:
+                      id: { type: integer, format: int64 }
+                      createdAt: { type: string, format: date-time }
+        "400":
+          description: 종류·본문이 틀렸다(`bad_request`) 또는 이메일 주소 모양이 틀렸다(`bad_email`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429":
+          description: 오늘 한도를 다 썼다(`inquiry_limit`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    get:
+      tags: [문의]
+      operationId: listMyInquiries
+      summary: 내 문의와 운영자의 답
+      description: 최근 50개.
+      responses:
+        "200":
+          description: 문의 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        category: { type: string }
+                        body: { type: string }
+                        status: { type: string, enum: [open, answered] }
+                        createdAt: { type: string, format: date-time }
+                        unread: { type: boolean, description: 아직 읽지 않은 답이 있다 }
+                        reply: { type: string, description: 답이 있을 때만 }
+                        repliedAt: { type: string, format: date-time, description: 답이 있을 때만 }
+                  unread: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inquiries/read:
+    post:
+      tags: [문의]
+      operationId: markInquiryRepliesRead
+      summary: 받은 답을 모두 읽음으로
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- 결제
+  /iap/me:
+    get:
+      tags: [결제]
+      operationId: iapMe
+      summary: 결제에 필요한 내 정보와 파는 상품
+      description: |
+        앱은 결제를 시작하기 전에 이것을 불러 계정 연결 값(`accountToken`)을 받는다.
+        가진 권한과 구독 상태는 저장한 값이 아니라 테이블에서 그때 계산한다.
+        결제를 켠 서버에서만 있다.
+      x-feature: iap
+      responses:
+        "200":
+          description: 결제 상태
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IapMe" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /iap/purchases:
+    post:
+      tags: [결제]
+      operationId: iapSubmit
+      summary: 구매 제출(검증과 지급)
+      description: |
+        앱이 스토어에서 받은 구매 증거(`proof`)를 보내면 서버가 스토어에 다시 물어 확인하고 지급한다. 지급 근거는 앱이 보낸 값이 아니라 스토어의 답이다.
+        같은 거래를 다시 보내도 성공(`already`)으로 답한다.
+
+        한 유저가 1분에 30번까지 낼 수 있다(넘으면 `429 iap_too_many`). `proof`는 16384자까지, 스토어 조회 대기는 최대 15초.
+        애플은 스토어가 서명한 거래(JWS), 구글은 구매 토큰이다. 애플 거래 ID(숫자)만으로는 받지 않는다.
+
+        앱이 스토어 거래를 끝낼지는 응답으로 정한다.
+        - 끝낸다: 200, 409(`iap_purchase_refunded`, `iap_other_account`, `iap_owner_gone`), 422(`iap_purchase_rejected`, `iap_sandbox_not_allowed`)
+        - 끝내지 않는다(스토어가 다시 전달하면 다시 낸다): 202, 404, 422(`iap_bad_proof`, `iap_target_missing`, `iap_unknown_product`), 429, 503, 그 밖의 5xx
+        결제를 켠 서버에서만 있다.
+      x-feature: iap
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [route, productId, proof]
+              properties:
+                route: { type: string, enum: [apple, google] }
+                productId: { type: string, description: 스토어에 등록한 상품 ID, example: app.covebook.shelf.1 }
+                proof: { type: string, maxLength: 16384, description: "구매 증거(애플 JWS, 구글 구매 토큰)" }
+                restore: { type: boolean, default: false, description: 구매 복원이면 true. 다른 계정에 묶인 구독을 이 계정으로 옮긴다 }
+                target: { type: string, description: 어느 대상의 구매인지(책장 한켠은 연도 책장 `"2026"`). 결제 의도로 대상을 못 찾을 때만 쓴다 }
+                reservation: { type: string, format: uuid, description: '`POST /iap/intent`가 준 결제 의도 번호' }
+            example:
+              route: google
+              productId: app.covebook.shelf.1
+              proof: "<구글 구매 토큰>"
+              reservation: "00000000-0000-4000-8000-000000000000"
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/IapStatus" }
+                  - type: object
+                    properties:
+                      status:
+                        type: string
+                        enum: [granted, already, inactive]
+                        description: "`granted` 새로 지급, `already` 전에 지급한 거래, `inactive` 구독이 만료·보류라 권한 없음"
+                      target: { type: string, description: 한 번 사는 상품일 때 받은 대상 }
+                      overCap: { type: boolean, description: 대상의 상한을 넘게 샀다. 주지 않고 환불한다 }
+                      autoRefund: { type: boolean, description: "`overCap`일 때만. true면 서버가 환불을 요청했다(구글), false면 사용자가 스토어에 요청해야 한다(애플)" }
+        "202":
+          description: 결제가 아직 끝나지 않았다(구글 결제 대기). 지급하지 않았다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [pending] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: 스토어에서 이 구매를 찾을 수 없다(`iap_purchase_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: 환불된 구매(`iap_purchase_refunded`), 다른 계정에 묶인 구매(`iap_other_account`), 결제한 계정이 탈퇴(`iap_owner_gone`), 추가 선반 상한(`iap_cap_full`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: 판매하지 않는 상품(`iap_unknown_product`), 이 앱의 구매가 아님(`iap_purchase_rejected`), 구매 정보를 확인할 수 없음(`iap_bad_proof`), 시험 환경 구매 거절(`iap_sandbox_not_allowed`), 대상을 모름(`iap_target_missing`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: 제출이 너무 많다(`iap_too_many`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: 스토어 확인을 못 했다(`iap_store_unavailable`) 또는 DB 잠금 대기 초과(`iap_busy`). 지급하지 않았으니 나중에 다시 낸다
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    get:
+      tags: [결제]
+      operationId: iapListPurchases
+      summary: 내 결제 내역
+      description: 최근 200건. 샌드박스 거래는 서버가 샌드박스를 받도록 켜진 때만 보인다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      responses:
+        "200":
+          description: 거래 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  purchases:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        route: { type: string, enum: [apple, google] }
+                        productId: { type: string }
+                        kind: { type: string, enum: [subscription, product] }
+                        state: { type: string, enum: [paid, revoked] }
+                        purchasedAt: { type: string, format: date-time }
+                        revokedAt: { type: string, format: date-time }
+                        units: { type: integer, description: 한 번 사는 상품이 주는 수량 }
+                        target: { type: string }
+                        overCap: { type: boolean }
+                        currency: { type: string }
+                        priceMilli: { type: integer, format: int64, description: 스토어가 알려 준 금액(1/1000 단위). 스토어가 모르는 거래는 없다 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /iap/intent:
+    post:
+      tags: [결제]
+      operationId: iapIntent
+      summary: 결제 시작 직전 결제 의도 남기기
+      description: |
+        한 번 사는 상품의 결제를 시작하기 직전에 부른다. 결제 의도를 남기고, 스토어에 넘길 계정 연결 값(`token`)을 준다.
+        앱은 `token`을 애플 appAccountToken·구글 obfuscatedAccountId로 넘기고 `reservation`을 구매 제출에 붙인다.
+        상한이 있으면 5분 동안 그 수량을 잡아 두 기기가 동시에 사서 상한을 넘지 않게 한다.
+        한 유저가 1분에 30번(구매 제출과 합쳐서)까지. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target: { type: string, description: 대상(책장 한켠은 `"2000"`~`"9999"`의 해). 책장 한켠에서는 필수 }
+                units: { type: integer, minimum: 1, default: 1, description: "살 수량(1칸, 3칸 묶음). 대상당 상한을 넘으면 400" }
+            example: { target: "2026", units: 1 }
+      responses:
+        "200":
+          description: 결제 의도를 남겼다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string, format: uuid, description: 스토어에 넘길 계정 연결 값 }
+                  target: { type: string }
+                  units: { type: integer, description: 그 대상에서 이미 산 수량 }
+                  reservation: { type: string, format: uuid, description: 대상도 상한도 없는 앱이면 없다 }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: 그 대상의 상한을 다 샀거나 남은 수량보다 많다(`iap_cap_full`), 또는 다른 기기가 결제 중이다(`iap_target_busy`, `retryAfter`초와 `Retry-After` 헤더)
+          headers:
+            Retry-After: { schema: { type: integer }, description: "`iap_target_busy`일 때만" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/ErrorResponse" }
+                  - type: object
+                    properties:
+                      retryAfter: { type: integer, description: "`iap_target_busy`일 때만(초)" }
+        "429":
+          description: 요청이 너무 많다(`iap_too_many`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /iap/intent/release:
+    post:
+      tags: [결제]
+      operationId: iapIntentRelease
+      summary: 결제 의도 지우기(결제 취소·실패 때)
+      description: 예약도 풀린다. 결제 대기(구글 현금 결제, 애플 보호자 승인)에는 부르지 않는다. 없거나 남의 것이어도 204다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reservation: { type: string, format: uuid }
+      responses:
+        "204": { description: 지웠다(본문 없음) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /iap/notices:
+    get:
+      tags: [결제]
+      operationId: iapListNotices
+      summary: 결제 고지 알림함
+      description: 내 고지 목록(최신순 100건). 문구는 서버가 주지 않고 앱이 `template`·`params`로 `docs/legal/notice-templates.md`의 문구를 채운다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      responses:
+        "200":
+          description: 고지 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        kind: { type: string, example: payment_failed }
+                        template: { type: string, example: T7 }
+                        templateVersion: { type: integer }
+                        params: { type: object, additionalProperties: true }
+                        createdAt: { type: string, format: date-time }
+                        readAt: { type: string, format: date-time, description: 읽은 것만 있다 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /iap/notices/read:
+    post:
+      tags: [결제]
+      operationId: iapReadNotices
+      summary: 고지를 읽음으로 표시
+      description: '`ids`(최대 500개) 또는 `all: true`. 내 것이 아닌 번호는 조용히 지나친다. 결제를 켠 서버에서만 있다.'
+      x-feature: iap
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, maxItems: 500, items: { type: integer, format: int64 } }
+                all: { type: boolean }
+            example: { ids: [1, 2] }
+      responses:
+        "200":
+          description: 읽지 않은 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unread: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- 스토어 알림
+  /iap/notifications/apple:
+    post:
+      tags: [스토어 알림]
+      operationId: iapNotifyApple
+      summary: 애플 서버 알림(V2) 수신
+      description: |
+        애플이 보내는 서버 알림이다. 본문은 `{"signedPayload":"<JWS>"}`이고, 서버가 서명과 인증서 체인을 확인한 뒤 번들 ID가 우리 앱인지 본다.
+        별도 인증 헤더는 없고 JWS 서명이 인증이다. 서명을 확인한 알림만 저장하고 바로 200을 준다(처리는 뒤에서 한다).
+        알림 내용으로 상태를 정하지 않고 "이 거래를 스토어에 다시 물어보라"는 신호로만 쓴다.
+        이미 받은 알림과 다른 앱의 알림에도 200이다. 본문 상한 1MiB.
+        결제를 켠 서버에서 애플 스토어가 켜져 있을 때만 있다.
+      x-feature: iap
+      security:
+        - appleSignedPayload: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signedPayload]
+              properties:
+                signedPayload: { type: string, description: 애플이 서명한 JWS }
+      responses:
+        "200": { description: "받았다(저장했거나, 이미 받았거나, 다른 앱 알림이라 버렸다). 본문 없음" }
+        "400":
+          description: 본문을 풀 수 없다(`bad_request`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          description: 서명 확인 실패 또는 저장 실패(`iap_notification_unverified` 등). 5xx라 애플이 다시 보낸다
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /iap/notifications/google:
+    post:
+      tags: [스토어 알림]
+      operationId: iapNotifyGoogle
+      summary: 구글 Pub/Sub 푸시 알림(RTDN) 수신
+      description: |
+        구글 Pub/Sub 푸시 구독이 보낸다. `Authorization: Bearer <구글이 서명한 OIDC 토큰>`을 확인한다: 구글 서명, 대상(audience)이 우리 설정과 같은지,
+        보낸 서비스 계정이 우리가 정한 계정이고 이메일이 확인됐는지를 본다(설정값은 서버 환경 변수이며 여기에 적지 않는다).
+        검증에 실패하면 401이다. 풀 수 없는 본문과 다른 앱의 알림에는 200을 준다(Pub/Sub이 2xx가 아니면 계속 다시 보내기 때문).
+        본문 상한 1MiB. 구글 알림을 받을 인증 설정이 있는 서버에서만 있다.
+      x-feature: iap-google-push
+      security:
+        - googlePushOidc: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Pub/Sub 푸시 봉투(`message.data`는 base64). 내용은 구글 문서를 따른다
+              additionalProperties: true
+      responses:
+        "200": { description: 받았다(본문 없음) }
+        "401":
+          description: 푸시 인증 실패(`unauthorized`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          description: 서명 확인 실패 또는 저장 실패. 5xx라 다시 보낸다
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  # ---------------------------------------------------------------- 관리자
+  /admin:
+    get:
+      tags: [관리자]
+      operationId: getAdminPage
+      summary: 관리자 페이지(정적 HTML)
+      description: "누구에게나 같은 HTML이고 비밀은 들어 있지 않다. 엄격한 CSP와 `Cache-Control: no-store` 등 보안 헤더가 붙는다."
+      security: []
+      responses:
+        "200":
+          description: HTML
+          content:
+            text/html:
+              schema: { type: string }
+  /admin/login:
+    post:
+      tags: [관리자]
+      operationId: adminLogin
+      summary: 운영자 이름·비밀번호 로그인
+      description: |
+        세션 값을 돌려준다. 세션은 서버 메모리에만 있고 12시간 뒤 만료되며 서버를 다시 켜면 사라진다. 이후 요청에 `X-Admin-Session` 헤더로 붙인다.
+        본문 4KiB, 이름 64자·비밀번호 256자 이하. 맞히기를 막는 제한이 있다(접속한 곳+이름 단위 15분 안 5번 실패, 이름 단위 상한, 서버 전체 해시 계산 상한).
+        한도에 걸리면 `429 admin_login_limit`. 구체 수치와 우회 가능성은 이 문서에 적지 않는다.
+        운영자 설정이 하나도 없는 서버에서는 404다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, password]
+              properties:
+                name: { type: string, maxLength: 64 }
+                password: { type: string, maxLength: 256 }
+      responses:
+        "200":
+          description: 로그인됨
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string, description: "세션 값(64자 hex)" }
+                  name: { type: string }
+                  expiresInSeconds: { type: integer, example: 43200 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: 이름이나 비밀번호가 틀렸다(`admin_bad_login`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: 로그인 시도가 너무 많다(`admin_login_limit`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /admin/logout:
+    post:
+      tags: [관리자]
+      operationId: adminLogout
+      summary: 운영자 세션 끝내기
+      description: 세션 값이 맞든 틀리든 `{"ok":true}`다(세션이 있으면 지운다). 인증을 확인하지 않는다.
+      security: []
+      parameters:
+        - { name: X-Admin-Session, in: header, schema: { type: string } }
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+  /admin/login/google:
+    get:
+      tags: [관리자]
+      operationId: adminGoogleStart
+      summary: 운영자 구글 로그인 시작
+      description: |
+        구글 로그인 화면으로 302한다. 앱에서 쓰는 구글 계정으로 들어오고 그 계정의 등급(`users.role`)이 `admin`이어야 한다.
+        끝나면 `/admin#step=<ticket>`(인증 앱 코드 입력 단계) 또는 `/admin#error=...`로 302한다.
+        구글 로그인이 꺼진 서버면 `/admin#error=off`.
+      security: []
+      responses:
+        "302":
+          description: 구글(또는 `/admin#error=off`)로 보냄
+          headers:
+            Location: { schema: { type: string } }
+  /admin/login/totp:
+    post:
+      tags: [관리자]
+      operationId: adminTotpLogin
+      summary: 인증 앱 코드로 로그인 끝내기
+      description: 구글 로그인 뒤 받은 `pending` 번호와 인증 앱의 6자리 코드를 낸다. 같은 코드는 한 번만 통한다. 본문 1KiB.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pending, code]
+              properties:
+                pending: { type: string }
+                code: { type: string, example: "123456" }
+      responses:
+        "200":
+          description: 로그인됨
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  name: { type: string, example: "user:7" }
+                  expiresInSec: { type: integer, example: 43200 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: 시간이 지났거나 여러 번 틀렸다(`admin_login_again`), 코드가 틀렸다(`admin_totp_wrong`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: 인증 앱을 아직 등록하지 않았다(`admin_totp_missing`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /admin/login/totp/setup:
+    post:
+      tags: [관리자]
+      operationId: adminTotpSetup
+      summary: 인증 앱 처음 등록(비밀 키 받기)
+      description: 등록을 끝낸 계정에는 다시 주지 않는다(`409 admin_totp_exists`). 바꾸려면 다른 운영자가 초기화한다. 본문 1KiB.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pending]
+              properties:
+                pending: { type: string }
+      responses:
+        "200":
+          description: 비밀 키와 등록용 `otpauth://` 주소
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: { type: string, description: base32 }
+                  uri: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: 시간이 지났다(`admin_login_again`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: 이미 등록한 계정이다(`admin_totp_exists`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  "/admin/users/{id}/totp/reset":
+    post:
+      tags: [관리자]
+      operationId: adminTotpReset
+      summary: 한 운영자의 인증 앱 등록 지우기
+      description: 기기를 잃었을 때. 그 사람의 세션도 끝낸다. 운영자 인증이 틀리면 404다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  reset: { type: boolean, description: 지울 등록이 있었는지 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/users/{id}/role":
+    post:
+      tags: [관리자]
+      operationId: adminSetRole
+      summary: 계정 등급 바꾸기
+      description: 등급을 바꾸는 유일한 길이다. 구글 로그인이 연결된 계정만 `admin`으로 올릴 수 있다. 내리면 그 계정의 세션과 인증 앱 등록을 지운다. 본문 1KiB.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [admin, user] }
+      responses:
+        "200":
+          description: 바꿨다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  role: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 구글 로그인이 연결되지 않은 계정이다(`admin_needs_google`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /admin/roles:
+    get:
+      tags: [관리자]
+      operationId: adminListRoles
+      summary: 운영자 등급 계정 목록
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 최대 200명
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: integer, format: int64 }
+                        nickname: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        logins: { type: string, description: 연결된 로그인 공급자(쉼표로 이은 문자열) }
+                        totp: { type: boolean, description: 인증 앱 등록을 마쳤는지 }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/overview:
+    get:
+      tags: [관리자]
+      operationId: adminOverview
+      summary: 이용 현황 숫자
+      description: 이미 있는 테이블을 센 숫자뿐이고 개인을 가리키는 값은 없다. 날짜는 한국 시간. 활성 사용자는 토큰을 마지막으로 쓴 시각으로 센다.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 합계와 최근 14일
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totals:
+                    type: object
+                    properties:
+                      users: { type: integer, format: int64 }
+                      newToday: { type: integer, format: int64 }
+                      new7d: { type: integer, format: int64 }
+                      new30d: { type: integer, format: int64 }
+                      active1d: { type: integer, format: int64 }
+                      active7d: { type: integer, format: int64 }
+                      active30d: { type: integer, format: int64 }
+                      books: { type: integer, format: int64 }
+                      sessions: { type: integer, format: int64 }
+                      bookmarks: { type: integer, format: int64 }
+                      essays: { type: integer, format: int64 }
+                      readMinutes7d: { type: integer, format: int64 }
+                      openInquiries: { type: integer, format: int64 }
+                      usersWithBooks: { type: integer, format: int64 }
+                      usersReading7d: { type: integer, format: int64 }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        signups: { type: integer, format: int64 }
+                        books: { type: integer, format: int64 }
+                        sessions: { type: integer, format: int64 }
+                        readers: { type: integer, format: int64 }
+                        bookmarks: { type: integer, format: int64 }
+                        essays: { type: integer, format: int64 }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/events:
+    get:
+      tags: [관리자]
+      operationId: adminEvents
+      summary: 화면별 이용 합계
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 14 } }
+      responses:
+        "200":
+          description: 화면 이름별 열린 수와 사용자 수(상위 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  users: { type: integer, format: int64 }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        views: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/usage:
+    get:
+      tags: [관리자]
+      operationId: adminUsage
+      summary: 사용자 행동 집계
+      description: |
+        화면 기록(`events`)과 가입(`users`), 결제 거래(`iap_purchases`, 읽기만)를 센 집계다. 한 사람씩 무엇을 봤는지는 주지 않는다.
+        날짜는 한국 날짜이고 기간은 오늘을 포함한 `days`일이다. 재방문은 가입한 날 화면 기록이 있는 신규 가입자 기준으로 1일차·7일차에 다시 기록이 있는지 본다
+        (그 날이 아직 끝나지 않은 사람은 비율에서 뺀다. 0명이면 `rate`는 null).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 14 } }
+      responses:
+        "200":
+          description: 집계
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  from: { type: string, format: date-time, description: 기간 시작(한국 날짜 0시) }
+                  users: { type: integer, format: int64, description: 기간 안에 화면 기록을 남긴 사람 수 }
+                  views: { type: integer, format: int64 }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        users: { type: integer, format: int64 }
+                        views: { type: integer, format: int64 }
+                        signups: { type: integer, format: int64 }
+                  screens:
+                    type: array
+                    description: 화면별(상위 200)
+                    items: { $ref: "#/components/schemas/UsageScreen" }
+                  retention:
+                    type: object
+                    properties:
+                      signups: { type: integer, format: int64 }
+                      activeOnSignupDay: { type: integer, format: int64 }
+                      day1: { $ref: "#/components/schemas/UsageRetention" }
+                      day7: { $ref: "#/components/schemas/UsageRetention" }
+                  payment:
+                    type: object
+                    description: 결제 화면(요금제, 구독 관리, 결제 동의)까지 간 사람과 같은 기간의 실제 구매자(샌드박스 제외)
+                    properties:
+                      screens:
+                        type: array
+                        items: { $ref: "#/components/schemas/UsageScreen" }
+                      users: { type: integer, format: int64 }
+                      buyers: { type: integer, format: int64 }
+                      buyersViewed: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/audit:
+    get:
+      tags: [관리자]
+      operationId: adminAuditList
+      summary: 운영자 조작 기록
+      description: |
+        누가, 언제, 무엇을 했는지의 최근 기록(최신순). `/admin/` 아래의 GET이 아닌 요청과 로그인 성공·실패·로그아웃(`method`가 `LOGIN`)이 남는다.
+        요청 본문, 토큰, 코드, 비밀번호, IP는 남기지 않는다. 3년 지난 줄은 지운다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 조작 기록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  limit: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        at: { type: string, format: date-time }
+                        actor: { type: string, description: 세션 이름 }
+                        userId: { type: integer, format: int64, description: 등급(구글) 로그인 세션의 사용자 번호. 없으면 0 }
+                        method: { type: string, description: "HTTP 메서드 또는 `LOGIN`" }
+                        path: { type: string, description: 쿼리를 뺀 경로 }
+                        status: { type: integer }
+                        detail: { type: string, description: 짧은 설명(예 바뀐 등급). 비밀 값은 넣지 않는다 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/inquiries:
+    get:
+      tags: [관리자]
+      operationId: adminListInquiries
+      summary: 문의 목록
+      description: 오래된 것부터 200건(답한 문의는 최근 답한 순). 답장 받을 이메일은 내보내지 않는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, answered], default: open } }
+      responses:
+        "200":
+          description: 문의 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        userId: { type: integer, format: int64 }
+                        category: { type: string }
+                        body: { type: string }
+                        appVersion: { type: string }
+                        platform: { type: string }
+                        osVersion: { type: string }
+                        status: { type: string }
+                        reply: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        repliedAt: { type: [string, "null"], format: date-time }
+                        replyReadAt: { type: [string, "null"], format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/inquiries/{id}/reply":
+    post:
+      tags: [관리자]
+      operationId: adminReplyInquiry
+      summary: 문의에 답하기
+      description: 앱의 '문의하기'에 새 답변으로 뜬다. 이미 답한 문의에 다시 보내면 답을 고치고 다시 새 답변이 된다. 1~2000자.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reply]
+              properties:
+                reply: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: 답했다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer, format: int64 }
+                  status: { type: string, enum: [answered] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/reports:
+    get:
+      tags: [관리자]
+      operationId: adminListReports
+      summary: 커뮤니티 신고 목록
+      description: 최대 200건. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      security:
+        - adminSession: []
+      parameters:
+        - { name: status, in: query, schema: { type: string, default: open }, description: "`open`, `hidden`, `dismissed`. 값을 검사하지 않는다" }
+      responses:
+        "200":
+          description: 신고 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        reporterId: { type: integer, format: int64 }
+                        kind: { type: string, enum: [post, comment, user, review] }
+                        targetId: { type: string }
+                        reason: { type: string }
+                        status: { type: string }
+                        createdAt: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/reports/{id}/resolve":
+    post:
+      tags: [관리자]
+      operationId: adminResolveReport
+      summary: 신고 처리(숨기기 또는 기각)
+      description: '`hide`면 신고 대상을 숨긴다(피드·상세·집계에서 빠진다. `user`는 그 사용자의 게시물을 모두 숨긴다). 커뮤니티를 연 서버에서만 있다.'
+      x-feature: community
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [hide, dismiss] }
+      responses:
+        "200":
+          description: 처리했다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [hidden, dismissed] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/stats:
+    get:
+      tags: [관리자]
+      operationId: adminIapStats
+      summary: 결제 밀린 일의 숫자
+      description: |
+        밀린 알림, 확인 못 한 구매, 환불 대기, 설정 문제 등의 숫자를 준다(칸 이름과 뜻은 `server/iapkit/history.go`의 `iapBacklog`).
+        운영자 인증이 틀리면 없는 경로처럼 404다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 운영 숫자
+          content:
+            application/json:
+              schema:
+                type: object
+                description: 숫자 칸이 대부분이다. 전체 칸은 코드(`iapBacklog`)를 본다
+                additionalProperties: true
+                properties:
+                  pendingNotifications: { type: integer }
+                  failedNotifications: { type: integer }
+                  unconfirmedPurchases: { type: integer }
+                  activeSubscriptions: { type: integer }
+                  notices30Days: { type: object, additionalProperties: { type: integer }, description: 최근 30일 고지 수(종류별) }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/users/{id}":
+    get:
+      tags: [관리자]
+      operationId: adminIapUser
+      summary: 한 사용자의 결제 기록
+      description: |
+        거래(최근 200), 구독, 받은 알림(최근 50), 보낸 고지(최근 100)를 준다. 구매 토큰과 거래 ID는 내보내지 않는다.
+        문의 응대용이다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 결제 기록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  purchases: { type: array, items: { type: object, additionalProperties: true } }
+                  subscriptions: { type: array, items: { type: object, additionalProperties: true } }
+                  notifications: { type: array, items: { type: object, additionalProperties: true } }
+                  notices: { type: array, items: { type: object, additionalProperties: true } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/purchases/{id}/resync":
+    post:
+      tags: [관리자]
+      operationId: adminIapResync
+      summary: 거래 한 건을 스토어에 다시 물어 맞추기
+      description: |
+        환불받았는데 권한이 남았다, 구독 상태가 스토어와 다르다는 문의에 쓴다. 손으로 권한을 주거나 뺏지 않고 스토어의 답만 반영한다.
+        `{id}`는 원장의 줄 번호다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 맞췄다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string, description: 처리 메모 }
+                  purchase: { type: object, additionalProperties: true, description: 맞춘 뒤의 그 줄 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 그 스토어가 지금 꺼져 있다(`iap_store_off`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "502":
+          description: 스토어에 다시 묻지 못했다(`iap_store_unavailable`). 바뀐 것 없음
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  # ---------------------------------------------------------------- 커뮤니티
+  /community/profile:
+    get:
+      tags: [커뮤니티]
+      operationId: communityGetMyProfile
+      summary: 내 공개 프로필
+      description: 커뮤니티를 연 서버에서만 있다. 프로필이 없으면 `profile`이 null이다.
+      x-feature: community
+      responses:
+        "200": { $ref: "#/components/responses/CommunityProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [커뮤니티]
+      operationId: communityPutProfile
+      summary: 공개 프로필 만들기·고치기
+      description: 소셜 계정(구글·카카오·애플 중 하나)이 연결돼 있어야 한다(`403 needs_social_account`). 닉네임은 2~20자, 소개는 200자까지. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nickname]
+              properties:
+                nickname: { type: string, minLength: 2, maxLength: 20 }
+                bio: { type: [string, "null"], maxLength: 200 }
+            example: { nickname: 책벌레, bio: 밤에 읽어요 }
+      responses:
+        "200": { $ref: "#/components/responses/CommunityProfile" }
+        "400":
+          description: 닉네임이 2~20자가 아니다(`invalid_nickname`) 또는 소개가 너무 길다(`bad_request`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+        "409":
+          description: 이미 쓰는 닉네임(`nickname_taken`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  "/community/users/{id}":
+    get:
+      tags: [커뮤니티]
+      operationId: communityGetUser
+      summary: 다른 사용자의 공개 프로필
+      description: 프로필, 팔로우·차단 여부, 최근 게시물 20개와 후기 20개를 준다. 서로 차단했거나 프로필이 없으면 404. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200":
+          description: 공개 프로필
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile: { $ref: "#/components/schemas/Profile" }
+                  followed: { type: boolean }
+                  blocked: { type: boolean }
+                  me: { type: boolean }
+                  posts: { type: array, items: { $ref: "#/components/schemas/Post" } }
+                  reviews: { type: array, items: { $ref: "#/components/schemas/Review" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/community/users/{id}/follow":
+    put:
+      tags: [커뮤니티]
+      operationId: communityFollow
+      summary: 팔로우
+      description: 내 공개 프로필과 소셜 계정이 필요하다. 이미 팔로우해도 성공이다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200": { $ref: "#/components/responses/Followed" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [커뮤니티]
+      operationId: communityUnfollow
+      summary: 팔로우 끊기
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200": { $ref: "#/components/responses/Followed" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /community/blocks:
+    get:
+      tags: [커뮤니티]
+      operationId: communityListBlocks
+      summary: 내가 차단한 사람
+      description: 최근 200명. 차단한 사람의 프로필은 보이지 않으므로 목록은 여기서만 준다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      responses:
+        "200":
+          description: 차단 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: integer, format: int64 }
+                        nickname: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  "/community/users/{id}/block":
+    put:
+      tags: [커뮤니티]
+      operationId: communityBlock
+      summary: 차단
+      description: 차단하면 서로의 팔로우도 끊고, 서로의 게시물·댓글·후기·프로필이 보이지 않는다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200":
+          description: 차단했다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocked: { type: boolean, example: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [커뮤니티]
+      operationId: communityUnblock
+      summary: 차단 풀기
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+      responses:
+        "200":
+          description: 풀었다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocked: { type: boolean, example: false }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  "/community/books/{isbn}/reviews":
+    get:
+      tags: [커뮤니티]
+      operationId: communityListReviews
+      summary: 책의 별점·후기
+      description: 평균과 평가 수는 평가한 사람만으로 센다(숨김·차단 제외). `items`는 최근 50개(내 것 제외), 내 것은 `mine`. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/Isbn" }
+      responses:
+        "200": { $ref: "#/components/responses/Reviews" }
+        "400": { $ref: "#/components/responses/InvalidIsbn" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  "/community/books/{isbn}/review":
+    put:
+      tags: [커뮤니티]
+      operationId: communityPutReview
+      summary: 내 별점·후기 남기기
+      description: 별점 1~5, 후기 500자까지, 책 제목 200자까지. 응답은 `GET .../reviews`와 같다. 소셜 계정과 공개 프로필이 필요하다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/Isbn" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                body: { type: [string, "null"], maxLength: 500 }
+                bookTitle: { type: [string, "null"], maxLength: 200 }
+            example: { rating: 5, body: 다시 읽고 싶은 책, bookTitle: 여름의 숲 }
+      responses:
+        "200": { $ref: "#/components/responses/Reviews" }
+        "400":
+          description: ISBN 형식(`invalid_isbn`), 별점 범위(`invalid_rating`), 글이 너무 김(`bad_request`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+    delete:
+      tags: [커뮤니티]
+      operationId: communityDeleteReview
+      summary: 내 후기 지우기
+      description: 응답은 `GET .../reviews`와 같다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/Isbn" }
+      responses:
+        "200": { $ref: "#/components/responses/Reviews" }
+        "400": { $ref: "#/components/responses/InvalidIsbn" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /community/feed:
+    get:
+      tags: [커뮤니티]
+      operationId: communityFeed
+      summary: 피드
+      description: 최신순. `nextBefore`를 `before`로 넘겨 다음 쪽을 받는다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [discover, following], default: discover } }
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: 이 게시물 id보다 오래된 것만 }
+        - { name: limit, in: query, schema: { type: integer, default: 20, minimum: 1, maximum: 50 }, description: 범위를 벗어난 값은 20으로 본다 }
+      responses:
+        "200":
+          description: 게시물 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Post" } }
+                  nextBefore: { type: [integer, "null"], format: int64, description: 다음 쪽이 없으면 null }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /community/posts:
+    post:
+      tags: [커뮤니티]
+      operationId: communityCreatePost
+      summary: 게시물 올리기
+      description: |
+        같은 `clientId`로 다시 보내면(재시도) 처음 것 하나만 남고 같은 게시물을 돌려준다. 소셜 계정과 공개 프로필이 필요하다.
+        표지 주소는 `https://`로 시작하는 500자 이하만 받고, 아니면 조용히 비운다. 0 이하의 숫자는 '모름'으로 저장한다.
+        커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, bookTitle]
+              properties:
+                clientId: { type: string, maxLength: 64, description: 앱이 만든 중복 방지용 번호 }
+                isbn13: { type: [string, "null"] }
+                bookTitle: { type: string, maxLength: 200 }
+                bookAuthor: { type: [string, "null"], maxLength: 200 }
+                coverUrl: { type: [string, "null"], maxLength: 500 }
+                durationMs: { type: [integer, "null"], format: int64 }
+                pagesRead: { type: [integer, "null"] }
+                quote: { type: [string, "null"], maxLength: 1000 }
+                quotePage: { type: [integer, "null"] }
+                body: { type: [string, "null"], maxLength: 1000 }
+            example: { clientId: "c-20261202-01", bookTitle: 여름의 숲, quote: 문장 하나, body: 오늘의 기록 }
+      responses:
+        "200":
+          description: 올린(또는 이미 있던) 게시물
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "400":
+          description: 형식이 틀렸다(`bad_request`) 또는 ISBN이 틀렸다(`invalid_isbn`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+  "/community/posts/{id}":
+    get:
+      tags: [커뮤니티]
+      operationId: communityGetPost
+      summary: 게시물 하나
+      description: 지웠거나 숨겼거나 차단 관계면 404. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      responses:
+        "200":
+          description: 게시물
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [커뮤니티]
+      operationId: communityEditPost
+      summary: 게시물 글 고치기
+      description: 내 게시물의 `body`만 고친다(1000자까지, null이면 비운다). 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body: { type: [string, "null"], maxLength: 1000 }
+      responses:
+        "200":
+          description: 고친 게시물
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [커뮤니티]
+      operationId: communityDeletePost
+      summary: 내 게시물 지우기
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      responses:
+        "200":
+          description: 지웠다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, example: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/community/posts/{id}/like":
+    put:
+      tags: [커뮤니티]
+      operationId: communityLike
+      summary: 좋아요
+      description: 소셜 계정과 공개 프로필이 필요하다. 응답은 갱신된 게시물이다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      responses:
+        "200":
+          description: 갱신된 게시물
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [커뮤니티]
+      operationId: communityUnlike
+      summary: 좋아요 취소
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      responses:
+        "200":
+          description: 갱신된 게시물
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/community/posts/{id}/comments":
+    get:
+      tags: [커뮤니티]
+      operationId: communityListComments
+      summary: 댓글 목록
+      description: 오래된 순 최대 200개. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      responses:
+        "200": { $ref: "#/components/responses/Comments" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [커뮤니티]
+      operationId: communityAddComment
+      summary: 댓글 쓰기
+      description: 1~500자. `clientId`를 주면 같은 값의 재시도는 한 번만 저장한다. 응답은 댓글 목록이다. 소셜 계정과 공개 프로필이 필요하다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { $ref: "#/components/parameters/PostId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 500 }
+                clientId: { type: string }
+            example: { body: 저도 읽고 싶어요, clientId: "cm-20261202-01" }
+      responses:
+        "200": { $ref: "#/components/responses/Comments" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/community/comments/{id}":
+    delete:
+      tags: [커뮤니티]
+      operationId: communityDeleteComment
+      summary: 댓글 지우기
+      description: 댓글을 쓴 사람 또는 그 게시물의 주인이 지울 수 있다. 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 지웠다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, example: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /community/reports:
+    post:
+      tags: [커뮤니티]
+      operationId: communityReport
+      summary: 신고
+      description: 로그인한 계정이면 누구나 한다(소셜 계정 연결 불필요). 중복 신고를 막지 않는다(확인 필요). 커뮤니티를 연 서버에서만 있다.
+      x-feature: community
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, id]
+              properties:
+                kind: { type: string, enum: [post, comment, user, review] }
+                id: { type: string, maxLength: 64, description: "대상 번호. 후기는 `사용자id:ISBN`" }
+                reason: { type: [string, "null"], maxLength: 300 }
+            example: { kind: post, id: "123", reason: 광고예요 }
+      responses:
+        "200":
+          description: 접수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reported: { type: boolean, example: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+components:
+  securitySchemes:
+    appToken:
+      type: http
+      scheme: bearer
+      bearerFormat: "ck_ 접두의 불투명 토큰"
+      description: |
+        `POST /auth/device`나 로그인으로 받은 토큰. `Authorization: Bearer <token>`.
+        헤더가 `Bearer `로 시작하지 않거나 토큰이 비었거나 200자를 넘거나 서버에 없으면 `401 unauthorized`.
+        탈퇴 진행 중인 계정도 401이다.
+    adminSession:
+      type: apiKey
+      in: header
+      name: X-Admin-Session
+      description: |
+        `POST /admin/login` 또는 구글+인증 앱 로그인으로 받은 세션 값. 서버 메모리에 12시간 있다.
+        관리자 경로는 인증이 틀리면 403이 아니라 **404**(없는 경로처럼)로 답한다.
+    kakaoAdminKey:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: 카카오가 `KakaoAK <앱 어드민 키>` 형식으로 보낸다. 키 값은 서버 환경 변수이며 여기에 적지 않는다.
+    appleSignedPayload:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: 헤더 인증이 아니다. 본문의 `signedPayload`(애플이 서명한 JWS)를 서버가 애플 인증서 체인으로 확인한다. 이 항목은 표시용이다.
+    googlePushOidc:
+      type: http
+      scheme: bearer
+      bearerFormat: 구글이 서명한 OIDC ID 토큰
+      description: Pub/Sub 푸시 구독이 붙이는 토큰. 구글 서명, 대상(audience), 보낸 서비스 계정 이메일(확인됨)을 서버 설정과 맞춰 본다.
+
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    PostId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    Isbn:
+      name: isbn
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9]{13}$" }
+
+  responses:
+    BadRequest:
+      description: 요청 형식이 올바르지 않다(`bad_request`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          example: { error: { code: bad_request, message: 요청 형식이 올바르지 않아요 } }
+    Unauthorized:
+      description: 로그인이 필요하다(`unauthorized`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          example: { error: { code: unauthorized, message: 로그인이 필요해요 } }
+    NotFound:
+      description: 찾을 수 없다(`not_found`). 관리자 경로에서는 인증 실패도 이 응답이다
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          example: { error: { code: not_found, message: 찾을 수 없어요 } }
+    InternalError:
+      description: 서버 오류(`internal_error`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          example: { error: { code: internal_error, message: 서버 오류가 발생했어요 } }
+    Upstream:
+      description: 외부 서비스(도서 제공처) 응답이 없다(`upstream_error`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    UpgradeRequired:
+      description: '`accountLifecycle`이 `"1"`이 아니다. 앱을 업데이트해야 한다(`upgrade_required`)'
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotConfigured:
+      description: 그 로그인 방식이 서버에 설정돼 있지 않다(`not_configured`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    LoginExpired:
+      description: 로그인 시간이 지났거나 ticket이 틀렸다(`login_expired`), 또는 요청이 틀렸다(`bad_request`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    AccountConflict:
+      description: 이 계정에 연결할 수 없다(`account_unavailable`, `account_link_conflict`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    AuthUrl:
+      description: 공급자 로그인 화면 주소
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              url: { type: string, format: uri }
+    LoginResult:
+      description: 로그인 결과. 새 토큰을 받는다
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/LoginResult" }
+          example: { userId: 1024, token: ck_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE00, switched: true, nickname: 책벌레 }
+    NeedsSocial:
+      description: 소셜 계정을 먼저 연결해야 한다(`needs_social_account`) 또는 공개 닉네임이 먼저 필요하다(`needs_profile`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    InvalidIsbn:
+      description: ISBN-13 형식이 아니다(`invalid_isbn`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    CommunityProfile:
+      description: 공개 프로필
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              profile:
+                oneOf:
+                  - { $ref: "#/components/schemas/Profile" }
+                  - { type: "null" }
+              socialLinked: { type: boolean }
+    Followed:
+      description: 팔로우 여부
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              followed: { type: boolean }
+    Reviews:
+      description: 책의 별점·후기
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              isbn13: { type: string }
+              average: { type: [number, "null"], description: 평가가 없으면 null }
+              count: { type: integer }
+              mine: { oneOf: [{ $ref: "#/components/schemas/Review" }, { type: "null" }] }
+              items: { type: array, items: { $ref: "#/components/schemas/Review" } }
+    Comments:
+      description: 댓글 목록
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              items:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer, format: int64 }
+                    userId: { type: integer, format: int64 }
+                    nickname: { type: string }
+                    body: { type: string }
+                    mine: { type: boolean }
+                    createdAt: { type: string, format: date-time }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: 앱이 분기에 쓰는 안정된 이름, example: bad_request }
+        message: { type: string, description: 사용자에게 보여도 되는 한국어 문장, example: 요청 형식이 올바르지 않아요 }
+    ErrorResponse:
+      type: object
+      description: 모든 오류의 공통 모양. 일부는 칸이 더 붙는다(`error.files`, 최상위 `retryAfter`)
+      required: [error]
+      properties:
+        error:
+          allOf:
+            - { $ref: "#/components/schemas/Error" }
+            - type: object
+              properties:
+                files: { type: array, items: { type: string }, description: "`missing_files`일 때 서버에 없는 사진 id" }
+      example: { error: { code: unauthorized, message: 로그인이 필요해요 } }
+    LoginStartRequest:
+      type: object
+      required: [returnUrl, accountLifecycle]
+      properties:
+        returnUrl: { type: string, description: "공급자마다 정해진 한 값만 받는다(`chaekjang://auth/<provider>`)" }
+        accountLifecycle: { type: string, enum: ["1"], description: 계정 수명 규칙을 아는 앱이라는 표지. 아니면 426 }
+    ClaimRequest:
+      type: object
+      required: [ticket]
+      properties:
+        ticket: { type: string, maxLength: 200 }
+    LoginResult:
+      type: object
+      properties:
+        userId: { type: integer, format: int64 }
+        token: { type: string, description: 새 계정의 토큰 }
+        switched: { type: boolean, description: 로그인이 이미 있던 다른 계정으로 바뀌었는지 }
+        nickname: { type: string }
+    SyncItem:
+      type: object
+      description: 동기화 항목. 칸은 종류마다 다르다(`sync.go`의 `kinds`). `id`와 `updatedAt`은 모든 종류에 있다
+      required: [id, updatedAt]
+      properties:
+        id: { type: string, maxLength: 80 }
+        updatedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        deleted: { type: boolean }
+      additionalProperties: true
+    SearchItem:
+      type: object
+      required: [isbn13, title, authors]
+      properties:
+        isbn13: { type: string }
+        title: { type: string }
+        authors: { type: array, items: { type: string } }
+        publisher: { type: string }
+        publishedAt: { type: string }
+        thumbnailUrl: { type: string }
+        description: { type: string }
+        pages: { type: integer }
+        widthMm: { type: integer }
+        heightMm: { type: integer }
+        binding: { type: string, description: 양장·반양장 등 }
+        link: { type: string, description: 제공처 상품 페이지 }
+        productId: { type: string }
+        category: { type: string }
+        series: { type: string }
+        provider: { type: string, enum: [yes24, mock] }
+    Book:
+      allOf:
+        - { $ref: "#/components/schemas/SearchItem" }
+        - type: object
+          properties:
+            pageCount: { type: integer }
+            format: { type: string }
+            coverUrl: { type: string }
+            coverThumbUrl: { type: string }
+            themeColor: { type: string, example: "#2F5A45" }
+            heightClass: { type: string, enum: [short, medium, tall] }
+            thicknessClass: { type: string, enum: [thin, medium, thick] }
+            defaultMotifId: { type: string }
+            source: { type: string }
+    UsageScreen:
+      type: object
+      properties:
+        name: { type: string }
+        views: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
+        perUser: { type: number }
+    UsageRetention:
+      type: object
+      properties:
+        eligible: { type: integer, format: int64 }
+        returned: { type: integer, format: int64 }
+        rate: { type: [number, "null"] }
+    InquiryQuota:
+      type: object
+      properties:
+        used: { type: integer, example: 1 }
+        limit: { type: integer, example: 3 }
+        resetAt: { type: string, format: date-time, description: 다음 한국 시간 0시 }
+    Profile:
+      type: object
+      properties:
+        userId: { type: integer, format: int64 }
+        nickname: { type: string }
+        bio: { type: string }
+        followers: { type: integer }
+        following: { type: integer }
+        posts: { type: integer }
+    Review:
+      type: object
+      properties:
+        userId: { type: integer, format: int64 }
+        nickname: { type: string, description: 내 후기(`mine`)에는 없다 }
+        isbn13: { type: string }
+        bookTitle: { type: string }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        body: { type: string }
+        updatedAt: { type: string, format: date-time }
+    Post:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        nickname: { type: string }
+        isbn13: { type: string }
+        bookTitle: { type: string }
+        bookAuthor: { type: string }
+        coverUrl: { type: string }
+        durationMs: { type: integer, format: int64 }
+        pagesRead: { type: integer }
+        quote: { type: string }
+        quotePage: { type: integer }
+        body: { type: string }
+        likes: { type: integer }
+        liked: { type: boolean }
+        comments: { type: integer }
+        mine: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    IapStatus:
+      type: object
+      description: 지금 가진 것(테이블에서 계산한다)
+      properties:
+        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독이 주는 권한 이름(책장 한켠은 `[\"plus\"]` 또는 `[]`)" }
+        unitsByTarget:
+          type: object
+          description: '대상마다 산 수량(책장 한켠: `{"2026": 2}`). 산 것이 없는 대상은 없다'
+          additionalProperties: { type: integer }
+        capPerTarget: { type: integer, description: 대상 하나의 상한(0이면 없음). 책장 한켠은 3 }
+        subscription:
+          oneOf:
+            - type: object
+              properties:
+                route: { type: string, enum: [apple, google] }
+                productId: { type: string }
+                planId: { type: string }
+                state: { type: string }
+                active: { type: boolean }
+                expiresAt: { type: string, format: date-time }
+                graceUntil: { type: string, format: date-time }
+                autoRenew: { type: boolean }
+                period: { type: string, enum: [month, year] }
+            - { type: "null" }
+    IapMe:
+      allOf:
+        - { $ref: "#/components/schemas/IapStatus" }
+        - type: object
+          properties:
+            accountToken: { type: string, format: uuid, description: 스토어 결제에 넘길 계정 연결 값 }
+            unreadNotices: { type: integer }
+            routes: { type: array, items: { type: string }, description: 켜진 스토어 }
+            products:
+              type: array
+              items:
+                type: object
+                properties:
+                  route: { type: string, enum: [apple, google] }
+                  productId: { type: string, example: app.covebook.plus.monthly }
+                  kind: { type: string, enum: [subscription, product] }
+                  entitlement: { type: string, description: 구독일 때 }
+                  units: { type: integer, description: 한 번 사는 상품일 때 주는 수량 }
+            seller:
+              type: object
+              description: 사업자 정보(설정돼 있을 때만). 칸 이름은 name, owner, address, phone, email, bizNo, saleNo, host
+              additionalProperties: { type: string }
