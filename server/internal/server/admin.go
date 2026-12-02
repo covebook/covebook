@@ -1,0 +1,147 @@
+package server
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// 관리자 페이지(GET /admin)와 문의 답변 경로.
+//   - 페이지는 누구에게나 같은 정적 HTML이다. 비밀은 들어 있지 않다. 자료는 페이지가 X-Admin-Token을 붙여 /admin/... JSON 경로에서 받아 온다
+//     (신고 /admin/reports, 결제 /admin/iap/..., 문의 /admin/inquiries). 토큰이 틀리면 그 경로들은 없는 경로처럼 404다
+//   - 토큰은 쿠키가 아니라 요청 헤더로만 간다. 브라우저가 알아서 붙이는 값이 아니라서 다른 사이트가 운영자 브라우저를 시켜 요청을 보내도 토큰이 실리지 않는다
+//   - 운영자 토큰은 하나다. 누가 했는지는 남지 않으니 손으로 권한을 주거나 뺏는 경로는 두지 않는다(결제는 조회와 스토어에 다시 묻기뿐)
+
+// adminCSP는 페이지에 든 <script>와 <style>의 해시만 허용하는 정책을 만든다. 페이지를 고치면 해시도 따라 바뀐다.
+// 밖에서 스크립트·그림·글꼴을 불러올 수 없고, 요청은 같은 출처로만 가며, 다른 사이트가 이 페이지를 틀 안에 넣을 수 없다
+func adminCSP(html []byte) string {
+	src := func(tag string) string {
+		open, end := []byte("<"+tag+">"), []byte("</"+tag+">")
+		i := bytes.Index(html, open)
+		if i < 0 {
+			return "'none'"
+		}
+		body := html[i+len(open):]
+		j := bytes.Index(body, end)
+		if j < 0 {
+			return "'none'"
+		}
+		sum := sha256.Sum256(body[:j])
+		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	return "default-src 'none'; script-src " + src("script") + "; style-src " + src("style") +
+		"; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}
+
+func adminPage() http.HandlerFunc {
+	b, err := site.ReadFile("site/admin.html")
+	if err != nil {
+		return http.NotFound
+	}
+	csp := adminCSP(b)
+	return func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Robots-Tag", "noindex, nofollow")
+		_, _ = w.Write(b)
+	}
+}
+
+// adminInquiries는 문의를 준다. GET /admin/inquiries?status=open|answered (기본 open). 오래된 것부터 200건.
+// 답장 받을 이메일은 내보내지 않는다(답은 앱 안에서 받는다, V23).
+func (s *Server) adminInquiries(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = "open"
+	}
+	if status != "open" && status != "answered" {
+		return bad
+	}
+	order := "created_at"
+	if status == "answered" {
+		order = "replied_at DESC NULLS LAST"
+	}
+	rows, err := s.DB.Query(r.Context(), `SELECT id, user_id, category, body, COALESCE(app_version,''), COALESCE(platform,''), COALESCE(os_version,''),
+			status, COALESCE(reply,''), created_at, replied_at, reply_read_at
+		FROM inquiries WHERE status=$1 ORDER BY `+order+`, id LIMIT 200`, status)
+	if err != nil {
+		return err
+	}
+	type item struct {
+		ID         int64      `json:"id"`
+		User       int64      `json:"userId"`
+		Category   string     `json:"category"`
+		Body       string     `json:"body"`
+		AppVersion string     `json:"appVersion"`
+		Platform   string     `json:"platform"`
+		OSVersion  string     `json:"osVersion"`
+		Status     string     `json:"status"`
+		Reply      string     `json:"reply"`
+		CreatedAt  time.Time  `json:"createdAt"`
+		RepliedAt  *time.Time `json:"repliedAt"`
+		ReadAt     *time.Time `json:"replyReadAt"`
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
+		var o item
+		err := row.Scan(&o.ID, &o.User, &o.Category, &o.Body, &o.AppVersion, &o.Platform, &o.OSVersion, &o.Status, &o.Reply, &o.CreatedAt, &o.RepliedAt, &o.ReadAt)
+		return o, err
+	})
+	if err != nil {
+		return err
+	}
+	if items == nil {
+		items = []item{}
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+	return nil
+}
+
+// adminReply는 문의에 답을 적는다. POST /admin/inquiries/{id}/reply {"reply":"..."}
+// 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다. 이미 답한 문의에 다시 보내면 답을 고치고 다시 '새 답변'이 된다.
+func (s *Server) adminReply(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	id, err := idParam(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Reply string `json:"reply"`
+	}
+	if err = decode(r, &in); err != nil {
+		return err
+	}
+	reply := strings.TrimSpace(in.Reply)
+	if reply == "" || utf8.RuneCountInString(reply) > inquiryBodyMax {
+		return bad
+	}
+	var user int64
+	err = s.DB.QueryRow(r.Context(), `UPDATE inquiries SET reply=$2, replied_at=now(), reply_read_at=NULL, status='answered' WHERE id=$1 RETURNING user_id`, id, reply).Scan(&user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return notFound
+	}
+	if err != nil {
+		return err
+	}
+	// 운영자 토큰이 하나라 누가 답했는지는 남지 않는다. 언제 어느 문의에 답했는지만 로그에 둔다(본문은 남기지 않는다)
+	log.Printf("admin inquiry reply: inquiry=%d user=%d chars=%d", id, user, utf8.RuneCountInString(reply))
+	writeJSON(w, 200, map[string]any{"id": id, "status": "answered"})
+	return nil
+}

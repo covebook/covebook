@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>관리자 · 책장 한켠</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root{--bg:#fff;--ink:#191f28;--sub:#646f7e;--line:#e5e8eb;--accent:#6c534a;--soft:#f6f4f2;--warn:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 56px}
+h1{font-size:22px;margin:0 0 16px}
+h2{font-size:17px;margin:28px 0 8px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--warn)}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff}
+textarea{width:100%;min-height:88px;display:block;margin:8px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.tabs{border-bottom:1px solid var(--line);padding-bottom:12px}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.meta{color:var(--sub);font-size:13px}
+.body{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.reply{background:var(--soft);border-radius:8px;padding:8px 10px}
+.msg{color:var(--sub);margin:12px 0}
+.msg.err{color:var(--warn)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{border-bottom:1px solid var(--line);padding:5px 10px;text-align:left}
+th{color:var(--sub);font-weight:600}
+.kv{display:grid;grid-template-columns:minmax(220px,auto) 1fr;gap:2px 16px;font-size:14px}
+.kv dt{color:var(--sub)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.grow{flex:1}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>책장 한켠 관리자</h1>
+
+<section id="login">
+  <p class="meta">운영자 토큰을 넣으면 이 탭을 닫을 때까지만 기억합니다. 토큰은 이 서버로만 보냅니다.</p>
+  <div class="row">
+    <input id="token" type="password" autocomplete="off" spellcheck="false" size="40" aria-label="운영자 토큰">
+    <button id="enter" class="on">들어가기</button>
+  </div>
+</section>
+
+<section id="app" class="hide">
+  <div class="row tabs">
+    <button data-tab="inquiries">문의</button>
+    <button data-tab="reports">신고</button>
+    <button data-tab="stats">결제 현황</button>
+    <button data-tab="user">결제 사용자 조회</button>
+    <span class="grow"></span>
+    <button id="leave">나가기</button>
+  </div>
+  <div id="msg" class="msg"></div>
+  <div id="view"></div>
+</section>
+</main>
+<script>
+'use strict';
+var KEY = 'covebook-admin-token';
+var token = '';
+try { token = sessionStorage.getItem(KEY) || ''; } catch (e) {}
+
+function $(id) { return document.getElementById(id); }
+function el(tag, attrs, kids) {
+  var n = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function (k) {
+    if (k === 'text') n.textContent = attrs[k];
+    else if (k === 'click') n.addEventListener('click', attrs[k]);
+    else if (k === 'cls') n.className = attrs[k];
+    else n.setAttribute(k, attrs[k]);
+  });
+  (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+  return n;
+}
+function say(text, bad) { var m = $('msg'); m.textContent = text || ''; m.className = bad ? 'msg err' : 'msg'; }
+function clear() { $('view').replaceChildren(); say(''); }
+function when(v) { return v ? new Date(v).toLocaleString('ko-KR') : ''; }
+function show(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) return when(v);
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+// 요청마다 토큰을 헤더에 붙인다. 쿠키는 쓰지 않는다
+function api(method, path, body) {
+  var opt = { method: method, headers: { 'X-Admin-Token': token }, credentials: 'omit', cache: 'no-store' };
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  return fetch(path, opt).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (data) {
+      if (res.ok) return data;
+      var err = new Error((data.error && data.error.message) || ('오류 ' + res.status));
+      err.status = res.status;
+      throw err;
+    });
+  });
+}
+function failed(err, off) {
+  if (err.status === 404) say(off || '찾을 수 없어요. 토큰이 틀렸거나 이 기능이 꺼져 있어요.', true);
+  else say(err.message || '요청하지 못했어요.', true);
+}
+
+function table(rows) {
+  if (!rows || !rows.length) return el('p', { cls: 'meta', text: '없음' });
+  var cols = Object.keys(rows[0]);
+  var head = el('tr', {}, cols.map(function (c) { return el('th', { text: c }); }));
+  var body = rows.map(function (r) { return el('tr', {}, cols.map(function (c) { return el('td', { text: show(r[c]) }); })); });
+  return el('div', { cls: 'scroll' }, [el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)])]);
+}
+
+// 문의: 새 문의는 오래된 것부터, 답한 문의는 최근 답한 것부터
+function inquiries(status) {
+  clear();
+  var pick = el('div', { cls: 'row' }, [
+    el('button', { text: '새 문의', cls: status === 'open' ? 'on' : '', click: function () { inquiries('open'); } }),
+    el('button', { text: '답한 문의', cls: status === 'answered' ? 'on' : '', click: function () { inquiries('answered'); } })
+  ]);
+  $('view').appendChild(pick);
+  api('GET', '/admin/inquiries?status=' + status).then(function (d) {
+    if (!d.items.length) $('view').appendChild(el('p', { cls: 'meta', text: '없음' }));
+    d.items.forEach(function (q) {
+      var box = el('textarea', { maxlength: '2000', 'aria-label': '답변' });
+      box.value = q.reply || '';
+      var send = el('button', { text: q.reply ? '답변 고치기' : '답변 보내기', cls: 'on', click: function () {
+        var text = box.value.trim();
+        if (!text) { say('답변을 적어 주세요.', true); return; }
+        if (!confirm('문의 ' + q.id + '번에 답변을 보낼까요? 사용자 앱에 새 답변으로 뜹니다.')) return;
+        send.disabled = true;
+        api('POST', '/admin/inquiries/' + q.id + '/reply', { reply: text })
+          .then(function () { inquiries(status); say('문의 ' + q.id + '번에 답했어요.'); })
+          .catch(function (e) { send.disabled = false; failed(e); });
+      } });
+      var read = q.repliedAt ? (q.replyReadAt ? ' · 읽음 ' + when(q.replyReadAt) : ' · 아직 안 읽음') : '';
+      $('view').appendChild(el('div', { cls: 'card' }, [
+        el('div', { cls: 'meta', text: '#' + q.id + ' · 사용자 ' + q.userId + ' · ' + q.category + ' · ' + when(q.createdAt) }),
+        el('div', { cls: 'meta', text: [q.platform, q.osVersion, q.appVersion].filter(Boolean).join(' · ') }),
+        el('div', { cls: 'body', text: q.body }),
+        q.repliedAt ? el('div', { cls: 'meta', text: '답한 때 ' + when(q.repliedAt) + read }) : null,
+        box,
+        el('div', { cls: 'row' }, [send, el('button', { text: '이 사용자의 결제 보기', click: function () { user(q.userId); } })])
+      ]));
+    });
+  }).catch(function (e) { failed(e); });
+}
+
+// 신고: 숨기면 피드·상세·집계에서 빠진다
+function reports() {
+  clear();
+  api('GET', '/admin/reports').then(function (d) {
+    if (!d.items.length) $('view').appendChild(el('p', { cls: 'meta', text: '처리할 신고가 없어요.' }));
+    d.items.forEach(function (r) {
+      function act(action, label) {
+        return el('button', { text: label, cls: action === 'hide' ? 'danger' : '', click: function () {
+          if (!confirm('신고 ' + r.id + '번: ' + label + ' 할까요?')) return;
+          api('POST', '/admin/reports/' + r.id + '/resolve', { action: action })
+            .then(function () { reports(); say('신고 ' + r.id + '번을 처리했어요.'); })
+            .catch(function (e) { failed(e); });
+        } });
+      }
+      $('view').appendChild(el('div', { cls: 'card' }, [
+        el('div', { cls: 'meta', text: '#' + r.id + ' · 신고자 ' + r.reporterId + ' · ' + r.kind + ' ' + r.targetId + ' · ' + when(r.createdAt) }),
+        el('div', { cls: 'body', text: r.reason || '(사유 없음)' }),
+        el('div', { cls: 'row' }, [act('hide', '대상 숨기기'), act('dismiss', '기각')])
+      ]));
+    });
+  }).catch(function (e) { failed(e, '찾을 수 없어요. 토큰이 틀렸거나 커뮤니티가 꺼져 있어요.'); });
+}
+
+// 결제 현황: 서버가 준 숫자를 그대로 보여 준다. 뜻은 server/iapkit/history.go의 iapBacklog에 있다
+function stats() {
+  clear();
+  api('GET', '/admin/iap/stats').then(function (d) {
+    var dl = el('dl', { cls: 'kv' });
+    Object.keys(d).forEach(function (k) {
+      dl.appendChild(el('dt', { text: k }));
+      dl.appendChild(el('dd', { text: show(d[k]) }));
+    });
+    $('view').appendChild(dl);
+  }).catch(function (e) { failed(e, '찾을 수 없어요. 토큰이 틀렸거나 결제가 꺼져 있어요.'); });
+}
+
+// 결제 사용자 조회: 한 사람의 거래·구독·알림·고지. 거래 줄은 스토어에 다시 물어 맞출 수 있다
+function user(id) {
+  clear();
+  var input = el('input', { type: 'number', min: '1', placeholder: '사용자 번호', 'aria-label': '사용자 번호' });
+  if (id) input.value = id;
+  var out = el('div');
+  function load() {
+    var n = parseInt(input.value, 10);
+    if (!(n > 0)) { say('사용자 번호를 넣어 주세요.', true); return; }
+    say('');
+    api('GET', '/admin/iap/users/' + n).then(function (d) {
+      out.replaceChildren();
+      out.appendChild(el('h2', { text: '거래' }));
+      (d.purchases || []).forEach(function (p) {
+        out.appendChild(el('div', { cls: 'row' }, [
+          el('span', { cls: 'meta', text: '#' + p.id + ' ' + p.route + ' ' + p.product_id + ' ' + p.state + ' ' + when(p.purchased_at) }),
+          el('button', { text: '스토어에 다시 묻기', click: function () {
+            if (!confirm('거래 ' + p.id + '번을 스토어에 다시 물어 상태를 맞출까요?')) return;
+            api('POST', '/admin/iap/purchases/' + p.id + '/resync')
+              .then(function (r) { load(); say('거래 ' + p.id + '번: ' + (r.result || '맞춤')); })
+              .catch(function (e) { failed(e); });
+          } })
+        ]));
+      });
+      out.appendChild(table(d.purchases));
+      out.appendChild(el('h2', { text: '구독' })); out.appendChild(table(d.subscriptions));
+      out.appendChild(el('h2', { text: '받은 스토어 알림(최근 50건)' })); out.appendChild(table(d.notifications));
+      out.appendChild(el('h2', { text: '사용자에게 보낸 고지' })); out.appendChild(table(d.notices));
+    }).catch(function (e) { out.replaceChildren(); failed(e, '찾을 수 없어요. 토큰이 틀렸거나 결제가 꺼져 있어요.'); });
+  }
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(); });
+  $('view').appendChild(el('div', { cls: 'row' }, [input, el('button', { text: '조회', cls: 'on', click: load })]));
+  $('view').appendChild(out);
+  if (id) load();
+}
+
+var tabs = { inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
+function open(name) {
+  document.querySelectorAll('[data-tab]').forEach(function (b) { b.className = b.getAttribute('data-tab') === name ? 'on' : ''; });
+  tabs[name]();
+}
+function start() {
+  $('login').className = 'hide';
+  $('app').className = '';
+  open('inquiries');
+}
+function leave() {
+  token = '';
+  try { sessionStorage.removeItem(KEY); } catch (e) {}
+  $('view').replaceChildren();
+  $('app').className = 'hide';
+  $('login').className = '';
+}
+document.querySelectorAll('[data-tab]').forEach(function (b) {
+  b.addEventListener('click', function () { open(b.getAttribute('data-tab')); });
+});
+$('leave').addEventListener('click', leave);
+function enter() {
+  var v = $('token').value.trim();
+  if (!v) return;
+  token = v;
+  $('token').value = '';
+  try { sessionStorage.setItem(KEY, v); } catch (e) {}
+  start();
+}
+$('enter').addEventListener('click', enter);
+$('token').addEventListener('keydown', function (e) { if (e.key === 'Enter') enter(); });
+if (token) start();
+</script>
+</body>
+</html>

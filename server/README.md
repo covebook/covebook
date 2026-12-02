@@ -23,6 +23,17 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - V8(`normalized_layout`): 책장 배치 JSON(`shelf_layouts.layout`)을 `shelves`·`shelf_placements` 표로 옮기고, `books`의 키·두께 분류와 기본 모티프 열을 지운다(판형·쪽수·ISBN으로 계산). 되돌릴 수 없으니 운영 DB는 백업한 뒤 재배포한다.
 - 알 수 없는 이력을 가진 기존 스키마에는 적용하지 않는다. 실제 데이터 전환 전에 백업과 별도 환경에서의 검증이 필요하다.
 
+## 관리자 페이지
+
+- 주소: `/admin`. 정적 페이지 한 장이고 비밀은 들어 있지 않다. 운영자 토큰(`ADMIN_TOKEN`)을 넣으면 그 탭을 닫을 때까지 기억하고, 요청마다 `X-Admin-Token` 헤더로 보낸다
+- `ADMIN_TOKEN`이 비어 있으면 페이지는 열리지만 모든 조회가 404다. 값은 `openssl rand -hex 32`로 만든다. 운영자끼리 메신저로 보내지 말고 각자 KoDeploy 환경 변수 화면에서 본다
+- 할 수 있는 일
+  - 문의 보기·답하기: `GET /admin/inquiries?status=open|answered`, `POST /admin/inquiries/{id}/reply`. 답은 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다
+  - 신고 처리: `/admin/reports`(커뮤니티가 켜져 있을 때)
+  - 결제 현황과 한 사용자의 결제 기록, 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)
+- 토큰이 하나라 누가 했는지는 남지 않는다. 그래서 권한을 손으로 주거나 뺏는 기능은 없다. 그런 기능을 넣기 전에 운영자별 로그인과 조작 기록부터 만든다
+- 페이지를 고칠 때: `<script>`와 `<style>`은 하나씩만 둔다(서버가 그 둘의 해시만 허용한다). `style="..."` 속성, `onclick` 같은 속성, 밖에서 불러오는 스크립트는 브라우저가 막는다. 서버에서 받은 값은 `textContent`로만 넣는다
+
 ## 커뮤니티 스위치
 
 커뮤니티 API는 `COMMUNITY_ENABLED=1`일 때만 등록된다(운영자 `/admin/reports` 포함). 비우면 `/healthz`의 `community`가 false이고 앱은 커뮤니티 화면을 숨긴다. 표의 글은 지우지 않으므로 값을 켜고 재배포하면 앱 업데이트 없이 그대로 열린다. 계정 삭제는 스위치와 상관없이 커뮤니티 데이터까지 지운다.

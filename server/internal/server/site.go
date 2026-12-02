@@ -11,7 +11,9 @@ import (
 // 지우는 것·남는 것을 보여 준다. 내용은 처리방침의 '회원탈퇴' 항목과 같아야 하니 한쪽을 고치면 다른 쪽도 고친다
 // 처리방침을 고치면 site/privacy.html을 고치고 '최종 수정' 줄을 바꾼다
 //
-//go:embed site/index.html site/privacy.html site/delete-account.html site/icon.png
+// 관리자 페이지(/admin)는 admin.go가 따로 낸다(보안 헤더가 다르다)
+//
+//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {

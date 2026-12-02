@@ -1,0 +1,189 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// 관리자 페이지는 DB와 토큰 없이 열리고(비밀이 없는 정적 페이지), 페이지에 든 스크립트·스타일만 실행되게 하는 헤더를 단다
+func TestAdminPage(t *testing.T) {
+	w := httptest.NewRecorder()
+	New(nil).Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "책장 한켠 관리자") {
+		t.Fatalf("page %d", w.Code)
+	}
+	for k, want := range map[string]string{
+		"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+		"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow",
+	} {
+		if got := w.Header().Get(k); got != want {
+			t.Fatalf("%s = %q", k, got)
+		}
+	}
+	// 해시는 태그 사이의 글자 그대로(공백 포함)에 건다. 브라우저가 계산하는 값과 같아야 스크립트가 돈다
+	body, csp := w.Body.String(), w.Header().Get("Content-Security-Policy")
+	for _, tag := range []string{"script", "style"} {
+		part := strings.SplitN(strings.SplitN(body, "<"+tag+">", 2)[1], "</"+tag+">", 2)[0]
+		sum := sha256.Sum256([]byte(part))
+		if want := tag + "-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; !strings.Contains(csp, want) {
+			t.Fatalf("csp %q lacks %q", csp, want)
+		}
+		if strings.Count(body, "<"+tag) != 1 {
+			t.Fatalf("one <%s> only: the policy allows a single hash", tag)
+		}
+	}
+	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("csp %q lacks %q", csp, want)
+		}
+	}
+	// 해시 정책은 style 속성과 on... 속성을 허용하지 않는다. 페이지에 있으면 조용히 무시되니 여기서 막는다
+	if strings.Contains(body, "style=\"") || strings.Contains(body, "onclick=") || strings.Contains(body, "innerHTML") {
+		t.Fatalf("no inline style attributes, inline handlers or innerHTML")
+	}
+	if got := adminCSP([]byte("<p>none</p>")); !strings.Contains(got, "script-src 'none'") || !strings.Contains(got, "style-src 'none'") {
+		t.Fatalf("no script, no allowance: %q", got)
+	}
+}
+
+// 문의 보기와 답하기. TEST_DATABASE_URL(버려도 되는 DB)이 있을 때만
+func TestAdminInquiries(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	h := New(db).Handler()
+	call := func(method, path, token string, body any, admin bool) (int, map[string]any) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if admin {
+			req.Header.Set("X-Admin-Token", "admin-secret")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	code, dev := call("POST", "/auth/device", "", nil, false)
+	if code != 201 {
+		t.Fatalf("device %d", code)
+	}
+	token, user := dev["token"].(string), int64(dev["userId"].(float64))
+	if code, out := call("POST", "/inquiries", token, map[string]any{"category": "bug", "body": "책이 안 보여요", "replyEmail": "me@example.com"}, false); code != 201 && code != 200 {
+		t.Fatalf("inquiry %d %v", code, out)
+	}
+	var id int64
+	if err = db.QueryRow(ctx, "SELECT id FROM inquiries WHERE user_id=$1", user).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	reply := fmt.Sprintf("/admin/inquiries/%d/reply", id)
+
+	// 토큰이 없으면 없는 경로다. 사용자 토큰으로도 안 된다
+	if code, _ := call("GET", "/admin/inquiries", "", nil, false); code != 404 {
+		t.Fatalf("list without token %d", code)
+	}
+	if code, _ := call("POST", reply, token, map[string]any{"reply": "x"}, false); code != 404 {
+		t.Fatalf("reply with user token %d", code)
+	}
+	var n int
+	_ = db.QueryRow(ctx, "SELECT count(*) FROM inquiries WHERE id=$1 AND reply IS NOT NULL", id).Scan(&n)
+	if n != 0 {
+		t.Fatalf("reply written without admin token")
+	}
+
+	find := func(status string) map[string]any {
+		code, out := call("GET", "/admin/inquiries?status="+status, "", nil, true)
+		if code != 200 {
+			t.Fatalf("list %s %d", status, code)
+		}
+		for _, it := range out["items"].([]any) {
+			if m := it.(map[string]any); int64(m["id"].(float64)) == id {
+				return m
+			}
+		}
+		return nil
+	}
+	open := find("open")
+	if open == nil || open["body"] != "책이 안 보여요" || open["userId"] != float64(user) {
+		t.Fatalf("open list %v", open)
+	}
+	if _, has := open["replyEmail"]; has {
+		t.Fatalf("reply email must not leave the server")
+	}
+	if code, _ := call("GET", "/admin/inquiries?status=nope", "", nil, true); code != 400 {
+		t.Fatalf("unknown status %d", code)
+	}
+	for _, bad := range []string{"", "   ", strings.Repeat("가", inquiryBodyMax+1)} {
+		if code, _ := call("POST", reply, "", map[string]any{"reply": bad}, true); code != 400 {
+			t.Fatalf("bad reply %d", code)
+		}
+	}
+	if code, _ := call("POST", "/admin/inquiries/999999999/reply", "", map[string]any{"reply": "x"}, true); code != 404 {
+		t.Fatalf("unknown inquiry %d", code)
+	}
+	if code, out := call("POST", reply, "", map[string]any{"reply": "  다시 받아 보세요  "}, true); code != 200 || out["status"] != "answered" {
+		t.Fatalf("reply %d %v", code, out)
+	}
+	if find("open") != nil {
+		t.Fatalf("answered inquiry still open")
+	}
+	if a := find("answered"); a == nil || a["reply"] != "다시 받아 보세요" || a["repliedAt"] == nil || a["replyReadAt"] != nil {
+		t.Fatalf("answered list %v", a)
+	}
+	// 사용자 앱에는 새 답변으로 보인다. 읽은 뒤 답을 고치면 다시 새 답변이 된다
+	fresh := func() bool {
+		_, out := call("GET", "/inquiries", token, nil, false)
+		for _, v := range out {
+			if items, ok := v.([]any); ok {
+				for _, it := range items {
+					if m := it.(map[string]any); m["reply"] != nil {
+						for _, f := range m {
+							if b, ok := f.(bool); ok && b {
+								return true
+							}
+						}
+					}
+				}
+			}
+		}
+		return false
+	}
+	if !fresh() {
+		t.Fatalf("user should see a new reply")
+	}
+	call("POST", "/inquiries/read", token, nil, false)
+	if fresh() {
+		t.Fatalf("reply should be read")
+	}
+	call("POST", reply, "", map[string]any{"reply": "고친 답"}, true)
+	if !fresh() {
+		t.Fatalf("edited reply should be new again")
+	}
+}
