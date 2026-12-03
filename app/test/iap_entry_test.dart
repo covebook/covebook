@@ -10,6 +10,7 @@ import 'package:chaekjang/features/settings/terms.dart' show paidArticles, openT
 import 'package:chaekjang/services/sync.dart' show SyncService;
 import 'package:chaekjang/store/entitlement_store.dart';
 import 'package:chaekjang/ui/kit.dart' show Btn;
+import 'package:chaekjang/ui/theme.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -85,6 +86,16 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('새 알림 1개'), findsNothing);
   }, skip: !on);
+
+  testWidgets('내 정보: 회원탈퇴 줄이 첫 화면 내 기록 묶음 맨 아래에 위험 색으로 보인다(결제 여부와 상관없이, ADR-0003 L4)', (t) async {
+    await _pump(t, const SettingsScreen());
+    final row = find.text('회원탈퇴');
+    expect(row, findsOneWidget);
+    expect(t.widget<Text>(row).style?.color, AppColors.danger);
+    // 같은 묶음의 다른 줄보다 아래, 다음 묶음(앱 안내) 위
+    expect(t.getTopLeft(row).dy, greaterThan(t.getTopLeft(find.text('책 목록 가져오기')).dy));
+    expect(t.getTopLeft(row).dy, lessThan(t.getTopLeft(find.text('문의하기')).dy));
+  }, skip: !SyncService.instance.available);
 
   test('결제를 켠 빌드의 약관: 유료 조가 서비스 변경 조 앞에 들어가고 번호가 이어진다', () {
     final titles = [for (final a in termsArticles) a.$1];

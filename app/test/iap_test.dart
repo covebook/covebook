@@ -699,6 +699,30 @@ void main() {
     expect(offers(3), isEmpty);
   });
 
+  testWidgets('선반 구매 시트: 머리 오른쪽에 닫기 단추가 늘 보이고, 누르면 구매 없이 닫힌다(ADR-0003 L2)', (t) async {
+    EntitlementStore.instance.apply({
+      'accountToken': 'a-token',
+      'products': [
+        {'route': iapRoute, 'productId': 'shelf', 'kind': 'product', 'units': 1},
+      ],
+    }, save: false);
+    IapService.instance.details = {'shelf': _detail('shelf', '추가 선반', '스토어 가격')};
+    bool? bought;
+    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () async => bought = await showShelfPurchase(ctx))))));
+    await t.tap(find.text('열기'));
+    await t.pumpAndSettle();
+    // 뒤 덮개도 '닫기'로 읽히므로 단추(눌리는 것) 쪽만 고른다
+    final close = find.ancestor(of: find.byType(LucideIcon), matching: find.byType(Pressable)).first;
+    expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '닫기' && w.properties.button == true), findsOneWidget);
+    // 누르는 자리는 48 이상이고, 제목 줄 오른쪽 끝에 있다
+    expect(t.getSize(find.ancestor(of: find.byType(LucideIcon), matching: find.byType(SizedBox)).first).shortestSide, greaterThanOrEqualTo(48));
+    expect(t.getCenter(close).dx, greaterThan(t.getCenter(find.text('선반 더 열기')).dx));
+    await t.tap(close);
+    await t.pumpAndSettle();
+    expect(find.text('구매하기'), findsNothing);
+    expect(bought, isFalse);
+  });
+
   testWidgets('선반 구매 시트: 상품이 여럿이면 고르게 하고, 미리 골라 두지 않는다', (t) async {
     EntitlementStore.instance.apply({
       'accountToken': 'a-token',

@@ -1,6 +1,6 @@
 // 선반 구매 시트(잠긴 선반을 눌렀는데 쓸 수 있는 칸을 다 연 경우). 문구는 docs/legal/notice-templates.md T2를 따른다.
 // 가격은 스토어가 준 현지 가격 문자열을 그대로 보여 준다(앱에 가격을 적지 않는다, ADR-0002 D22).
-// 옵션을 미리 골라 두지 않고, 닫으면 다시 띄우지 않는다(다크패턴 규제).
+// 옵션을 미리 골라 두지 않고, 닫으면 다시 띄우지 않는다(다크패턴 규제). 머리 오른쪽에 닫기 X가 늘 보인다(ADR-0003 L2, 기기 뒤로와 같은 동작).
 library;
 
 import 'package:flutter/material.dart';
@@ -30,7 +30,7 @@ List<IapProduct> shelfProducts(int year) {
 Future<bool> showShelfPurchase(BuildContext context, {int? year}) async {
   final y = year ?? liveShelfYear();
   final before = EntitlementStore.instance.shelvesFor(y);
-  await showSheet<void>(context, title: '선반 더 열기', builder: (ctx) => _ShelfPurchase(year: y));
+  await showSheet<void>(context, title: '선반 더 열기', closeButton: true, builder: (ctx) => _ShelfPurchase(year: y));
   return EntitlementStore.instance.shelvesFor(y) > before;
 }
 

@@ -24,6 +24,58 @@ Future<void> openBackup(BuildContext context) =>
 /// 마지막 동기화 시각: 앱 공통 날과 시각 글자('어제 오후 3:10', dateTimeLabel)
 String syncTimeLabel(DateTime t, DateTime now) => dateTimeLabel(t, now: now);
 
+/// 회원탈퇴 줄을 보일지: 서버 빌드에서 늘 보인다(오프라인으로 켜면 서버 지원 여부를 몰라 줄이 사라졌다, ADR-0003 L4 탈퇴 경로).
+/// 서버가 받지 않는다고 답했을 때만 숨긴다. 내 정보 첫 화면과 '계정 및 동기화'가 같은 조건을 쓴다
+bool accountRemovalShown(SyncService s) => s.available && (s.deletionPending || ((!s.providersKnown || s.providers.accountDeletion) && !s.paused));
+
+/// 회원탈퇴 흐름(내 정보 첫 화면과 '계정 및 동기화'가 함께 쓴다, ADR-0003 L4): 서버가 탈퇴를 받는지 아직 모르면(오프라인으로 켬) 먼저 묻고,
+/// 닿지 않으면 그 이유를 알린다. 구독 중이면 먼저 T12 안내(탈퇴해도 스토어 구독은 해지되지 않는다, 탈퇴를 막지 않는다), 이어 확인창.
+/// onBusy: 삭제 요청을 보내는 동안 true(부르는 화면이 줄을 막는다)
+Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBusy}) async {
+  final sync = SyncService.instance;
+  if (!sync.providersKnown) await sync.refreshProviders();
+  if (!context.mounted) return;
+  if (!sync.providersKnown) {
+    appAlert(context, '지금은 회원탈퇴할 수 없어요', '인터넷 연결을 확인하고 다시 시도해 주세요.');
+    return;
+  }
+  if (!sync.providers.accountDeletion && !sync.deletionPending) {
+    appAlert(context, '지금은 회원탈퇴할 수 없어요', '서버가 회원탈퇴를 받지 않고 있어요. 잠시 뒤 다시 시도해 주세요.');
+    return;
+  }
+  void confirm() => appAlert(
+        context,
+        '회원탈퇴할까요?',
+        sync.loginRequired
+            ? '연결된 로그인과 서버의 독서 기록, 사진 삭제를 요청해요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 폰의 기록도 지워지고 로그인 화면으로 돌아가요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.'
+            : '연결된 로그인과 서버의 독서 기록, 사진 삭제를 요청해요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 기기의 책과 사진은 남고 동기화는 중지돼요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.',
+        [
+          const AlertButton('취소', style: AlertStyle.cancel),
+          AlertButton('회원탈퇴', style: AlertStyle.destructive, onPress: () async {
+            onBusy?.call(true);
+            try {
+              final nav = Navigator.of(context, rootNavigator: true);
+              await sync.deleteCloudAccount();
+              if (sync.loginRequired) {
+                // 로그인 화면(앱 첫 화면)으로 돌아간다
+                nav.popUntil((r) => r.isFirst);
+                return;
+              }
+              if (context.mounted) appAlert(context, '삭제 요청을 접수했어요', '서버 접근을 차단하고 기록과 사진 삭제를 처리해요. 이 기기의 기록은 남아요.');
+            } catch (e) {
+              // 다시 하는 길을 이름으로(2026-11-20: '확인하고 다시 …'가 두 번 겹쳤고, 확인할 상태가 화면에 없었다)
+              if (context.mounted) appAlert(context, '삭제 완료를 확인하지 못했어요', '${errorText(e)} 아래 ‘회원탈퇴 다시 요청’으로 다시 보낼 수 있어요.');
+            } finally {
+              onBusy?.call(false);
+            }
+          }),
+        ],
+      );
+  final sub = iapOn ? EntitlementStore.instance.subscription : null;
+  if (sub == null || !sub.active) return confirm();
+  showWithdrawNotice(context, sub, onContinue: confirm);
+}
+
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
 
@@ -59,57 +111,10 @@ class _BackupScreenState extends State<BackupScreen> {
     if (mounted) setState(() {});
   }
 
-  /// 회원탈퇴: 서버가 탈퇴를 받는지 아직 모르면(오프라인으로 켬) 먼저 묻고, 닿지 않으면 그 이유를 알린다(줄은 늘 보인다, ADR-0003 L4 탈퇴 경로)
-  Future<void> _removeAccountTap() async {
-    if (!_sync.providersKnown) await _sync.refreshProviders();
-    if (!mounted) return;
-    if (!_sync.providersKnown) {
-      appAlert(context, '지금은 회원탈퇴할 수 없어요', '인터넷 연결을 확인하고 다시 시도해 주세요.');
-      return;
-    }
-    if (!_sync.providers.accountDeletion && !_sync.deletionPending) {
-      appAlert(context, '지금은 회원탈퇴할 수 없어요', '서버가 회원탈퇴를 받지 않고 있어요. 잠시 뒤 다시 시도해 주세요.');
-      return;
-    }
-    _removeAccount();
-  }
-
-  /// 구독 중인 계정이 탈퇴하려 할 때(고지 문구 T12): 탈퇴해도 스토어 구독은 해지되지 않는다고 먼저 알린다.
-  /// 탈퇴를 막지 않는다. '탈퇴 계속'을 누르면 원래 확인창으로 간다
-  void _removeAccount() {
-    final sub = iapOn ? EntitlementStore.instance.subscription : null;
-    if (sub == null || !sub.active) return _confirmRemove();
-    showWithdrawNotice(context, sub, onContinue: _confirmRemove);
-  }
-
-  void _confirmRemove() => appAlert(
-        context,
-        '회원탈퇴할까요?',
-        _sync.loginRequired
-            ? '연결된 로그인과 서버의 독서 기록, 사진 삭제를 요청해요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 폰의 기록도 지워지고 로그인 화면으로 돌아가요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.'
-            : '연결된 로그인과 서버의 독서 기록, 사진 삭제를 요청해요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 기기의 책과 사진은 남고 동기화는 중지돼요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.',
-        [
-          const AlertButton('취소', style: AlertStyle.cancel),
-          AlertButton('회원탈퇴', style: AlertStyle.destructive, onPress: () async {
-            setState(() => _loggingIn = true);
-            try {
-              final nav = Navigator.of(context, rootNavigator: true);
-              await _sync.deleteCloudAccount();
-              if (_sync.loginRequired) {
-                // 로그인 화면(앱 첫 화면)으로 돌아간다
-                nav.popUntil((r) => r.isFirst);
-                return;
-              }
-              if (mounted) appAlert(context, '삭제 요청을 접수했어요', '서버 접근을 차단하고 기록과 사진 삭제를 처리해요. 이 기기의 기록은 남아요.');
-            } catch (e) {
-              // 다시 하는 길을 이름으로(2026-11-20: '확인하고 다시 …'가 두 번 겹쳤고, 확인할 상태가 화면에 없었다)
-              if (mounted) appAlert(context, '삭제 완료를 확인하지 못했어요', '${errorText(e)} 아래 ‘회원탈퇴 다시 요청’으로 다시 보낼 수 있어요.');
-            } finally {
-              if (mounted) setState(() => _loggingIn = false);
-            }
-          }),
-        ],
-      );
+  /// 회원탈퇴 줄을 누를 때: 공용 흐름(startAccountRemoval)을 탄다. 진행 중에는 줄을 흐리게 하고 누르지 못하게 한다
+  Future<void> _removeAccountTap() => startAccountRemoval(context, onBusy: (b) {
+        if (mounted) setState(() => _loggingIn = b);
+      });
 
   // 로그아웃: 이 폰의 기록을 지우고 로그인 화면으로(2026-11-16 사용자: 로그아웃하면 폰에서 지움). 올리지 못한 변경이 있으면 먼저 알린다
   void _logout() => appAlert(
@@ -189,8 +194,8 @@ class _BackupScreenState extends State<BackupScreen> {
       if (on && s.deletionPending) '회원탈퇴 요청이 서버에 닿았는지 확인하지 못했어요. 아래에서 다시 요청해 주세요.',
     ];
     final out = on && s.loginRequired && s.loggedIn && !s.deletionPending;
-    // 탈퇴 줄은 서버 빌드에서 늘 보인다(오프라인으로 켜면 서버 지원 여부를 몰라 줄이 사라졌다, ADR-0003 L4). 서버가 받지 않는다고 답했을 때만 숨긴다
-    final del = on && (s.deletionPending || ((!s.providersKnown || s.providers.accountDeletion) && !s.paused));
+    // 탈퇴 줄 조건은 accountRemovalShown(내 정보 첫 화면과 같다)
+    final del = accountRemovalShown(s);
     return [
       if (on) ...[
         // 위 줄과 첫 구역 사이를 시안만큼 띄운다

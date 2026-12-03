@@ -1945,8 +1945,9 @@ class AppDivider extends StatelessWidget {
 /// 하단 시트 = TDS BottomSheet: 어두운 덮개(딤) + 위쪽만 둥근 판(손잡이 · 제목 · 부제목 · 내용 · 단추).
 /// 제목 BottomSheet.Header t4(굵기 · 색은 공식 없음 → Dialog 제목과 같은 Bold grey800) · 부제목 BottomSheet.HeaderDescription t6(grey600).
 /// 딤을 누르거나 뒤로 가면 닫힌다(공식 '권장되는 동작'), 손잡이를 끌어 내려도 닫힌다. 내용과 아래 단추 사이는 지금 앱 값(TDS ctaContentGap 34는 쓰지 않는다),
-/// 아래 여백 max(안전 영역, 20)(BottomCTA와 같게). 닫기 단추는 두지 않는다. 손잡이 · 모서리 크기는 공식 없음 → 우리 값
-Future<T?> showSheet<T>(BuildContext context, {String? title, String? description, required WidgetBuilder builder, bool scroll = false, double? maxHeight, bool fit = false}) {
+/// 아래 여백 max(안전 영역, 20)(BottomCTA와 같게). 닫기 단추는 기본으로 두지 않는다(DESIGN 7장). closeButton을 켠 시트만 머리 오른쪽에 닫기 X가 늘 보인다
+/// (결제 화면: 거절하는 길을 숨기지 않는다, ADR-0003 L2, 2026-12-03). 손잡이 · 모서리 크기는 공식 없음 → 우리 값
+Future<T?> showSheet<T>(BuildContext context, {String? title, String? description, required WidgetBuilder builder, bool scroll = false, double? maxHeight, bool fit = false, bool closeButton = false}) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -1966,7 +1967,26 @@ Future<T?> showSheet<T>(BuildContext context, {String? title, String? descriptio
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: Space.touch),
-                  child: Align(alignment: Alignment.centerLeft, child: Semantics(header: true, child: WordText(title, style: AppType.heading))),
+                  child: closeButton
+                      ? Row(children: [
+                          Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(header: true, child: WordText(title, style: AppType.heading)))),
+                          // 누르는 자리 48, 그림은 오른쪽 여백 선에 맞춘다(기기 뒤로와 같은 동작: 닫는 것을 막는 쪽이 있으면 같이 막힌다)
+                          Transform.translate(
+                            offset: const Offset((Space.hit - IconSize.base) / 2, 0),
+                            child: Semantics(
+                              container: true,
+                              button: true,
+                              label: '닫기',
+                              onTap: () => Navigator.of(ctx).maybePop(),
+                              excludeSemantics: true,
+                              child: Pressable(
+                                onPress: () => Navigator.of(ctx).maybePop(),
+                                child: const SizedBox(width: Space.hit, height: Space.hit, child: Center(child: LucideIcon('X', color: AppColors.icon))),
+                              ),
+                            ),
+                          ),
+                        ])
+                      : Align(alignment: Alignment.centerLeft, child: Semantics(header: true, child: WordText(title, style: AppType.heading))),
                 ),
                 if (description != null) Padding(padding: const EdgeInsets.only(top: 2), child: WordText(description, style: AppType.sub)),
               ]),
