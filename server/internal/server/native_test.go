@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +214,27 @@ func TestSitePages(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("%s %d", path, w.Code)
+		}
+	}
+	// 홈페이지가 부르는 그림은 모두 있어야 하고, 그림이 아닌 파일은 이 경로로 나가지 않는다
+	home := httptest.NewRecorder()
+	h.ServeHTTP(home, httptest.NewRequest("GET", "/", nil))
+	imgs := regexp.MustCompile(`/img/[a-z0-9.-]+`).FindAllString(home.Body.String(), -1)
+	if len(imgs) == 0 {
+		t.Fatalf("home has no images")
+	}
+	for _, path := range imgs {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
+			t.Fatalf("%s %d %s", path, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+	for _, path := range []string{"/img/nope.png", "/img/index.html", "/img/..%2Findex.html"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code == 200 {
+			t.Fatalf("%s should not be served", path)
 		}
 	}
 	w := httptest.NewRecorder()

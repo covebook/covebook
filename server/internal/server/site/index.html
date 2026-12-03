@@ -5,53 +5,297 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>책장 한켠</title>
 <meta name="description" content="읽은 책을 책장에 진열하고, 읽은 시간과 문장을 남기는 독서 기록 앱">
+<meta property="og:title" content="책장 한켠">
+<meta property="og:description" content="읽은 책을 책장에 진열하고, 읽은 시간과 문장을 남기는 독서 기록 앱">
+<meta property="og:image" content="https://covebook.kodeploy.com/icon.png">
 <link rel="icon" href="/icon.png">
 <style>
-:root{--bg:#fff;--soft:#f6f4f1;--ink:#191f28;--sub:#646f7e;--line:#e5e8eb;--accent:#6c534a}
+:root{--bg:#fff;--soft:#f6f4f1;--ink:#191f28;--sub:#646f7e;--line:#e5e8eb;--accent:#6c534a;--night:#1d1b22;--night-card:#2a2731;--night-sub:#b3adbd;--wood:#e9cfa9}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
-main{max-width:640px;margin:0 auto;padding:56px 20px 40px}
-.hero{text-align:center}
-.hero img{width:128px;height:128px;border-radius:28px;box-shadow:0 6px 24px rgba(25,31,40,.12)}
-h1{font-size:32px;line-height:1.3;margin:24px 0 8px}
-.lead{color:var(--sub);font-size:18px;margin:0}
-h2{font-size:20px;margin:48px 0 12px}
-ul{list-style:none;padding:0;margin:0;display:grid;gap:12px}
-li{background:var(--soft);border-radius:16px;padding:16px 18px}
-li b{display:block;margin-bottom:2px}
-li span{color:var(--sub);font-size:15px}
-p{margin:0 0 12px}
-a{color:var(--accent)}
-footer{max-width:640px;margin:0 auto;padding:24px 20px 48px;border-top:1px solid var(--line);color:var(--sub);font-size:14px;display:flex;flex-wrap:wrap;gap:8px 20px}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 "Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;-webkit-font-smoothing:antialiased}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+
+/* 위에 붙는 메뉴 */
+.nav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.86);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)}
+.nav .wrap{display:flex;align-items:center;gap:24px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;text-decoration:none;margin-right:auto}
+.brand img{width:32px;height:32px;border-radius:8px}
+.nav a.link{font-size:15px;font-weight:600;text-decoration:none;color:var(--ink)}
+.nav a.link:hover{color:var(--accent)}
+.pill{font-size:14px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:8px 16px;white-space:nowrap}
+
+/* 첫 화면 */
+.hero{margin:8px 20px 0;border-radius:32px;background:radial-gradient(120% 90% at 50% 100%,#f7d9c4 0%,#f6e6d6 38%,#f6f1ea 70%,#f8f5f0 100%);overflow:hidden;text-align:center;padding:72px 20px 0}
+.hero h1{font-size:clamp(34px,6vw,60px);line-height:1.22;letter-spacing:-.02em;margin:0 0 16px}
+.hero p{color:var(--sub);font-size:clamp(16px,2.2vw,20px);margin:0}
+.soon{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin:28px 0 48px}
+.soon span{background:rgba(255,255,255,.7);color:var(--ink);border:1px solid rgba(25,31,40,.08);border-radius:999px;padding:8px 18px;font-size:15px;font-weight:600}
+.soon small{flex-basis:100%;color:var(--sub);font-size:14px}
+.phone{width:min(400px,100%);margin:0 auto;background:#fff;border-radius:44px 44px 0 0;border:10px solid #fff;border-bottom:0;box-shadow:0 24px 80px rgba(108,83,74,.22),0 0 0 1px rgba(25,31,40,.06);padding:26px 8px 0}
+.phone .bar{display:flex;justify-content:flex-end;gap:18px;padding:0 18px 14px}
+.phone .bar img{width:34px;height:34px}
+
+/* 구간 */
+section{padding:112px 0}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-weight:700;color:var(--accent);font-size:16px;margin:0 0 12px}
+.eyebrow img{width:28px;height:28px}
+h2{font-size:clamp(28px,4.4vw,44px);line-height:1.3;letter-spacing:-.02em;margin:0 0 16px}
+.head{text-align:center;margin-bottom:56px}
+.head p{color:var(--sub);margin:0 auto;max-width:560px}
+.intro{text-align:center;padding:96px 0 0}
+.intro h2{font-size:clamp(24px,3.6vw,36px)}
+.intro p{color:var(--sub);max-width:600px;margin:0 auto}
+
+.grid{display:grid;gap:16px;grid-template-columns:repeat(2,1fr)}
+.card{background:var(--soft);border-radius:28px;padding:40px;overflow:hidden;position:relative}
+.card.wide{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center}
+.card h3{font-size:clamp(22px,2.6vw,28px);line-height:1.35;letter-spacing:-.01em;margin:0 0 10px}
+.card p{color:var(--sub);margin:0;font-size:16px}
+.tag{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--accent);margin-bottom:14px}
+.tag img{width:26px;height:26px}
+.shelfshot{background:#fff;border-radius:20px;padding:10px;box-shadow:0 10px 40px rgba(25,31,40,.08)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.chips span{background:#fff;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600;color:var(--ink)}
+
+/* 어두운 구간 */
+.night{background:var(--night);color:#fff}
+.night .eyebrow{color:#f3c9a5}
+.night .head p,.night .card p{color:var(--night-sub)}
+.night .card{background:var(--night-card)}
+.night .tag{color:#f3c9a5}
+.scenes{display:flex;gap:14px;justify-content:center}
+.scenes figure{margin:0;flex:1;max-width:200px}
+.scenes img{border-radius:20px;aspect-ratio:9/16;object-fit:cover;width:100%}
+.scenes figcaption{font-size:14px;color:var(--night-sub);text-align:center;margin-top:8px}
+.sky{border-radius:20px;background:url(/img/sky-sunset.webp) center/cover;padding:48px 28px;display:grid;gap:14px;min-height:340px;align-content:center}
+.sky.dark{background-image:url(/img/sky-night.webp)}
+.note{background:rgba(255,255,255,.86);color:var(--ink);border-radius:6px;padding:20px 22px;font-family:"Noto Serif KR","AppleMyungjo","Nanum Myeongjo",serif;font-size:16px;line-height:1.8;box-shadow:0 6px 20px rgba(25,31,40,.12);max-width:340px}
+.note:nth-child(2){justify-self:end;transform:rotate(1.2deg)}
+.note:first-child{transform:rotate(-1.4deg)}
+.note cite{display:block;margin-top:10px;font-style:normal;font-family:inherit;font-size:13px;color:var(--sub)}
+
+/* 계정과 기록, 묻고 답하기 */
+.plain{max-width:720px;margin:0 auto}
+.plain p{color:var(--sub);margin:0 0 12px}
+.plain a{color:var(--accent)}
+details{border-bottom:1px solid var(--line);padding:22px 0}
+details:first-of-type{border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:700;font-size:18px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--sub);font-weight:400;font-size:24px;line-height:1}
+details[open] summary::after{content:"−"}
+details p{color:var(--sub);margin:12px 0 0}
+details a{color:var(--accent)}
+
+.last{text-align:center;background:var(--soft);border-radius:32px;margin:0 20px 64px;padding:80px 20px}
+.last img{width:88px;height:88px;border-radius:20px;margin:0 auto 20px;box-shadow:0 6px 24px rgba(25,31,40,.12)}
+.last h2{margin-bottom:8px}
+.last p{color:var(--sub);margin:0}
+
+footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px}
+footer .wrap{padding:28px 20px 48px;display:flex;flex-wrap:wrap;gap:8px 20px}
+footer a{color:var(--accent)}
+
+/* 스크롤하면 떠오르기(스크립트가 켜진 경우에만 숨겨 둔다) */
+.js .rise{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
+.js .rise.on{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.js .rise{opacity:1;transform:none;transition:none}}
+
+@media (max-width:760px){
+  section{padding:72px 0}
+  .nav a.link{display:none}
+  .hero{margin:4px 12px 0;border-radius:24px;padding-top:48px}
+  .grid{grid-template-columns:1fr}
+  .card{padding:28px 24px;border-radius:24px}
+  .card.wide{grid-template-columns:1fr}
+  .head{margin-bottom:36px}
+  .last{margin:0 12px 48px;padding:56px 20px;border-radius:24px}
+}
 </style>
 </head>
 <body>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/icon.png" alt="">책장 한켠</a>
+    <a class="link" href="#shelf">책장</a>
+    <a class="link" href="#record">기록</a>
+    <a class="link" href="#faq">자주 묻는 질문</a>
+    <span class="pill">출시 준비 중</span>
+  </div>
+</header>
+
 <main>
   <div class="hero">
-    <img src="/icon.png" alt="책장 한켠 앱 아이콘">
-    <h1>책장 한켠</h1>
-    <p class="lead">읽은 책을 책장에 진열하고,<br>읽은 시간과 문장을 남기는 독서 기록 앱</p>
+    <h1>읽은 책이 쌓이는<br>나만의 책장 한켠</h1>
+    <p>읽은 책을 책장에 진열하고,<br>읽은 시간과 문장을 남기는 독서 기록 앱</p>
+    <div class="soon">
+      <span>iPhone</span><span>Android</span>
+      <small>출시를 준비하고 있어요. 곧 만나요.</small>
+    </div>
+    <div class="phone">
+      <div class="bar">
+        <img src="/img/clay-decorate.png" alt="">
+        <img src="/img/clay-add.png" alt="">
+        <img src="/img/clay-profile.png" alt="">
+      </div>
+      <img src="/img/shelf.webp" width="1080" height="1122" alt="책장 한켠 앱의 책장 화면. 두 칸짜리 선반에 책등과 표지가 꽂혀 있다">
+    </div>
   </div>
 
-  <h2>무엇을 할 수 있나요</h2>
-  <ul>
-    <li><b>나만의 책장</b><span>읽은 책을 실제 크기와 두께대로 책장에 꽂아 두고, 해마다 책장을 따로 모아 볼 수 있어요.</span></li>
-    <li><b>독서 타이머</b><span>읽는 시간을 재고 쪽수와 함께 회차별로 기록해요.</span></li>
-    <li><b>갈피</b><span>마음에 남은 문장을 적거나 페이지 사진에서 글자를 읽어 와 모아 둬요. 글자 인식은 기기 안에서 해요.</span></li>
-    <li><b>감상과 통계</b><span>별점, 한 줄 감상, 긴 감상을 남기고 월별·연도별 독서 기록을 돌아봐요.</span></li>
-    <li><b>공유 카드</b><span>읽은 책과 문장을 예쁜 카드로 만들어 나눌 수 있어요.</span></li>
-  </ul>
+  <div class="wrap intro rise">
+    <h2>다 읽은 책, 어디에 두시나요</h2>
+    <p>책장 한켠은 읽은 책을 한 권씩 꽂아 두는 작은 책장이에요. 책을 읽는 동안의 시간과 마음에 남은 문장, 다 읽고 난 뒤의 감상까지 한곳에 남겨 두세요.</p>
+  </div>
 
-  <h2>계정과 기록</h2>
-  <p>카카오, Apple, Google 계정으로 로그인하면 기록이 서버에 저장되어 기기를 바꿔도 이어서 쓸 수 있어요. 별점, 감상, 갈피, 독서 기록은 공개되지 않아요.</p>
-  <p>어떤 정보를 받고 어떻게 쓰는지는 <a href="/privacy">개인정보 처리방침</a>에 적어 두었어요. 회원탈퇴는 앱의 내 정보 › 계정 및 동기화에서 할 수 있어요.</p>
+  <section id="shelf">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="eyebrow"><img src="/img/clay-books.png" alt="">책장</p>
+        <h2>읽은 만큼<br>채워지는 책장</h2>
+      </div>
+      <div class="grid">
+        <div class="card wide rise">
+          <div>
+            <span class="tag">나만의 책장</span>
+            <h3>실제 크기와 두께 그대로<br>한 권씩 꽂아 두세요</h3>
+            <p>얇은 시집은 얇게, 두꺼운 소설은 두껍게 꽂혀요. 세워 두고, 눕혀 쌓고, 표지가 보이게 돌려 놓을 수 있어요. 해마다 책장을 따로 모아 볼 수도 있어요.</p>
+          </div>
+          <div class="shelfshot"><img src="/img/shelf.webp" width="1080" height="1122" loading="lazy" alt="책이 꽂힌 두 칸 책장"></div>
+        </div>
+        <div class="card rise">
+          <span class="tag"><img src="/img/clay-add.png" alt="">책 추가</span>
+          <h3>검색하거나<br>바코드를 찍어서</h3>
+          <p>제목으로 찾거나 책 뒤의 바코드를 찍으면 표지와 쪽수가 함께 들어와요. 정리해 둔 목록 파일이 있다면 한 번에 가져올 수 있어요.</p>
+        </div>
+        <div class="card rise">
+          <span class="tag"><img src="/img/clay-decorate.png" alt="">꾸미기</span>
+          <h3>선반과 벽지를<br>내 취향대로</h3>
+          <p>선반의 나무와 뒤쪽 벽지를 골라 책장 분위기를 바꿔 보세요.</p>
+          <div class="chips"><span>선반</span><span>벽지</span><span>책 크기</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="record" class="night">
+    <div class="wrap">
+      <div class="head rise">
+        <p class="eyebrow">기록</p>
+        <h2>읽는 시간도<br>남기고 싶은 문장도</h2>
+      </div>
+      <div class="grid">
+        <div class="card rise">
+          <span class="tag">독서 타이머</span>
+          <h3>빗소리 들리는 창가에서<br>읽는 시간을 재요</h3>
+          <p>읽기 시작할 때 타이머를 켜면 읽은 시간과 쪽수가 회차별로 쌓여요. 창가의 빗소리, 벽난로 소리와 함께 읽을 수 있어요.</p>
+          <div class="scenes" style="margin-top:28px">
+            <figure><img src="/img/rain.jpg" width="360" height="640" loading="lazy" alt="비 오는 밤 창가에 책이 놓인 그림"><figcaption>창가의 빗소리</figcaption></figure>
+            <figure><img src="/img/fireplace.jpg" width="360" height="640" loading="lazy" alt="벽난로 앞 그림"><figcaption>벽난로</figcaption></figure>
+          </div>
+        </div>
+        <div class="card rise">
+          <span class="tag">갈피</span>
+          <h3>마음에 남은 문장을<br>갈피로 모아 둬요</h3>
+          <p>직접 적거나 페이지 사진에서 글자를 읽어 와요. 글자 인식은 기기 안에서 해요.</p>
+          <div class="sky" style="margin-top:28px">
+            <div class="note">산허리는 온통 메밀밭이어서 피기 시작한 꽃이 소금을 뿌린 듯이 흐뭇한 달빛에 숨이 막힐 지경이다.<cite>메밀꽃 필 무렵 · 이효석</cite></div>
+            <div class="note">알싸한, 그리고 향긋한 그 냄새에 나는 땅이 꺼지는 듯이 온 정신이 고만 아찔하였다.<cite>동백꽃 · 김유정</cite></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head rise">
+        <p class="eyebrow"><img src="/img/clay-share.png" alt="">돌아보기</p>
+        <h2>다 읽은 뒤에는<br>감상과 통계로</h2>
+      </div>
+      <div class="grid">
+        <div class="card rise">
+          <span class="tag">감상</span>
+          <h3>별점과 한 줄 감상,<br>길게 쓰고 싶은 날엔 긴 감상</h3>
+          <p>책을 덮고 떠오른 생각을 그 책 옆에 남겨 두세요. 남긴 감상은 공개되지 않아요.</p>
+        </div>
+        <div class="card rise">
+          <span class="tag">통계</span>
+          <h3>이번 달, 올해<br>얼마나 읽었을까</h3>
+          <p>읽은 권수와 시간을 월별, 연도별로 돌아볼 수 있어요.</p>
+        </div>
+        <div class="card wide rise">
+          <div>
+            <span class="tag"><img src="/img/clay-share.png" alt="">공유 카드</span>
+            <h3>읽은 책과 문장을<br>카드로 만들어 나눠요</h3>
+            <p>책장의 책이나 모아 둔 갈피를 한 장의 그림으로 만들어 저장하고 공유할 수 있어요.</p>
+          </div>
+          <div class="sky dark">
+            <div class="note" style="justify-self:center;transform:none">산허리는 온통 메밀밭이어서 피기 시작한 꽃이 소금을 뿌린 듯이 흐뭇한 달빛에 숨이 막힐 지경이다.<cite>메밀꽃 필 무렵 · 이효석</cite></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap plain rise">
+      <h2 style="font-size:clamp(24px,3.2vw,32px)">계정과 기록</h2>
+      <p>카카오, Apple, Google 계정으로 로그인하면 기록이 서버에 저장되어 기기를 바꿔도 이어서 쓸 수 있어요. 별점, 감상, 갈피, 독서 기록은 공개되지 않아요.</p>
+      <p>어떤 정보를 받고 어떻게 쓰는지는 <a href="/privacy">개인정보 처리방침</a>에 적어 두었어요. 회원탈퇴는 앱의 내 정보 › 계정 및 동기화에서 할 수 있어요.</p>
+    </div>
+  </section>
+
+  <section id="faq" style="padding-top:0">
+    <div class="wrap plain rise">
+      <h2 style="font-size:clamp(24px,3.2vw,32px);margin-bottom:28px">자주 묻는 질문</h2>
+      <details>
+        <summary>내 기록을 다른 사람이 볼 수 있나요?</summary>
+        <p>아니요. 별점, 감상, 갈피, 독서 기록은 공개되지 않아요. 공유 카드로 직접 내보낸 그림만 다른 사람에게 보여요.</p>
+      </details>
+      <details>
+        <summary>기기를 바꾸면 기록은 어떻게 되나요?</summary>
+        <p>카카오, Apple, Google 계정으로 로그인해 두면 기록이 서버에 저장되어 새 기기에서 같은 계정으로 이어서 쓸 수 있어요.</p>
+      </details>
+      <details>
+        <summary>페이지 사진은 어디로 보내지나요?</summary>
+        <p>갈피를 만들 때의 글자 인식은 기기 안에서 해요. 자세한 내용은 <a href="/privacy">개인정보 처리방침</a>에서 볼 수 있어요.</p>
+      </details>
+      <details>
+        <summary>계정을 지우고 싶어요.</summary>
+        <p>앱의 내 정보 › 계정 및 동기화에서 회원탈퇴를 할 수 있어요. 앱이 없을 때의 방법과 지워지는 정보는 <a href="/delete-account">계정 삭제 안내</a>에 적어 두었어요.</p>
+      </details>
+      <details>
+        <summary>더 궁금한 점이 있어요.</summary>
+        <p>yuntyu01@gmail.com으로 보내 주세요.</p>
+      </details>
+    </div>
+  </section>
+
+  <div class="last rise">
+    <img src="/icon.png" alt="책장 한켠 앱 아이콘">
+    <h2>책장 한켠</h2>
+    <p>App Store와 Google Play에서 곧 만나요.</p>
+  </div>
 </main>
+
 <footer>
-  <a href="/terms">이용약관</a>
-  <a href="/privacy">개인정보 처리방침</a>
-  <a href="/delete-account">계정 삭제</a>
-  <span>문의 yuntyu01@gmail.com</span>
-  <span>© 2026 책장 한켠 (Covebook)</span>
+  <div class="wrap">
+    <a href="/terms">이용약관</a>
+    <a href="/privacy">개인정보 처리방침</a>
+    <a href="/delete-account">계정 삭제</a>
+    <span>문의 yuntyu01@gmail.com</span>
+    <span>© 2026 책장 한켠 (Covebook)</span>
+  </div>
 </footer>
+<script>
+document.documentElement.classList.add('js');
+if('IntersectionObserver' in window){
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px'});
+  document.querySelectorAll('.rise').forEach(function(el){io.observe(el)});
+}else{document.querySelectorAll('.rise').forEach(function(el){el.classList.add('on')})}
+</script>
 </body>
 </html>

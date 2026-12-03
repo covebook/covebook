@@ -3,6 +3,8 @@ package server
 import (
 	"embed"
 	"net/http"
+	"path"
+	"strings"
 )
 
 // 앱 소개 홈페이지와 개인정보 처리방침(https://covebook.kodeploy.com/, /privacy).
@@ -13,7 +15,7 @@ import (
 //
 // 관리자 페이지(/admin)는 admin.go가 따로 낸다(보안 헤더가 다르다)
 //
-//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml
+//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/img
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {
@@ -27,4 +29,25 @@ func page(name, contentType string) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "public, max-age=600")
 		_, _ = w.Write(b)
 	}
+}
+
+// 홈페이지 그림(site/img/). 앱이 쓰는 그림을 그대로 옮긴 것: 로그인 화면 책장, 갈피 보드 하늘, 분위기 장면, 머리 아이콘.
+// 앱 쪽 그림을 바꾸면 여기도 다시 복사한다
+var siteImageTypes = map[string]string{".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}
+
+func siteImage(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	ct, ok := siteImageTypes[path.Ext(name)]
+	if !ok || strings.ContainsAny(name, "/\\") {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := site.ReadFile("site/img/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(b)
 }

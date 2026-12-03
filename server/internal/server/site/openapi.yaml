@@ -181,6 +181,31 @@ paths:
           content:
             image/png:
               schema: { type: string, format: binary }
+  /img/{name}:
+    get:
+      tags: [공개 페이지]
+      operationId: getSiteImage
+      summary: 홈페이지 그림
+      description: 홈페이지(`/`)가 쓰는 그림 파일. 확장자는 webp, png, jpg만 받는다.
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+          description: 파일 이름(예. `shelf.webp`)
+      responses:
+        "200":
+          description: 그림
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+        "404":
+          description: 없는 파일
 
   # ---------------------------------------------------------------- 인증
   /auth/device:
