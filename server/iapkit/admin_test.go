@@ -78,6 +78,74 @@ func TestIAPAdminUser(t *testing.T) {
 	}
 }
 
+// 주문 번호로 사용자 찾기(이슈 #51): 찾음, 없음, 계정 연결 끊김, 권한 없음, 입력 검증. 응답에 번호·토큰이 나가지 않는다
+func TestIAPAdminLookup(t *testing.T) {
+	e := newIAPEnv(t)
+	token, user := e.user()
+	tok := iapTestID(t, "lookup-token")
+	e.google.Purchases[tok] = e.shelfPurchase(tok, e.shelfToken(token, 2026))
+	if code, body := e.submit(token, "google", e.shelf, tok, false); code != 200 {
+		t.Fatalf("지급: %d %v", code, body)
+	}
+	order := tok // 구글 한 번 사는 상품은 구매 토큰이 거래 ID로 저장된다
+	path := "/admin/iap/lookup?order=" + order
+	if code, _, _ := e.admin("GET", path, "anything"); code != 404 {
+		t.Fatalf("운영자 토큰 설정 없이: %d", code)
+	}
+	t.Setenv("ADMIN_TOKEN", "test-admin-token")
+	if code, _, _ := e.admin("GET", path, "wrong"); code != 404 {
+		t.Fatalf("틀린 토큰: %d", code)
+	}
+	code, out, raw := e.admin("GET", path, "test-admin-token")
+	ms, _ := out["matches"].([]any)
+	if code != 200 || len(ms) != 1 {
+		t.Fatalf("찾음: %d %v", code, out)
+	}
+	m := ms[0].(map[string]any)
+	if m["userId"].(float64) != float64(user) || m["linked"] != true || m["route"] != "google" || m["productId"] != e.shelf || m["state"] != "paid" || m["purchaseId"].(float64) <= 0 {
+		t.Fatalf("찾은 줄: %v", m)
+	}
+	if strings.Contains(raw, order) {
+		t.Fatal("응답에 거래 ID나 입력한 번호가 들어 있음")
+	}
+	// 애플 원 거래 ID로도 찾는다(갱신 거래가 여럿이면 모두)
+	orig := iapTestID(t, "orig")
+	for i := 0; i < 2; i++ {
+		if _, err := e.db.Exec(e.ctx, `INSERT INTO iap_purchases(route, transaction_id, original_id, user_id, product_id, kind, env, state, purchased_at)
+			VALUES('apple', $1, $2, $3, $4, 'subscription', 'production', 'paid', now())`, fmt.Sprintf("%s-%d", orig, i), orig, user, e.plus); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, out, _ = e.admin("GET", "/admin/iap/lookup?order="+orig, "test-admin-token"); len(out["matches"].([]any)) != 2 {
+		t.Fatalf("원 거래 ID: %v", out)
+	}
+	// 정확 일치만이다: 부분 문자열, 와일드카드 문자, 저장하지 않는 구글 주문 번호(GPA...)는 없음
+	for _, q := range []string{"GPA." + tok, order[:len(order)-1], "%25", "_"} {
+		if code, _, _ = e.admin("GET", "/admin/iap/lookup?order="+q, "test-admin-token"); code != 404 {
+			t.Fatalf("%q: %d", q, code)
+		}
+	}
+	// 탈퇴로 계정 연결이 끊긴 거래는 찾되 연결 없음으로 구분한다
+	if _, err := e.db.Exec(e.ctx, "UPDATE iap_purchases SET user_id=NULL WHERE user_id=$1 AND route='google'", user); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ = e.admin("GET", path, "test-admin-token")
+	ms, _ = out["matches"].([]any)
+	if len(ms) != 1 || ms[0].(map[string]any)["linked"] != false || ms[0].(map[string]any)["userId"] != nil {
+		t.Fatalf("연결 끊김: %v", out)
+	}
+	// 입력 검증: 없음, 너무 김, 공백·제어 문자, 한글
+	long := strings.Repeat("a", iapLookupMax+1)
+	for _, q := range []string{"", long, "a%20b", "a%0Ab", "%EA%B0%80"} {
+		if code, _, _ = e.admin("GET", "/admin/iap/lookup?order="+q, "test-admin-token"); code != 400 {
+			t.Fatalf("%q: %d", q, code)
+		}
+	}
+	if code, _, _ = e.admin("GET", "/admin/iap/lookup", "test-admin-token"); code != 400 {
+		t.Fatalf("order 없음: %d", code)
+	}
+}
+
 // 운영자의 다시 묻기는 스토어의 답만 반영한다(이슈 #51). 환불 알림을 놓친 거래를 다시 물으면 환불로 닫힌다
 func TestIAPAdminResync(t *testing.T) {
 	e := newIAPEnv(t)

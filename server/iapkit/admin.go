@@ -117,3 +117,52 @@ func (s *Kit) iapAdminResync(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, out)
 	return nil
 }
+
+// 주문 번호로 찾을 때 받는 입력의 최대 길이(구글 구매 토큰이 가장 길다)
+const iapLookupMax = 256
+
+// iapAdminLookup은 스토어 영수증의 주문 번호로 거래를 찾아 사용자 번호를 알려 준다. GET /admin/iap/lookup?order=번호 (이슈 #51)
+// 문의가 영수증 번호로 오는데 위 조회는 사용자 번호로만 되기 때문에 있다. 찾은 뒤에는 iapAdminUser로 이어서 본다.
+//   - 정확히 일치하는 것만 찾는다. 부분 일치·목록 훑기는 없다(번호를 모르는 사람이 사용자를 더듬어 찾는 길을 만들지 않는다)
+//   - 저장된 식별자만 지원한다: 거래 ID(애플 거래 ID, 구글 구독 주문 ID, 구글 한 번 사는 상품의 구매 토큰),
+//     애플 원 거래 ID. 구글 한 번 사는 상품의 주문 번호(GPA...)는 저장하지 않아 찾을 수 없다
+//   - 응답에 거래 ID·토큰은 없다. 운영자가 넣은 값도 되돌리지 않는다. 줄 번호(id)와 사용자 번호, 기존 조회가 주는 칸만 준다
+//   - 탈퇴로 계정 연결이 끊긴 거래(user_id NULL)는 찾았지만 linked=false로 구분한다
+//   - 여러 줄이 맞을 수 있다(애플 원 거래 ID는 갱신 거래마다 같다). 최근 20건까지 준다
+//
+// 응답: {"matches": [{purchaseId, userId(없으면 null), linked, route, productId, kind, env, state, purchasedAt}]}. 없으면 404.
+// 운영 방침상 읽기만 한다(권한 지급·회수에 관여하지 않는다)
+func (s *Kit) iapAdminLookup(w http.ResponseWriter, r *http.Request) error {
+	if !s.adminOK(r) {
+		return notFound
+	}
+	order := r.URL.Query().Get("order")
+	if order == "" || len(order) > iapLookupMax || !validLookupOrder(order) {
+		return bad
+	}
+	rows, err := iapAdminRows(r.Context(), s.DB, `SELECT id AS "purchaseId", user_id AS "userId", (user_id IS NOT NULL) AS linked,
+			route, product_id AS "productId", kind, env, state, purchased_at AS "purchasedAt"
+		FROM iap_purchases
+		WHERE transaction_id=$1 OR (route='apple' AND original_id=$1)
+		ORDER BY purchased_at DESC, id DESC LIMIT 20`, order)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return notFound
+	}
+	// 서버 로그에는 번호를 남기지 않는다(거래 ID는 내보내지 않는 값이다). 몇 건 맞았는지만 적는다
+	log.Printf("iap admin lookup: matches=%d", len(rows))
+	writeJSON(w, 200, map[string]any{"matches": rows})
+	return nil
+}
+
+// validLookupOrder는 공백·제어 문자 없는 보이는 ASCII만 받는다(스토어 번호는 숫자, 영문, . - _ 로 이뤄진다)
+func validLookupOrder(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] <= ' ' || v[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
+}

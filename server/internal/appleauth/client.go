@@ -36,6 +36,7 @@ type Client struct {
 	SealKey                   []byte
 	HTTP                      *http.Client
 	verifier                  *oidc.IDTokenVerifier
+	notifyVerifier            *oidc.IDTokenVerifier // 서버 알림용: 만료는 VerifyNotification이 직접 본다
 }
 type Identity struct{ Subject, Email, SealedRefresh string }
 
@@ -91,6 +92,7 @@ func newClient(id, redirect string, httpClient *http.Client) (*Client, error) {
 	}
 	keys, _ := keysets.LoadOrStore(c.HTTP, oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), c.HTTP), issuer+"/auth/keys"))
 	c.verifier = oidc.NewVerifier(issuer, keys.(oidc.KeySet), &oidc.Config{ClientID: c.ID, SupportedSigningAlgs: []string{oidc.RS256}})
+	c.notifyVerifier = oidc.NewVerifier(issuer, keys.(oidc.KeySet), &oidc.Config{ClientID: c.ID, SupportedSigningAlgs: []string{oidc.RS256}, SkipExpiryCheck: true})
 	return c, nil
 }
 
@@ -239,4 +241,72 @@ func (c *Client) Revoke(ctx context.Context, subject, sealed string) error {
 		return errors.New("apple_stored_token_invalid")
 	}
 	return c.post(ctx, "/auth/revoke", url.Values{"token": {string(token)}, "token_type_hint": {"refresh_token"}}, nil)
+}
+
+// 서버 간 알림(Sign in with Apple server-to-server notifications)의 검증 결과.
+var (
+	// ErrNotificationInvalid는 서명, iss, aud, 만료, 형식이 맞지 않는다는 뜻이다. 다시 보내도 같은 결과다
+	ErrNotificationInvalid = errors.New("apple_notification_invalid")
+	// ErrNotificationUnavailable은 애플 공개 키를 가져오지 못해 판단하지 못했다는 뜻이다(우리 쪽·통신 문제, 다시 보내면 달라질 수 있다)
+	ErrNotificationUnavailable = errors.New("apple_notification_unavailable")
+)
+
+// notificationMaxAge는 exp가 없는 알림을 받아 줄 iat의 최대 나이다
+const notificationMaxAge = 24 * time.Hour
+
+// Notification은 검증을 마친 알림에서 쓰는 값만 담는다. 이메일은 읽지 않는다.
+type Notification struct {
+	Type    string // email-disabled, email-enabled, consent-revoked, account-deleted 등
+	Subject string
+}
+
+// VerifyNotification은 애플이 보낸 알림 JWT를 확인한다: 서명(애플 공개 키, RS256), iss, aud(이 클라이언트 ID), 만료.
+// exp가 있으면 지나지 않아야 하고, 없으면(애플 문서 예시에 exp가 없다) iat가 하루 안이어야 한다.
+// events 클레임은 JSON 문자열이거나 객체다(둘 다 받는다).
+func (c *Client) VerifyNotification(ctx context.Context, raw string) (Notification, error) {
+	if raw == "" || len(raw) > 32768 {
+		return Notification{}, ErrNotificationInvalid
+	}
+	tok, err := c.notifyVerifier.Verify(ctx, raw)
+	if err != nil {
+		// go-oidc는 키를 못 가져온 경우를 문구로만 구분한다
+		if strings.Contains(err.Error(), "fetching keys") {
+			return Notification{}, ErrNotificationUnavailable
+		}
+		return Notification{}, ErrNotificationInvalid
+	}
+	var claims struct {
+		Exp    *int64          `json:"exp"`
+		Events json.RawMessage `json:"events"`
+	}
+	if tok.Claims(&claims) != nil {
+		return Notification{}, ErrNotificationInvalid
+	}
+	now := time.Now()
+	if claims.Exp != nil {
+		if !time.Unix(*claims.Exp, 0).After(now) {
+			return Notification{}, ErrNotificationInvalid
+		}
+	} else if tok.IssuedAt.IsZero() || now.Sub(tok.IssuedAt) > notificationMaxAge {
+		return Notification{}, ErrNotificationInvalid
+	}
+	if tok.IssuedAt.After(now.Add(time.Minute)) {
+		return Notification{}, ErrNotificationInvalid
+	}
+	ev := []byte(claims.Events)
+	if len(ev) > 0 && ev[0] == '"' {
+		var str string
+		if json.Unmarshal(ev, &str) != nil {
+			return Notification{}, ErrNotificationInvalid
+		}
+		ev = []byte(str)
+	}
+	var event struct {
+		Type    string `json:"type"`
+		Subject string `json:"sub"`
+	}
+	if json.Unmarshal(ev, &event) != nil || event.Type == "" || len(event.Type) > 64 || event.Subject == "" || len(event.Subject) > 255 {
+		return Notification{}, ErrNotificationInvalid
+	}
+	return Notification{Type: event.Type, Subject: event.Subject}, nil
 }

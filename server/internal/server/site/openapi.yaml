@@ -366,6 +366,49 @@ paths:
         "400": { $ref: "#/components/responses/LoginExpired" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/AccountConflict" }
+  /auth/apple/notifications:
+    post:
+      tags: [인증]
+      operationId: appleNotifications
+      summary: 애플 로그인 서버 간 알림 받기
+      description: |
+        애플이 Services ID에 등록한 주소로 보낸다(`email-enabled`, `email-disabled`, `consent-revoked`, `account-deleted`).
+        본문은 `{"payload": "<서명된 JWT>"}`이다. 서명(애플 공개 키), iss, aud(웹 Services ID 또는 번들 ID), 만료를 확인하고,
+        통과하면 이벤트 종류와 우리 계정에 그 사용자가 있는지만 서버 로그에 남기고 200을 준다. 계정 데이터는 바꾸지 않는다.
+        확인하지 못한 알림은 401(다시 보내도 같은 결과), 애플 공개 키를 가져오지 못한 것은 503이다. 본문은 64KB까지다.
+        애플 로그인 설정이 없는 서버에서는 404다. 로그인 토큰이 아니라 JWT 서명으로 확인한다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payload]
+              properties:
+                payload: { type: string, description: 애플이 서명한 알림 JWT }
+      responses:
+        "200":
+          description: 받았다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: 본문이 64KB를 넘는다
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: 애플 공개 키를 가져오지 못했다(`apple_keys_unavailable`). 다시 보내면 된다
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /auth/kakao/start:
     post:
       tags: [인증]
@@ -1869,6 +1912,45 @@ paths:
                   subscriptions: { type: array, items: { type: object, additionalProperties: true } }
                   notifications: { type: array, items: { type: object, additionalProperties: true } }
                   notices: { type: array, items: { type: object, additionalProperties: true } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/lookup:
+    get:
+      tags: [관리자]
+      operationId: adminIapLookup
+      summary: 주문 번호로 거래와 사용자 찾기
+      description: |
+        스토어 영수증의 주문 번호로 문의가 올 때 쓴다. 번호와 정확히 일치하는 거래만 찾는다(부분 일치·목록 없음).
+        저장된 식별자만 된다: 애플 거래 ID, 애플 원 거래 ID, 구글 구독 주문 ID, 구글 한 번 사는 상품의 구매 토큰. 구글 한 번 사는 상품의 주문 번호(GPA...)는 저장하지 않아 찾을 수 없다.
+        응답에 거래 ID·토큰과 입력한 번호는 없다. 줄 번호와 사용자 번호만 주고, 이어서 `/admin/iap/users/{id}`로 본다.
+        탈퇴로 계정 연결이 끊긴 거래는 `linked: false`, `userId: null`이다. 없으면 404, 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: order, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 256 }, description: 공백·제어 문자·한글이 없는 번호 }
+      responses:
+        "200":
+          description: 맞는 거래(최근 20건)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matches:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        purchaseId: { type: integer, format: int64 }
+                        userId: { type: integer, format: int64, nullable: true }
+                        linked: { type: boolean }
+                        route: { type: string }
+                        productId: { type: string }
+                        kind: { type: string }
+                        env: { type: string }
+                        state: { type: string }
+                        purchasedAt: { type: string, format: date-time }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   "/admin/iap/purchases/{id}/resync":

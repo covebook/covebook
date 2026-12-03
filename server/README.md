@@ -26,6 +26,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 ## 관리자 페이지
 
 - API 문서: `/docs`(Swagger UI, 요청 보내기는 꺼 둠)와 `/openapi.yaml`. 명세는 `internal/server/site/openapi.yaml`이고 `openapi_test.go`가 등록된 경로와 같은지 본다. 경로를 더하거나 빼면 명세도 같이 고친다
+- 애플 로그인 서버 알림: `POST /auth/apple/notifications`(심사 지침 5.1.1(v), 이슈 #52). 애플이 Services ID에 등록한 주소로 보내는 서명된 JWT(`{"payload":"..."}`)를 서명 · iss · aud · 만료로 확인하고, 이벤트 종류와 계정 유무만 로그에 남긴다. 계정 데이터는 바꾸지 않는다. 확인 실패 401, 애플 키 조회 실패 503, 애플 로그인 설정이 없으면 404
 - 주소: `/admin`. 정적 페이지 한 장이고 비밀은 들어 있지 않다. 로그인하면 서버가 세션 값을 주고, 페이지는 그 탭을 닫을 때까지 기억해 요청마다 `X-Admin-Session` 헤더로 보낸다(쿠키를 쓰지 않는다). 세션은 12시간이고 서버가 다시 뜨면 다시 로그인한다
 - 운영자는 사용자 등급으로 정한다(V26 `users.role`, `user` 또는 `admin`). 앱에서 쓰는 구글 계정으로 로그인하고(`GET /admin/login/google`, 구글에 등록한 돌아올 주소는 앱 로그인과 같은 `/auth/google/callback`), 그 계정의 등급이 `admin`이어야 들어간다. 2단계 인증은 구글 계정의 것을 쓰므로 운영자는 구글 계정에 2단계 인증을 켠다
   - 등급을 주고 빼는 길은 `POST /admin/users/{id}/role {"role":"admin"|"user"}` 하나다(운영자만, 조작 기록에 남는다). 목록은 `GET /admin/roles`. 구글 로그인이 연결된 계정만 올릴 수 있다. 사용자가 보내는 요청은 이 칸을 바꾸지 못한다
@@ -50,7 +51,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
   - 받는 것을 늘리면 처리방침(`site/privacy.html` '이용 기록')도 같이 고친다
   - 문의 보기·답하기: `GET /admin/inquiries?status=open|answered`, `POST /admin/inquiries/{id}/reply`. 답은 앱의 내 정보 › 문의하기에 '새 답변'으로 뜬다
   - 신고 처리: `/admin/reports`(커뮤니티가 켜져 있을 때)
-  - 결제 현황과 한 사용자의 결제 기록, 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)
+  - 결제 현황과 한 사용자의 결제 기록, 주문 번호로 사용자 찾기(`lookup`), 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)
 - 토큰이 하나라 누가 했는지는 남지 않는다. 그래서 권한을 손으로 주거나 뺏는 기능은 없다. 그런 기능을 넣기 전에 운영자별 로그인과 조작 기록부터 만든다
 - 페이지를 고칠 때: `<script>`와 `<style>`은 하나씩만 둔다(서버가 그 둘의 해시만 허용한다). `style="..."` 속성, `onclick` 같은 속성, 밖에서 불러오는 스크립트는 브라우저가 막는다. 서버에서 받은 값은 `textContent`로만 넣는다
 

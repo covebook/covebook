@@ -135,6 +135,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | `POST /iap/notifications/google` | 구글 알림 수신(Pub/Sub 푸시) |
 | `GET /admin/iap/stats` | 운영자 통계(`Kit.Admin`) |
 | `GET /admin/iap/users/{id}` | 운영자용. 한 사용자의 거래·구독·받은 알림·보낸 고지(문의 응대). 구매 토큰과 거래 ID는 내보내지 않고 줄 번호로 가리킨다 |
+| `GET /admin/iap/lookup?order=` | 운영자용. 스토어 주문 번호(애플 거래 ID·원 거래 ID, 구글 구독 주문 ID·구매 토큰)와 정확히 일치하는 거래의 줄 번호와 사용자 번호를 준다. 번호는 되돌려 보내지 않는다. 탈퇴로 연결이 끊긴 거래는 `linked:false`. 구글 한 번 사는 상품의 주문 번호(GPA...)는 저장하지 않아 못 찾는다 |
 | `POST /admin/iap/purchases/{id}/resync` | 운영자용. 원장의 거래 한 줄을 스토어에 다시 묻고 그 답으로 맞춘다. 알림 처리와 같은 함수라 스토어가 말한 것만 반영된다. 손으로 주거나 뺏는 길은 없다 |
 
 요청·응답의 자세한 규칙은 각 핸들러 위 주석에 있다(`purchase.go`의 `iapSubmit`, `iapTargetTokenFor`).

@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"github.com/yuntyu01/chaekjang-hankyeon/server/internal/appleauth"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -169,6 +171,74 @@ func (s *Server) appleClaim(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{"userId": result, "token": token, "switched": result != source, "nickname": nickname})
+	return nil
+}
+
+// appleNotificationMax는 애플 서버 알림 본문의 최대 크기다
+const appleNotificationMax = 64 << 10
+
+// appleNotification은 애플 로그인 서버 간 알림을 받는다(POST /auth/apple/notifications, 이슈 #52).
+// 한국 개발자는 Services ID에 이 주소를 알려야 한다(심사 지침 5.1.1(v)). 본문은 {"payload":"<JWT>"}이다.
+//   - 서명, iss, aud(웹 Services ID 또는 번들 ID), 만료를 확인한다. 실패는 401이다(애플이 다시 보내도 같은 결과라 5xx를 쓰지 않는다)
+//   - 애플 공개 키를 가져오지 못한 것은 우리 쪽 문제라 503이다
+//   - 통과하면 이벤트 종류와 "우리 계정에 그 sub가 있는지"만 로그 한 줄로 남기고 200을 준다. 로그에 이메일, sub, JWT는 남기지 않는다
+//   - 계정 데이터는 바꾸지 않는다. 연결 해제 표시나 삭제 예약은 앱 주인이 정해야 해서 이번에는 하지 않았다(이슈 #52에서 결정).
+//     계정이 있다고 로그에 남은 consent-revoked·account-deleted를 이슈에서 어떻게 다룰지 정한 뒤 여기에 붙인다
+//   - 애플 로그인 설정이 없는 서버에서는 없는 경로처럼 404다
+func (s *Server) appleNotification(w http.ResponseWriter, r *http.Request) error {
+	web, err := s.appleClient()
+	if err != nil {
+		return notFound
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, appleNotificationMax)
+	var body struct {
+		Payload string `json:"payload"`
+	}
+	if err = json.NewDecoder(r.Body).Decode(&body); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return apiError{413, "payload_too_large", "본문이 너무 커요"}
+		}
+		return bad
+	}
+	if body.Payload == "" {
+		return bad
+	}
+	clients := []*appleauth.Client{web}
+	if native, nerr := appleauth.NativeFromEnv(s.HTTP); nerr == nil {
+		clients = append(clients, native)
+	}
+	// aud가 웹 Services ID이거나 번들 ID인 알림을 받는다. 하나라도 통과하면 된다
+	var note appleauth.Notification
+	var unavailable, ok bool
+	for _, c := range clients {
+		n, verr := c.VerifyNotification(r.Context(), body.Payload)
+		if verr == nil {
+			note, ok = n, true
+			break
+		}
+		if errors.Is(verr, appleauth.ErrNotificationUnavailable) {
+			unavailable = true
+		}
+	}
+	if !ok {
+		if unavailable {
+			return apiError{503, "apple_keys_unavailable", "애플 공개 키를 가져오지 못했어요"}
+		}
+		return apiError{401, "invalid_notification", "알림을 확인하지 못했어요"}
+	}
+	var known bool
+	if err = s.DB.QueryRow(r.Context(), "SELECT EXISTS (SELECT 1 FROM auth_identities WHERE provider='apple' AND subject=$1)", note.Subject).Scan(&known); err != nil {
+		return err
+	}
+	// 이벤트 종류는 애플이 정한 값이지만 로그에 그대로 쓰므로 알려진 것만 적는다
+	kind := "unknown"
+	switch note.Type {
+	case "email-disabled", "email-enabled", "consent-revoked", "account-deleted":
+		kind = note.Type
+	}
+	log.Printf("apple notification: type=%s account_found=%t", kind, known)
+	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
 }
 

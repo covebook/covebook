@@ -240,6 +240,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /auth/apple/start", wrap(s.appleStart))
 	m.HandleFunc("POST /auth/apple/callback", wrap(s.appleCallback))
 	m.HandleFunc("POST /auth/apple/claim", wrap(s.appleClaim))
+	m.HandleFunc("POST /auth/apple/notifications", wrap(s.appleNotification))
 	m.HandleFunc("POST /auth/{provider}/native", wrap(s.nativeLogin))
 	m.HandleFunc("GET /me", wrap(s.me))
 	m.HandleFunc("DELETE /me", wrap(s.deleteAccount))
