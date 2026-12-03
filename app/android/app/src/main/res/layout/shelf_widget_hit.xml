@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 책장 위젯의 책 하나 누르는 자리(투명). 자리 · 크기는 ShelfWidgetProvider.addBookHits가 정한다(Android 12+) -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/shelf_widget_hit"
+  android:layout_width="1dp"
+  android:layout_height="1dp"
+  android:layout_gravity="top|start" />

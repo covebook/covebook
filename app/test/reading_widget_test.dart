@@ -86,5 +86,26 @@ void main() {
       final empty = readingWidgetData(Library(), active: null, listIds: const []);
       expect((empty['book'], empty['noBook'], empty['timer']), (null, false, null));
     });
+
+    // Android: 책장 위젯에서 책을 누르면 그 책 읽기 화면(2026-12-03 사용자 '기존 위젯에서 책 클릭하면 그게 뜨는 거야')
+    test('책장 위젯: 칸에 있는 책마다 제목 · 지은이 · 쪽 · 표지 · 갈피, 없는 책은 빼고 한 번씩', () {
+      final d = shelfReadingData(lib, active: null, ids: const ['b2', 'b1', 'zz', 'b1'], covers: const {'b1': '/files/c1.jpg'});
+      final books = d['books']! as Map<String, Object?>;
+      expect(books.keys, ['b2', 'b1']);
+      final b1 = books['b1']! as Map<String, Object?>;
+      expect((b1['title'], b1['author'], b1['page'], b1['cover'], b1['canStart']), ('아몬드', '손원평', 120, '/files/c1.jpg', true));
+      expect([for (final m in b1['marks']! as List) (m as Map)['text']], ['젖은 나무 냄새가 방 안에 번졌다.', '비가 그치자 창문을 열었다.']);
+      expect((books['b2']! as Map)['cover'], isNull);
+      expect(d['timer'], isNull);
+    });
+
+    test('책장 위젯: 완독한 책은 앱에서(재는 중인 그 책이면 위젯에서), 진행 중 독서는 하나', () {
+      final idle = shelfReadingData(lib, active: null, ids: const ['b3']);
+      expect(((idle['books']! as Map)['b3']! as Map)['canStart'], isFalse);
+      final a = Active(id: 'ss_9', myBookId: 'b3', startedAt: isoOf(0), accumulatedMs: 5000, runningSince: 1000, lastBeat: 1000);
+      final reading = shelfReadingData(lib, active: a, ids: const ['b3', 'b1']);
+      expect(((reading['books']! as Map)['b3']! as Map)['canStart'], isTrue);
+      expect(reading['timer'], {'id': 'ss_9', 'book': 'b3', 'running': true, 'since': 1000, 'acc': 5000});
+    });
   });
 }

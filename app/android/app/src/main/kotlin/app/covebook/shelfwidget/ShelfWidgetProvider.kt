@@ -6,15 +6,22 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.util.TypedValue
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
+import app.covebook.readingwidget.ReadingCard
+import org.json.JSONArray
 import java.io.File
 
 import app.covebook.chaekjang.R
 
 // 홈 화면 위젯 세 가지(지금 앱 modules/shelf-widget을 그대로 옮김, 클래스 이름도 같다). 그림은 앱이 홈 책장 그림에서 떠 둔 칸(ShelfWidgetChannel.updateRows)이고,
-// 위젯 크기가 바뀌면 그 크기에 맞춰 다시 그린다. 누르면 앱이 열린다.
+// 위젯 크기가 바뀌면 그 크기에 맞춰 다시 그린다. 책을 누르면 그 위젯이 그 책의 읽기 화면(ReadingCard)으로 바뀌고 '‹ 책장'으로 돌아온다
+// (2026-12-03 사용자 '읽는 책 위젯은 기존 위젯에서 책 클릭하면 그게 뜨는 거야, 해당 책이 바로 앱으로 가는 게 아니고', 돌아오기는 ‹ 누를 때만).
+// 책 말고 다른 곳을 누르면 앱이 열린다. 책 누르는 자리는 Android 12+만(위젯 안 뷰 자리를 정하는 기능이 12부터), 그 아래는 어디를 눌러도 앱.
 // - ShelfWidgetProvider '나의 책장': 글자 없이 책장(틀 포함)이 위젯을 채운다
 // - ShelfNicheWidgetProvider '나의 책장(벽 없이)': 구멍 가장자리가 위젯 경계, 구멍 밖 벽은 없다(투명)
 // - ShelfCutWidgetProvider '나의 책장(투명)': 선반 판과 책만, 나머지는 투명
@@ -28,6 +35,43 @@ open class ShelfWidgetBase(private val kind: ShelfWidgetKind) : AppWidgetProvide
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
     ShelfWidgetProvider.draw(context, manager, id, kind)
   }
+
+  override fun onDeleted(context: Context, ids: IntArray) {
+    val edit = ShelfWidgetProvider.prefs(context).edit()
+    for (id in ids) edit.remove("mode$id").remove("book$id").remove("idx$id")
+    edit.apply()
+  }
+
+  // 책 · 읽기 화면 단추(ReadingCard.action이 이 제공자로 보낸다)
+  override fun onReceive(context: Context, intent: Intent) {
+    super.onReceive(context, intent)
+    val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+    if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
+    val p = ShelfWidgetProvider.prefs(context)
+    val book = p.getString("book$id", null)
+    when (intent.action) {
+      ReadingCard.ACT_BOOK -> {
+        val b = intent.getStringExtra(ReadingCard.EXTRA_BOOK) ?: return
+        p.edit().putString("mode$id", ShelfWidgetProvider.MODE_BOOK).putString("book$id", b).putInt("idx$id", 0).commit()
+      }
+      ReadingCard.ACT_SHELF -> p.edit().putString("mode$id", ShelfWidgetProvider.MODE_SHELF).commit()
+      ReadingCard.ACT_MARKS -> p.edit().putString("mode$id", ShelfWidgetProvider.MODE_MARKS).putInt("idx$id", 0).commit()
+      ReadingCard.ACT_BACK -> p.edit().putString("mode$id", ShelfWidgetProvider.MODE_BOOK).commit()
+      ReadingCard.ACT_PREV, ReadingCard.ACT_NEXT -> {
+        val n = ReadingCard.marksCount(context, book)
+        if (n > 0) {
+          val step = if (intent.action == ReadingCard.ACT_NEXT) 1 else -1
+          p.edit().putInt("idx$id", ((p.getInt("idx$id", 0) + step) % n + n) % n).commit()
+        }
+      }
+      ReadingCard.ACT_TOGGLE -> {
+        if (book != null) ReadingCard.toggle(context, book, goAsync()) { ShelfWidgetProvider.updateReading(context) }
+        return
+      }
+      else -> return
+    }
+    ShelfWidgetProvider.draw(context, AppWidgetManager.getInstance(context), id, kind)
+  }
 }
 
 class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
@@ -37,12 +81,20 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
 
     const val MAX_ROWS = 4
 
-    // 칸 하나(그림·오려 낸 그림·열쇠·책장 콘텐츠 기준 위 끝 px·높이 px)
-    data class Row(val path: String, val cut: String, val key: String, val top: Int, val height: Int)
+    // 위젯마다 보이는 화면(책장 그림 · 책 읽기 화면 · 그 책 갈피)
+    internal const val MODE_SHELF = "shelf"
+    internal const val MODE_BOOK = "book"
+    internal const val MODE_MARKS = "marks"
 
-    fun saveRow(context: Context, index: Int, path: String, cutPath: String, key: String, top: Int, height: Int) {
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    internal fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // 칸 하나(그림·오려 낸 그림·열쇠·책장 콘텐츠 기준 위 끝 px·높이 px·책 자리 JSON [[책 id, 왼, 위, 오른, 아래], …] 칸 그림 기준 px)
+    data class Row(val path: String, val cut: String, val key: String, val top: Int, val height: Int, val hits: String)
+
+    fun saveRow(context: Context, index: Int, path: String, cutPath: String, key: String, top: Int, height: Int, hits: String) {
+      prefs(context).edit()
         .putString("row$index", listOf(path, cutPath, key, top, height).joinToString("|"))
+        .putString("hits$index", hits)
         .putLong("at", System.currentTimeMillis())
         .apply()
     }
@@ -56,7 +108,7 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       val used = mutableSetOf<String>()
       for (i in 0 until MAX_ROWS) {
         val r = rowOf(prefs.getString("row$i", null))
-        if (r == null || i >= keys.size || keys[i] != r.key) edit.remove("row$i")
+        if (r == null || i >= keys.size || keys[i] != r.key) edit.remove("row$i").remove("hits$i")
         else { used += File(r.path).name; used += File(r.cut).name }
       }
       edit.commit()
@@ -69,7 +121,7 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
       val out = mutableListOf<Row>()
       for (i in 0 until MAX_ROWS) {
-        val r = rowOf(prefs.getString("row$i", null)) ?: break
+        val r = rowOf(prefs.getString("row$i", null), prefs.getString("hits$i", null)) ?: break
         if (!File(r.path).exists() || !File(r.cut).exists()) break
         if (out.isNotEmpty() && kotlin.math.abs(r.top - (out.last().top + out.last().height)) > 8) break
         out += r
@@ -77,10 +129,10 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       return out
     }
 
-    private fun rowOf(v: String?): Row? {
+    private fun rowOf(v: String?, hits: String? = null): Row? {
       val p = v?.split("|") ?: return null
       if (p.size < 5) return null
-      return Row(p[0], p[1], p[2], p[3].toIntOrNull() ?: return null, p[4].toIntOrNull() ?: return null)
+      return Row(p[0], p[1], p[2], p[3].toIntOrNull() ?: return null, p[4].toIntOrNull() ?: return null, hits ?: "[]")
     }
 
     // 투명 위젯은 구독(플러스) 혜택이다(2026-12-02). 앱이 '구독하지 않음'을 알려 두면 놓여 있는 투명 위젯을 '벽 없이' 모양으로 그린다
@@ -97,12 +149,15 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
     internal fun shownKind(context: Context, kind: ShelfWidgetKind): ShelfWidgetKind =
       if (kind == ShelfWidgetKind.CUT && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(CUT_LOCKED, false)) ShelfWidgetKind.NICHE else kind
 
+    private val kinds = listOf(ShelfWidgetProvider::class.java to ShelfWidgetKind.FILL, ShelfNicheWidgetProvider::class.java to ShelfWidgetKind.NICHE, ShelfCutWidgetProvider::class.java to ShelfWidgetKind.CUT)
+
+    private fun classOf(kind: ShelfWidgetKind): Class<*> = kinds.first { it.second == kind }.first
+
     // 놓인 위젯(세 가지 모두)을 다시 그린다(놓인 수)
     fun updateAll(context: Context): Int {
       val manager = AppWidgetManager.getInstance(context)
       var n = 0
-      val all = listOf(ShelfWidgetProvider::class.java to ShelfWidgetKind.FILL, ShelfNicheWidgetProvider::class.java to ShelfWidgetKind.NICHE, ShelfCutWidgetProvider::class.java to ShelfWidgetKind.CUT)
-      for ((cls, kind) in all) {
+      for ((cls, kind) in kinds) {
         val ids = manager.getAppWidgetIds(ComponentName(context, cls))
         for (id in ids) draw(context, manager, id, kind)
         n += ids.size
@@ -110,8 +165,52 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       return n
     }
 
+    /** 위젯 칸에 든 책 id(위 칸부터). 앱이 막 켜져 칸을 다시 넘기기 전에도 읽기 화면 값을 같은 책들로 넘기게 한다 */
+    fun bookIds(context: Context): List<String> {
+      val out = mutableListOf<String>()
+      for (row in rows(context)) {
+        val hits = try { JSONArray(row.hits) } catch (e: Exception) { continue }
+        for (i in 0 until hits.length()) hits.optJSONArray(i)?.optString(0)?.takeIf { it.isNotEmpty() }?.let { out += it }
+      }
+      return out
+    }
+
+    /** 놓인 책장 위젯 수(앱이 켤 때 독서 시간을 실제 시계로 셀지 정한다) */
+    fun count(context: Context): Int {
+      val manager = AppWidgetManager.getInstance(context)
+      return kinds.sumOf { manager.getAppWidgetIds(ComponentName(context, it.first)).size }
+    }
+
+    /** 읽기 화면을 띄운 위젯만 다시 그린다(앱이 책 · 독서 값을 새로 넘겼을 때, 위젯에서 재생 · 멈춤했을 때). 다시 그린 수 */
+    fun updateReading(context: Context): Int {
+      val manager = AppWidgetManager.getInstance(context)
+      val p = prefs(context)
+      var n = 0
+      for ((cls, kind) in kinds) {
+        for (id in manager.getAppWidgetIds(ComponentName(context, cls))) {
+          if ((p.getString("mode$id", MODE_SHELF) ?: MODE_SHELF) == MODE_SHELF) continue
+          draw(context, manager, id, kind)
+          n++
+        }
+      }
+      return n
+    }
+
     internal fun draw(context: Context, manager: AppWidgetManager, id: Int, placed: ShelfWidgetKind) {
       try {
+        val cls = classOf(placed)
+        val p = prefs(context)
+        val mode = p.getString("mode$id", MODE_SHELF) ?: MODE_SHELF
+        if (mode != MODE_SHELF) {
+          // 책 읽기 화면. 앱이 그 책을 넘기지 않았으면(칸에서 빠졌으면) 책장으로 돌아간다
+          val book = p.getString("book$id", null)
+          val card = book?.let { b -> ReadingCard.views(context, id, b, mode == MODE_MARKS, p.getInt("idx$id", 0)) { act, code -> ReadingCard.action(context, cls, id, act, code) } }
+          if (card != null) {
+            manager.updateAppWidget(id, card)
+            return
+          }
+          p.edit().putString("mode$id", MODE_SHELF).apply()
+        }
         val kind = shownKind(context, placed)
         // 꽉 찬 위젯만 시스템 바탕(둥근 모서리로 깎임), 나머지는 바탕 없는 틀
         val views = RemoteViews(context.packageName, if (kind == ShelfWidgetKind.FILL) R.layout.shelf_widget else R.layout.shelf_widget_cut)
@@ -119,12 +218,12 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
         val o = manager.getAppWidgetOptions(id)
         val wDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
         val hDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
-        val bitmap = when (kind) {
+        val rendered = when (kind) {
           ShelfWidgetKind.FILL -> ShelfWidgetRenderer.renderFill(context, wDp, hDp)
           ShelfWidgetKind.NICHE -> ShelfWidgetRenderer.renderNiche(context, wDp, hDp)
           ShelfWidgetKind.CUT -> ShelfWidgetRenderer.renderCut(context, wDp, hDp)
         }
-        views.setImageViewBitmap(R.id.shelf_widget_image, bitmap)
+        views.setImageViewBitmap(R.id.shelf_widget_image, rendered.bitmap)
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         views.setContentDescription(R.id.shelf_widget_image, "${context.getString(R.string.shelf_widget_label)}, $year")
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
@@ -132,9 +231,50 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
           val pending = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
           views.setOnClickPendingIntent(R.id.shelf_widget_image, pending)
         }
+        // 같은 틀이면 런처가 새 RemoteViews를 있던 화면에 덧붙여(reapply) addView가 쌓이므로 먼저 비운다
+        views.removeAllViews(R.id.shelf_widget_hits)
+        if (Build.VERSION.SDK_INT >= 31) addBookHits(context, views, id, cls, rendered, wDp)
         manager.updateAppWidget(id, views)
       } catch (e: Exception) {
         Log.w(TAG, "draw failed", e)
+      }
+    }
+
+    // 책마다 누르는 자리(투명 칸)를 그림 위에 얹는다: 칸 그림 기준 책 네모 → 이어 붙인 그림(칸 위 끝만큼 내림) → 위젯 그림(src → dst) → dp.
+    // 앱이 그 책을 넘겨 두었으면 이 위젯을 읽기 화면으로 바꾸고, 아니면(앱을 아직 안 열었음) 앱의 그 책으로 연다
+    @RequiresApi(31)
+    private fun addBookHits(context: Context, views: RemoteViews, id: Int, cls: Class<*>, r: Rendered, wDp: Int) {
+      val src = r.src ?: return
+      val dst = r.dst ?: return
+      val rows = rows(context)
+      if (rows.isEmpty() || src.width() <= 0f || src.height() <= 0f) return
+      val top0 = rows[0].top
+      val sx = dst.width() / src.width()
+      val sy = dst.height() / src.height()
+      val dp = wDp.toFloat() / r.bitmap.width
+      val data = ReadingCard.data(context)
+      for (row in rows) {
+        val hits = try { JSONArray(row.hits) } catch (e: Exception) { continue }
+        val dy = (row.top - top0).toFloat()
+        for (i in 0 until hits.length()) {
+          val h = hits.optJSONArray(i) ?: continue
+          val bookId = h.optString(0).takeIf { it.isNotEmpty() } ?: continue
+          val l = maxOf(dst.left, dst.left + (h.optDouble(1).toFloat() - src.left) * sx)
+          val t = maxOf(dst.top, dst.top + (h.optDouble(2).toFloat() + dy - src.top) * sy)
+          val rr = minOf(dst.right, dst.left + (h.optDouble(3).toFloat() - src.left) * sx)
+          val b = minOf(dst.bottom, dst.top + (h.optDouble(4).toFloat() + dy - src.top) * sy)
+          if (rr - l < 2f || b - t < 2f) continue
+          val info = ReadingCard.book(data, bookId)
+          val pending = if (info != null) ReadingCard.action(context, cls, id, ReadingCard.ACT_BOOK, 12, bookId) else ReadingCard.open(context, id, bookId, 13)
+          val hit = RemoteViews(context.packageName, R.layout.shelf_widget_hit)
+          hit.setViewLayoutMargin(R.id.shelf_widget_hit, RemoteViews.MARGIN_LEFT, l * dp, TypedValue.COMPLEX_UNIT_DIP)
+          hit.setViewLayoutMargin(R.id.shelf_widget_hit, RemoteViews.MARGIN_TOP, t * dp, TypedValue.COMPLEX_UNIT_DIP)
+          hit.setViewLayoutWidth(R.id.shelf_widget_hit, (rr - l) * dp, TypedValue.COMPLEX_UNIT_DIP)
+          hit.setViewLayoutHeight(R.id.shelf_widget_hit, (b - t) * dp, TypedValue.COMPLEX_UNIT_DIP)
+          if (pending != null) hit.setOnClickPendingIntent(R.id.shelf_widget_hit, pending)
+          hit.setContentDescription(R.id.shelf_widget_hit, info?.optString("title")?.takeIf { it.isNotEmpty() } ?: "책")
+          views.addView(R.id.shelf_widget_hits, hit)
+        }
       }
     }
   }

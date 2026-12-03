@@ -12,13 +12,18 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// 위젯에 넘길 칸(콘텐츠 dp 좌표, 머리글 포함). top·bottom: 이 칸을 자를 범위, rel: 책장 내용(머리글 아래) 기준 칸 위 끝(이어 붙일 자리).
-/// books·boards: 책·선반 판 외곽 [x0,y0,x1,y1,…], ribbons: 갈피 띠 [x,y,w,h](모두 콘텐츠 dp)
+/// books·boards: 책·선반 판 외곽 [x0,y0,x1,y1,…], ribbons: 갈피 띠 [x,y,w,h](모두 콘텐츠 dp), bookIds: books와 같은 차례의 내 책 id
+/// (위젯에서 책을 누르면 그 책 읽기 화면, 2026-12-03)
 class WidgetRow {
-  const WidgetRow({required this.key, required this.top, required this.bottom, required this.rel, this.books = const [], this.ribbons = const [], this.boards = const []});
+  const WidgetRow({required this.key, required this.top, required this.bottom, required this.rel, this.books = const [], this.bookIds = const [], this.ribbons = const [], this.boards = const []});
   final String key;
   final double top, bottom, rel;
   final List<List<double>> books, ribbons, boards;
+  final List<String> bookIds;
 }
+
+/// 마지막으로 위젯에 넘긴 칸들의 책 id(위에서부터). 읽는 책 위젯(services/reading_widget.dart)이 이 책들의 제목 · 표지 · 갈피를 넘긴다
+final shelfWidgetBookIds = ValueNotifier<List<String>>(const []);
 
 /// 위젯 칸 수 상한(4단)
 const widgetRowsMax = 4;
@@ -76,10 +81,13 @@ Future<int?> sendShelfWidget(ui.Image shelf, double dpr, List<WidgetRow> rows, u
       'bandKeys': keys,
       'keys': keys,
       'books': [for (final r in rows) for (final f in r.books) poly(f)],
+      'bookIds': [for (final r in rows) for (final (i, _) in r.books.indexed) i < r.bookIds.length ? r.bookIds[i] : ''],
+      'bookRows': [for (final (k, r) in rows.indexed) for (final _ in r.books) k],
       'ribbons': [for (final r in rows) for (final b in r.ribbons) [x(b[0]), y(b[1]), x(b[2]), b[3] * dpr]],
       'boards': [for (final r in rows) for (final f in r.boards) poly(f)],
     });
     _sent = keys.join(',');
+    shelfWidgetBookIds.value = [for (final r in rows) ...r.bookIds];
     debugPrint('[widget] rows ${rows.length} ${w}x$h placed ${n ?? 0}');
     return n;
   } catch (e) {

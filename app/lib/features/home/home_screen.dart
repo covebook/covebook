@@ -1730,7 +1730,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         () {
           final r = g.geo[i], row = c.rows[i];
           final px = Affine(s, g.m.originX + sideMargin * s, g.contentTop + r.baseline);
-          final books = <List<double>>[], ribbons = <List<double>>[];
+          final books = <List<double>>[], ribbons = <List<double>>[], bookIds = <String>[];
           final sig = StringBuffer('$i|${r.top.round()}|${r.height.round()}|${(s * 1000).round()}|${g.m.originX.round()}|${skinChoice.key}');
           for (var j = 0; j < row.books.length; j++) {
             final b = row.books[j];
@@ -1742,6 +1742,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
             final pts = bookOutlinePoints(cam, px, b);
             if (pts.length < 3) continue;
             books.add([for (final p in pts) ...[p.dx, p.dy]]);
+            bookIds.add(b.id);
             if (look != null && look.ribbons > 0) {
               final out = ribbonDesign(b.id, look.ribbons).map((t) => t.out).reduce(math.max);
               final up = (out + 3) * s;
@@ -1757,6 +1758,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
             bottom: g.contentTop + r.top + r.height,
             rel: i == 0 ? 0 : r.top,
             books: books,
+            bookIds: bookIds,
             ribbons: ribbons,
             boards: [
               [for (final p in board) ...[p.dx, p.dy]],

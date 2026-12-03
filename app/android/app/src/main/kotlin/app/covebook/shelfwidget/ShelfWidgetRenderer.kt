@@ -22,6 +22,9 @@ import kotlin.math.roundToInt
 // - 투명 위젯: 선반 판과 책만(벽·틀은 투명). 앱이 넘긴 모양(책·판 외곽, 갈피 띠)으로 홈 사진을 오려 낸 PNG를 쓴다.
 // 칸 그림은 칸마다 따로 떠 둔 것(ShelfWidgetModule)을 위에서부터 이어 붙인다(최대 4칸).
 // 위젯 가로를 늘 꽉 채우고, 보일 칸 수는 높이를 따른다(세로로 늘릴수록 한 단씩, place).
+/** 그린 위젯 그림과, 이어 붙인 칸 그림(src) → 위젯 그림(dst) 옮김(책 누르는 자리를 맞추려고). 그림이 없으면 옮김도 없다 */
+internal class Rendered(val bitmap: Bitmap, val src: RectF? = null, val dst: RectF? = null)
+
 internal object ShelfWidgetRenderer {
   private const val MAX_W = 1000 // 그림 폭 상한(px): 위젯 그림은 RemoteViews로 넘어가 메모리 한도가 있다
   private val HINT = Color.rgb(150, 140, 135)
@@ -87,7 +90,7 @@ internal object ShelfWidgetRenderer {
     canvas.drawText("앱을 열면 책장이 보여요.", W / 2, H / 2 - (p.ascent() + p.descent()) / 2, p)
   }
 
-  fun renderFill(context: Context, wDp: Int, hDp: Int): Bitmap {
+  fun renderFill(context: Context, wDp: Int, hDp: Int): Rendered {
     val out = bitmapFor(context, wDp, hDp)
     val canvas = Canvas(out)
     val W = out.width.toFloat()
@@ -97,12 +100,12 @@ internal object ShelfWidgetRenderer {
     val card = shelf?.getPixel(shelf.width / 2, 1) ?: CARD
     val radius = if (Build.VERSION.SDK_INT >= 31) runCatching { context.resources.getDimension(android.R.dimen.system_app_widget_background_radius) }.getOrDefault(0.048f * W) else 0.048f * W
     canvas.drawRoundRect(RectF(0f, 0f, W, H), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = card })
-    if (shelf == null || bottoms.isEmpty()) { hint(canvas, W, H); return out }
+    if (shelf == null || bottoms.isEmpty()) { hint(canvas, W, H); return Rendered(out) }
     // 구멍 위 끝(벽만 있는 줄을 걷어 낸 곳)과 옆 여백(구멍 밖 벽 폭): 위·아래에도 옆과 같은 벽 여백을 둬 시스템 둥근 모서리가 틀을 깎지 않게
     val top = wallRows(shelf, card, bottoms.first())
     val side = wallCols(shelf, card, top + (bottoms.first() - top) / 2).toFloat()
     val boxes = bottoms.map { b -> RectF(0f, top - side, shelf.width.toFloat(), min(b, shelf.height) + side) }
-    val (src, dst) = place(W, H, boxes) ?: return out
+    val (src, dst) = place(W, H, boxes) ?: return Rendered(out)
     // 그림 밖(위·아래 벽 여백)은 카드 색 그대로: 그림 안쪽만 옮긴다(양옆을 조금 잘랐으면 그만큼)
     val sx = dst.width() / src.width()
     val sy = dst.height() / src.height()
@@ -110,17 +113,17 @@ internal object ShelfWidgetRenderer {
     val innerDst = RectF(dst.left + (inner.left - src.left) * sx, dst.top + (inner.top - src.top) * sy, dst.left + (inner.right - src.left) * sx, dst.top + (inner.bottom - src.top) * sy)
     canvas.drawBitmap(shelf, inner, innerDst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     shelf.recycle()
-    return out
+    return Rendered(out, src, dst)
   }
 
   // 벽 없는 위젯: 구멍 위 끝·옆 끝(벽 색이 끝나는 곳에서 밝은 테를 지난 안쪽)부터 선반 한두 칸 아래 끝까지만 옮긴다. 남는 자리는 투명
-  fun renderNiche(context: Context, wDp: Int, hDp: Int): Bitmap {
+  fun renderNiche(context: Context, wDp: Int, hDp: Int): Rendered {
     val out = bitmapFor(context, wDp, hDp)
     val canvas = Canvas(out)
     val W = out.width.toFloat()
     val H = out.height.toFloat()
     val (shelf, bottoms) = stitched(context, false) ?: (null to emptyList())
-    if (shelf == null || bottoms.isEmpty()) { hint(canvas, W, H); return out }
+    if (shelf == null || bottoms.isEmpty()) { hint(canvas, W, H); return Rendered(out) }
     val wall = shelf.getPixel(shelf.width / 2, 1)
     // wallRows는 벽 2줄을 남기고 돌려준다: 구멍 첫 줄부터
     val top = min(wallRows(shelf, wall, bottoms.first()) + 2, bottoms.first() - 1)
@@ -133,26 +136,26 @@ internal object ShelfWidgetRenderer {
     val left = left0 + inset
     val right = right0 - inset
     val boxes = bottoms.map { b -> RectF(left.toFloat(), (top + inset).toFloat(), right.toFloat(), min(b, shelf.height).toFloat()) }
-    val (src, dst) = place(W, H, boxes) ?: return out
+    val (src, dst) = place(W, H, boxes) ?: return Rendered(out)
     canvas.drawBitmap(shelf, Rect(src.left.toInt(), src.top.toInt(), src.right.toInt(), src.bottom.toInt()), dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     shelf.recycle()
-    return out
+    return Rendered(out, src, dst)
   }
 
-  fun renderCut(context: Context, wDp: Int, hDp: Int): Bitmap {
+  fun renderCut(context: Context, wDp: Int, hDp: Int): Rendered {
     val out = bitmapFor(context, wDp, hDp)
     val canvas = Canvas(out)
     val W = out.width.toFloat()
     val H = out.height.toFloat()
     val (cut, bottoms) = stitched(context, true) ?: (null to emptyList())
-    if (cut == null || bottoms.isEmpty()) { hint(canvas, W, H); return out }
+    if (cut == null || bottoms.isEmpty()) { hint(canvas, W, H); return Rendered(out) }
     // 내용(불투명 화소)이 있는 범위만: 위 끝·왼쪽·오른쪽은 오려 낸 그림에서 잰다
-    val bounds = opaqueBounds(cut) ?: return out
+    val bounds = opaqueBounds(cut) ?: return Rendered(out)
     val boxes = bottoms.map { b -> RectF(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), min(b, cut.height).toFloat()) }
-    val (src, dst) = place(W, H, boxes) ?: return out
+    val (src, dst) = place(W, H, boxes) ?: return Rendered(out)
     canvas.drawBitmap(cut, Rect(src.left.toInt(), src.top.toInt(), src.right.toInt(), src.bottom.toInt()), dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     cut.recycle()
-    return out
+    return Rendered(out, src, dst)
   }
 
   // 홈 사진에서 책·갈피·선반 판만 남기고 나머지를 투명하게(PNG). 책과 판은 외곽 다각형 그대로(가장자리 부드럽게),

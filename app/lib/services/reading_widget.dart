@@ -1,4 +1,7 @@
-// 홈 화면 '읽는 책' 위젯(Android · iOS 17+, 2026-12-02 사용자 시안 '누르면 이런 식으로 … 읽은 시간 … 앱이랑 동기화해서').
+// 홈 화면 '읽는 책' 위젯(2026-12-02 사용자 시안 '누르면 이런 식으로 … 읽은 시간 … 앱이랑 동기화해서').
+// Android: 책장 위젯에서 책을 누르면 그 위젯이 그 책의 읽기 화면으로 바뀐다(2026-12-03 사용자 '기존 위젯에서 책 클릭하면 그게 뜨는 거야').
+// 그래서 위젯 칸에 있는 책마다 제목 · 지은이 · 표지 · 갈피를 넘긴다(shelfReadingData). 따로 놓는 '읽는 책' 위젯은 없앴다.
+// iOS 17+: 책장 위젯이 없어 따로 놓는 '읽는 책' 위젯 그대로(읽기 탭 '최근 읽던 책' 한 권, readingWidgetData).
 // 위젯은 서버와 따로 동기화하지 않는다. 앱이 '읽는 책 · 갈피 · 타이머'를 넘기고(update), 위젯 단추는 앱의 타이머(ReadingStore)를 움직인다:
 // 앱 엔진이 떠 있으면 네이티브가 이 채널로 'action'을 보내 여기서 시작 · 멈춤 · 이어 하기를 하고(한 곳에서만 쓴다),
 // 앱이 꺼져 있으면 네이티브(ReadingWidgetStore.kt)가 같은 저장(reading-state:v2)을 직접 고친다. 앱이 다시 켜지면 그 값을 읽는다.
@@ -21,26 +24,56 @@ import '../store/library_model.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
 import 'cover_cache.dart';
+import 'shelf_widget.dart' show shelfWidgetBookIds;
 
 const _channel = MethodChannel('app.covebook/reading_widget');
 
 /// 위젯이 넘겨 보는 갈피 수(최근 남긴 것부터)
 const readingWidgetMarksMax = 30;
 
+/// 책장 위젯 읽기 화면이 책마다 넘겨 보는 갈피 수(칸에 책이 많아 한 권에 30개는 넘기지 않는다)
+const shelfReadingMarksMax = 20;
+
+List<Map<String, Object?>> _marksOf(Library lib, String bookId, int max) {
+  final marks = [for (final m in lib.bookmarks.values) if (m.myBookId == bookId && m.text.trim().isNotEmpty) m]
+    ..sort((a, b) => (b.savedAt ?? b.createdAt).compareTo(a.savedAt ?? a.createdAt));
+  return [for (final m in marks.take(max)) {'id': m.id, 'text': m.text.trim(), 'page': ?m.page}];
+}
+
+Map<String, Object?>? _timerOf(Active? active) => active == null
+    ? null
+    : {'id': active.id, 'book': active.myBookId, 'running': active.runningSince != null, 'since': active.runningSince, 'acc': active.accumulatedMs};
+
+/// Android 책장 위젯 읽기 화면에 넘길 값(시험할 수 있게 순수 함수): 위젯 칸에 있는 책(ids)마다 제목 · 지은이 · 쪽 · 표지 · 갈피, 진행 중 독서 하나.
+/// canStart: 완독한 책은 위젯에서 바로 재지 않는다(다시 읽기를 물어야 해서 앱을 연다). 다른 책을 재는 중인지는 위젯이 timer로 가린다
+Map<String, Object?> shelfReadingData(Library lib, {required Active? active, required List<String> ids, Map<String, String> covers = const {}}) {
+  final books = <String, Object?>{};
+  for (final id in ids) {
+    final book = lib.books[id];
+    final ed = book == null ? null : lib.editions[book.editionId];
+    if (book == null || ed == null || books.containsKey(id)) continue;
+    books[id] = {
+      'title': ed.title,
+      'author': ed.authors.isEmpty ? '' : ed.authors.first,
+      'page': ?book.currentPage,
+      'canStart': active?.myBookId == id || book.status != ReadStatus.read,
+      'cover': ?covers[id],
+      'marks': _marksOf(lib, id, shelfReadingMarksMax),
+    };
+  }
+  return {'v': 2, 'books': books, 'timer': _timerOf(active)};
+}
+
 /// 위젯에 넘길 값(시험할 수 있게 순수 함수). cover: 기기에 있는 표지 파일 경로
 Map<String, Object?> readingWidgetData(Library lib, {required Active? active, required List<String> listIds, String? cover}) {
   final f = featuredRead(lib, listIds, active);
   final book = f.id == null ? null : lib.books[f.id];
   final ed = book == null ? null : lib.editions[book.editionId];
-  final timer = active == null
-      ? null
-      : {'id': active.id, 'book': active.myBookId, 'running': active.runningSince != null, 'since': active.runningSince, 'acc': active.accumulatedMs};
+  final timer = _timerOf(active);
   if (book == null || ed == null) {
     // 책 없이 재는 중이면 타이머만, 고를 책이 없으면 빈 안내
     return {'v': 1, 'book': null, 'noBook': active != null && active.myBookId == null, 'marks': const <Object>[], 'timer': timer};
   }
-  final marks = [for (final m in lib.bookmarks.values) if (m.myBookId == book.id && m.text.trim().isNotEmpty) m]
-    ..sort((a, b) => (b.savedAt ?? b.createdAt).compareTo(a.savedAt ?? a.createdAt));
   return {
     'v': 1,
     'book': {
@@ -53,9 +86,7 @@ Map<String, Object?> readingWidgetData(Library lib, {required Active? active, re
     },
     'cover': ?cover,
     'noBook': false,
-    'marks': [
-      for (final m in marks.take(readingWidgetMarksMax)) {'id': m.id, 'text': m.text.trim(), 'page': ?m.page},
-    ],
+    'marks': _marksOf(lib, book.id, readingWidgetMarksMax),
     'timer': timer,
   };
 }
@@ -71,7 +102,7 @@ class ReadingWidget with WidgetsBindingObserver {
 
   static bool get _android => Platform.isAndroid || Platform.isIOS;
 
-  /// 놓인 위젯이 있는지(앱을 켤 때 타이머 복구가 묻는다)
+  /// 놓인 위젯이 있는지(앱을 켤 때 타이머 복구가 묻는다. Android는 책장 위젯 수)
   static Future<bool> installed() async {
     if (!_android) return false;
     return ((await _channel.invokeMethod<int>('count')) ?? 0) > 0;
@@ -85,6 +116,7 @@ class ReadingWidget with WidgetsBindingObserver {
     LibraryModel.instance.addListener(_schedule);
     ReadingStore.instance.addListener(_schedule);
     SettingsStore.instance.addListener(_schedule);
+    shelfWidgetBookIds.addListener(_schedule);
     WidgetsBinding.instance.addObserver(this);
     _schedule();
     WidgetsBinding.instance.addPostFrameCallback((_) => _resumed());
@@ -142,9 +174,28 @@ class ReadingWidget with WidgetsBindingObserver {
     final rs = ReadingStore.instance;
     if (!lib.loaded || !rs.loaded) return;
     final active = rs.active;
-    final ids = readListIds(lib.lib, day: today(), activeId: active?.myBookId, added: SettingsStore.instance.readList);
-    final cover = await _coverOf(lib.lib, featuredRead(lib.lib, ids, active).id);
-    final text = jsonEncode(readingWidgetData(lib.lib, active: active, listIds: ids, cover: cover));
+    final String text;
+    if (Platform.isAndroid) {
+      var ids = shelfWidgetBookIds.value;
+      // 이번에 켠 앱이 아직 위젯 칸을 넘기지 않았으면 위젯에 남아 있는 칸의 책들로(빈 목록을 넘기면 위젯의 책 누르기가 앱 열기로 바뀐다)
+      if (ids.isEmpty) {
+        try {
+          ids = (await _channel.invokeListMethod<String>('bookIds')) ?? const [];
+        } catch (_) {
+          // 위젯이 없는 기기 · 시험
+        }
+      }
+      final covers = <String, String>{};
+      for (final id in ids) {
+        final c = await _coverOf(lib.lib, id);
+        if (c != null) covers[id] = c;
+      }
+      text = jsonEncode(shelfReadingData(lib.lib, active: active, ids: ids, covers: covers));
+    } else {
+      final ids = readListIds(lib.lib, day: today(), activeId: active?.myBookId, added: SettingsStore.instance.readList);
+      final cover = await _coverOf(lib.lib, featuredRead(lib.lib, ids, active).id);
+      text = jsonEncode(readingWidgetData(lib.lib, active: active, listIds: ids, cover: cover));
+    }
     if (text == _sent) return;
     try {
       await _channel.invokeMethod<int>('update', text);

@@ -107,16 +107,6 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/shelf_widget_cut_info" />
         </receiver>
-        <!-- '읽는 책'(2026-12-02 사용자 시안): 읽는 책 · 갈피 · 독서 시간. 재생 · 멈춤은 앱 타이머를 움직인다(readingwidget/) -->
-        <receiver
-            android:name="app.covebook.readingwidget.ReadingWidgetProvider"
-            android:exported="false"
-            android:label="@string/reading_widget_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_widget_info" />
-        </receiver>
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true">
             <intent-filter>

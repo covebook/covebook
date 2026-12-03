@@ -11,4 +11,9 @@
     android:contentDescription="@string/shelf_widget_label"
     android:scaleType="fitCenter"
     android:src="@drawable/shelf_widget_preview" />
+  <!-- 책마다 누르는 자리(Android 12+, ShelfWidgetProvider.addBookHits가 책 자리에 투명 칸을 얹는다) -->
+  <FrameLayout
+    android:id="@+id/shelf_widget_hits"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent" />
 </FrameLayout>
