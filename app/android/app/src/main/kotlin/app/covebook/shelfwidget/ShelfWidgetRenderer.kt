@@ -113,7 +113,7 @@ internal object ShelfWidgetRenderer {
     return out
   }
 
-  // 벽 없는 위젯: 구멍 위 끝·옆 끝(벽 색이 끝나는 곳)부터 선반 한두 칸 아래 끝까지만 옮긴다. 남는 자리는 투명
+  // 벽 없는 위젯: 구멍 위 끝·옆 끝(벽 색이 끝나는 곳에서 밝은 테를 지난 안쪽)부터 선반 한두 칸 아래 끝까지만 옮긴다. 남는 자리는 투명
   fun renderNiche(context: Context, wDp: Int, hDp: Int): Bitmap {
     val out = bitmapFor(context, wDp, hDp)
     val canvas = Canvas(out)
@@ -125,9 +125,14 @@ internal object ShelfWidgetRenderer {
     // wallRows는 벽 2줄을 남기고 돌려준다: 구멍 첫 줄부터
     val top = min(wallRows(shelf, wall, bottoms.first()) + 2, bottoms.first() - 1)
     val mid = top + (bottoms.first() - top) / 2
-    val left = wallCols(shelf, wall, mid)
-    val right = shelf.width - wallColsRight(shelf, wall, mid)
-    val boxes = bottoms.map { b -> RectF(left.toFloat(), top.toFloat(), right.toFloat(), min(b, shelf.height).toFloat()) }
+    val left0 = wallCols(shelf, wall, mid)
+    val right0 = shelf.width - wallColsRight(shelf, wall, mid)
+    // 구멍 둘레 둥근 테와 둥근 모서리 밖 벽은 뺀다(2026-12-03 사용자 '테두리보면 흰색있어'): 테는 창빛을 받아 벽보다 밝아서
+    // 벽 색으로 찾은 끝은 테 바깥이다. 런처가 위젯 모서리를 깎지 않게 한 뒤(shelf_widget_cut.xml) 흰 테와 모서리 벽이 그대로 보였다
+    val inset = rimInset(shelf, left0, right0, top, bottoms.first())
+    val left = left0 + inset
+    val right = right0 - inset
+    val boxes = bottoms.map { b -> RectF(left.toFloat(), (top + inset).toFloat(), right.toFloat(), min(b, shelf.height).toFloat()) }
     val (src, dst) = place(W, H, boxes) ?: return out
     canvas.drawBitmap(shelf, Rect(src.left.toInt(), src.top.toInt(), src.right.toInt(), src.bottom.toInt()), dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     shelf.recycle()
@@ -226,6 +231,47 @@ internal object ShelfWidgetRenderer {
     for (i in 0 until img.width / 4) if (differs(img.getPixel(img.width - 1 - i, yy), wall)) return i
     return 0
   }
+  // 구멍 끝(left·right·top)에서 안으로 밝은 테가 끝나는 데까지의 폭(그림 px, 없으면 0). 옆은 첫 칸 높이 1/4·1/2·3/4 줄,
+  // 위는 폭 1/4·1/2·3/4 열에서 재 가운데 값을 쓰고, 위 두 모서리는 대각선으로 잰다(둥근 모서리 밖 벽까지 빠지게).
+  // 가장 큰 값 + 1px을 네 변에 똑같이 들인다. 구멍 폭 3%를 넘기지 않는다(책이 테에 붙어 있어도 많이 깎지 않게)
+  private fun rimInset(img: Bitmap, left: Int, right: Int, top: Int, bottom: Int): Int {
+    val cap = ((right - left) * 0.03f).roundToInt().coerceAtLeast(4)
+    val h = bottom - top
+    val w = right - left
+    fun med(a: List<Int>) = a.sorted()[a.size / 2]
+    val fr = listOf(0.25f, 0.5f, 0.75f)
+    val d = maxOf(
+      med(fr.map { rimDepth(img, left, top + (h * it).toInt(), 1, 0, cap) }),
+      med(fr.map { rimDepth(img, right - 1, top + (h * it).toInt(), -1, 0, cap) }),
+      med(fr.map { rimDepth(img, left + (w * it).toInt(), top, 0, 1, cap) }),
+      rimDepth(img, left, top, 1, 1, cap),
+      rimDepth(img, right - 1, top, -1, 1, cap),
+    )
+    return if (d > 0) d + 1 else 0
+  }
+
+  // (x,y)에서 (dx,dy) 쪽으로 cap×2 화소의 밝기를 보고, 밝은 테에서 가장 어두운 곳까지 떨어지는 길의 85%를 지난 첫 자리(cap 이하).
+  // 떨어짐이 24보다 작으면 테가 없다고 보고 0
+  private fun rimDepth(img: Bitmap, x: Int, y: Int, dx: Int, dy: Int, cap: Int): Int {
+    val p = ArrayList<Int>(cap * 2)
+    for (i in 0 until cap * 2) {
+      val xx = x + dx * i
+      val yy = y + dy * i
+      if (xx !in 0 until img.width || yy !in 0 until img.height) break
+      val c = img.getPixel(xx, yy)
+      p += (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+    }
+    if (p.size < 3) return 0
+    var lo = 0
+    for (i in p.indices) if (p[i] < p[lo]) lo = i
+    var hi = p[0]
+    for (i in 0..lo) hi = max(hi, p[i])
+    if (hi - p[lo] < 24) return 0
+    val thr = p[lo] + 0.15f * (hi - p[lo])
+    for (i in p.indices) if (p[i] <= thr) return min(i, cap)
+    return 0
+  }
+
   private fun differs(c: Int, wall: Int) = abs(Color.red(c) - Color.red(wall)) + abs(Color.green(c) - Color.green(wall)) + abs(Color.blue(c) - Color.blue(wall)) > 24
 
   // 불투명 화소가 있는 범위(없으면 null). 4px 간격으로 훑는다
