@@ -18,7 +18,7 @@ enum BoardSky {
   /// 이 하늘이 시작하는 시(새벽 05–07 · 아침 07–11 · 한낮 11–16 · 노을 16–19 · 초저녁 19–22 · 깊은 밤 22–05)
   final int from;
 
-  /// 하늘 그림(assets/board_sky/, 사용자 그림 880×1787을 webp 90으로 다시 저장)
+  /// 하늘 그림(assets/board_sky/, 사용자 그림 880×1787을 webp 95로 다시 저장. 2026-12-03 사용자 '갈피보드 이미지 이걸로 바꿔': 더 옅은 새 그림)
   String get asset => 'assets/board_sky/$name.webp';
 
   /// 어두운 하늘: 머리 · 책 줄 · 단추 글자를 흰색으로
