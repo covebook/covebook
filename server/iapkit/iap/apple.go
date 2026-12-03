@@ -56,6 +56,8 @@ type Apple struct {
 	sandboxHistory appleHistoryAPI
 	// probe는 테스트 알림을 요청한다. 운영 주소로만 부르므로 애플은 운영 알림 주소로 보낸다. nil이면 Probe가 오류다(시험)
 	probe appleProbeAPI
+	// sandboxProbe는 출시 전(운영 API가 401)에 샌드박스로 테스트 알림을 요청한다. 애플은 샌드박스 알림 주소로 보낸다. nil이면 출시 전에는 시험을 건너뛴다
+	sandboxProbe appleProbeAPI
 	// prodHistoryOK는 이 프로세스에서 운영 이력 조회가 한 번이라도 성공했는지다. 성공한 뒤의 운영 401은 출시 전이 아니라 고장이다
 	prodHistoryOK atomic.Bool
 	lim           limiter // 한도(429)에 걸리면 Retry-After까지 부르지 않는다. 거래 조회용
@@ -78,18 +80,20 @@ func NewApple(c AppleConfig) *Apple {
 		Issuer:     c.IssuerID,
 		BundleID:   c.BundleID,
 	})
+	sandbox := api.NewStoreClient(&api.StoreConfig{
+		KeyContent: c.KeyP8,
+		KeyID:      c.KeyID,
+		Issuer:     c.IssuerID,
+		BundleID:   c.BundleID,
+		Sandbox:    true,
+	})
 	return &Apple{
-		api:   client,
-		probe: client,
-		sandboxHistory: api.NewStoreClient(&api.StoreConfig{
-			KeyContent: c.KeyP8,
-			KeyID:      c.KeyID,
-			Issuer:     c.IssuerID,
-			BundleID:   c.BundleID,
-			Sandbox:    true,
-		}),
-		bundleID:     c.BundleID,
-		parseRenewal: parseAppleRenewal,
+		api:            client,
+		probe:          client,
+		sandboxHistory: sandbox,
+		sandboxProbe:   sandbox,
+		bundleID:       c.BundleID,
+		parseRenewal:   parseAppleRenewal,
 		verifyNotice: func(signed string, into *appstore.SubscriptionNotificationV2DecodedPayload) error {
 			return verifier.ParseNotificationV2WithClaim(signed, into)
 		},
@@ -322,14 +326,27 @@ func (a *Apple) ParseNotice(body []byte) (Notice, error) {
 // Probe는 애플에 테스트 알림을 요청한다(POST /inApps/v1/notifications/test).
 // 운영 주소로 부르면 애플은 App Store Connect에 적은 운영 알림 주소로 TEST 알림을 보낸다.
 // 알림 주소를 적지 않았으면 여기서 오류가 난다. 그것도 "알림이 오지 않는다"는 답이다
+//
+// 출시 전 앱은 운영 API가 401을 준다(이력 조회와 같다). 그때는 샌드박스에 요청한다. 애플은 샌드박스 알림 주소로 보낸다.
+// 심사와 TestFlight 구매의 알림이 그 주소로 오므로 출시 전에 확인해야 하는 길이 바로 이쪽이다.
+// 샌드박스로 받은 표에는 appleSandboxProbe를 앞에 붙여 ProbeResult가 같은 환경에 묻게 한다
 func (a *Apple) Probe(ctx context.Context) (string, error) {
 	if a.probe == nil {
 		return "", errors.New("apple: probe not configured")
 	}
 	code, body, err := a.probe.SendRequestTestNotification(ctx)
-	// 출시 전 앱은 운영 API가 401을 준다(이력 조회와 같다). 운영 조회가 한 번이라도 됐으면 그 뒤의 401은 고장이다
+	prefix := ""
+	// 운영 조회가 한 번이라도 됐으면 그 뒤의 401은 출시 전이 아니라 고장이다
 	if code == http.StatusUnauthorized && !a.prodHistoryOK.Load() {
-		return "", fmt.Errorf("apple: test notification request: status 401: %w", ErrProbeNotReady)
+		if a.sandboxProbe == nil {
+			return "", fmt.Errorf("apple: test notification request: status 401: %w", ErrProbeNotReady)
+		}
+		code, body, err = a.sandboxProbe.SendRequestTestNotification(ctx)
+		if code == http.StatusUnauthorized {
+			// 샌드박스도 401이면 키가 아직 이 앱에 통하지 않는다. 시험할 수 없는 상태로 본다
+			return "", fmt.Errorf("apple: sandbox test notification request: status 401: %w", ErrProbeNotReady)
+		}
+		prefix = appleSandboxProbe
 	}
 	if err != nil {
 		return "", fmt.Errorf("apple: test notification request: status %d: %w", code, err)
@@ -340,8 +357,11 @@ func (a *Apple) Probe(ctx context.Context) (string, error) {
 	if code != http.StatusOK || json.Unmarshal(body, &out) != nil || out.Token == "" {
 		return "", fmt.Errorf("apple: test notification request: status %d", code)
 	}
-	return out.Token, nil
+	return prefix + out.Token, nil
 }
+
+// appleSandboxProbe는 샌드박스에 요청한 테스트 알림의 표 앞에 붙는다. 애플의 표에는 ':'가 없다(base64url과 '_')
+const appleSandboxProbe = "sandbox:"
 
 // ProbeResult는 테스트 알림의 전달 결과를 묻는다(GET /inApps/v1/notifications/test/{token}).
 // 애플은 전달 시도마다 결과를 적는다(처음 한 번과 다시 보내기). 마지막 시도의 결과를 돌려준다. SUCCESS가 아니면 우리 서버가 받지 못한 것이다
@@ -350,7 +370,14 @@ func (a *Apple) ProbeResult(ctx context.Context, token string) (result string, o
 	if a.probe == nil {
 		return "", false, false, errors.New("apple: probe not configured")
 	}
-	code, body, err := a.probe.GetTestNotificationStatus(ctx, token)
+	asked := a.probe
+	if rest, sandbox := strings.CutPrefix(token, appleSandboxProbe); sandbox {
+		if a.sandboxProbe == nil {
+			return "", false, false, errors.New("apple: sandbox probe not configured")
+		}
+		asked, token = a.sandboxProbe, rest
+	}
+	code, body, err := asked.GetTestNotificationStatus(ctx, token)
 	// 404는 "그 알림의 결과가 아직 없다"로 본다. 방금 요청한 표라서 틀린 표일 수는 없다. 끝까지 404면 부른 쪽이 "시도 기록 없음"으로 알린다
 	if code == http.StatusNotFound {
 		return "", false, false, nil

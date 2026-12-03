@@ -96,3 +96,44 @@ func TestAppleProbeNotReady(t *testing.T) {
 		t.Fatalf("500 is a failure: %v", err)
 	}
 }
+
+// 출시 전(운영 401)에는 샌드박스에 요청하고, 결과도 샌드박스에 묻는다. 운영 조회가 된 뒤에는 샌드박스로 넘어가지 않는다
+func TestAppleProbeSandboxBeforeRelease(t *testing.T) {
+	ctx := context.Background()
+	prod := &fakeProbeAPI{code: 401, err: errors.New("unauthorized")}
+	sand := &fakeProbeAPI{code: 200, body: `{"testNotificationToken":"abc"}`, status: `{"sendAttempts":[{"attemptDate":10,"sendAttemptResult":"SUCCESS"}]}`}
+	a := &Apple{probe: prod, sandboxProbe: sand}
+	token, err := a.Probe(ctx)
+	if err != nil || token != "sandbox:abc" {
+		t.Fatalf("token %q %v", token, err)
+	}
+	result, ok, sent, err := a.ProbeResult(ctx, token)
+	if err != nil || !ok || !sent || result != "SUCCESS" {
+		t.Fatalf("result %q ok=%v sent=%v err=%v", result, ok, sent, err)
+	}
+	if sand.asked != "abc" || prod.asked != "" {
+		t.Fatalf("asked sandbox %q production %q", sand.asked, prod.asked)
+	}
+	// 샌드박스 요청이 실패하면 건너뛰지 않고 실패로 알린다(알림 주소를 적지 않은 경우 등)
+	b := &Apple{probe: prod, sandboxProbe: &fakeProbeAPI{code: 404, body: `{"errorCode":4040009}`, err: errors.New("not found")}}
+	if _, err := b.Probe(ctx); err == nil || errors.Is(err, ErrProbeNotReady) {
+		t.Fatalf("sandbox failure should be a failure: %v", err)
+	}
+	// 샌드박스도 401이면 아직 시험할 수 없는 상태다
+	c := &Apple{probe: prod, sandboxProbe: &fakeProbeAPI{code: 401, err: errors.New("unauthorized")}}
+	if _, err := c.Probe(ctx); !errors.Is(err, ErrProbeNotReady) {
+		t.Fatalf("sandbox 401: %v", err)
+	}
+	// 운영 조회가 된 뒤의 401은 고장이다. 샌드박스로 넘어가 통과시키지 않는다
+	d := &Apple{probe: prod, sandboxProbe: sand}
+	d.prodHistoryOK.Store(true)
+	if _, err := d.Probe(ctx); err == nil || errors.Is(err, ErrProbeNotReady) {
+		t.Fatalf("after production worked: %v", err)
+	}
+	// 운영 표는 운영에 묻는다
+	e := &Apple{probe: &fakeProbeAPI{code: 200, status: `{"sendAttempts":[]}`}, sandboxProbe: sand}
+	sand.asked = ""
+	if _, _, _, err := e.ProbeResult(ctx, "xyz"); err != nil || sand.asked != "" {
+		t.Fatalf("production token asked sandbox %q err %v", sand.asked, err)
+	}
+}
