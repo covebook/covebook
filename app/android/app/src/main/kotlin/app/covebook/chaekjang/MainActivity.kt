@@ -36,6 +36,15 @@ class MainActivity : AudioServiceActivity() {
   override fun onCreate(savedInstanceState: android.os.Bundle?) {
     if (savedInstanceState == null) app.covebook.readingwidget.ReadingWidgetChannel.opened(intent)
     super.onCreate(savedInstanceState)
+    // Android 12+: 시스템 시작 화면(작은 아이콘)을 Flutter 첫 그림까지 붙잡지 않고, 창 바탕(로딩 화면과 같은 큰 책장 그림)을 바로 보인다
+    // (2026-12-03 사용자 '이렇게 작은 거 말고'). 창 바탕은 values-v31 NormalTheme, 첫 그림 뒤에는 흰색으로 바꾼다(onFlutterUiDisplayed)
+    if (Build.VERSION.SDK_INT >= 31) io.flutter.embedding.android.FirstDrawNow.release(this)
+  }
+
+  override fun onFlutterUiDisplayed() {
+    super.onFlutterUiDisplayed()
+    // 창 크기가 바뀔 때(키보드 등) 비치지 않게 시작 그림을 치운다
+    if (Build.VERSION.SDK_INT >= 31) window.setBackgroundDrawableResource(R.color.splashscreen_background)
   }
 
   private var pickResult: MethodChannel.Result? = null

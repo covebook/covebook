@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+ 시스템 시작 화면: 흰 바탕 + 로딩 화면의 책장 그림(2026-11-16 QA 영숙 F17: 빈 로고라 흰 화면만 2~3초 보였다. 2026-12-02 예전 책 그림에서 바꿈) -->
+<!-- Android 12+ 시작 화면: 시스템 시작 화면은 흰 바탕에 빈 아이콘(잠깐), 곧 창 바탕(launch_background: Flutter 로딩 화면과 같은 큰 책장 그림 · 이름 · 소개)이
+     Flutter 첫 그림까지 보인다(MainActivity FirstDrawNow). 2026-11-16 QA 영숙 F17 '빈 로고라 흰 화면만 2~3초' → 12-02 가운데 작은 책장 아이콘 →
+     12-03 사용자 '이렇게 작은 거 말고 로그인 화면 같은 거에서 맨 밑에 한 거': 로딩 화면 모양 그대로 -->
 <resources>
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="android:windowSplashScreenBackground">@color/splashscreen_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_book_icon</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_blank_icon</item>
     </style>
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">@color/splashscreen_background</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
         <!-- 지금 앱(AppTheme)처럼 상태·내비 막대 투명, 세 단추 내비의 짙은 대비 막 끄기 -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

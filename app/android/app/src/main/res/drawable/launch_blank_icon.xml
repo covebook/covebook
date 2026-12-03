@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ 시스템 시작 화면 아이콘: 비워 둔다. 시스템 시작 화면은 잠깐(창이 처음 그려질 때까지)이고, 곧 창 바탕의 큰 책장 그림이 보인다(styles v31) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <size android:width="288dp" android:height="288dp" />
+    <solid android:color="#00000000" />
+</shape>
