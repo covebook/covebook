@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 읽는 책 위젯: 갈피 단추 바탕(grey100) -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="#F2F4F6" />
-  <corners android:radius="12dp" />
-</shape>

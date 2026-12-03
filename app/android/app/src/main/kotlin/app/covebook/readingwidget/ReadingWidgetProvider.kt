@@ -239,6 +239,7 @@ class ReadingWidgetProvider : AppWidgetProvider() {
       if (d == null || (book == null && !noBook)) {
         show(R.id.rw_empty)
         v.setTextViewText(R.id.rw_empty_text, keepAll(if (d == null) "책장 한켠을 열면 읽는 책이 여기에 보여요." else "읽기 목록에 책을 넣으면 여기서 바로 읽을 수 있어요."))
+        open(ctx, id, "", 2)?.let { v.setOnClickPendingIntent(R.id.rw_empty_text, it) }
         return v
       }
       val now = System.currentTimeMillis()
@@ -264,11 +265,15 @@ class ReadingWidgetProvider : AppWidgetProvider() {
           v.setViewVisibility(R.id.rw_pager, View.VISIBLE)
           v.setTextViewText(R.id.rw_count, "${idx + 1}/$n")
           v.setContentDescription(R.id.rw_count, "갈피 ${n}개 중 ${idx + 1}번째")
+          // 화살표는 늘 둔다(2026-12-03 사용자 '1/1 이거 안 맞는데 < 1/3 > 이런 식으로'): 하나뿐이면 옅게(grey300) 두고 누르지 않는다
           val more = n > 1
-          v.setViewVisibility(R.id.rw_prev, if (more) View.VISIBLE else View.INVISIBLE)
-          v.setViewVisibility(R.id.rw_next, if (more) View.VISIBLE else View.INVISIBLE)
-          v.setOnClickPendingIntent(R.id.rw_prev, action(ctx, id, ACT_PREV, 5))
-          v.setOnClickPendingIntent(R.id.rw_next, action(ctx, id, ACT_NEXT, 6))
+          val tint = if (more) 0xFF6B7684.toInt() else 0xFFD1D6DB.toInt()
+          v.setInt(R.id.rw_prev, "setColorFilter", tint)
+          v.setInt(R.id.rw_next, "setColorFilter", tint)
+          if (more) {
+            v.setOnClickPendingIntent(R.id.rw_prev, action(ctx, id, ACT_PREV, 5))
+            v.setOnClickPendingIntent(R.id.rw_next, action(ctx, id, ACT_NEXT, 6))
+          }
         }
         open(ctx, id, "marks:${bookId ?: ""}", 7)?.let { v.setOnClickPendingIntent(R.id.rw_mark_text, it) }
         if (timer != null) {

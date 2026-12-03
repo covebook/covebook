@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 읽는 책 위젯(2026-12-02 사용자 시안 세 장): 책(표지 · 제목 · 지은이 · 갈피 · 재생), 재는 중(작은 제목 · 흐르는 시계 · 갈피 · 멈춤),
-     갈피(‹ 책 제목 · 문장 · 읽는 중 시간 · ‹ 1/3 ›). 세 화면 모두 오른쪽 위 '앱으로 이동'. 그리기는 ReadingWidgetProvider.draw -->
+     갈피(‹ 책 제목 · 문장 · 읽는 중 시간 · ‹ 1/3 ›). 세 화면 모두 오른쪽 위 앱으로 이동 아이콘(2026-12-03 사용자 '앱으로 이동은 바꾸고 그냥 아이콘으로 넣어').
+     그리기는 ReadingWidgetProvider.draw -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:id="@+id/rw_root"
   android:layout_width="match_parent"
@@ -30,23 +31,17 @@
       android:layout_marginStart="14dp"
       android:layout_weight="1">
 
-      <TextView
+      <ImageView
         android:id="@+id/rw_open"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:layout_alignParentTop="true"
         android:layout_alignParentEnd="true"
-        android:background="@drawable/rw_pill"
-        android:drawableEnd="@drawable/rw_ic_arrow_up_right"
-        android:drawablePadding="3dp"
-        android:gravity="center_vertical"
-        android:paddingStart="10dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp"
-        android:text="@string/reading_widget_open"
-        android:textColor="#4E5968"
-        android:textSize="12sp" />
+        android:layout_marginTop="-6dp"
+        android:layout_marginEnd="-6dp"
+        android:contentDescription="@string/reading_widget_open"
+        android:padding="6dp"
+        android:src="@drawable/rw_ic_arrow_up_right" />
 
       <LinearLayout
         android:id="@+id/rw_buttons"
@@ -60,7 +55,7 @@
           android:id="@+id/rw_marks_btn"
           android:layout_width="44dp"
           android:layout_height="44dp"
-          android:background="@drawable/rw_btn_grey"
+          android:background="@drawable/rw_btn_line"
           android:contentDescription="갈피 보기"
           android:padding="11dp"
           android:src="@drawable/rw_ic_bookmark" />
@@ -137,23 +132,17 @@
     android:layout_height="match_parent"
     android:visibility="gone">
 
-    <TextView
+    <ImageView
       android:id="@+id/rw_open2"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
+      android:layout_width="32dp"
+      android:layout_height="32dp"
       android:layout_alignParentTop="true"
       android:layout_alignParentEnd="true"
-      android:background="@drawable/rw_pill"
-      android:drawableEnd="@drawable/rw_ic_arrow_up_right"
-      android:drawablePadding="3dp"
-      android:gravity="center_vertical"
-      android:paddingStart="10dp"
-      android:paddingTop="4dp"
-      android:paddingEnd="8dp"
-      android:paddingBottom="4dp"
-      android:text="@string/reading_widget_open"
-      android:textColor="#4E5968"
-      android:textSize="12sp" />
+      android:layout_marginTop="-6dp"
+      android:layout_marginEnd="-6dp"
+      android:contentDescription="@string/reading_widget_open"
+      android:padding="6dp"
+      android:src="@drawable/rw_ic_arrow_up_right" />
 
     <TextView
       android:id="@+id/rw_back"
@@ -244,38 +233,33 @@
       android:textSize="18sp" />
   </RelativeLayout>
 
-  <!-- 고를 책이 없을 때 · 앱을 아직 열지 않았을 때 -->
-  <LinearLayout
+  <!-- 고를 책이 없을 때 · 앱을 아직 열지 않았을 때: 안내 글(세로 가운데) · 오른쪽 위 앱으로 이동 아이콘 -->
+  <RelativeLayout
     android:id="@+id/rw_empty"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:gravity="center_vertical"
-    android:orientation="vertical"
     android:visibility="gone">
+
+    <ImageView
+      android:id="@+id/rw_open3"
+      android:layout_width="32dp"
+      android:layout_height="32dp"
+      android:layout_alignParentTop="true"
+      android:layout_alignParentEnd="true"
+      android:layout_marginTop="-6dp"
+      android:layout_marginEnd="-6dp"
+      android:contentDescription="@string/reading_widget_open"
+      android:padding="6dp"
+      android:src="@drawable/rw_ic_arrow_up_right" />
 
     <TextView
       android:id="@+id/rw_empty_text"
       android:lineBreakWordStyle="phrase"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
+      android:layout_centerVertical="true"
+      android:layout_marginEnd="28dp"
       android:textColor="#4E5968"
       android:textSize="15sp" />
-
-    <TextView
-      android:id="@+id/rw_open3"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
-      android:layout_marginTop="12dp"
-      android:background="@drawable/rw_pill"
-      android:drawableEnd="@drawable/rw_ic_arrow_up_right"
-      android:drawablePadding="3dp"
-      android:gravity="center_vertical"
-      android:paddingStart="10dp"
-      android:paddingTop="4dp"
-      android:paddingEnd="8dp"
-      android:paddingBottom="4dp"
-      android:text="@string/reading_widget_open"
-      android:textColor="#4E5968"
-      android:textSize="12sp" />
-  </LinearLayout>
+  </RelativeLayout>
 </FrameLayout>

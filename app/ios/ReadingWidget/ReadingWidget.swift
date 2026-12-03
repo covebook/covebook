@@ -1,8 +1,8 @@
 // 홈 화면 '읽는 책' 위젯(iOS 17+, 2026-12-02 사용자 시안 · Android app/covebook/readingwidget과 같은 화면 세 가지).
 // 앱(Dart services/reading_widget.dart → AppDelegate ReadingWidgetBridge)이 앱 그룹 저장소에 넘긴 값(rw.data, 표지 rw-cover.jpg)을 그린다:
-// - 책: 표지 · 제목 · 지은이 · 갈피 단추 · 재생 단추 · '앱으로 이동'
+// - 책: 표지 · 제목 · 지은이 · 갈피 단추(흰 바탕 + 회색 선) · 재생 단추 · 앱으로 이동 아이콘(2026-12-03 사용자 '그냥 아이콘으로')
 // - 재는 중: 작은 제목 · 흐르는 시계(Text .timer, 위젯이 스스로 센다) · 갈피 · 멈춤
-// - 갈피: '‹ 제목'(책으로) · 최근 남긴 문장 · 읽는 중 시간 · ‹ 1/3 ›
+// - 갈피: '‹ 제목'(책으로) · 최근 남긴 문장 · 읽는 중 시간 · ‹ 1/3 ›(화살표는 늘, 하나뿐이면 옅게)
 // 재생 · 멈춤은 위젯 시계를 바로 바꾸고(rw.data), 누른 시각을 rw.pending에 남긴다. 앱은 다음에 앞으로 올 때 그대로 따라 한다(ReadingStore).
 // 위젯은 앱의 서재 DB를 열 수 없어서(앱 상자 밖) 이렇게 나눴다
 import AppIntents
@@ -189,25 +189,25 @@ private extension Color {
   static let rwGrey600 = Color(red: 0x6B / 255, green: 0x76 / 255, blue: 0x84 / 255)
   static let rwGrey500 = Color(red: 0x8B / 255, green: 0x95 / 255, blue: 0xA1 / 255)
   static let rwGrey300 = Color(red: 0xD1 / 255, green: 0xD6 / 255, blue: 0xDB / 255)
+  static let rwGrey200 = Color(red: 0xE5 / 255, green: 0xE8 / 255, blue: 0xEB / 255)
   static let rwGrey100 = Color(red: 0xF2 / 255, green: 0xF4 / 255, blue: 0xF6 / 255)
   static let rwAccent = Color(red: 0x6C / 255, green: 0x53 / 255, blue: 0x4A / 255)
 }
 
-/// '앱으로 이동 ↗' 테두리 단추
-struct RWOpenPill: View {
+/// 앱으로 이동 아이콘(↗, 글자 없이. 2026-12-03 사용자 '앱으로 이동은 바꾸고 그냥 아이콘으로 넣어')
+struct RWOpenIcon: View {
   let url: URL
 
   var body: some View {
     Link(destination: url) {
-      HStack(spacing: 3) {
-        Text("앱으로 이동").font(.system(size: 12))
-        Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
-      }
-      .foregroundStyle(Color.rwGrey700)
-      .padding(.horizontal, 9)
-      .padding(.vertical, 4)
-      .overlay(Capsule().stroke(Color.rwGrey300, lineWidth: 1))
+      Image(systemName: "arrow.up.right").font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(Color.rwGrey700)
+        .frame(width: 32, height: 32)
+        .contentShape(Rectangle())
     }
+    .padding(.top, -6)
+    .padding(.trailing, -6)
+    .accessibilityLabel("앱으로 이동")
   }
 }
 
@@ -254,11 +254,14 @@ struct ReadingWidgetView: View {
   }
 
   private func empty(_ text: String) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(text).font(.system(size: 15)).foregroundStyle(Color.rwGrey700)
-      RWOpenPill(url: rwURL("/open", nil))
+    ZStack(alignment: .topTrailing) {
+      Link(destination: rwURL("/open", nil)) {
+        Text(text).font(.system(size: 15)).foregroundStyle(Color.rwGrey700)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+          .padding(.trailing, 28)
+      }
+      RWOpenIcon(url: rwURL("/open", nil))
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func bookView(_ d: RWData) -> some View {
@@ -278,7 +281,7 @@ struct ReadingWidgetView: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack {
           Spacer()
-          RWOpenPill(url: rwURL("/open", d.book?.id))
+          RWOpenIcon(url: rwURL("/open", d.book?.id))
         }
         if let t = d.timer {
           Text(title).font(.system(size: 15)).foregroundStyle(Color.rwGrey700).lineLimit(1)
@@ -293,7 +296,9 @@ struct ReadingWidgetView: View {
           if d.book != nil {
             Button(intent: ShowMarksIntent()) {
               Image(systemName: "bookmark").font(.system(size: 18)).foregroundStyle(Color.rwInk)
-                .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 12).fill(Color.rwGrey100))
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 12).fill(.white))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rwGrey200, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("갈피 보기")
@@ -328,7 +333,7 @@ struct ReadingWidgetView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(book.title), 책으로 돌아가기")
         Spacer()
-        RWOpenPill(url: rwURL("/open", book.id))
+        RWOpenIcon(url: rwURL("/open", book.id))
       }
       Link(destination: rwURL("/marks", book.id)) {
         Text(n == 0 ? "이 책에 남긴 문장이 아직 없어요." : d.marks[i].text)
@@ -346,22 +351,23 @@ struct ReadingWidgetView: View {
         }
         Spacer()
         if n > 0 {
+          // 화살표는 늘 둔다(2026-12-03 사용자 '1/1 이거 안 맞는데 < 1/3 > 이런 식으로'): 하나뿐이면 옅게(grey300) 두고 누르지 않는다
+          let arrow = n > 1 ? Color.rwGrey600 : Color.rwGrey300
           HStack(spacing: 2) {
             Button(intent: MoveMarkIntent(step: -1)) {
-              Image(systemName: "chevron.left").frame(width: 32, height: 32)
+              Image(systemName: "chevron.left").foregroundStyle(arrow).frame(width: 32, height: 32)
             }
             .buttonStyle(.plain)
+            .disabled(n <= 1)
             .accessibilityLabel("이전 갈피")
-            .opacity(n > 1 ? 1 : 0)
-            Text("\(i + 1)/\(n)").font(.system(size: 14)).monospacedDigit()
+            Text("\(i + 1)/\(n)").font(.system(size: 14)).monospacedDigit().foregroundStyle(Color.rwGrey600)
             Button(intent: MoveMarkIntent(step: 1)) {
-              Image(systemName: "chevron.right").frame(width: 32, height: 32)
+              Image(systemName: "chevron.right").foregroundStyle(arrow).frame(width: 32, height: 32)
             }
             .buttonStyle(.plain)
+            .disabled(n <= 1)
             .accessibilityLabel("다음 갈피")
-            .opacity(n > 1 ? 1 : 0)
           }
-          .foregroundStyle(Color.rwGrey600)
         }
       }
     }
