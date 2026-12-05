@@ -119,8 +119,26 @@ func TestIAPAdminLookup(t *testing.T) {
 	if _, out, _ = e.admin("GET", "/admin/iap/lookup?order="+orig, "test-admin-token"); len(out["matches"].([]any)) != 2 {
 		t.Fatalf("원 거래 ID: %v", out)
 	}
-	// 정확 일치만이다: 부분 문자열, 와일드카드 문자, 저장하지 않는 구글 주문 번호(GPA...)는 없음
-	for _, q := range []string{"GPA." + tok, order[:len(order)-1], "%25", "_"} {
+	// 구글 한 번 사는 상품은 영수증의 주문 번호(GPA.…)로도 찾는다. 응답에는 그 번호도 없다
+	code, out, raw = e.admin("GET", "/admin/iap/lookup?order=GPA."+tok, "test-admin-token")
+	if ms, _ = out["matches"].([]any); code != 200 || len(ms) != 1 || ms[0].(map[string]any)["userId"].(float64) != float64(user) || strings.Contains(raw, "GPA.") {
+		t.Fatalf("구글 주문 번호: %d %v", code, out)
+	}
+	// 칸이 생기기 전에 들어온 줄(order_id NULL)은 같은 거래가 다시 제출되면 채워진다
+	if _, err := e.db.Exec(e.ctx, "UPDATE iap_purchases SET order_id=NULL WHERE route='google' AND transaction_id=$1", tok); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ = e.admin("GET", "/admin/iap/lookup?order=GPA."+tok, "test-admin-token"); code != 404 {
+		t.Fatalf("비운 뒤: %d", code)
+	}
+	if code, body := e.submit(token, "google", e.shelf, tok, false); code != 200 {
+		t.Fatalf("다시 제출: %d %v", code, body)
+	}
+	if code, _, _ = e.admin("GET", "/admin/iap/lookup?order=GPA."+tok, "test-admin-token"); code != 200 {
+		t.Fatalf("다시 제출한 뒤: %d", code)
+	}
+	// 정확 일치만이다: 부분 문자열, 와일드카드 문자, 없는 주문 번호는 없음
+	for _, q := range []string{"GPA." + tok + "x", "GPA.", order[:len(order)-1], "%25", "_"} {
 		if code, _, _ = e.admin("GET", "/admin/iap/lookup?order="+q, "test-admin-token"); code != 404 {
 			t.Fatalf("%q: %d", q, code)
 		}
