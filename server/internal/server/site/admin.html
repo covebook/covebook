@@ -78,6 +78,7 @@ th{color:var(--sub);font-weight:600}
     <button data-tab="overview">이용 현황</button>
     <button data-tab="events">사용자 행동</button>
     <button data-tab="inquiries">문의</button>
+    <button data-tab="support">결제 문의 기록</button>
     <button data-tab="reports">신고</button>
     <button data-tab="stats">결제 현황</button>
     <button data-tab="user">결제 사용자 조회</button>
@@ -408,7 +409,76 @@ function audit(limit) {
   }).catch(function (e) { failed(e); });
 }
 
-var tabs = { events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
+// 결제 문의 기록(#51): 청약철회 · 해지 · 환불 문의를 언제 받고 언제 회신했고 무엇을 했는지. 닫은 뒤 3년 보관
+var supportChannels = { app: '앱 문의', email: '이메일', store: '스토어', other: '그 밖' };
+var supportKinds = { withdrawal: '청약철회 · 해지', refund: '환불', no_entitlement: '결제했는데 권한 없음', double_charge: '이중 결제', sub_state: '구독 상태가 다름', other: '그 밖' };
+function pick(map) {
+  var s = el('select');
+  Object.keys(map).forEach(function (k) { var o = el('option', { text: map[k] }); o.value = k; s.appendChild(o); });
+  return s;
+}
+function support(status) {
+  clear();
+  var v = $('view');
+  v.appendChild(el('div', { cls: 'row' }, [
+    el('button', { text: '처리 중', cls: status === 'open' ? 'on' : '', click: function () { support('open'); } }),
+    el('button', { text: '끝낸 것', cls: status === 'closed' ? 'on' : '', click: function () { support('closed'); } })
+  ]));
+  v.appendChild(el('p', { cls: 'meta', text: '적기만 하는 장부예요. 권한은 바뀌지 않아요. 이메일 · 전화번호 · 주문 번호는 적지 말고 사용자 번호로 이어 주세요. 끝낸 뒤 3년 보관해요.' }));
+  if (status === 'open') {
+    var channel = pick(supportChannels), kind = pick(supportKinds);
+    var userNo = el('input'), inquiryNo = el('input'), summary = el('textarea'), acked = el('input');
+    userNo.placeholder = '사용자 번호(모르면 비움)'; userNo.inputMode = 'numeric';
+    inquiryNo.placeholder = '앱 문의 번호(있으면)'; inquiryNo.inputMode = 'numeric';
+    summary.placeholder = '무슨 문의였는지 짧게'; summary.maxLength = 1000;
+    acked.type = 'checkbox';
+    var add = el('button', { text: '문의 적기', cls: 'on', click: function () {
+      var body = { channel: channel.value, kind: kind.value, summary: summary.value.trim(), acked: acked.checked };
+      if (!body.summary) { say('문의 내용을 적어 주세요.', true); return; }
+      if (userNo.value.trim()) body.userId = Number(userNo.value.trim());
+      if (inquiryNo.value.trim()) body.inquiryId = Number(inquiryNo.value.trim());
+      add.disabled = true;
+      api('POST', '/admin/support', body)
+        .then(function (d) { support('open'); say('문의 기록 ' + d.id + '번을 적었어요.'); })
+        .catch(function (e) { add.disabled = false; failed(e); });
+    } });
+    v.appendChild(el('div', { cls: 'card' }, [
+      el('div', { cls: 'row' }, [channel, kind, userNo, inquiryNo]),
+      summary,
+      el('div', { cls: 'row' }, [el('label', {}, [acked, el('span', { text: ' 받았다고 이미 회신함' })]), add])
+    ]));
+  }
+  api('GET', '/admin/support?status=' + status).then(function (d) {
+    if (!d.items.length) { v.appendChild(el('p', { cls: 'meta', text: status === 'open' ? '처리 중인 문의가 없어요.' : '끝낸 문의가 없어요.' })); return; }
+    d.items.forEach(function (c) {
+      var days = Math.floor((Date.now() - new Date(c.receivedAt).getTime()) / 86400000);
+      var head = c.id + '번 · ' + (supportKinds[c.kind] || c.kind) + ' · ' + (supportChannels[c.channel] || c.channel) + ' · 받은 때 ' + when(c.receivedAt) +
+        (c.closedAt ? ' · 끝낸 때 ' + when(c.closedAt) : ' · ' + days + '일째');
+      var ack = c.ackedAt ? '회신함 ' + when(c.ackedAt) : '아직 회신하지 않음';
+      var action = el('textarea'); action.value = c.action || ''; action.placeholder = '무엇을 보고 무엇을 했는지'; action.maxLength = 2000;
+      function send(body, done) {
+        return function () {
+          api('POST', '/admin/support/' + c.id, body()).then(function () { support(status); say('문의 기록 ' + c.id + '번: ' + done); }).catch(function (e) { failed(e); });
+        };
+      }
+      var buttons = [el('button', { text: '한 일 저장', click: send(function () { return { action: action.value }; }, '저장했어요.') })];
+      if (!c.ackedAt) buttons.push(el('button', { text: '회신했어요', click: send(function () { return { acked: true }; }, '회신 시각을 남겼어요.') }));
+      buttons.push(c.closedAt
+        ? el('button', { text: '다시 열기', click: send(function () { return { closed: false }; }, '다시 열었어요.') })
+        : el('button', { text: '끝내기', cls: 'on', click: send(function () { return { action: action.value, closed: true }; }, '끝냈어요.') }));
+      if (c.userId) buttons.push(el('button', { text: '이 사용자의 결제 보기', click: function () { user(c.userId); } }));
+      v.appendChild(el('div', { cls: 'card' }, [
+        el('p', { cls: 'meta', text: head }),
+        el('p', { cls: !c.ackedAt && !c.closedAt ? 'msg err' : 'meta', text: ack + (c.userId ? ' · 사용자 ' + c.userId : '') + (c.inquiryId ? ' · 앱 문의 ' + c.inquiryId : '') + ' · 적은 사람 ' + c.createdBy }),
+        el('p', { text: c.summary }),
+        action,
+        el('div', { cls: 'row' }, buttons)
+      ]));
+    });
+  }).catch(function (e) { failed(e); });
+}
+
+var tabs = { support: function () { support('open'); }, events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
 function open(name) {
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.className = b.getAttribute('data-tab') === name ? 'on' : ''; });
   tabs[name]();
