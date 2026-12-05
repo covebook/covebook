@@ -150,6 +150,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | 409 | `iap_purchase_refunded` | 끝냄 | 환불된 거래 |
 | 409 | `iap_other_account` | 끝냄 | 다른 계정의 구매(한 번 사는 상품은 결제한 계정에 넣은 뒤 이 코드) |
 | 409 | `iap_owner_gone` | 끝냄 | 결제한 계정이 탈퇴함 |
+| 409 | `iap_too_old` | 끝냄 | 원장에 없는데 결제한 지 5년 가까이 된 한 번 사는 상품. 보관 기간이 지나 지운 거래가 다시 온 경우를 막는다(`retention.go`) |
 | 409 | `iap_cap_full` | (결제 전) | 상한까지 샀거나 남은 수량보다 많음 |
 | 409 | `iap_target_busy` | (결제 전) | 다른 기기가 그 대상을 결제 중. `retryAfter`초 뒤 |
 | 422 | `iap_purchase_rejected`, `iap_sandbox_not_allowed` | 끝냄 | 받지 않는 거래 |
@@ -177,7 +178,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | `iap_plans` | 구독 요금제의 결제 주기 |
 | `iap_account_tokens` | 스토어에 넘기는 계정 연결 값(유저 번호를 밖에 내보내지 않는다, D7). 계정마다 하나(2026-11-27 전에 대상마다 준 값도 그 유저의 값으로 남는다) |
 | `iap_reservations` | 결제 의도(`keep_until`까지)와 결제 중 예약(`expires_at`까지). 원장이 아니라 지워도 된다 |
-| `iap_purchases` | 거래 원장. 계정을 지워도 남는다(`ON DELETE SET NULL`, 5년 보존 L13) |
+| `iap_purchases` | 거래 원장. 계정을 지워도 남는다(`ON DELETE SET NULL`, 5년 보존 L13). 계정과 끊긴 줄은 거래 5년 뒤 지운다(`retention.go`, 하루에 한 번). 계정이 살아 있는 줄은 지우지 않는다(선반의 근거) |
 | `iap_subscriptions` | 구독 1건의 지금 상태 |
 | `iap_notifications` | 받은 스토어 알림 원문 |
 | `iap_notices` | 보낸 결제 고지(L11) |
