@@ -700,8 +700,9 @@ class _GridCell extends StatelessWidget {
 /// 2026-12-06 사용자 '책이 짤리는 거 같은데 우측이': 표지 칸이 80 → 64로 줄었는데(11-24) 표지는 예전 폭 (mm(128) + 8) × 0.74 ≈ 80으로 그려 오른쪽이 잘렸다
 Widget _thumb(Library lib, String id) => Center(child: ExcludeSemantics(child: BookVisual(lib: lib, id: id, width: BookRow.coverWidth(BookRowSize.large), uniform: true)));
 
-/// 목록 한 줄(시안, 공용 책 줄 BookRow 크게): 표지 + 제목 한 줄 + 저자·상태 + 한줄평 두 줄(셋째 줄) + 태그 한 줄 + 최근 메모 한 줄(2026-12-06 사용자
-/// '태그도 추가한 버전 한줄평 메모 이런 거 다'). 메모가 있으면 제목 줄 오른쪽 메모 단추를 눌러 작은 상자로 다 본다.
+/// 목록 한 줄(시안, 공용 책 줄 BookRow 크게): 표지 + 제목 한 줄 + 저자·상태 + 한줄평 두 줄(셋째 줄) + 태그 한 줄(2026-12-06).
+/// 메모는 줄에 적지 않고, 있으면 제목 줄 오른쪽 메모 단추를 눌러 작은 상자로 본다(2026-12-06 사용자 '메모는 우측 아이콘 누르면 보이는 거 아니였나':
+/// 같은 날 넣었던 최근 메모 한 줄을 뺌).
 /// 화면 읽기: 줄은 안쪽 글로 한 번 읽고, 메모 단추는 따로 읽는다(줄 이름으로 덮으면 메모 단추가 빠진다)
 class _BookListRow extends StatelessWidget {
   const _BookListRow({required this.lib, required this.book, required this.sub, required this.note, required this.memos, required this.onPress, required this.onLongPress, this.tags = const []});
@@ -726,27 +727,13 @@ class _BookListRow extends StatelessWidget {
           titleLines: 1,
           meta: sub,
           third: note,
-          below: tags.isEmpty && memos.isEmpty
+          // 태그: 한 줄 '#소설  #에세이'(태그 칩과 같은 '#' 이름, 넘치면 말줄임)
+          below: tags.isEmpty
               ? null
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  // 태그: 한 줄 '#소설  #에세이'(태그 칩과 같은 '#' 이름, 넘치면 말줄임)
-                  if (tags.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: Space.xs),
-                      child: Text([for (final t in tags) '#$t'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookNote.copyWith(color: AppColors.inkSub)),
-                    ),
-                  // 최근 메모 한 줄(여러 개면 '외 N개'): 다 보기는 제목 줄 메모 단추
-                  if (memos.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: Space.xs),
-                      // 앞에 '메모'(저자 줄 색), 뒤에 '외 N개'는 말줄임 밖이라 늘 보인다
-                      child: Row(children: [
-                        Text('메모 ', style: AppType.bookNote.copyWith(color: AppColors.inkSub)),
-                        Flexible(child: Text(memos.first.text.replaceAll(RegExp(r'\s+'), ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookNote)),
-                        if (memos.length > 1) Text(' 외 ${memos.length - 1}개', style: AppType.bookNote.tnum),
-                      ]),
-                    ),
-                ]),
+              : Padding(
+                  padding: const EdgeInsets.only(top: Space.xs),
+                  child: Text([for (final t in tags) '#$t'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookNote.copyWith(color: AppColors.inkSub)),
+                ),
           // 메모 단추는 제목 줄 오른쪽 끝(한줄평이 줄 폭을 다 쓰게, 2026-11-20 사용자)
           titleTrailing: memos.isEmpty
               ? null
