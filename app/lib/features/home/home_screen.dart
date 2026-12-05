@@ -3474,7 +3474,7 @@ class ShelfPainter extends CustomPainter {
   /// i번째 줄이 그리는 세로 띠(contentTop 기준). 머리 위 headDu ~ 판 밑 그늘, 맨 윗줄은 그리는 면 위 끝부터 · 맨 아랫줄은 아래 끝까지(벽을 늘린 몫)
   (double, double) _band(int i, RowGeom r, double scale, double height) => (
         i == 0 ? -contentTop : math.max(0.0, r.top - headDu * scale),
-        i == rows.length - 1 ? math.max(height - contentTop, r.top + r.height + shelfCastExtent * scale) : r.top + r.height + shelfCastExtent * scale,
+        rows[i].last ? math.max(height - contentTop, r.top + r.height + shelfCastExtent * scale) : r.top + r.height + shelfCastExtent * scale,
       );
 
   /// 이 차례부터는 잠긴 칸(책을 흐리게)
@@ -3560,7 +3560,9 @@ class ShelfPainter extends CustomPainter {
         frosted: i >= frostedFrom,
         // 늘릴 길이는 넉넉히(원근으로 벽 면 배율이 조금 달라도 끝까지 덮게). 그리는 면 밖은 잘린다
         wallAbove: i == 0 ? (contentY + r.top) / m.scale * 1.2 + headDu : 0,
-        wallBelow: i == rows.length - 1 ? (y1 - r.top - r.height) / m.scale * 1.2 + headDu : 0,
+        // 맨 아랫줄은 rows[i].last로 센다: 홈 줄 목록 끝에는 그리지 않는 값 확인 줄(probeRow)이 붙어 'rows.length - 1'이면 벽이 판 밑에서 끊기고
+        // 그 아래(하단바 자리)는 벽지 결 없는 단색 바탕이 보였다(2026-12-06 사용자 '책장 맨 밑에쪽은 벽지가 안 바뀌는데')
+        wallBelow: rows[i].last ? (y1 - r.top - r.height) / m.scale * 1.2 + headDu : 0,
         wallOnly: wallOnly,
         hideRibbon: hideRibbon,
       );
