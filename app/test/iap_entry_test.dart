@@ -87,14 +87,15 @@ void main() {
     expect(find.text('새 알림 1개'), findsNothing);
   }, skip: !on);
 
-  testWidgets('내 정보: 회원탈퇴 줄이 첫 화면 내 기록 묶음 맨 아래에 위험 색으로 보인다(결제 여부와 상관없이, ADR-0003 L4)', (t) async {
+  testWidgets("회원탈퇴 줄은 내 정보 첫 화면에 없고, 거기서 한 번에 닿는 '계정 및 동기화' 맨 아래에 위험 색으로 있다(2026-12-06, ADR-0003 L4)", (t) async {
     await _pump(t, const SettingsScreen());
+    expect(find.text('회원탈퇴'), findsNothing);
+    await t.tap(find.text('계정 및 동기화'));
+    await t.pumpAndSettle();
     final row = find.text('회원탈퇴');
+    await t.scrollUntilVisible(row, 300, scrollable: find.byType(Scrollable).last);
     expect(row, findsOneWidget);
     expect(t.widget<Text>(row).style?.color, AppColors.danger);
-    // 같은 묶음의 다른 줄보다 아래, 다음 묶음(앱 안내) 위
-    expect(t.getTopLeft(row).dy, greaterThan(t.getTopLeft(find.text('책 목록 가져오기')).dy));
-    expect(t.getTopLeft(row).dy, lessThan(t.getTopLeft(find.text('문의하기')).dy));
   }, skip: !SyncService.instance.available);
 
   test('결제를 켠 빌드의 약관: 유료 조가 서비스 변경 조 앞에 들어가고 번호가 이어진다', () {

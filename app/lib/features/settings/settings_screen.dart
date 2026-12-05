@@ -14,7 +14,7 @@ import '../../ui/alert.dart';
 import '../../ui/kit.dart';
 import '../book/import_list_screen.dart' show openImportList;
 import '../community/community_screens.dart' show communityOpen, openCommunityProfile;
-import 'backup_screen.dart' show accountRemovalShown, openBackup, startAccountRemoval;
+import 'backup_screen.dart' show openBackup;
 import 'font_sheet.dart' show fontRowValue, showFontSheet;
 import 'inquiry_screen.dart' show openInquiry;
 import '../../services/inquiry.dart' show fetchMyInquiries;
@@ -25,7 +25,6 @@ import '../iap/seller_sheet.dart' show hasSellerInfo, showSellerSheet;
 import '../iap/subscription_screen.dart' show openSubscription;
 import 'terms.dart' show legalParagraph, openTermsPage;
 import '../../ui/feedback.dart';
-import '../../ui/theme.dart' show disabledOpacity;
 
 /// 개인정보 처리방침 전문: 우리 서버(server/internal/server/site/privacy.html). 2026-11-18 Notion에서 옮겼다(Google 브랜딩 인증은 우리 도메인이어야 한다)
 const privacyUrl = 'https://covebook.kodeploy.com/privacy';
@@ -56,9 +55,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 문의 답 중 아직 안 읽은 수(문의하기 줄 '새 답변 N', 2026-11-30 사용자 '앱 내에서 받게')
   int _newReplies = 0;
-
-  /// 회원탈퇴 요청을 보내는 동안(줄을 흐리게 하고 다시 누르지 못하게)
-  bool _removing = false;
 
   @override
   void initState() {
@@ -158,19 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListItem(label: '책 목록 가져오기', chevron: true, onPress: () => openImportList(context)),
           // 커뮤니티가 열렸고 서버를 쓰는 빌드일 때만
           if (communityOpen.value && _syncAvailable) ListItem(label: '커뮤니티 공개 프로필', chevron: true, onPress: () => openCommunityProfile(context)),
-          // 회원탈퇴: 내 정보 첫 화면에서 한 번에 닿는다(탈퇴 경로를 숨기지 않는다, ADR-0003 L4). 결제를 꺼도 보인다.
-          // '계정 및 동기화' 안의 줄과 같은 흐름(구독 중이면 해지 안내 T12 → 확인창)을 탄다. 지우는 일이라 위험 색
-          if (accountRemovalShown(SyncService.instance))
-            Opacity(
-              opacity: _removing ? disabledOpacity : 1,
-              child: ListItem(
-                label: SyncService.instance.deletionPending ? '회원탈퇴 다시 요청' : '회원탈퇴',
-                danger: true,
-                onPress: _removing ? null : () => startAccountRemoval(context, onBusy: (b) {
-                  if (mounted) setState(() => _removing = b);
-                }),
-              ),
-            ),
+          // 회원탈퇴는 첫 화면에 두지 않고 '계정 및 동기화' 맨 아래에만 둔다(2026-12-06 사용자, ADR-0003 L4: 첫 화면에서 한 번에 닿는 화면)
         ]),
         const SectionBand(inset: true),
         ListGroup(title: '앱 안내', children: [
