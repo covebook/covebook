@@ -1,11 +1,11 @@
 // 갈피 보기(지금 앱 app/bookmark/[id].tsx): 같은 책의 갈피를 좌우로 넘기며 읽는다. 카드는 길면 세로로 스크롤.
-// 아래 막대: 책장 한켠 · 수정 · 공유. 오른쪽 위 더 보기: 수정 · 메모 포함해 공유 · 삭제(갈피 색은 책 정보 › 책 꾸미기 › 갈피, 2026-11-23).
+// 아래 막대: 책장한켠 · 수정 · 공유. 오른쪽 위 더 보기: 수정 · 메모 포함해 공유 · 삭제(갈피 색은 책 정보 › 책 꾸미기 › 갈피, 2026-11-23).
 // 카드 아래 출처(표지·제목·저자)를 누르면 그 책 화면(감상 상세의 책 줄과 같다). 그래서 더 보기의 '책 정보'는 뺐다(2026-11-24 사용자 3단계)
 // 공유는 화면 밖에 그린 같은 카드를 그림으로 떠서 공유창으로 보낸다(개인 메모는 기본 제외).
 // 문장 갈피의 공유는 두 모양 '책 페이지·종이 메모'(mark_share_sheet). 문장 없는 사진 갈피와 '메모 포함해 공유'는 같은 카드를 이미지로 뜬다
 // 2026-11-16 QA 은서 F1: 수정·삭제·공유는 늘 화면에 보이는 갈피(넘길 때마다 그 갈피 id를 기억한다). 수정에서 돌아오면 넘기기 목록을
 // 그 갈피 자리에서 다시 붙인다(전에는 처음 연 갈피 자리로 붙어 보이는 갈피와 수정·삭제 대상이 달랐다). 삭제 확인창에 어느 갈피인지 보인다.
-// 영숙 F18: 아래 줄은 한 줄에 다 들어가면 '— 책장 한켠'과 '수정·공유'를 양끝에, 안 들어가면(큰 글씨) '수정·공유'만 가운데(빈 구분선 없음)
+// 영숙 F18: 아래 줄은 한 줄에 다 들어가면 '— 책장한켠'과 '수정·공유'를 양끝에, 안 들어가면(큰 글씨) '수정·공유'만 가운데(빈 구분선 없음)
 // 공유 그림(화면 뒤 카드와 서명)의 글자·색 숫자는 옛 앱 화소 값 그대로(docs/design/DESIGN.md 16장 예외)
 library;
 
@@ -366,7 +366,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                 padding: const EdgeInsets.only(top: 24, bottom: 30),
                 child: Column(children: [
                   BookmarkCard(data: share.data, showMemo: share.withMemo, width: _shareW, seed: share.seed),
-                  const Padding(padding: EdgeInsets.only(top: 4), child: Text('책장 한켠', style: TextStyle(fontFamily: AppFonts.serif, fontSize: 15, color: Color(0xFF68524A)))),
+                  const Padding(padding: EdgeInsets.only(top: 4), child: Text('책장한켠', style: TextStyle(fontFamily: AppFonts.serif, fontSize: 15, color: Color(0xFF68524A)))),
                 ]),
               ),
             ),
@@ -376,12 +376,12 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
 }
 
 // 아래 줄 치수: 그리는 곳과 폭 재는 곳이 같은 값을 쓴다(따로 적혀 있어 한쪽만 바꾸면 큰 글씨 판정이 어긋났다, 2026-11-19)
-const _brand = '책장 한켠';
+const _brand = '책장한켠';
 const _brandLine = 20.0; // 서명 앞 짧은 선(BrandFooter와 같은 모양)
 const _brandRoom = Space.l; // 서명과 구분선 사이 최소
 const _btnBetween = 18.0; // 단추 사이 · 구분선 뒤
 
-/// 아래 줄: 한 줄에 다 들어가면 왼쪽 '— 책장 한켠', 오른쪽 '| 수정 공유'. 안 들어가면(큰 글씨·좁은 화면) 꾸밈인 서명과 구분선을 빼고
+/// 아래 줄: 한 줄에 다 들어가면 왼쪽 '— 책장한켠', 오른쪽 '| 수정 공유'. 안 들어가면(큰 글씨·좁은 화면) 꾸밈인 서명과 구분선을 빼고
 /// '수정 공유'만 가운데(전에는 줄이 바뀌며 서명은 왼쪽, 버튼은 오른쪽으로 치우치고 빈 구분선이 남았다, QA 영숙 F18)
 class _Bar extends StatelessWidget {
   const _Bar({required this.buttons});

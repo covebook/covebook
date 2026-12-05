@@ -20,7 +20,7 @@ import (
 func TestAdminPage(t *testing.T) {
 	w := httptest.NewRecorder()
 	New(nil).Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "책장 한켠 관리자") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "책장한켠 관리자") {
 		t.Fatalf("page %d", w.Code)
 	}
 	for k, want := range map[string]string{

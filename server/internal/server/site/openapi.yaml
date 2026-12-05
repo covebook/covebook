@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: 책장 한켠 서버 API
+  title: 책장한켠 서버 API
   version: "1.0"
   description: |
-    책장 한켠(Covebook) Go 서버의 REST API 명세다. 경로 등록은 `server/internal/server/server.go`,
+    책장한켠(Covebook) Go 서버의 REST API 명세다. 경로 등록은 `server/internal/server/server.go`,
     커뮤니티는 `community.go`, 결제는 `server/iapkit/purchase.go`와 `notify.go`에 있다.
     `openapi_test.go`가 이 파일의 경로·메서드와 소스에 등록된 경로가 같은지 지킨다.
 
@@ -28,7 +28,7 @@ info:
     토큰에는 만료가 없고(마지막 사용 시각만 한 시간에 한 번 갱신), 로그인 방식을 바꾸면 이전 계정의 토큰은 서버가 지운다.
     토큰 갱신(refresh)과 로그아웃 경로는 없다(앱이 토큰을 버리는 것이 로그아웃이다).
   contact:
-    name: 책장 한켠
+    name: 책장한켠
 servers:
   - url: https://covebook.kodeploy.com
     description: 운영
@@ -1021,7 +1021,7 @@ paths:
                 productId: { type: string, description: 스토어에 등록한 상품 ID, example: app.covebook.shelf.1 }
                 proof: { type: string, maxLength: 16384, description: "구매 증거(애플 JWS, 구글 구매 토큰)" }
                 restore: { type: boolean, default: false, description: 구매 복원이면 true. 다른 계정에 묶인 구독을 이 계정으로 옮긴다 }
-                target: { type: string, description: 어느 대상의 구매인지(책장 한켠은 연도 책장 `"2026"`). 결제 의도로 대상을 못 찾을 때만 쓴다 }
+                target: { type: string, description: 어느 대상의 구매인지(책장한켠은 연도 책장 `"2026"`). 결제 의도로 대상을 못 찾을 때만 쓴다 }
                 reservation: { type: string, format: uuid, description: '`POST /iap/intent`가 준 결제 의도 번호' }
             example:
               route: google
@@ -1129,7 +1129,7 @@ paths:
             schema:
               type: object
               properties:
-                target: { type: string, description: 대상(책장 한켠은 `"2000"`~`"9999"`의 해). 책장 한켠에서는 필수 }
+                target: { type: string, description: 대상(책장한켠은 `"2000"`~`"9999"`의 해). 책장한켠에서는 필수 }
                 units: { type: integer, minimum: 1, default: 1, description: "살 수량(1칸, 3칸 묶음). 대상당 상한을 넘으면 400" }
             example: { target: "2026", units: 1 }
       responses:
@@ -2903,12 +2903,12 @@ components:
       type: object
       description: 지금 가진 것(테이블에서 계산한다)
       properties:
-        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독이 주는 권한 이름(책장 한켠은 `[\"plus\"]` 또는 `[]`)" }
+        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독이 주는 권한 이름(책장한켠은 `[\"plus\"]` 또는 `[]`)" }
         unitsByTarget:
           type: object
-          description: '대상마다 산 수량(책장 한켠: `{"2026": 2}`). 산 것이 없는 대상은 없다'
+          description: '대상마다 산 수량(책장한켠: `{"2026": 2}`). 산 것이 없는 대상은 없다'
           additionalProperties: { type: integer }
-        capPerTarget: { type: integer, description: 대상 하나의 상한(0이면 없음). 책장 한켠은 3 }
+        capPerTarget: { type: integer, description: 대상 하나의 상한(0이면 없음). 책장한켠은 3 }
         subscription:
           oneOf:
             - type: object

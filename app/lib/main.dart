@@ -64,7 +64,7 @@ Future<void> main() async {
   await _startStep('책 측면', loadSpineLook);
   // 로그인 화면을 띄울지: 이 기기에 남긴 계정 사본을 먼저 읽는다(서버 있는 빌드만)
   await _startStep('계정', SyncService.instance.loadLocalState);
-  // 글씨체(책장 한켠 글꼴 | 휴대폰 글꼴): 앱 화면을 그리기 전에
+  // 글씨체(책장한켠 글꼴 | 휴대폰 글꼴): 앱 화면을 그리기 전에
   await _startStep('글씨체', loadFontChoice);
   startStep.value = 2;
   runApp(const ChaekjangApp());
@@ -168,7 +168,7 @@ class ChaekjangApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(valueListenable: fontChoice, builder: (context, _, _) => MaterialApp(
-        title: '책장 한켠',
+        title: '책장한켠',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
         localizationsDelegates: const [KoMaterialLocalizations.delegate],

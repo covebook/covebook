@@ -121,7 +121,7 @@ void main() {
     expect(iap.busy, isFalse);
     // 상품 정보는 있는데 계정 연결 값이 없다(구독)
     _reset();
-    iap.details = {'plus': _detail('plus', '책장 한켠 플러스 (월)', '스토어 가격')};
+    iap.details = {'plus': _detail('plus', '책장한켠 플러스 (월)', '스토어 가격')};
     await iap.buy(const IapProduct(route: 'apple', productId: 'plus', kind: 'subscription'));
     expect(iap.lastResult, IapResult.retryLater);
     expect(iap.busy, isFalse);
@@ -183,7 +183,7 @@ void main() {
     e.apply({'status': 'granted', 'entitlements': <String>[], 'unitsByTarget': {'${liveShelfYear()}': 3}, 'subscription': null}, save: false);
     expect((e.plus, e.shelves, e.accountToken, e.products.length, e.subscription), (false, 3, 'a-token', 2, null));
     expect(e.shelvesFor(2025), 0); // 받은 표로 통째로 바꾼다
-    // 키트는 대상을 문자열로 둔다. 연도가 아닌 대상은 책장 한켠의 칸 계산에서 빠진다
+    // 키트는 대상을 문자열로 둔다. 연도가 아닌 대상은 책장한켠의 칸 계산에서 빠진다
     e.apply({'unitsByTarget': {'x': 1}}, save: false);
     expect((e.unitsFor('x'), e.shelvesTotal), (1, 0));
     expect(e.shelvesByYear, isEmpty); // 레코드 안의 Map은 내용으로 비교되지 않아 따로 본다
@@ -211,7 +211,7 @@ void main() {
       'entitlements': ['plus'],
       'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
     }, save: false);
-    IapService.instance.details = {'plus': _detail('plus', '책장 한켠 플러스 (월)', '스토어 가격')};
+    IapService.instance.details = {'plus': _detail('plus', '책장한켠 플러스 (월)', '스토어 가격')};
     await _pump(t, const SubscriptionScreen());
     expect(find.text('이용 중'), findsOneWidget);
     expect(find.text('다음 결제일'), findsOneWidget);
@@ -229,7 +229,7 @@ void main() {
       'entitlements': ['plus'],
       'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': false, 'expiresAt': '2027-01-18T03:00:00Z'},
     }, save: false);
-    IapService.instance.details = {'plus': _detail('plus', '책장 한켠 플러스 (월)', '스토어 가격')};
+    IapService.instance.details = {'plus': _detail('plus', '책장한켠 플러스 (월)', '스토어 가격')};
     await _pump(t, const SubscriptionScreen());
     expect(find.text('해지 예약'), findsOneWidget);
     expect(find.text('이용 종료일'), findsOneWidget);
@@ -354,7 +354,7 @@ void main() {
     await _pump(t, const PlanScreen());
     await t.tap(find.bySemanticsLabel('연간, 연 스토어 가격 / 매년'));
     await t.pumpAndSettle();
-    final head = find.bySemanticsLabel('책장 한켠 플러스 연간, 연 스토어 가격 / 매년');
+    final head = find.bySemanticsLabel('책장한켠 플러스 연간, 연 스토어 가격 / 매년');
     expect(head, findsOneWidget);
     for (final text in ['매년 자동으로 결제됩니다.', '24시간 전까지 해지하지 않으면', '구독 관리에서 할 수 있습니다', '이미 결제한 기간이 끝날 때까지', '환불 절차를 따릅니다', kIapMinorNote]) {
       expect(find.textContaining(text), findsOneWidget, reason: text);
@@ -396,7 +396,7 @@ void main() {
     final a = IapHistoryItem.from({'route': 'apple', 'productId': 'shelf', 'kind': 'product', 'state': 'paid', 'purchasedAt': '2026-11-19T03:00:00Z', 'units': 1, 'currency': 'USD', 'priceMilli': 1234500})!;
     expect((a.name, a.stateLabel, a.price), ('추가 선반 1칸', '결제 완료', '1,234.5 USD'));
     final b = IapHistoryItem.from({'route': 'google', 'productId': 'plus', 'kind': 'subscription', 'state': 'revoked', 'purchasedAt': '2026-11-19T03:00:00Z', 'revokedAt': '2026-11-20T03:00:00Z'})!;
-    expect((b.name, b.stateLabel, b.price), ('책장 한켠 플러스', '환불됨', null));
+    expect((b.name, b.stateLabel, b.price), ('책장한켠 플러스', '환불됨', null));
     expect(b.line, contains('환불일'));
     expect(IapHistoryItem.from({'purchasedAt': '날짜가 아님'}), isNull);
   });
@@ -410,7 +410,7 @@ void main() {
         IapHistoryItem(route: iapRoute, productId: 'shelf', kind: 'product', state: 'revoked', purchasedAt: DateTime.utc(2026, 11, 10, 3), revokedAt: DateTime.utc(2026, 11, 12, 3), units: 1),
       ]),
     );
-    expect(find.text('책장 한켠 플러스'), findsNWidgets(2));
+    expect(find.text('책장한켠 플러스'), findsNWidgets(2));
     expect(find.text('추가 선반 1칸'), findsOneWidget);
     expect(find.text('환불됨'), findsOneWidget);
     expect(find.text('환불일 2026년 11월 12일'), findsOneWidget);
@@ -615,7 +615,7 @@ void main() {
 
     test('알림 글: 갱신일, 금액(알 때만), 하루 전까지 해지할 수 있다는 안내. 권유 문장 없음', () {
       final (title, body) = renewalReminderText(sub(), price: '스토어 가격');
-      expect(title, '책장 한켠 플러스가 2027년 3월 1일에 갱신됩니다');
+      expect(title, '책장한켠 플러스가 2027년 3월 1일에 갱신됩니다');
       expect(body, contains('결제 예정 금액은 스토어 가격입니다.'));
       expect(body, contains('2027년 2월 28일까지 내 정보 › 구독 관리에서 해지할 수 있습니다.'));
       expect(renewalReminderText(sub()).$2, isNot(contains('결제 예정 금액')));
@@ -793,7 +793,7 @@ void main() {
       '가격 변경 동의',
       '19-consent-price-change',
       '바뀐 가격에 동의',
-      (BuildContext ctx) => openPriceChangeConsent(ctx, product: '책장 한켠 플러스', period: '매월', oldPrice: '지금 스토어 가격', newPrice: '새 스토어 가격', effectiveAt: DateTime.utc(2027, 3, 1, 3), expiresAt: DateTime.utc(2027, 3, 18, 3)),
+      (BuildContext ctx) => openPriceChangeConsent(ctx, product: '책장한켠 플러스', period: '매월', oldPrice: '지금 스토어 가격', newPrice: '새 스토어 가격', effectiveAt: DateTime.utc(2027, 3, 1, 3), expiresAt: DateTime.utc(2027, 3, 18, 3)),
     ),
     (
       '유료 전환 동의',

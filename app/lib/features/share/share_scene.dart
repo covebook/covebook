@@ -18,10 +18,10 @@ const sceneH = 1671.0; // 시안 높이(바탕 그림)
 /// 카드 높이: 늘 9:16(폭 1080이면 1920, 인스타 스토리). 한 줄 감상이 길어도 늘이지 않고 글자를 줄여 넣는다(2026-11-15 QA: 1080×1998로 길어졌다)
 const cardH = sceneW * 16 / 9;
 
-/// '책장 한켠' 자리(시안 화소, 문단 위 끝)
+/// '책장한켠' 자리(시안 화소, 문단 위 끝)
 const _footY = 1551.0;
 
-/// 넘칠 때 글자와 '책장 한켠' 사이 최소 간격
+/// 넘칠 때 글자와 '책장한켠' 사이 최소 간격
 const _footGapMin = 60.0;
 
 // 시안에서 잰 자리(화소)
@@ -157,11 +157,11 @@ ShareLayout layoutShareScene(ShareSceneInput input) {
   final author = input.author != null ? _para(input.author!, shareFonts.ui, 36, _ink.author, null, 1) : null;
   final metaText = [if (input.rating != null && input.rating != 0) input.rating!.toStringAsFixed(1), ...input.extra].join('   ');
   final meta = metaText.isNotEmpty ? _para(metaText, shareFonts.ui, 36, _ink.meta) : null;
-  final foot = _para('책장 한켠', shareFonts.ui, 33, _ink.foot);
+  final foot = _para('책장한켠', shareFonts.ui, 33, _ink.foot);
   // 별점이 있으면 meta에 이미 들어 있다(앞 조건이 겹쳤다)
   final hasMeta = meta != null;
-  // 세로 흐름(시안에서 잰 간격, 글자 문단 위 끝): 제목 1017 → 12 → 저자 → 47 → 감상 → 60 → 별점 줄 → '책장 한켠'(1551 고정).
-  // 카드는 늘 9:16이라 '책장 한켠' 위로 넘치면 간격 → 감상 글자 크기 → 감상 줄 수 차례로 줄인다
+  // 세로 흐름(시안에서 잰 간격, 글자 문단 위 끝): 제목 1017 → 12 → 저자 → 47 → 감상 → 60 → 별점 줄 → '책장한켠'(1551 고정).
+  // 카드는 늘 9:16이라 '책장한켠' 위로 넘치면 간격 → 감상 글자 크기 → 감상 줄 수 차례로 줄인다
   const yTitle = 1017.0;
   final yAuthor = yTitle + title.height + 12;
   final authorEnd = author != null ? yAuthor + author.height : yTitle + title.height;
@@ -314,7 +314,7 @@ void drawShareScene(Canvas canvas, double width, ShareLayout L, ShareSceneAssets
     mx += 5 * 43 + 18;
   }
   if (L.meta != null) canvas.drawParagraph(L.meta!, Offset(mx - 3, L.y.stars - 4));
-  // 맨 아래 '책장 한켠' + 양옆 줄
+  // 맨 아래 '책장한켠' + 양옆 줄
   final fw = L.foot.maxIntrinsicWidth;
   canvas.drawParagraph(L.foot, Offset(sceneW / 2 - fw / 2, L.y.foot));
   final rp = Paint()..color = _ink.rule;

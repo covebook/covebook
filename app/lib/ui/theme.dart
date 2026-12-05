@@ -266,7 +266,7 @@ abstract final class TypeSpecs {
   static const score = TypeSpec(AppFonts.uiTitle, 36, 44, tabular: true);
   /// 숫자 값(통계 읽은 날 · 독서 횟수, 쪽수): st5 Bold(조금 큰 제목)
   static const figure = TypeSpec(AppFonts.uiTitle, 24, 33, tabular: true);
-  /// 앱 이름처럼 화면에 하나뿐인 큰 이름(로그인 '책장 한켠'): t1 Bold grey800(매우 큰 제목)
+  /// 앱 이름처럼 화면에 하나뿐인 큰 이름(로그인 '책장한켠'): t1 Bold grey800(매우 큰 제목)
   static const hero = TypeSpec(AppFonts.uiTitle, 30, 40, color: AppColors.title);
   /// 탭 첫 화면 제목: Top.TitleParagraph 기본 size 22 = t3 Bold grey800
   /// (11-19 사용자 '토스 앱에 저렇게 큰 거 없는 거 같은데': 28은 Top의 선택지일 뿐이라 기본값 22로)

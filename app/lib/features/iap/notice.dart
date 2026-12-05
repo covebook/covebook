@@ -71,7 +71,7 @@ extension CovebookNoticeText on IapNotice {
 
   /// 제목과 본문(고지 문구 T3, T7~T10). 모르는 종류는 null(새 종류를 아는 앱 버전이 나오기 전까지 보이지 않는다)
   (String, String)? get text {
-    const name = '책장 한켠 플러스';
+    const name = '책장한켠 플러스';
     final store = route.isEmpty ? '결제한 스토어' : storeName(route);
     final grace = date('graceUntil'), expires = date('expiresAt');
     // 서버 키트는 선반·연도를 모른다: 수량(units)이 칸 수, 대상(target)이 연도 책장이다
@@ -185,7 +185,7 @@ const kIapMinorNote = '미성년자가 법정대리인의 동의 없이 결제�
 Future<void> showPurchaseDone(BuildContext context, IapSubscription sub, {String? price}) => appAlert(
       context,
       '결제가 완료됐습니다',
-      ['책장 한켠 플러스', if (price != null) '결제 금액 $price', '결제일 ${iapDate(DateTime.now())}', '다음 결제일 ${iapDate(sub.expiresAt)}', '해지는 내 정보의 구독 관리에서 할 수 있습니다.', kIapContractNote].join('\n'),
+      ['책장한켠 플러스', if (price != null) '결제 금액 $price', '결제일 ${iapDate(DateTime.now())}', '다음 결제일 ${iapDate(sub.expiresAt)}', '해지는 내 정보의 구독 관리에서 할 수 있습니다.', kIapContractNote].join('\n'),
       null,
       true,
       false,

@@ -16,7 +16,7 @@ import 'subscription_screen.dart' show iapDate, storeName, storeRefundUrl;
 Future<void> openPurchaseHistory(BuildContext context) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/purchases'), builder: (_) => const PurchaseHistoryScreen()));
 
-/// 구매 내역 한 줄의 책장 한켠 말. 데이터와 서버 읽기는 결제 키트(IapHistoryItem, fetchIapPurchases)에 있다
+/// 구매 내역 한 줄의 책장한켠 말. 데이터와 서버 읽기는 결제 키트(IapHistoryItem, fetchIapPurchases)에 있다
 extension CovebookHistory on IapHistoryItem {
   /// 서버 키트의 수량(units)이 칸 수, 대상(target)이 연도 책장이다
   int get shelves => units;
@@ -24,7 +24,7 @@ extension CovebookHistory on IapHistoryItem {
   /// 추가 선반을 연 연도 책장(서버가 주지 않으면 null)
   int? get year => int.tryParse(target);
 
-  String get name => kind == 'subscription' ? '책장 한켠 플러스' : year == null ? '추가 선반 $shelves칸' : '$year년 책장 추가 선반 $shelves칸';
+  String get name => kind == 'subscription' ? '책장한켠 플러스' : year == null ? '추가 선반 $shelves칸' : '$year년 책장 추가 선반 $shelves칸';
   String get stateLabel => refunded ? '환불됨' : '결제 완료';
 
   /// 따로 남길 때의 한 줄
@@ -63,7 +63,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
   }
 
   Future<void> _copy(List<IapHistoryItem> items) async {
-    await Clipboard.setData(ClipboardData(text: ['책장 한켠 구매 내역', for (final i in items) i.line].join('\n')));
+    await Clipboard.setData(ClipboardData(text: ['책장한켠 구매 내역', for (final i in items) i.line].join('\n')));
     if (!mounted) return;
     showToast(context, '구매 내역을 복사했어요.');
   }

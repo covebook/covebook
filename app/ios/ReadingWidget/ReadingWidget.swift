@@ -247,7 +247,7 @@ struct ReadingWidgetView: View {
           bookView(d)
         }
       } else {
-        empty(entry.data == nil ? "책장 한켠을 열면 읽는 책이 여기에 보여요." : "읽기 목록에 책을 넣으면 여기서 바로 읽을 수 있어요.")
+        empty(entry.data == nil ? "책장한켠을 열면 읽는 책이 여기에 보여요." : "읽기 목록에 책을 넣으면 여기서 바로 읽을 수 있어요.")
       }
     }
     .containerBackground(.white, for: .widget)

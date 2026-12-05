@@ -1,4 +1,4 @@
-# /design-sync 메모 — 책장 한켠 (Flutter)
+# /design-sync 메모 — 책장한켠 (Flutter)
 
 - 앱이 Flutter라 웹 컴포넌트 번들이 없다. **토큰 전용 디자인 시스템**으로 올린다(컴포넌트 0개, 사용자 2026-11-16 'flutter 기준으로').
 - 원본은 Flutter: `lib/ui/theme.dart`·`lib/ui/kit.dart` → `test/design_tokens_test.dart`가 `design-system/tokens.json`과 `design-system/web/`(styles.css · fonts.css · package.json · index.js)를 만든다(2026-11-19부터, 그전엔 손으로 뽑은 JSON + `tool/gen_design_css.py`). 둘 다 손으로 고치지 않는다. 값이 어긋나면 `flutter test`가 실패한다.

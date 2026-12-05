@@ -89,7 +89,7 @@ class _PlanScreenState extends State<PlanScreen> {
       ListItem(label: '개인정보 처리방침', chevron: true, onPress: () => launchUrl(Uri.parse(privacyUrl), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
     ]);
     if (sub != null && sub.active) {
-      return Screen(title: '책장 한켠 플러스', children: [
+      return Screen(title: '책장한켠 플러스', children: [
         Padding(
           padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
           child: WordText(sub.route == iapRoute ? '지금 구독하고 있어요.' : '${storeName(sub.route)}에서 구독하고 있는 계정이에요. 이 기기에서도 그대로 쓸 수 있어요.', style: AppType.body),
@@ -99,10 +99,10 @@ class _PlanScreenState extends State<PlanScreen> {
     }
     final plans = _iap.plans;
     if (plans.isEmpty && _iap.loading) {
-      return const Screen(title: '책장 한켠 플러스', children: [Padding(padding: EdgeInsets.only(top: Space.section), child: Loading())]);
+      return const Screen(title: '책장한켠 플러스', children: [Padding(padding: EdgeInsets.only(top: Space.section), child: Loading())]);
     }
     if (plans.isEmpty) {
-      return Screen(title: '책장 한켠 플러스', children: [
+      return Screen(title: '책장한켠 플러스', children: [
         Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.item), child: WordText('지금은 구독할 수 없어요. 잠시 뒤 다시 시도해 주세요.', style: AppType.body)),
         const SectionBand(inset: true),
         links,
@@ -112,7 +112,7 @@ class _PlanScreenState extends State<PlanScreen> {
     final picked = _picked;
     final p = picked == null ? null : plans.where((x) => x.details.id == picked.details.id && x.planId == picked.planId && x.period == picked.period).firstOrNull;
     final failed = _iap.lastResult == IapResult.retryLater || _iap.lastResult == IapResult.rejected ? _iap.lastMessage : null;
-    return Screen(title: '책장 한켠 플러스', children: [
+    return Screen(title: '책장한켠 플러스', children: [
       Padding(
         padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
         child: WordText(plusBenefitText(android: defaultTargetPlatform == TargetPlatform.android), style: AppType.body),
@@ -125,7 +125,7 @@ class _PlanScreenState extends State<PlanScreen> {
       const SizedBox(height: Space.item),
       // 고른 상품과 가격, 조건을 버튼 바로 위에(본문과 같은 크기)
       if (p != null) ...[
-        MetaText('책장 한켠 플러스 ${p.name}$metaSep${p.price} / ${p.periodLabel}', style: AppType.rowStrong),
+        MetaText('책장한켠 플러스 ${p.name}$metaSep${p.price} / ${p.periodLabel}', style: AppType.rowStrong),
         const SizedBox(height: Space.s),
         line('${p.periodLabel} 자동으로 결제됩니다.'),
         line('다음 결제일 24시간 전까지 해지하지 않으면 같은 금액으로 갱신됩니다.'),

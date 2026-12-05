@@ -9,7 +9,7 @@ ShareSceneInput _input({String? note, num? rating, List<String> extra = const []
     ShareSceneInput(title: '소년이 온다', author: '한강', note: note, rating: rating, extra: extra, coverAspect: 0.68, thicknessRatio: 0.08);
 
 void main() {
-  test('공유 카드는 한 줄 감상이 길어도 늘 9:16(폭 1080이면 1920), 글자는 ‘책장 한켠’ 위에서 끝난다', () {
+  test('공유 카드는 한 줄 감상이 길어도 늘 9:16(폭 1080이면 1920), 글자는 ‘책장한켠’ 위에서 끝난다', () {
     expect((cardH * 1080 / sceneW).round(), 1920);
     for (final note in [null, '짧은 감상', 'The boy is coming toward the light, and I could not stop reading until dawn. ' * 6]) {
       final l = layoutShareScene(_input(note: note, rating: 4.5, extra: const ['3시간 20분', '2026.10.12 — 11.05']));

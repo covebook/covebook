@@ -1,4 +1,4 @@
-// 로딩 화면(2026-11-27 사용자 시안): 로그인 화면과 같은 책장 그림 · '책장 한켠' · 두 줄 소개, 책장은 로그인보다 아래, 맨 아래 갈색 원 + 준비 단계 글
+// 로딩 화면(2026-11-27 사용자 시안): 로그인 화면과 같은 책장 그림 · '책장한켠' · 두 줄 소개, 책장은 로그인보다 아래, 맨 아래 갈색 원 + 준비 단계 글
 import 'package:chaekjang/app/startup.dart';
 import 'package:chaekjang/features/auth/login_screen.dart' show loginShelfAsset;
 import 'package:chaekjang/ui/kit.dart' show Spinner;
@@ -18,7 +18,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     final art = find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == loginShelfAsset);
     expect(art, findsOneWidget, reason: '로그인 화면과 같은 책장 그림');
-    final title = find.text('책장 한켠');
+    final title = find.text('책장한켠');
     expect(t.widget<Text>(title).style?.fontSize, AppType.hero.fontSize);
     expect(t.getRect(art).top, greaterThan(80), reason: '로그인(맨 위 16)보다 아래로');
     expect(t.getRect(title).top, greaterThan(t.getRect(art).bottom));

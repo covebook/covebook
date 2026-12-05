@@ -57,7 +57,7 @@ String _colorName(Color c) => AppColors.all.entries.firstWhere((e) => e.value.$1
 
 Map<String, Object> buildTokens() => {
   r'$meta': {
-    'app': '책장 한켠 (Flutter)',
+    'app': '책장한켠 (Flutter)',
     'generatedBy': 'app/test/design_tokens_test.dart',
     'regenerate': _regen,
     'sources': [
@@ -135,7 +135,7 @@ String buildCss(Map<String, Object> t) {
   final color = t['color']! as Map<String, Object>;
   final light = color['light']! as Map<String, Object>;
   final night = color['night']! as Map<String, Object>;
-  add('/* 책장 한켠 디자인 토큰 - app/test/design_tokens_test.dart가 Flutter 원본에서 만든다. 손으로 고치지 않는다 */');
+  add('/* 책장한켠 디자인 토큰 - app/test/design_tokens_test.dart가 Flutter 원본에서 만든다. 손으로 고치지 않는다 */');
   add('/* 다시 만들기: cd app && $_regen */');
   add("@import url('fonts.css');");
   add('');
@@ -241,7 +241,7 @@ String buildCss(Map<String, Object> t) {
 }
 
 String buildFontsCss() {
-  final out = ['/* 책장 한켠 글꼴(app/assets/fonts, 모두 OFL) - app/test/design_tokens_test.dart가 만든다 */'];
+  final out = ['/* 책장한켠 글꼴(app/assets/fonts, 모두 OFL) - app/test/design_tokens_test.dart가 만든다 */'];
   for (final f in _fonts.values) {
     final fmt = f.$4.endsWith('.otf') ? 'opentype' : 'truetype';
     out.add("@font-face { font-family: '${f.$2}'; font-weight: ${f.$3}; font-style: normal; font-display: swap; src: url('../../assets/fonts/${f.$4}') format('$fmt'); }");
@@ -249,8 +249,8 @@ String buildFontsCss() {
   return '${out.join('\n')}\n';
 }
 
-const _pkg = {'name': 'chaekjang-design-tokens', 'version': '0.1.0', 'private': true, 'description': '책장 한켠 디자인 토큰(Flutter 원본에서 생성)', 'main': 'index.js', 'module': 'index.js', 'style': 'styles.css'};
-const _indexJs = '// 컴포넌트 없음: 책장 한켠 위젯은 Flutter라 웹 번들로 옮기지 않는다(토큰 · 글꼴 · 지침만)\nexport {};\n';
+const _pkg = {'name': 'chaekjang-design-tokens', 'version': '0.1.0', 'private': true, 'description': '책장한켠 디자인 토큰(Flutter 원본에서 생성)', 'main': 'index.js', 'module': 'index.js', 'style': 'styles.css'};
+const _indexJs = '// 컴포넌트 없음: 책장한켠 위젯은 Flutter라 웹 번들로 옮기지 않는다(토큰 · 글꼴 · 지침만)\nexport {};\n';
 
 String _json(Object o) => '${const JsonEncoder.withIndent('  ').convert(o)}\n';
 

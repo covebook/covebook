@@ -1,4 +1,4 @@
-# 책장 한켠 안드로이드 릴리스 (Play Store)
+# 책장한켠 안드로이드 릴리스 (Play Store)
 
 앱을 AAB로 빌드해 Google Play Console에 올리는 파이프라인.
 

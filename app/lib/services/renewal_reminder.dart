@@ -25,7 +25,7 @@ const _askedKey = 'renewal-perm-asked:v1';
   final last = pay.subtract(const Duration(days: 1));
   String date(DateTime d) => '${d.year}년 ${d.month}월 ${d.day}일';
   return (
-    '책장 한켠 플러스가 ${date(pay)}에 갱신됩니다',
+    '책장한켠 플러스가 ${date(pay)}에 갱신됩니다',
     '${price == null ? '' : '결제 예정 금액은 $price입니다. '}계속 이용하려면 할 일이 없습니다. 갱신을 원하지 않으면 ${date(last)}까지 내 정보 › 구독 관리에서 해지할 수 있습니다.',
   );
 }

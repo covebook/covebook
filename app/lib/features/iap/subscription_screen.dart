@@ -115,7 +115,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           )
         else ...[
           ListGroup(children: [
-            ListItem(label: '요금제', value: _iap.details[sub.productId]?.title ?? '책장 한켠 플러스'),
+            ListItem(label: '요금제', value: _iap.details[sub.productId]?.title ?? '책장한켠 플러스'),
             ListItem(label: '상태', value: sub.statusLabel),
             // 자동 갱신이면 다음 결제일, 해지 예약이면 이용이 끝나는 날, 결제 실패 유예 중이면 유예가 끝나는 날. 스토어가 준 날짜 그대로
             ListItem(label: inGrace ? '이용 가능 기한' : sub.autoRenew ? '다음 결제일' : '이용 종료일', value: iapDate(inGrace ? grace : sub.expiresAt)),

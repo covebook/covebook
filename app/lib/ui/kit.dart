@@ -3252,7 +3252,7 @@ class Toggle extends StatelessWidget {
       );
 }
 
-/// 화면 맨 아래 작은 브랜드 줄(짧은 선 + '책장 한켠')
+/// 화면 맨 아래 작은 브랜드 줄(짧은 선 + '책장한켠')
 class BrandFooter extends StatelessWidget {
   const BrandFooter({super.key, this.center = false});
 
@@ -3261,16 +3261,16 @@ class BrandFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: '책장 한켠',
+        label: '책장한켠',
         excludeSemantics: true,
         child: center
-            ? Padding(padding: const EdgeInsets.only(top: Space.block * 2, bottom: Space.l), child: Center(child: Text('책장 한켠', style: AppType.sub)))
+            ? Padding(padding: const EdgeInsets.only(top: Space.block * 2, bottom: Space.l), child: Center(child: Text('책장한켠', style: AppType.sub)))
             : Padding(
           padding: const EdgeInsets.only(top: Space.block),
           child: Row(children: [
             Container(width: 20, height: 2 / MediaQuery.devicePixelRatioOf(context), color: AppColors.inkFaint),
             const SizedBox(width: 12),
-            Text('책장 한켠', style: AppType.sub),
+            Text('책장한켠', style: AppType.sub),
           ]),
         ),
       );
