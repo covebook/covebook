@@ -134,6 +134,7 @@ var (
 	iapTooMany          = apiError{429, "iap_too_many", "요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요"}
 	iapOtherAccount     = apiError{409, "iap_other_account", "다른 계정에 연결된 구매예요. 구독은 구매 복원으로 이 계정에 옮길 수 있어요"}
 	iapProductNoRestore = apiError{409, "iap_other_account", "다른 계정에 연결된 구매예요"}
+	iapProductTooOld    = apiError{409, "iap_too_old", "오래된 구매라 다시 반영할 수 없어요"}
 )
 
 // 문구가 앱마다 다른 오류(대상·수량을 말하는 것). 문구는 Rules.Messages에서 가져온다
@@ -587,6 +588,13 @@ func (s *Kit) iapSubmit(w http.ResponseWriter, r *http.Request) error {
 		// 한 번 사는 상품은 다른 계정으로 옮기지 않는다(D8).
 		if !mine && owner.found {
 			return iapProductNoRestore
+		}
+		// 원장에 없는데 보관 기간보다 오래된 거래는 새로 주지 않는다. 탈퇴한 계정의 줄은 5년 뒤 지우므로(retention.go),
+		// 그 뒤 같은 거래가 다시 오면 처음 보는 거래처럼 보인다. 계정 연결 값이 없는 거래는 여기서만 막힌다.
+		// 정상 구매는 결제 직후에 온다(구글은 3일 안에 확인하지 않으면 자동 환불된다)
+		if !owner.found && iapPastRetention(submitted.PurchasedAt, time.Now()) {
+			log.Printf("iap product older than retention refused: route=%s submitter=%d", route, user)
+			return iapProductTooOld
 		}
 		if !owner.found && wrongAccount {
 			// 결제한 뒤 제출하기 전에 계정을 바꾼 경우다. 계정 연결 값으로 결제한 계정을 알면 그 계정에 넣고 확인(소비)까지 한다.

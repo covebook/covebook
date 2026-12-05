@@ -2,6 +2,7 @@ package iapkit
 
 import (
 	"testing"
+	"time"
 )
 
 // 보관 기간이 지난 기록 지우기: 탈퇴로 연결이 끊긴 줄만, 5년이 지난 것만 지운다. 살아 있는 계정의 줄은 오래돼도 남는다.
@@ -115,6 +116,27 @@ func TestIAPPurgeOldRecords(t *testing.T) {
 	code, body := e.submit(thief, "google", e.shelf, oldGone, false)
 	if shelvesIn(body, 2026) != 0 || body["status"] == "granted" {
 		t.Fatalf("지운 거래로 선반을 줌: %d %v", code, body)
+	}
+	// 계정 연결 값이 없는 거래는 검증을 그대로 통과한다. 지워진 뒤 다시 와도 보관 기간보다 오래돼 주지 않는다
+	bare := iapTestID(t, "bare-old")
+	p := e.shelfPurchase(bare, "")
+	p.PurchasedAt = time.Now().UTC().AddDate(-5, 0, -2)
+	e.google.Purchases[bare] = p
+	if code, body = e.submitYear(thief, "google", e.shelf, bare, 2026); code != 409 || errCode(body) != "iap_too_old" {
+		t.Fatalf("연결 값 없는 오래된 거래: %d %v", code, body)
+	}
+	if has("iap_purchases", "transaction_id", bare) {
+		t.Fatal("거절한 오래된 거래가 원장에 남음")
+	}
+	// 경계: 지우는 기준(5년)에 닿기 전날부터 막는다. 그보다 최근 거래는 받는다
+	now := time.Now()
+	if !iapPastRetention(now.AddDate(-5, 0, 0), now) || iapPastRetention(now.AddDate(-5, 0, 2), now) || !iapPastRetention(time.Time{}, now) {
+		t.Fatal("보관 기간 경계가 틀림")
+	}
+	recent := iapTestID(t, "bare-recent")
+	e.google.Purchases[recent] = e.shelfPurchase(recent, "")
+	if code, body = e.submitYear(thief, "google", e.shelf, recent, 2027); code != 200 || body["status"] != "granted" {
+		t.Fatalf("연결 값 없는 최근 거래: %d %v", code, body)
 	}
 	if code, body = e.call("GET", "/iap/me", thief, nil); code != 200 || shelvesIn(body, 2026) != 0 {
 		t.Fatalf("다시 제출한 계정의 선반: %d %v", code, body)

@@ -20,7 +20,8 @@ import (
 //
 // 지운 거래가 다시 제출되면: 원장에 줄이 없으니 처음 보는 거래로 들어온다. 그래도 새로 주는 것은 없다.
 //   - 구독은 스토어에 다시 물은 지금 상태(끝남)로 정해진다
-//   - 한 번 사는 상품은 계정 연결 값이 결제한 계정(지워짐)의 것이라 다른 계정에 주지 않는다(TestIAPPurgeOldRecords가 지킨다)
+//   - 한 번 사는 상품은 제출 경로가 막는다: 원장에 없고 보관 기간보다 오래된 거래는 새로 주지 않는다(iapPastRetention).
+//     지우는 기준(결제한 지 5년)보다 하루 일찍 막아, 지워진 줄은 언제 다시 와도 이 조건에 걸린다(TestIAPPurgeOldRecords가 지킨다)
 //
 // 한 번에 지우는 줄 수를 묶는다(iapPurgeBatch). 남으면 다음 날 이어서 지운다.
 
@@ -29,6 +30,11 @@ const (
 	iapPurgeEvery      = 24 * time.Hour
 	iapPurgeBatch      = 1000
 )
+
+// iapPastRetention은 그 거래가 보관 기간(하루 여유)보다 오래됐는지 본다. 시각이 없으면 오래된 것으로 본다(스토어는 늘 준다).
+func iapPastRetention(purchasedAt, now time.Time) bool {
+	return purchasedAt.Before(now.AddDate(-iapRecordKeepYears, 0, 1))
+}
 
 // iapPurged는 한 번에 지운 줄 수다.
 type iapPurged struct{ Purchases, Subscriptions, Notices, Notifications int64 }

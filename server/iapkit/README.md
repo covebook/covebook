@@ -150,6 +150,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | 409 | `iap_purchase_refunded` | 끝냄 | 환불된 거래 |
 | 409 | `iap_other_account` | 끝냄 | 다른 계정의 구매(한 번 사는 상품은 결제한 계정에 넣은 뒤 이 코드) |
 | 409 | `iap_owner_gone` | 끝냄 | 결제한 계정이 탈퇴함 |
+| 409 | `iap_too_old` | 끝냄 | 원장에 없는데 결제한 지 5년 가까이 된 한 번 사는 상품. 보관 기간이 지나 지운 거래가 다시 온 경우를 막는다(`retention.go`) |
 | 409 | `iap_cap_full` | (결제 전) | 상한까지 샀거나 남은 수량보다 많음 |
 | 409 | `iap_target_busy` | (결제 전) | 다른 기기가 그 대상을 결제 중. `retryAfter`초 뒤 |
 | 422 | `iap_purchase_rejected`, `iap_sandbox_not_allowed` | 끝냄 | 받지 않는 거래 |
