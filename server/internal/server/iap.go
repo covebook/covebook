@@ -50,6 +50,9 @@ func (s *Server) newIAPKit() *iapkit.Kit {
 		return user, true
 	}
 	k.Admin = adminOK
+	if s.alerts != nil {
+		k.OnAlert = s.alerts.Send // 결제 경보를 디스코드로도 보낸다(alert.go)
+	}
 	return k
 }
 

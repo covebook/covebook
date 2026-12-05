@@ -233,6 +233,15 @@ function overview() {
 
 function stats() {
   clear();
+  // 경보 연결 시험: 디스코드 채널까지 가는지 본다(결제가 꺼져 있어도 된다)
+  var test = el('button', { text: '경보 시험 보내기', click: function () {
+    test.disabled = true;
+    api('POST', '/admin/alert/test')
+      .then(function () { say('디스코드로 시험 글을 보냈어요. 채널을 확인해 주세요.'); })
+      .catch(function (e) { say(e.message || '보내지 못했어요.', true); })
+      .then(function () { test.disabled = false; });
+  } });
+  $('view').appendChild(el('div', { cls: 'row' }, [test, el('span', { cls: 'meta', text: '서버가 남기는 경보(알림 끊김, 확인 지연, 환불 실패 같은 것)는 디스코드로도 가요. 같은 경보는 6시간에 한 번이에요.' })]));
   api('GET', '/admin/iap/stats').then(function (d) {
     var dl = el('dl', { cls: 'kv' });
     Object.keys(d).forEach(function (k) {

@@ -66,6 +66,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 
 - 스위치: `IAP_ENABLED=1`이고 스토어 키(`IAP_APPLE_*`, `IAP_GOOGLE_*`)가 있을 때만 결제 경로가 붙는다. 꺼져 있으면 `/healthz`의 `iap`가 false다
 - 스토어 설정은 스토어마다 따로 본다. 한쪽이 틀리면 그쪽만 꺼지고 나머지는 켜진다. 틀린 설정과 구글 알림 인증 누락은 `iap alert:` 로그와 `/admin/iap/stats`의 `configProblems`로 나온다
+- 경보를 디스코드로 받기(#39): `ALERT_DISCORD_WEBHOOK`에 디스코드 채널의 웹훅 주소(`https://discord.com/api/webhooks/<id>/<token>`)를 넣으면 `iap alert:` 로그와 같은 글이 그 채널로도 간다(`internal/server/alert.go`). 주소는 비밀이라 로그에 남기지 않고, 디스코드 주소 모양이 아니면 켜지지 않는다(`alert webhook off` 로그). 같은 글은 6시간에 한 번만 보낸다. 실패하면 `alert webhook failed` 로그만 남고 다시 보내지 않는다. 연결 시험은 관리자 화면 `결제 현황` 탭의 '경보 시험 보내기'(`POST /admin/alert/test`, 설정이 없으면 409)
 - 규칙(`covebookIAPRules`): 대상은 연도 책장(`"2026"`), 대상마다 돈을 내고 여는 칸은 최대 3칸이다(ADR-0002 D1)
 - 샌드박스(TestFlight, 심사) 구매는 `IAP_ALLOW_SANDBOX=1`일 때만 지급한다(ADR-0002 D15)
 - 사업자 정보는 `IAP_SELLER_JSON`으로 넣고 `/iap/me`의 `seller`로 나간다. 값은 저장소에 적지 않는다

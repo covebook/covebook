@@ -46,6 +46,10 @@ type Kit struct {
 	iapProbeProblems  map[string]string                                     // 경로마다 알림 연결 시험이 실패한 이유. 성공하면 지운다. 경보와 운영자 통계에 나온다
 	iapWake           chan struct{}                                         // 새 알림이 오면 처리 작업을 깨운다
 	iapPushAuth       func(ctx context.Context, authorization string) error // 구글 알림 요청의 인증 확인. 없으면 구글 알림을 받지 않는다
+	// OnAlert는 경보("iap alert:" 로그)가 남을 때마다 같은 글로 불린다. 앱이 채운다(메신저로 보내기 등). 없으면 로그만 남는다.
+	// 정기 처리 안에서 불리므로 오래 걸리면 안 된다(받는 쪽이 따로 보내고 바로 돌아와야 한다). New가 끝난 뒤, StartWorker 전에 채운다.
+	// 켤 때 찾은 설정 문제는 New에서 로그로만 남고, 첫 대조(1분 안)가 config 경보로 다시 올리면서 여기로 온다
+	OnAlert func(msg string)
 }
 
 // New는 결제 서버를 만든다. stores가 비어 있으면 결제를 끈 것이다(경로도 정기 처리도 없다).
@@ -99,7 +103,7 @@ func (s *Kit) StartWorker(ctx context.Context) {
 					case <-ctx.Done():
 						return
 					case <-ticker.C:
-						log.Printf("iap alert: %s (all stores off)", s.iapOffProblem)
+						s.alert(s.iapOffProblem + " (all stores off)")
 					}
 				}
 			}()
@@ -107,6 +111,14 @@ func (s *Kit) StartWorker(ctx context.Context) {
 		return
 	}
 	s.StartIAPWorker(ctx)
+}
+
+// alert는 경보를 로그에 남기고 OnAlert가 있으면 같은 글을 전한다.
+func (s *Kit) alert(msg string) {
+	log.Printf("iap alert: %s", msg)
+	if s.OnAlert != nil {
+		s.OnAlert(msg)
+	}
 }
 
 // user는 요청의 유저다. 앱의 Auth가 응답을 썼으면 errAnswered를 돌려 wrap이 더 쓰지 않게 한다.

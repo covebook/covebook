@@ -1796,6 +1796,28 @@ paths:
                   status: { type: string, enum: [answered] }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/alert/test:
+    post:
+      tags: [관리자]
+      operationId: adminAlertTest
+      summary: 경보 연결 시험
+      description: 경보 받을 곳(디스코드 웹훅, 환경 변수 `ALERT_DISCORD_WEBHOOK`)으로 시험 글 하나를 보내고 결과를 준다. 설정이 없으면 409, 디스코드가 받지 않으면 502.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 보냈다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: { type: boolean }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 경보 받을 곳이 설정되지 않음
+        "502":
+          description: 디스코드로 보내지 못함
   /admin/support:
     get:
       tags: [관리자]

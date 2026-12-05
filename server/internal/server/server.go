@@ -28,6 +28,7 @@ type Server struct {
 	HTTP              *http.Client
 	LLM               *llm.Gateway
 	IAP               *iapkit.Kit // 결제(server/iapkit). 결제가 꺼져 있으면 경로가 없다
+	alerts            *alerter    // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	ConfigError       error
 	searchMu          sync.Mutex
 	searchCache       map[string]searchEntry
@@ -224,6 +225,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/events", wrap(s.adminEvents))
 	m.HandleFunc("GET /admin/usage", wrap(s.adminUsage))
 	m.HandleFunc("GET /admin/audit", wrap(s.adminAuditList))
+	m.HandleFunc("POST /admin/alert/test", wrap(s.adminAlertTest))
 	m.HandleFunc("POST /events", wrap(s.events))
 	m.HandleFunc("POST /admin/login/totp", wrap(s.adminTOTPLogin))
 	m.HandleFunc("POST /admin/login/totp/setup", wrap(s.adminTOTPSetup))
@@ -275,6 +277,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1)}
+	s.alerts = newAlerterFromEnv()
 	s.IAP = s.newIAPKit()
 	if db != nil {
 		// 등급으로 들어온 운영자 세션이 등급을 다시 확인하는 길(admin_login.go)

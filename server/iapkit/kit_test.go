@@ -102,3 +102,15 @@ func (s *Kit) Handler() http.Handler {
 	s.Routes(m)
 	return m
 }
+
+// 경보는 로그와 함께 OnAlert로도 간다. 없으면 로그만 남는다(패닉 없음)
+func TestKitAlertHook(t *testing.T) {
+	k := &Kit{}
+	k.alert("no hook")
+	var got []string
+	k.OnAlert = func(m string) { got = append(got, m) }
+	k.alert("google purchase unconfirmed for 49h")
+	if len(got) != 1 || got[0] != "google purchase unconfirmed for 49h" {
+		t.Fatalf("hook got %v", got)
+	}
+}

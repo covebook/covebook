@@ -428,7 +428,7 @@ func (s *Kit) iapLogSweep(ctx context.Context, res iapSweepResult) {
 		}
 		s.iapMu.Unlock()
 		if due {
-			log.Printf("iap alert: %s", a.Msg)
+			s.alert(a.Msg)
 		}
 	}
 	quiet := res == iapSweepResult{} && b.PendingNotices == 0 && b.FailedNotices == 0 && b.Unconfirmed == 0
