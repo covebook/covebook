@@ -213,7 +213,7 @@ paths:
       tags: [인증]
       operationId: createDeviceAccount
       summary: 기기 계정 만들기
-      description: 로그인 없이 계정과 토큰을 새로 만든다. 본문은 없다. 속도 제한은 코드에서 확인하지 못했다(확인 필요).
+      description: 로그인 없이 계정과 토큰을 새로 만든다. 본문은 없다. 속도 제한이 있다. 접속한 곳마다 한 시간에 30번, 서버 전체로 1분에 300번. 넘으면 429와 `Retry-After`(초).
       security: []
       responses:
         "201":
@@ -226,6 +226,8 @@ paths:
                 properties:
                   userId: { type: integer, format: int64, example: 1024 }
                   token: { type: string, description: "`ck_` + 43자", example: ck_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE00 }
+        "429":
+          description: 계정을 너무 자주 만듦(`too_many_requests`). `Retry-After` 헤더의 초가 지난 뒤 다시 시도
         "500": { $ref: "#/components/responses/InternalError" }
   /auth/providers:
     get:

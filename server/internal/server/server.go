@@ -27,8 +27,9 @@ type Server struct {
 	DB                *pgxpool.Pool
 	HTTP              *http.Client
 	LLM               *llm.Gateway
-	IAP               *iapkit.Kit // 결제(server/iapkit). 결제가 꺼져 있으면 경로가 없다
-	alerts            *alerter    // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
+	IAP               *iapkit.Kit   // 결제(server/iapkit). 결제가 꺼져 있으면 경로가 없다
+	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
+	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
 	ConfigError       error
 	searchMu          sync.Mutex
 	searchCache       map[string]searchEntry
@@ -152,6 +153,9 @@ func issueToken(ctx context.Context, tx pgx.Tx, user int64) (string, error) {
 	return token, err
 }
 func (s *Server) device(w http.ResponseWriter, r *http.Request) error {
+	if err := s.deviceAllowed(w, r); err != nil {
+		return err
+	}
 	ctx := r.Context()
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
