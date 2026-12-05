@@ -177,7 +177,7 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | `iap_plans` | 구독 요금제의 결제 주기 |
 | `iap_account_tokens` | 스토어에 넘기는 계정 연결 값(유저 번호를 밖에 내보내지 않는다, D7). 계정마다 하나(2026-11-27 전에 대상마다 준 값도 그 유저의 값으로 남는다) |
 | `iap_reservations` | 결제 의도(`keep_until`까지)와 결제 중 예약(`expires_at`까지). 원장이 아니라 지워도 된다 |
-| `iap_purchases` | 거래 원장. 계정을 지워도 남는다(`ON DELETE SET NULL`, 5년 보존 L13) |
+| `iap_purchases` | 거래 원장. 계정을 지워도 남는다(`ON DELETE SET NULL`, 5년 보존 L13). 계정과 끊긴 줄은 거래 5년 뒤 지운다(`retention.go`, 하루에 한 번). 계정이 살아 있는 줄은 지우지 않는다(선반의 근거) |
 | `iap_subscriptions` | 구독 1건의 지금 상태 |
 | `iap_notifications` | 받은 스토어 알림 원문 |
 | `iap_notices` | 보낸 결제 고지(L11) |

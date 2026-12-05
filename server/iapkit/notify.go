@@ -204,6 +204,10 @@ func (s *Kit) iapSweepLocked(ctx context.Context) error {
 	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock(hashtextextended($1, 0))", iapSweepLock)
 	res, err := s.iapSweep(ctx)
 	s.iapLogSweep(ctx, res)
+	// 보관 기간이 지난 기록 지우기(하루에 한 번). 대조와 같은 잠금 안에서 돌아 한 서버만 지운다
+	if _, e := s.iapPurgeOldRecords(ctx, false); e != nil && ctx.Err() == nil {
+		log.Printf("iap purge failed: %v", e)
+	}
 	return err
 }
 
