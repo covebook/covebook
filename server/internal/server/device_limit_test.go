@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
@@ -93,5 +94,28 @@ func TestDeviceRateLimitResponse(t *testing.T) {
 	}
 	if n, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || n < 1 || n > 3600 {
 		t.Fatalf("Retry-After %q", w.Header().Get("Retry-After"))
+	}
+}
+
+// 요청에는 기한이 붙는다: 보통 60초, 본문이 크거나 길이를 모르면 5분
+func TestRequestDeadline(t *testing.T) {
+	var left time.Duration
+	h := requestDeadline(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d, ok := r.Context().Deadline()
+		if !ok {
+			t.Fatal("no deadline on the request context")
+		}
+		left = time.Until(d)
+	}))
+	for name, c := range map[string]struct {
+		length int64
+		want   time.Duration
+	}{"no body": {0, requestTime}, "small": {1024, requestTime}, "large": {requestLargeBody + 1, requestTimeLarge}, "unknown length": {-1, requestTimeLarge}} {
+		req := httptest.NewRequest("POST", "/x", nil)
+		req.ContentLength = c.length
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if left > c.want || left < c.want-5*time.Second {
+			t.Fatalf("%s: %v left, want about %v", name, left, c.want)
+		}
 	}
 }

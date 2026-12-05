@@ -87,6 +87,28 @@ func fail(w http.ResponseWriter, err error) {
 
 type handler func(http.ResponseWriter, *http.Request) error
 
+// 요청 하나가 쓸 수 있는 시간. 넘으면 요청의 ctx가 끝나 DB 호출과 바깥 호출이 멈추고 500이 나간다.
+// 없으면 DB가 연결은 살아 있는데 답만 하지 않을 때(네트워크 장애, 2026-12-05 toxiproxy 시험) 요청이 끝없이 매달려 연결 풀을 다 잡는다.
+// 결제 트랜잭션의 statement_timeout은 DB 서버가 지키는 기한이라 답이 돌아오지 못하는 경우에는 듣지 않는다.
+// 본문이 큰 요청(사진 올리기, 큰 동기화)은 느린 통신망에서 받는 데만 오래 걸릴 수 있어 길게 준다
+const (
+	requestTime      = 60 * time.Second
+	requestTimeLarge = 5 * time.Minute
+	requestLargeBody = 1 << 20
+)
+
+func requestDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := requestTime
+		if r.ContentLength < 0 || r.ContentLength > requestLargeBody {
+			limit = requestTimeLarge
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), limit)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 func wrap(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := h(w, r); err != nil {
@@ -271,7 +293,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /auth/kakao/claim", wrap(s.kakaoClaim))
 	s.routeCommunity(m)
 	s.IAP.Routes(m)
-	return s.adminAudit(m)
+	return requestDeadline(s.adminAudit(m))
 }
 func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 	// community: 커뮤니티를 열어 두었다(앱은 이것으로 커뮤니티 화면을 켠다. 닫혀 있거나 예전 서버면 없음)
