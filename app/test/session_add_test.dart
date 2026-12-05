@@ -67,23 +67,32 @@ void main() {
     });
   });
 
-  testWidgets('추가 화면: 책 · 날짜가 골라진 채, 빠른 고르기 30분으로 저장하면 그날 기록이 생기고 읽기 전 → 읽는 중', (t) async {
+  testWidgets('추가 화면: 책 · 날짜가 골라진 채, +30분 · +30분 · +5분을 누르면 1시간 5분, 저장하면 그날 기록이 생기고 읽기 전 → 읽는 중', (t) async {
     await pumpIn(t, const SessionAddScreen(bookId: 'bk1', day: '2026-11-20'));
     expect(find.text('독서 기록 추가'), findsOneWidget);
     expect(find.text('소년이 온다'), findsOneWidget);
     expect(find.text('시작 시각'), findsNothing);
-    for (final q in ['10분', '30분', '1시간']) {
+    for (final q in ['+5분', '+10분', '+30분']) {
       expect(find.text(q), findsOneWidget);
     }
-    await t.tap(find.text('30분'));
+    // 시간 | 분 두 칸이 한 줄(같은 높이)
+    final h = t.getRect(find.byType(TextField).at(0)), mm = t.getRect(find.byType(TextField).at(1));
+    expect(h.top, mm.top);
+    expect(mm.left, greaterThan(h.right));
+    await t.tap(find.text('+30분'));
     await t.pumpAndSettle();
-    expect(find.widgetWithText(TextField, '30'), findsOneWidget, reason: '빠른 고르기 값이 칸에 들어간다');
+    expect(find.widgetWithText(TextField, '30'), findsOneWidget, reason: '누르면 분 칸에 더해진다');
+    await t.tap(find.text('+30분'));
+    await t.tap(find.text('+5분'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '1'), findsOneWidget, reason: '60분을 넘으면 시간 칸으로 올라간다');
+    expect(find.widgetWithText(TextField, '5'), findsOneWidget);
     await t.tap(find.text('기록 저장'));
     await t.pumpAndSettle();
     final m = LibraryModel.instance;
     final s = m.lib.sessions.values.single;
     expect(s.myBookId, 'bk1');
-    expect(s.durationMs, 30 * 60000);
+    expect(s.durationMs, 65 * 60000);
     expect(DateTime.parse(s.startedAt).toLocal(), DateTime(2026, 11, 20, 21));
     expect(m.lib.books['bk1']!.status, ReadStatus.reading, reason: '타이머 저장과 같은 규칙');
     expect(t.takeException(), isNull);
@@ -94,7 +103,8 @@ void main() {
     await t.tap(find.text('기록 저장'));
     await t.pumpAndSettle();
     expect(LibraryModel.instance.lib.sessions, isEmpty, reason: '독서 시간이 비면 저장하지 않는다(단추 꺼짐)');
-    await t.enterText(find.byType(TextField).first, '45');
+    // 분 칸(둘째 칸)에 직접
+    await t.enterText(find.byType(TextField).at(1), '45');
     // 입력칸 초점을 풀어 아래 단추가 화면 아래로 돌아오게(키보드 자리를 비우는 동안은 내용 끝에 있다)
     FocusManager.instance.primaryFocus?.unfocus();
     await t.pumpAndSettle(const Duration(seconds: 2));
@@ -147,7 +157,7 @@ void main() {
 
   testWidgets('추가 화면(1단계 규칙): 도달한 쪽을 마지막 쪽(216)으로 적어 저장하면 완독, 완독일은 그 날짜', (t) async {
     await pumpIn(t, const SessionAddScreen(bookId: 'bk1', day: '2026-11-20'));
-    await t.tap(find.text('30분'));
+    await t.tap(find.text('+30분'));
     await t.pumpAndSettle();
     final pages = find.descendant(of: find.byWidgetPredicate((w) => w is Field && w.label == '도달한 쪽 (선택)'), matching: find.byType(TextField));
     await t.ensureVisible(pages);
