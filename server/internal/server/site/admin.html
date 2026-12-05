@@ -426,13 +426,26 @@ function pick(map) {
   Object.keys(map).forEach(function (k) { var o = el('option', { text: map[k] }); o.value = k; s.appendChild(o); });
   return s;
 }
-function support(status) {
+function support(status, find) {
   clear();
+  find = find || {};
   var v = $('view');
   v.appendChild(el('div', { cls: 'row' }, [
     el('button', { text: '처리 중', cls: status === 'open' ? 'on' : '', click: function () { support('open'); } }),
     el('button', { text: '끝낸 것', cls: status === 'closed' ? 'on' : '', click: function () { support('closed'); } })
   ]));
+  // 찾기: 사용자 번호나 종류로, 처리 중과 끝낸 것을 함께 본다(같은 사람이 전에 무엇을 물었는지)
+  var findUser = el('input'), findKind = el('select');
+  findUser.placeholder = '사용자 번호로 찾기'; findUser.inputMode = 'numeric'; findUser.value = find.userId || '';
+  var any = el('option', { text: '모든 종류' }); any.value = ''; findKind.appendChild(any);
+  Object.keys(supportKinds).forEach(function (k) { var o = el('option', { text: supportKinds[k] }); o.value = k; findKind.appendChild(o); });
+  findKind.value = find.kind || '';
+  v.appendChild(el('div', { cls: 'row' }, [findUser, findKind, el('button', { text: '찾기', cls: status === 'all' ? 'on' : '', click: function () {
+    var u = findUser.value.trim();
+    if (u && !/^[1-9][0-9]*$/.test(u)) { say('사용자 번호는 숫자로 적어 주세요.', true); return; }
+    if (!u && !findKind.value) { say('사용자 번호나 종류를 골라 주세요.', true); return; }
+    support('all', { userId: u, kind: findKind.value });
+  } })]));
   v.appendChild(el('p', { cls: 'meta', text: '적기만 하는 장부예요. 권한은 바뀌지 않아요. 이메일 · 전화번호 · 주문 번호는 적지 말고 사용자 번호로 이어 주세요. 끝낸 뒤 3년 보관해요.' }));
   if (status === 'open') {
     var channel = pick(supportChannels), kind = pick(supportKinds);
@@ -457,8 +470,10 @@ function support(status) {
       el('div', { cls: 'row' }, [el('label', {}, [acked, el('span', { text: ' 받았다고 이미 회신함' })]), add])
     ]));
   }
-  api('GET', '/admin/support?status=' + status).then(function (d) {
-    if (!d.items.length) { v.appendChild(el('p', { cls: 'meta', text: status === 'open' ? '처리 중인 문의가 없어요.' : '끝낸 문의가 없어요.' })); return; }
+  var query = '/admin/support?status=' + status + (find.userId ? '&userId=' + encodeURIComponent(find.userId) : '') + (find.kind ? '&kind=' + encodeURIComponent(find.kind) : '');
+  api('GET', query).then(function (d) {
+    if (!d.items.length) { v.appendChild(el('p', { cls: 'meta', text: status === 'all' ? '찾은 문의가 없어요.' : status === 'open' ? '처리 중인 문의가 없어요.' : '끝낸 문의가 없어요.' })); return; }
+    if (status === 'all') v.appendChild(el('p', { cls: 'meta', text: '찾은 문의 ' + d.items.length + '건(최근에 받은 순, 200건까지)' }));
     d.items.forEach(function (c) {
       var days = Math.floor((Date.now() - new Date(c.receivedAt).getTime()) / 86400000);
       var head = c.id + '번 · ' + (supportKinds[c.kind] || c.kind) + ' · ' + (supportChannels[c.channel] || c.channel) + ' · 받은 때 ' + when(c.receivedAt) +
@@ -467,7 +482,7 @@ function support(status) {
       var action = el('textarea'); action.value = c.action || ''; action.placeholder = '무엇을 보고 무엇을 했는지'; action.maxLength = 2000;
       function send(body, done) {
         return function () {
-          api('POST', '/admin/support/' + c.id, body()).then(function () { support(status); say('문의 기록 ' + c.id + '번: ' + done); }).catch(function (e) { failed(e); });
+          api('POST', '/admin/support/' + c.id, body()).then(function () { support(status, find); say('문의 기록 ' + c.id + '번: ' + done); }).catch(function (e) { failed(e); });
         };
       }
       var buttons = [el('button', { text: '한 일 저장', click: send(function () { return { action: action.value }; }, '저장했어요.') })];

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +76,7 @@ func TestAdminSupportCases(t *testing.T) {
 			t.Fatalf("%s: %d", name, code)
 		}
 	}
-	if code, _ := call("GET", "/admin/support?status=all", nil, true); code != 400 {
+	if code, _ := call("GET", "/admin/support?status=everything", nil, true); code != 400 {
 		t.Fatalf("unknown status %d", code)
 	}
 
@@ -142,6 +144,52 @@ func TestAdminSupportCases(t *testing.T) {
 	}
 	if code, out = call("POST", path, map[string]any{"closed": false}, true); code != 200 || out["closedAt"] != nil {
 		t.Fatalf("reopen %d %v", code, out)
+	}
+
+	// 찾기: 사용자 번호와 종류로, 열린 것과 닫은 것을 함께 본다
+	if code, out = call("POST", "/admin/support", map[string]any{"channel": "store", "kind": "double_charge", "summary": "두 번 결제됐다는 문의"}, true); code != 201 {
+		t.Fatalf("second case %d %v", code, out)
+	}
+	second := int64(out["id"].(float64))
+	if code, _ = call("POST", "/admin/support/"+strconv.FormatInt(second, 10), map[string]any{"closed": true}, true); code != 200 {
+		t.Fatalf("close second %d", code)
+	}
+	ids := func(query string) []int64 {
+		t.Helper()
+		code, out := call("GET", "/admin/support?"+query, nil, true)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", query, code, out)
+		}
+		var got []int64
+		for _, it := range out["items"].([]any) {
+			got = append(got, int64(it.(map[string]any)["id"].(float64)))
+		}
+		return got
+	}
+	for query, want := range map[string][]int64{
+		"status=all": {second, id}, // 최근에 받은 순
+		"status=all&userId=" + strconv.FormatInt(user, 10):                    {id},
+		"status=all&kind=double_charge":                                       {second},
+		"status=all&kind=sub_state":                                           nil,
+		"status=open&kind=double_charge":                                      nil, // 닫은 줄은 열린 목록의 찾기에 나오지 않는다
+		"status=closed&kind=double_charge":                                    {second},
+		"status=all&kind=refund&userId=" + strconv.FormatInt(user, 10):        {id},
+		"status=all&kind=double_charge&userId=" + strconv.FormatInt(user, 10): nil,
+	} {
+		if got := ids(query); !slices.Equal(got, want) {
+			t.Fatalf("%s: got %v, want %v", query, got, want)
+		}
+	}
+	for _, query := range []string{"status=all&userId=abc", "status=all&userId=0", "status=all&userId=-3", "status=all&kind=gift", "status=all&kind=refund'--", "status=everything"} {
+		if code, _ = call("GET", "/admin/support?"+strings.ReplaceAll(query, "'", "%27"), nil, true); code != 400 {
+			t.Fatalf("%s: %d", query, code)
+		}
+	}
+	if code, _ = call("POST", "/admin/support/"+strconv.FormatInt(second, 10), map[string]any{"closed": false}, true); code != 200 {
+		t.Fatalf("reopen second %d", code)
+	}
+	if _, err = db.Exec(ctx, "DELETE FROM support_cases WHERE id=$1", second); err != nil {
+		t.Fatal(err)
 	}
 
 	// 없는 사용자 번호로는 적을 수 없다

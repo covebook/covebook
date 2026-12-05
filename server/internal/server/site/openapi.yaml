@@ -1827,7 +1827,9 @@ paths:
       security:
         - adminSession: []
       parameters:
-        - { name: status, in: query, schema: { type: string, enum: [open, closed], default: open } }
+        - { name: status, in: query, description: "`all`은 열린 것과 닫은 것을 함께 최근에 받은 순으로 준다(찾을 때)", schema: { type: string, enum: [open, closed, all], default: open } }
+        - { name: userId, in: query, description: 이 사용자 번호로 이어진 문의만, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: kind, in: query, description: 이 종류의 문의만, schema: { type: string, enum: [withdrawal, refund, no_entitlement, double_charge, sub_state, other] } }
       responses:
         "200":
           description: 문의 기록

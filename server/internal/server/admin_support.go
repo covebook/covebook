@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,8 +56,9 @@ func scanSupport(row pgx.CollectableRow) (supportCase, error) {
 	return o, err
 }
 
-// adminSupportList는 문의 기록을 준다. GET /admin/support?status=open|closed (기본 open)
-// 열린 것은 받은 지 오래된 순(회신이 늦은 것이 위), 닫은 것은 최근에 닫은 순. 200건까지
+// adminSupportList는 문의 기록을 준다. GET /admin/support?status=open|closed|all (기본 open) &userId= &kind=
+// 열린 것은 받은 지 오래된 순(회신이 늦은 것이 위), 닫은 것은 최근에 닫은 순, all은 최근에 받은 순. 200건까지
+// userId · kind는 찾기 조건이다(없으면 전체). 같은 사람이 전에 무엇을 물었는지 볼 때 쓴다
 func (s *Server) adminSupportList(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
 		return notFound
@@ -66,10 +68,29 @@ func (s *Server) adminSupportList(w http.ResponseWriter, r *http.Request) error 
 	case "", "open":
 	case "closed":
 		where, order = "closed_at IS NOT NULL", "closed_at DESC, id DESC"
+	case "all": // 찾을 때: 열린 것과 닫은 것을 함께, 최근에 받은 순
+		where, order = "true", "received_at DESC, id DESC"
 	default:
 		return bad
 	}
-	rows, err := s.DB.Query(r.Context(), `SELECT `+supportCols+` FROM support_cases WHERE `+where+` ORDER BY `+order+` LIMIT 200`)
+	// 찾기 조건(없으면 전체). 값은 쿼리 인자로만 넘긴다
+	var userID *int64
+	if v := r.URL.Query().Get("userId"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			return bad
+		}
+		userID = &n
+	}
+	var kind *string
+	if v := r.URL.Query().Get("kind"); v != "" {
+		if !supportKinds[v] {
+			return bad
+		}
+		kind = &v
+	}
+	rows, err := s.DB.Query(r.Context(), `SELECT `+supportCols+` FROM support_cases WHERE `+where+`
+		AND ($1::bigint IS NULL OR user_id=$1) AND ($2::text IS NULL OR kind=$2) ORDER BY `+order+` LIMIT 200`, userID, kind)
 	if err != nil {
 		return err
 	}
