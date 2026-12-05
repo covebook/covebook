@@ -441,6 +441,7 @@ func (s *Server) StartDeletionWorker(ctx context.Context) {
 			err := s.processDeletionJobs(jobCtx)
 			s.eventsCleanup(jobCtx)     // 90일 지난 화면 기록 지우기(events.go)
 			s.adminAuditCleanup(jobCtx) // 3년 지난 운영자 조작 기록 지우기(admin_audit.go)
+			s.supportCleanup(jobCtx)    // 닫은 뒤 3년 지난 결제 문의 기록 지우기(admin_support.go)
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				log.Print("account_erasure_retry_pending")
