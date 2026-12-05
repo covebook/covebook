@@ -60,6 +60,22 @@ func TestDeviceLimiter(t *testing.T) {
 	}
 }
 
+// IPv6는 /64로 묶어 센다. IPv4는 주소 그대로
+func TestDeviceClientKey(t *testing.T) {
+	a, b := deviceClientKey("2001:db8:1:2::1"), deviceClientKey("2001:db8:1:2:ffff:ffff:ffff:ffff")
+	if a != b || a != "2001:db8:1:2::/64" {
+		t.Fatalf("same /64 must share a key: %q %q", a, b)
+	}
+	if deviceClientKey("2001:db8:1:3::1") == a {
+		t.Fatal("different /64 must not share a key")
+	}
+	for _, same := range []string{"203.0.113.9", "unknown", "::ffff:203.0.113.9"} {
+		if got := deviceClientKey(same); got != same {
+			t.Fatalf("%q changed to %q", same, got)
+		}
+	}
+}
+
 // 상한을 넘은 요청은 DB에 닿기 전에 429와 Retry-After를 받는다(DB 없이 돈다)
 func TestDeviceRateLimitResponse(t *testing.T) {
 	s := New(nil)
