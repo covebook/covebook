@@ -253,17 +253,25 @@ func iapRecordPurchase(ctx context.Context, q dbtx, user int64, kind iap.Kind, p
 	if !iapIsUUID(account) {
 		account = ""
 	}
+	key, order := iapTransactionKey(kind, p), iapOrderID(kind, p)
 	tag, err := q.Exec(ctx, `INSERT INTO iap_purchases
-		(route,transaction_id,original_id,user_id,account_token,product_id,kind,env,state,purchased_at,currency,price_milli,country,confirmed_at,target)
+		(route,transaction_id,original_id,user_id,account_token,product_id,kind,env,state,purchased_at,currency,price_milli,country,confirmed_at,target,order_id)
 		VALUES($1,$2,$3,nullif($4::bigint,0),nullif($5,'')::uuid,$6,$7,$8,'paid',$9,nullif($10,''),nullif($11,0),nullif($12,''),CASE WHEN $13 THEN now() END,
 			-- 주인 없이 넣는 거래(결제한 계정이 탈퇴)는 주지 않은 거래라 대상을 비운다(NULL)
 			CASE WHEN $7='product' AND ($4::bigint = 0 OR $14) THEN NULL
-			     WHEN $7='product' THEN '' END)
+			     WHEN $7='product' THEN '' END,
+			nullif($15,''))
 		ON CONFLICT (route,transaction_id) DO NOTHING`,
-		string(p.Route), iapTransactionKey(kind, p), p.OriginalTransactionID, user, account, p.ProductID, string(kind), string(p.Env),
-		p.PurchasedAt, p.Currency, p.PriceMilli, p.Country, p.Acknowledged, targeted)
+		string(p.Route), key, p.OriginalTransactionID, user, account, p.ProductID, string(kind), string(p.Env),
+		p.PurchasedAt, p.Currency, p.PriceMilli, p.Country, p.Acknowledged, targeted, order)
 	if err != nil {
 		return false, err
+	}
+	// 이 칸이 생기기 전에 들어온 줄은 같은 거래가 다시 제출되거나 알림으로 올 때 채운다(찾는 데만 쓰는 값이라 지급과 무관)
+	if tag.RowsAffected() == 0 && order != "" {
+		if _, err = q.Exec(ctx, `UPDATE iap_purchases SET order_id=$3 WHERE route=$1 AND transaction_id=$2 AND order_id IS NULL`, string(p.Route), key, order); err != nil {
+			return false, err
+		}
 	}
 	if tag.RowsAffected() == 1 {
 		return true, nil
@@ -291,6 +299,15 @@ func iapTransactionKey(kind iap.Kind, p iap.Purchase) string {
 		return p.TransactionID
 	}
 	return p.OriginalTransactionID
+}
+
+// iapOrderID는 영수증에 적히는 주문 번호가 거래 ID와 다를 때 그 번호를 준다(찾는 데만 쓴다, 005).
+// 지금은 구글 한 번 사는 상품뿐이다: 거래 ID 칸에는 구매 토큰이 들어가고 주문 번호(GPA.…)는 따로 온다.
+func iapOrderID(kind iap.Kind, p iap.Purchase) string {
+	if p.Route == iap.RouteGoogle && kind == iap.KindProduct && p.TransactionID != p.OriginalTransactionID {
+		return p.TransactionID
+	}
+	return ""
 }
 
 // iapRevokePurchase는 환불·취소를 원장에 남긴다. 줄을 지우지 않는다. 바뀐 줄이 있으면 true다.

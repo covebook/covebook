@@ -125,7 +125,8 @@ const iapLookupMax = 256
 // 문의가 영수증 번호로 오는데 위 조회는 사용자 번호로만 되기 때문에 있다. 찾은 뒤에는 iapAdminUser로 이어서 본다.
 //   - 정확히 일치하는 것만 찾는다. 부분 일치·목록 훑기는 없다(번호를 모르는 사람이 사용자를 더듬어 찾는 길을 만들지 않는다)
 //   - 저장된 식별자만 지원한다: 거래 ID(애플 거래 ID, 구글 구독 주문 ID, 구글 한 번 사는 상품의 구매 토큰),
-//     애플 원 거래 ID. 구글 한 번 사는 상품의 주문 번호(GPA...)는 저장하지 않아 찾을 수 없다
+//     애플 원 거래 ID, 구글 한 번 사는 상품의 주문 번호(GPA.…, 005의 order_id).
+//     order_id 칸이 생기기 전에 들어온 구글 한 번 사는 상품은 같은 거래가 다시 제출·알림될 때까지 주문 번호로 못 찾는다
 //   - 응답에 거래 ID·토큰은 없다. 운영자가 넣은 값도 되돌리지 않는다. 줄 번호(id)와 사용자 번호, 기존 조회가 주는 칸만 준다
 //   - 탈퇴로 계정 연결이 끊긴 거래(user_id NULL)는 찾았지만 linked=false로 구분한다
 //   - 여러 줄이 맞을 수 있다(애플 원 거래 ID는 갱신 거래마다 같다). 최근 20건까지 준다
@@ -143,7 +144,7 @@ func (s *Kit) iapAdminLookup(w http.ResponseWriter, r *http.Request) error {
 	rows, err := iapAdminRows(r.Context(), s.DB, `SELECT id AS "purchaseId", user_id AS "userId", (user_id IS NOT NULL) AS linked,
 			route, product_id AS "productId", kind, env, state, purchased_at AS "purchasedAt"
 		FROM iap_purchases
-		WHERE transaction_id=$1 OR (route='apple' AND original_id=$1)
+		WHERE transaction_id=$1 OR (route='apple' AND original_id=$1) OR order_id=$1
 		ORDER BY purchased_at DESC, id DESC LIMIT 20`, order)
 	if err != nil {
 		return err
