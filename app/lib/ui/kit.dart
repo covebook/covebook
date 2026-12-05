@@ -1382,7 +1382,11 @@ class BookRow extends StatelessWidget {
     this.checked,
     this.titleTrailing,
     this.onDark = false,
+    this.below,
   });
+
+  /// 셋째 줄 아래 더 놓을 것(내 책 목록: 태그 · 최근 메모 줄, 2026-12-06 사용자 '태그도 추가한 버전 한줄평 메모 이런 거 다')
+  final Widget? below;
 
   /// 어두운 그림 위(갈피 보드 어두운 하늘): 제목 흰색 · 둘째 · 셋째 줄 흰 80%
   final bool onDark;
@@ -1442,6 +1446,7 @@ class BookRow extends StatelessWidget {
                 ),
                 if (meta != null && meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(meta!, maxLines: 1, overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookAuthor.copyWith(color: AppColors.onSkySoft) : AppType.bookAuthor, barColor: onDark ? AppColors.skyBar : AppColors.metaBar)),
                 if (third != null && third!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(third!, maxLines: 2, overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookNote.copyWith(color: AppColors.onSkySoft) : AppType.bookNote, barColor: onDark ? AppColors.skyBar : AppColors.metaBar)),
+                ?below,
               ]),
             ),
             // 누르는 칸 48의 가운데가 제목 첫 줄 가운데, 그림 오른쪽 끝이 글 묶음 오른쪽 끝
@@ -3098,6 +3103,42 @@ class TagChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 걸린 조건 줄(내 책 · 기록 탭 개수 줄 바로 아래): 조건마다 둥근 테 칩(태그 칩과 같은 모양, 누르지 않는다) + 오른쪽 '조건 지우기'.
+/// 2026-12-06 사용자 '그냥 그 원박스안에 조건 넣은 느낌으로 하고 위에 +아이콘 라인이랑 간격이 너무 큰 거 같아': 전에는 '#소설 | 2025년' 글 한 줄이
+/// 개수 줄 아래 4를 띄워 놓였다. 이제 칩으로 감싸고 개수 줄 쪽으로 4 당긴다
+class ConditionBar extends StatelessWidget {
+  const ConditionBar({super.key, required this.conditions, required this.onClear});
+  final List<String> conditions;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => PullUp(
+        dy: Space.xs,
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+              label: '걸린 조건 ${conditions.join(', ')}',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: (Space.hit - ControlSize.chip) / 2),
+                child: Wrap(spacing: Space.s, runSpacing: Space.s, children: [
+                  for (final c in conditions)
+                    Container(
+                      height: ControlSize.chip,
+                      padding: const EdgeInsets.symmetric(horizontal: Space.m + 2),
+                      decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(Shape.pill), border: Border.all(color: AppColors.line)),
+                      child: Center(widthFactor: 1, child: Text(c, style: AppType.bodySmall.copyWith(color: AppColors.ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+          // 공통 규칙 11·13장: 조건을 푸는 말은 '조건 지우기' 하나(빈 화면 단추와 같은 말)
+          Transform.translate(offset: const Offset(8, 0), child: TextLink(label: '조건 지우기', soft: true, onPress: onClear)),
+        ]),
+      );
 }
 
 /// 태그 칩 여러 개(필터 · 태그 시트): 두 줄에 들어가면 줄 바꿈, 넘치면 두 줄로 나눠 옆으로 밀어 넘긴다

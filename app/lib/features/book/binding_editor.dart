@@ -1,7 +1,8 @@
 // 재장정 미리보기·편집(지금 앱 features/book/BindingEditor.tsx: 책 추가 확인 화면과 책 꾸미기가 함께 쓴다). 2026-10-10 시안: 책 미리보기 → 그림·색상·재질 탭 → 그 탭의 옵션.
 // 책장과 같은 책 그림·빛으로 같은 책을 돌려 보며 고른 장정이 바로 반영된다.
 // - 그림: 기본 정면 장정 6종(3열) + '그림 없음'(단색 정면 또는 실제 표지). 그림을 골라도 책 색은 그대로
-// - 색상: 표지 색(많은 순서) + 이 책 추천 색 + 모든 색 + 직접 고르기(R · G · B 막대와 색 코드, 2026-11-21 사용자 '표지색 rgb 고를 수 있게').
+// - 색상: 자동(표지에서 고른 추천 색, 갈피 칸과 같은 줄, 2026-12-06 사용자 '색상 쪽도 갈피처럼 자동 색도 있게') + 표지 색(많은 순서) + 이 책 추천 색 + 모든 색
+//   + 직접 고르기(R · G · B 막대와 색 코드, 2026-11-21 사용자 '표지색 rgb 고를 수 있게').
 //   고른 색에 테두리와 체크. 추천 장정으로 되돌리기
 // - 재질: 고운 종이·린넨·매끈 무광·줄무늬 종이 + 책등 글자 배치
 // - 갈피(책 꾸미기만, onRibbon이 있을 때. 책이 아직 없는 책 추가 확인에는 없다): 자동(표지에서 고른 색) · 표지 색 · 다른 색.
@@ -304,9 +305,11 @@ class _BindingEditorState extends State<BindingEditor> {
 
     // 지금 색이 위 목록에 없으면(직접 고른 색 · 표지 사진에서 온 색) '직접 고르기' 칸에 그 색을 고른 채로 보인다
     final listed = {..._fromCover, ...rec, for (final c in bookColors) c.hex};
-    final mine = listed.contains(v.spineColor) ? null : v.spineColor;
+    // 자동 = 추천 장정의 책 색(표지에서 고른 색). 자동이면 같은 색 견본에는 체크를 하지 않는다(고른 것은 '자동' 하나)
+    final auto = v.spineColor == rec0.spineColor;
+    final mine = auto || listed.contains(v.spineColor) ? null : v.spineColor;
     Widget swatch(String hex, String name) {
-      final on = v.spineColor == hex;
+      final on = v.spineColor == hex && !auto;
       return Semantics(
         button: true,
         selected: on,
@@ -345,6 +348,18 @@ class _BindingEditorState extends State<BindingEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 자동은 한 줄(갈피 칸 '자동'과 같은 공용 FilterOption): 글자 색 · 무늬 색도 추천 장정 것으로
+        Padding(
+          padding: const EdgeInsets.only(top: Space.l),
+          child: FilterOption(
+            label: '자동',
+            selected: auto,
+            onPress: () {
+              final t = tonesFor(rec0.spineColor);
+              widget.onChange(v.custom(spineColor: rec0.spineColor, inkColor: rec0.inkColor ?? t.inkColor, accentColor: rec0.accentColor ?? t.accentColor));
+            },
+          ),
+        ),
         // 구역 제목은 공용 H2(화면 읽기 머리, 아래 8. 따로 그린 제목은 아래 12였다)
         if (_fromCover.isNotEmpty) ...[
           const H2('표지 색'),
