@@ -12,11 +12,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 결제 문의 기록(V30 support_cases, 이슈 #51): 문의를 언제 받고, 언제 받았다고 회신했고, 무엇을 했는지 적는 장부.
 //   - 권한을 주거나 뺏지 않는다. 적기만 한다. 권한은 '스토어에 다시 묻기'(iapkit)만 바꾼다
 //   - 이메일 · 전화 · 주문 번호를 적는 칸이 없다. 사용자 번호와 앱 문의 번호로만 잇는다
+//   - 회원탈퇴로 계정이 지워지면 사용자 번호는 비워진다(ON DELETE SET NULL). 줄은 남는다
 //   - 누가 적고 고쳤는지는 줄(created_by, updated_by)과 조작 기록(admin_audit) 양쪽에 남는다
 //   - 닫은 뒤 3년이 지나면 지운다. 열려 있는 줄은 지우지 않는다(처리가 안 끝난 기록이라)
 
@@ -127,6 +129,10 @@ func (s *Server) adminSupportCreate(w http.ResponseWriter, r *http.Request) erro
 	var id int64
 	err := s.DB.QueryRow(r.Context(), `INSERT INTO support_cases(received_at, channel, kind, user_id, inquiry_id, summary, acked_at, created_by)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, received, in.Channel, in.Kind, in.User, in.Inquiry, summary, acked, who).Scan(&id)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // 없는 사용자 번호
+		return apiError{400, "unknown_reference", "그 번호의 사용자가 없어요"}
+	}
 	if err != nil {
 		return err
 	}

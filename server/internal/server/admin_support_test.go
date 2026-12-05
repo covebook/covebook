@@ -49,7 +49,11 @@ func TestAdminSupportCases(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out
 	}
-	valid := map[string]any{"channel": "email", "kind": "refund", "summary": "환불했는데 선반이 남아 있다는 문의", "userId": 7}
+	var user int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	valid := map[string]any{"channel": "email", "kind": "refund", "summary": "환불했는데 선반이 남아 있다는 문의", "userId": user}
 
 	// 운영자가 아니면 없는 경로처럼 답한다
 	for _, c := range []struct{ method, path string }{{"GET", "/admin/support"}, {"POST", "/admin/support"}, {"POST", "/admin/support/1"}} {
@@ -89,7 +93,7 @@ func TestAdminSupportCases(t *testing.T) {
 		t.Fatalf("created_by=%q acked=%v", by, acked)
 	}
 	code, out = call("GET", "/admin/support", nil, true)
-	if items := out["items"].([]any); code != 200 || len(items) != 1 || items[0].(map[string]any)["userId"].(float64) != 7 {
+	if items := out["items"].([]any); code != 200 || len(items) != 1 || int64(items[0].(map[string]any)["userId"].(float64)) != user {
 		t.Fatalf("open list %d %v", code, out)
 	}
 
@@ -138,6 +142,18 @@ func TestAdminSupportCases(t *testing.T) {
 	}
 	if code, out = call("POST", path, map[string]any{"closed": false}, true); code != 200 || out["closedAt"] != nil {
 		t.Fatalf("reopen %d %v", code, out)
+	}
+
+	// 없는 사용자 번호로는 적을 수 없다
+	if code, _ = call("POST", "/admin/support", map[string]any{"channel": "email", "kind": "refund", "summary": "x", "userId": 999999999}, true); code != 400 {
+		t.Fatalf("unknown user %d", code)
+	}
+	// 계정이 지워지면 줄은 남고 연결만 끊긴다
+	if _, err = db.Exec(ctx, "DELETE FROM users WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	if _, out = call("GET", "/admin/support", nil, true); len(out["items"].([]any)) != 1 || out["items"].([]any)[0].(map[string]any)["userId"] != nil {
+		t.Fatalf("after account erase: %v", out)
 	}
 
 	// 조작 기록에 남는다(본문은 없다)
