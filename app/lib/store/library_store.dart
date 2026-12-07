@@ -3,6 +3,7 @@
 library;
 
 import '../db/library_write.dart' show localDataChanged;
+import '../db/kv_store.dart';
 import '../domain/sample_cleanup.dart';
 import '../db/local_db.dart';
 import '../domain/layout_json.dart';
@@ -12,6 +13,7 @@ import '../domain/cover_artworks.dart' show isCoverArtworkId;
 import '../domain/cover_url.dart';
 import '../domain/geometry.dart';
 import '../domain/layout.dart';
+import '../domain/layout_engine.dart' show frontsToLine;
 import '../domain/types.dart';
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 
@@ -126,7 +128,30 @@ Future<Library> loadLibrary() async {
     if (pristine) await db.rawUpdate('UPDATE sync_meta SET layout_dirty = 0, layout_at = ? WHERE id = 1', [exampleLayoutAt]);
     all = cleaned;
   }
-  return Library(books, ShelfLayout(all.shelves, [for (final p in all.placements) if (shown.contains(p.bookId)) p], [for (final id in all.drawer) if (shown.contains(id)) id]));
+  var layout = ShelfLayout(all.shelves, [for (final p in all.placements) if (shown.contains(p.bookId)) p], [for (final id in all.drawer) if (shown.contains(id)) id]);
+  layout = await _frontsToLineOnce(layout, books);
+  return Library(books, layout);
+}
+
+/// 예전 돌리기 · '기본'으로 앞줄보다 뒤에 선 표지 책을 앞줄로 옮긴 적이 있는지(기기 값. 로그아웃하면 지워져, 다음에 앱을 켜고 받은 서재에도 한 번 더 한다)
+const _frontsToLineKey = 'layout:fronts-to-line';
+bool _frontsToLineDone = false;
+
+/// 업데이트 뒤 서재를 처음 읽을 때 한 번(2026-12-07 사용자 '정면 보이는 책들이 붕 떠 있다' → 기존 책도 한 번에 앞줄로):
+/// 똑바로 섰는데 뒤에 있는 표지 책만 앞줄로(domain frontsToLine). 책장이 빈 동안은 미뤄 둔다(동기화로 받을 서재까지 옮기게).
+/// 그 뒤로는 '앞뒤 위치'로 뒤에 둔 책을 건드리지 않는다
+Future<ShelfLayout> _frontsToLineOnce(ShelfLayout layout, List<Book> books) async {
+  if (_frontsToLineDone) return layout;
+  if (await KvStore.get(_frontsToLineKey) != null) {
+    _frontsToLineDone = true;
+    return layout;
+  }
+  if (layout.placements.isEmpty) return layout;
+  final moved = frontsToLine(layout, {for (final b in books) b.id: b});
+  if (!identical(moved, layout)) await saveLayout(layout, moved);
+  await KvStore.set(_frontsToLineKey, '1');
+  _frontsToLineDone = true;
+  return moved;
 }
 
 

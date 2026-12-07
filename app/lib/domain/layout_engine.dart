@@ -1785,7 +1785,7 @@ EditResult setStandTurn(ShelfLayout layout, BookMap books, String bookId, double
   return EditResult.ok(frontLine == null ? r.layout : _frontToLine(r.layout, books, bookId, frontLine) ?? r.layout);
 }
 
-/// 똑바로 선 표지 책을 가장 앞 끝이 z = [front]인 자리로 옮긴다(벽을 넘으면 벽까지). 막히면 null
+/// 똑바로 선 표지 책을 가장 앞 끝이 z = [front]인 자리로 옮긴다(벽을 넘으면 벽까지). 좌우 자리 · 다른 책은 그대로, 막히면 null
 /// (2026-12-07 사용자 '정면 보이는 책들이 붕 떠 있다': 표지 책이 책등 책 앞줄보다 뒤에 서면, 원근으로 밑선이 옆 책보다 올라가고
 /// 그 앞 판 윗면이 밝은 띠로 보였다. 그림을 덧칠하지 않고 책을 앞줄에 세운다)
 ShelfLayout? _frontToLine(ShelfLayout layout, BookMap books, String bookId, double front) {
@@ -1794,8 +1794,21 @@ ShelfLayout? _frontToLine(ShelfLayout layout, BookMap books, String bookId, doub
   final e = frontExtent(frontDims(book), 0, fs.state.spin);
   final z = _round2(math.min(front - e.z0, shelfDepth - e.z1));
   if ((z - fs.state.depth).abs() < 0.01) return layout;
-  final moved = _placeFront(layout, books, bookId, fs.qx, (depth: z, pitch: 0, spin: fs.state.spin));
+  final moved = applyFront(layout, books, bookId, fs.qx, (depth: z, pitch: 0, spin: fs.state.spin));
   return moved != null && checkSpace(moved, books) == null ? moved : null;
+}
+
+/// 똑바로 섰는데 앞줄(z = 0)보다 뒤에 있는 표지 책을 모두 앞줄로 옮긴다(2026-12-07 사용자: 예전 돌리기 · '기본'으로 뒤에 선 책을
+/// 업데이트 때 한 번 옮긴다, library_store). 기댄 책 · 앞줄보다 앞에 나온 책 · 쌓은 책은 그대로, 다른 책은 밀지 않는다(막히면 그 자리)
+ShelfLayout frontsToLine(ShelfLayout layout, BookMap books) {
+  var out = layout;
+  for (final p in layout.placements) {
+    if (p.pose != Pose.front || p.stackId != null) continue;
+    final front = _frontLineOf(out, books, p.bookId);
+    if (front == null || front <= 0.01) continue;
+    out = _frontToLine(out, books, p.bookId, 0) ?? out;
+  }
+  return out;
 }
 
 /// 표지 책의 가장 앞 끝 z(바로 선 때만, 기댄 책은 null)

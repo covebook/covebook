@@ -8,6 +8,7 @@ import 'package:chaekjang/domain/book3_physics.dart';
 import 'package:chaekjang/domain/front_pose.dart';
 import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/layout_engine.dart';
+import 'package:chaekjang/domain/layout_json.dart';
 import 'package:chaekjang/domain/types.dart';
 import 'package:chaekjang/domain/vec3.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,30 @@ void main() {
     expect(st.pitch, lessThan(0.05));
     expect(frontOf(straight.layout!, 'b'), closeTo(0, 0.02));
     expect(checkSpace(straight.layout!, books), isNull);
+  });
+
+  test('업데이트 때 한 번: 똑바로 섰는데 앞줄보다 뒤에 있는 표지 책만 앞줄로, 기댄 책 · 앞에 나온 책 · 다른 책은 그대로', () {
+    final full = setStandTurn(l, books, 'b', 90).layout!;
+    final behind = setDepth(full, books, 'b', 40);
+    expect(behind.ok, isTrue, reason: behind.reason);
+    expect(frontOf(behind.layout!, 'b'), greaterThan(30));
+    final xs = bookXs(behind.layout!, books);
+    final fixed = frontsToLine(behind.layout!, books);
+    expect(frontOf(fixed, 'b'), closeTo(0, 0.02));
+    expect(frontStateOf(fixed, books, 'b')!.state.pitch, lessThan(0.05));
+    expect(bookXs(fixed, books), xs);
+    for (final id in ['a', 'c']) {
+      expect(placementToJson(placementOf(fixed, id)!), placementToJson(placementOf(behind.layout!, id)!), reason: id);
+    }
+    expect(checkSpace(fixed, books), isNull);
+    // 이미 앞줄이면 그대로(같은 배치를 돌려준다)
+    expect(identical(frontsToLine(fixed, books), fixed), isTrue);
+    // 뒤 벽에 기댄 책('뒤'), 앞줄보다 앞에 나온 책은 건드리지 않는다
+    final leaned = setFrontLean(full, books, 'b', true).layout!;
+    expect(identical(frontsToLine(leaned, books), leaned), isTrue);
+    final ahead = setDepth(full, books, 'b', -10);
+    expect(ahead.ok, isTrue, reason: ahead.reason);
+    expect(identical(frontsToLine(ahead.layout!, books), ahead.layout!), isTrue);
   });
 
   test('옆 책과 붙어 표지를 앞으로 다 돌릴 자리가 없어도 닿는 데까지는 돌아간다(겹치지 않게)', () {
