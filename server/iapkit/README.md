@@ -223,6 +223,8 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
   - 구글 알림에는 환경 값이 없어, 운영 서버로 온 시험 알림도 "알림이 왔다"로 센다
 - `rejectedNotificationsSinceStart`는 경보가 아니다. 알림 주소가 공개라 틀린 요청은 늘 온다. 서버를 다시 켜면 0부터 센다
 
+받지 않은 알림 요청(`iap notification rejected: route=… reason=auth|otherApp|malformed|unverified`)의 로그는 종류마다 1분에 5줄까지만 남긴다(알림 주소는 공개라 도배가 오면 로그가 끝없이 쌓인다). 총 건수는 `/admin/iap/stats`의 `rejected`에 있다.
+
 경보는 종류마다 따로 한 시간에 한 번 남긴다. 대조 안에서 남기므로 대조 자체가 멈추면 경보도 멈춘다. 그것은 바깥에서 `/admin/iap/stats`를 주기적으로 보는 것으로 잡는다.
 
 ## 시험
