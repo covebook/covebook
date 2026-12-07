@@ -181,6 +181,95 @@ func TestAppleNotifications(t *testing.T) {
 	if err = db.QueryRow(ctx, "SELECT count(*) FROM auth_identities WHERE provider='apple' AND subject=$1", subject).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("계정 연결이 바뀜: %d %v", n, err)
 	}
+	// 계정에 반영(이슈 #52 결정). 계정마다: 애플 연결, 로그인 토큰 하나, 저장한 애플 토큰 하나
+	if err = s.InitializeDeletion(ctx); err != nil {
+		t.Fatal(err)
+	}
+	account := func(name string, alsoGoogle bool) (int64, string) {
+		t.Helper()
+		var id int64
+		if err := db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		sub := name + "-" + time.Now().Format("150405.000000000")
+		for _, q := range []string{
+			"INSERT INTO auth_identities(provider,subject,user_id) VALUES('apple',$1,$2)",
+			"INSERT INTO apple_tokens(subject,user_id,sealed_refresh) VALUES($1,$2,'sealed')",
+			"INSERT INTO api_tokens(token_hash,user_id) VALUES(md5($1)||md5($1),$2)",
+		} {
+			if _, err := db.Exec(ctx, q, sub, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if alsoGoogle {
+			if _, err := db.Exec(ctx, "INSERT INTO auth_identities(provider,subject,user_id) VALUES('google',$1,$2)", "g-"+sub, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id, sub
+	}
+	state := func(id int64, sub string) (user, apple, others, tokens, appleTokens int) {
+		t.Helper()
+		if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM users WHERE id=$1), (SELECT count(*) FROM auth_identities WHERE provider='apple' AND subject=$2),
+			(SELECT count(*) FROM auth_identities WHERE user_id=$1 AND provider<>'apple'), (SELECT count(*) FROM api_tokens WHERE user_id=$1),
+			(SELECT count(*) FROM apple_tokens WHERE subject=$2)`, id, sub).Scan(&user, &apple, &others, &tokens, &appleTokens); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	type st struct{ user, apple, others, tokens, appleTokens int }
+	check := func(name string, id int64, sub string, want st) {
+		t.Helper()
+		u, a, o, tk, at := state(id, sub)
+		if got := (st{u, a, o, tk, at}); got != want {
+			t.Fatalf("%s: got %+v, want %+v", name, got, want)
+		}
+	}
+	// 이메일 알림과 모르는 종류는 아무것도 바꾸지 않는다
+	id, sub := account("mail", false)
+	for _, typ := range []string{"email-disabled", "email-enabled", "something-new"} {
+		if w := send(opt{typ: typ, sub: sub}); w.Code != 200 {
+			t.Fatalf("%s: %d", typ, w.Code)
+		}
+	}
+	check("이메일 알림", id, sub, st{1, 1, 0, 1, 1})
+	// 연결 끊기: 로그아웃시키고 애플 토큰을 지운다. 계정과 애플 연결은 남는다(다시 로그인하면 같은 계정). 다시 와도 같다
+	id, sub = account("revoked", false)
+	for i := 0; i < 2; i++ {
+		if w := send(opt{typ: "consent-revoked", sub: sub}); w.Code != 200 {
+			t.Fatalf("consent-revoked: %d %s", w.Code, w.Body)
+		}
+		check("연결 끊기", id, sub, st{1, 1, 0, 0, 0})
+	}
+	// 애플 계정 삭제 + 다른 로그인 수단 있음: 애플 연결만 지운다. 계정과 로그인은 남는다
+	id, sub = account("deleted-linked", true)
+	for i := 0; i < 2; i++ {
+		if w := send(opt{typ: "account-deleted", sub: sub}); w.Code != 200 {
+			t.Fatalf("account-deleted(linked): %d %s", w.Code, w.Body)
+		}
+		check("애플 계정 삭제(다른 수단 있음)", id, sub, st{1, 0, 1, 1, 0})
+	}
+	// 애플 계정 삭제 + 다른 수단 없음: 앱 안 탈퇴와 같은 절차. 바로 로그아웃되고 정기 작업이 계정을 지운다
+	id, sub = account("deleted-only", false)
+	bystander, bystanderSub := account("bystander", false)
+	if w := send(opt{typ: "account-deleted", sub: sub}); w.Code != 200 {
+		t.Fatalf("account-deleted(only): %d %s", w.Code, w.Body)
+	}
+	check("애플 계정 삭제 직후", id, sub, st{1, 1, 0, 0, 0})
+	if err = s.processDeletionJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("애플 계정 삭제 뒤 정기 작업", id, sub, st{0, 0, 0, 0, 0})
+	check("다른 계정은 그대로", bystander, bystanderSub, st{1, 1, 0, 1, 1})
+	if w := send(opt{typ: "account-deleted", sub: sub}); w.Code != 200 {
+		t.Fatalf("지운 뒤 다시 온 알림: %d", w.Code)
+	}
+	// 남의 서명으로는 아무것도 바뀌지 않는다
+	if w := send(opt{typ: "account-deleted", sub: bystanderSub, signer: other}); w.Code != 401 {
+		t.Fatalf("위조한 삭제 알림: %d", w.Code)
+	}
+	check("위조한 삭제 알림 뒤", bystander, bystanderSub, st{1, 1, 0, 1, 1})
+
 	// 애플 로그인 설정이 없으면 없는 경로
 	t.Setenv("APPLE_CLIENT_ID", "")
 	if w := post(string(bytes.TrimSpace(b))); w.Code != 404 {

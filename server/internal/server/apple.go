@@ -181,9 +181,8 @@ const appleNotificationMax = 64 << 10
 // 한국 개발자는 Services ID에 이 주소를 알려야 한다(심사 지침 5.1.1(v)). 본문은 {"payload":"<JWT>"}이다.
 //   - 서명, iss, aud(웹 Services ID 또는 번들 ID), 만료를 확인한다. 실패는 401이다(애플이 다시 보내도 같은 결과라 5xx를 쓰지 않는다)
 //   - 애플 공개 키를 가져오지 못한 것은 우리 쪽 문제라 503이다
-//   - 통과하면 이벤트 종류와 "우리 계정에 그 sub가 있는지"만 로그 한 줄로 남기고 200을 준다. 로그에 이메일, sub, JWT는 남기지 않는다
-//   - 계정 데이터는 바꾸지 않는다. 연결 해제 표시나 삭제 예약은 앱 주인이 정해야 해서 이번에는 하지 않았다(이슈 #52에서 결정).
-//     계정이 있다고 로그에 남은 consent-revoked·account-deleted를 이슈에서 어떻게 다룰지 정한 뒤 여기에 붙인다
+//   - 통과하면 계정에 반영하고(applyAppleNotification) 이벤트 종류와 한 일만 로그 한 줄로 남긴 뒤 200을 준다. 로그에 이메일, sub, JWT는 남기지 않는다
+//   - 반영하다 실패하면 5xx다(애플이 다시 보낸다)
 //   - 애플 로그인 설정이 없는 서버에서는 없는 경로처럼 404다
 func (s *Server) appleNotification(w http.ResponseWriter, r *http.Request) error {
 	web, err := s.appleClient()
@@ -227,19 +226,78 @@ func (s *Server) appleNotification(w http.ResponseWriter, r *http.Request) error
 		}
 		return apiError{401, "invalid_notification", "알림을 확인하지 못했어요"}
 	}
-	var known bool
-	if err = s.DB.QueryRow(r.Context(), "SELECT EXISTS (SELECT 1 FROM auth_identities WHERE provider='apple' AND subject=$1)", note.Subject).Scan(&known); err != nil {
-		return err
-	}
 	// 이벤트 종류는 애플이 정한 값이지만 로그에 그대로 쓰므로 알려진 것만 적는다
 	kind := "unknown"
 	switch note.Type {
 	case "email-disabled", "email-enabled", "consent-revoked", "account-deleted":
 		kind = note.Type
 	}
-	log.Printf("apple notification: type=%s account_found=%t", kind, known)
+	known, action, err := s.applyAppleNotification(r.Context(), kind, note.Subject)
+	if err != nil {
+		// 5xx면 애플이 다시 보낸다. 처리는 다시 해도 결과가 같다
+		log.Printf("apple notification: type=%s failed: %v", kind, err)
+		return err
+	}
+	log.Printf("apple notification: type=%s account_found=%t action=%s", kind, known, action)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
+}
+
+// applyAppleNotification은 확인을 마친 애플 로그인 알림을 계정에 반영한다(이슈 #52, 2026-12-06 결정).
+//   - consent-revoked(사용자가 애플 설정에서 이 앱 연결을 끊음): 그 계정을 모든 기기에서 로그아웃시키고 저장한 애플 토큰을 지운다.
+//     기록과 애플 연결(sub)은 그대로 둔다. 다시 애플로 로그인하면 같은 sub라 같은 계정으로 돌아온다
+//   - account-deleted(애플 계정 자체를 지움): 다른 로그인 수단(카카오 · 구글)이 있으면 계정은 두고 애플 연결과 토큰만 지운다.
+//     없으면 앱 안 탈퇴(DELETE /me)와 같은 절차로 지운다(결제 기록 보존 같은 탈퇴 규칙도 그대로)
+//   - email-disabled · email-enabled · 모르는 종류: 아무것도 바꾸지 않는다
+//
+// 애플은 같은 알림을 다시 보낼 수 있다. 모든 동작은 다시 해도 같은 상태가 된다. 돌려주는 action은 로그용이다
+func (s *Server) applyAppleNotification(ctx context.Context, kind, subject string) (known bool, action string, err error) {
+	if kind != "consent-revoked" && kind != "account-deleted" {
+		err = s.DB.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM auth_identities WHERE provider='apple' AND subject=$1)", subject).Scan(&known)
+		return known, "none", err
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	defer tx.Rollback(ctx)
+	var user int64
+	err = tx.QueryRow(ctx, "SELECT user_id FROM auth_identities WHERE provider='apple' AND subject=$1 FOR UPDATE", subject).Scan(&user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, "none", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	// 저장한 애플 토큰은 이제 쓸 수 없다. 남겨 두면 탈퇴 때 애플에 회수를 요청하다 실패한다
+	if _, err = tx.Exec(ctx, "DELETE FROM apple_tokens WHERE subject=$1", subject); err != nil {
+		return true, "", err
+	}
+	if kind == "consent-revoked" {
+		if _, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE user_id=$1", user); err != nil {
+			return true, "", err
+		}
+		return true, "signed_out", tx.Commit(ctx)
+	}
+	var others int
+	if err = tx.QueryRow(ctx, "SELECT count(*) FROM auth_identities WHERE user_id=$1 AND NOT (provider='apple' AND subject=$2)", user, subject).Scan(&others); err != nil {
+		return true, "", err
+	}
+	if others > 0 {
+		if _, err = tx.Exec(ctx, "DELETE FROM auth_identities WHERE provider='apple' AND subject=$1", subject); err != nil {
+			return true, "", err
+		}
+		return true, "apple_unlinked", tx.Commit(ctx)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return true, "", err
+	}
+	// 다른 로그인 수단이 없다: 앱 안 탈퇴와 같은 길로 보낸다(삭제 기록을 남기고 토큰을 끊은 뒤 정기 작업이 지운다)
+	if err = s.requestDeletion(ctx, user, ""); err != nil {
+		return true, "", err
+	}
+	s.wakeDeletionWorker()
+	return true, "deletion_requested", nil
 }
 
 func (s *Server) revokeApple(ctx context.Context, tx pgx.Tx, user int64) error {
