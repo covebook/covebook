@@ -13,7 +13,6 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_nav.dart' show AppNav;
 import '../../app/app_shell.dart' show tabBarHidden;
-import '../../domain/geometry.dart' show mm;
 import '../../domain/layout.dart' show placementOf;
 import '../../domain/library.dart';
 import '../../domain/types.dart' show Book;
@@ -343,21 +342,16 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
                 ),
               ]),
             ),
+            // 걸린 조건: 칩 줄 + '조건 지우기'(공용 ConditionBar, 기록 탭과 같게)
             if (conditions.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: Space.xs),
-                child: Row(children: [
-                  Expanded(child: MetaText(conditions.join(metaSep), style: AppType.sub.copyWith(color: AppColors.ink), maxLines: 2, overflow: TextOverflow.ellipsis)),
-                  Transform.translate(
-                    offset: const Offset(8, 0),
-                    child: TextLink(label: '조건 지우기', soft: true, onPress: () => setState(() {
-                      _offShelfOnly = false;
-                      _year = null;
-                      _sort = AllBooksSort.recent;
-                      _tags = {};
-                    })),
-                  ),
-                ]),
+              ConditionBar(
+                conditions: conditions,
+                onClear: () => setState(() {
+                  _offShelfOnly = false;
+                  _year = null;
+                  _sort = AllBooksSort.recent;
+                  _tags = {};
+                }),
               ),
           ],
         ]),
@@ -463,6 +457,7 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
           sub: [?r.book.author, if (b != null && b.status != ReadStatus.want) statusLabel[b.status]!, ?copyOf[id]].join(metaSep),
           note: b?.note,
           memos: memos[id] ?? const [],
+          tags: b?.tags ?? const [],
           onPress: () => openBook(context, id),
           onLongPress: () => _startManage(id),
         );
@@ -701,20 +696,24 @@ class _GridCell extends StatelessWidget {
   }
 }
 
-/// 목록 줄 표지(BookRow 크게 80 칸 가운데): 지금 앱 StandaloneBook 앞면 배율 0.42(설계 단위 → dp). 판형과 상관없이 모든 책을 같은 크기로(격자와 같은 규칙).
-/// 표지 높이 (mm(188) + 여백 8) × 0.74 ≈ 112는 글 묶음 최대 높이(제목 한 줄 26 + 2 + 저자·상태 23 + 2 + 한줄평 두 줄 42 = 95, BookRow 글자)보다 커서
-/// 한줄평이 0 · 1 · 2줄이어도 줄 높이가 같다(112 + 위아래 12 × 2 = 136. 2026-11-17 사용자 댓글 '줄 간격 같게'. 예전 직접 그린 줄은 글 묶음 109 · 줄 140)
-Widget _thumb(Library lib, String id) => Center(child: ExcludeSemantics(child: BookVisual(lib: lib, id: id, width: (mm(128) + 8) * 0.74, uniform: true)));
+/// 목록 줄 표지: BookRow 크게의 표지 칸 폭 그대로. 판형과 상관없이 모든 책을 같은 크기로(격자와 같은 규칙).
+/// 2026-12-06 사용자 '책이 짤리는 거 같은데 우측이': 표지 칸이 80 → 64로 줄었는데(11-24) 표지는 예전 폭 (mm(128) + 8) × 0.74 ≈ 80으로 그려 오른쪽이 잘렸다
+Widget _thumb(Library lib, String id) => Center(child: ExcludeSemantics(child: BookVisual(lib: lib, id: id, width: BookRow.coverWidth(BookRowSize.large), uniform: true)));
 
-/// 목록 한 줄(시안, 공용 책 줄 BookRow 크게): 표지 + 제목 한 줄 + 저자·상태 + 한줄평 두 줄(셋째 줄). 메모가 있으면 오른쪽 메모 단추를 눌러 작은 상자로 본다.
+/// 목록 한 줄(시안, 공용 책 줄 BookRow 크게): 표지 + 제목 한 줄 + 저자·상태 + 한줄평 두 줄(셋째 줄) + 태그 한 줄(2026-12-06).
+/// 메모는 줄에 적지 않고, 있으면 제목 줄 오른쪽 메모 단추를 눌러 작은 상자로 본다(2026-12-06 사용자 '메모는 우측 아이콘 누르면 보이는 거 아니였나':
+/// 같은 날 넣었던 최근 메모 한 줄을 뺌).
 /// 화면 읽기: 줄은 안쪽 글로 한 번 읽고, 메모 단추는 따로 읽는다(줄 이름으로 덮으면 메모 단추가 빠진다)
 class _BookListRow extends StatelessWidget {
-  const _BookListRow({required this.lib, required this.book, required this.sub, required this.note, required this.memos, required this.onPress, required this.onLongPress});
+  const _BookListRow({required this.lib, required this.book, required this.sub, required this.note, required this.memos, required this.onPress, required this.onLongPress, this.tags = const []});
   final Library lib;
   final Book book;
   final String sub;
   final String? note;
   final List<BookMemo> memos;
+
+  /// 이 책에 붙인 태그(이름만, '#' 없이)
+  final List<String> tags;
   final VoidCallback onPress, onLongPress;
 
   // 꾹 누르기는 공용 책 줄의 onLongPress(화면 읽기에도 꾹 누르기가 생긴다, 2026-11-19 공통 규칙: 바깥 GestureDetector였다)
@@ -728,6 +727,13 @@ class _BookListRow extends StatelessWidget {
           titleLines: 1,
           meta: sub,
           third: note,
+          // 태그: 한 줄 '#소설  #에세이'(태그 칩과 같은 '#' 이름, 넘치면 말줄임)
+          below: tags.isEmpty
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: Space.xs),
+                  child: Text([for (final t in tags) '#$t'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookNote.copyWith(color: AppColors.inkSub)),
+                ),
           // 메모 단추는 제목 줄 오른쪽 끝(한줄평이 줄 폭을 다 쓰게, 2026-11-20 사용자)
           titleTrailing: memos.isEmpty
               ? null

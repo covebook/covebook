@@ -369,15 +369,8 @@ class _RecordTabState extends State<RecordTab> {
             Transform.translate(offset: const Offset(10, 0), child: IconRow(children: icons)),
           ]),
         ),
-        if (conditions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Space.xs),
-            child: Row(children: [
-              Expanded(child: MetaText(conditions.join(metaSep), style: AppType.sub.copyWith(color: AppColors.ink), maxLines: 2, overflow: TextOverflow.ellipsis)),
-              // 공통 규칙 11·13장: 조건을 푸는 말은 '조건 지우기' 하나(빈 화면 단추와 같은 말, '조건 해제'였다)
-              Transform.translate(offset: const Offset(8, 0), child: TextLink(label: '조건 지우기', soft: true, onPress: clear)),
-            ]),
-          ),
+        // 걸린 조건: 칩 줄 + '조건 지우기'(공용 ConditionBar, 내 책과 같게)
+        if (conditions.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: Space.xs), child: ConditionBar(conditions: conditions, onClear: clear)),
       ];
 
   List<Widget> _marksBody(BuildContext context) {

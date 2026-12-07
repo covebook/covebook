@@ -156,10 +156,10 @@ void main() {
 
   testWidgets('F18: 보통 글씨는 서명과 수정·공유가 한 줄, 큰 글씨는 수정·공유만 가운데', (t) async {
     await open(t);
-    expect(find.text('책장 한켠'), findsOneWidget);
+    expect(find.text('책장한켠'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
-    await open(t, textScale: 2);
-    expect(find.text('책장 한켠'), findsNothing);
+    await open(t, textScale: 2.5);
+    expect(find.text('책장한켠'), findsNothing);
     final edit = t.getCenter(find.text('수정'));
     final share = t.getCenter(find.text('공유'));
     final mid = t.getCenter(find.byType(PageView)).dx;

@@ -48,7 +48,7 @@ class _NetGateState extends State<NetGate> {
                           const SizedBox(height: Space.l),
                           Empty(
                             title: '인터넷에 연결되어 있지 않아요',
-                            body: '책장 한켠은 인터넷에 연결되어 있어야 쓸 수 있어요. 와이파이나 모바일 데이터를 켜 주세요.',
+                            body: '책장한켠은 인터넷에 연결되어 있어야 쓸 수 있어요. 와이파이나 모바일 데이터를 켜 주세요.',
                             action: '다시 시도',
                             actionKind: 'secondary',
                             onAction: _retry,

@@ -14,7 +14,7 @@ Future<void> showWithdrawNotice(BuildContext context, IapSubscription sub, {requ
   final store = storeName(sub.route);
   return appAlert(
     context,
-    '지금 책장 한켠 플러스를 구독하고 있습니다',
+    '지금 책장한켠 플러스를 구독하고 있습니다',
     '탈퇴해도 $store 구독은 자동으로 해지되지 않습니다. 먼저 $store에서 구독을 해지해 주세요.',
     [
       AlertButton('$store에서 해지하기', onPress: () => launchUrl(storeManageUrl(sub.route, sub.productId), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),

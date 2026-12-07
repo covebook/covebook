@@ -87,6 +87,8 @@ class _TagSheetState extends State<_TagSheet> {
             value: _draft,
             placeholder: '새 태그 이름',
             hint: '$tagMaxChars자까지',
+            // 태그가 아직 없으면 칸 아래 '20자까지' 바로 밑에 완료 단추(2026-12-06 사용자 '버튼 위쪽이 좀 비어있는 거 같은데': 칸 아래 28 + 16이 비었다)
+            bottom: _shown.isEmpty ? 0 : Space.xl,
             onChange: (v) => setState(() => _draft = v),
             onSubmit: (_) => _add(),
           ),
@@ -101,7 +103,7 @@ class _TagSheetState extends State<_TagSheet> {
         ]),
       ],
       if (_note != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: NoticeText(_note!)),
-      const SizedBox(height: Space.l),
+      SizedBox(height: _shown.isEmpty ? Space.block : Space.l),
       Btn(label: '완료', size: 'xlarge', onPress: () => Navigator.of(context).pop()),
       const SizedBox(height: Space.s),
     ]);

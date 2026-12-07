@@ -30,7 +30,7 @@ void warmFontsLater({Duration after = const Duration(seconds: 3)}) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
         }
         await SchedulerBinding.instance.endOfFrame;
-        final b = ui.ParagraphBuilder(ui.ParagraphStyle(fontFamily: f, fontSize: 16))..addText('책장 한켠 갈피 감상 가나다 0123 Abc');
+        final b = ui.ParagraphBuilder(ui.ParagraphStyle(fontFamily: f, fontSize: 16))..addText('책장한켠 갈피 감상 가나다 0123 Abc');
         b.build().layout(const ui.ParagraphConstraints(width: 400));
       }
       GestureBinding.instance.pointerRouter.removeGlobalRoute(touched);

@@ -1,10 +1,10 @@
 # iapkit (서버 쪽 결제 키트)
 
-앱 안 결제(Apple App Store, Google Play)를 처리하는 서버 패키지다. 책장 한켠에서 떼어 냈고, 다른 앱에도 같은 방식으로 붙인다.
+앱 안 결제(Apple App Store, Google Play)를 처리하는 서버 패키지다. 책장한켠에서 떼어 냈고, 다른 앱에도 같은 방식으로 붙인다.
 
 - 앱 쪽 짝: [`app/packages/iap_kit`](../../app/packages/iap_kit/README.md)
 - 법·고지 체크리스트: [`LEGAL.md`](LEGAL.md)
-- 결정 기록(책장 한켠에서 내린 것): `docs/adr/0001-iap-server-go.md`(서버·라이브러리), `0002-iap-design.md`(설계 D1~D23), `0003-iap-compliance.md`(법규 L1~L23)
+- 결정 기록(책장한켠에서 내린 것): `docs/adr/0001-iap-server-go.md`(서버·라이브러리), `0002-iap-design.md`(설계 D1~D23), `0003-iap-compliance.md`(법규 L1~L23)
 - 운영 설정(스토어 콘솔·알림 주소·키): `docs/guides/iap-store-setup.md`
 
 ## 하는 일
@@ -53,13 +53,13 @@ kit.Routes(mux)                         // 결제가 꺼져 있으면 아무것�
 kit.StartWorker(ctx)                    // 고루틴을 직접 띄워 1분마다 정기 대조한다(go를 붙이지 않는다, 한 번만 부른다). 결제가 꺼져 있으면 바로 돌아온다
 ```
 
-책장 한켠의 실제 연결: `server/internal/server/iap.go`(규칙·인증 연결), `server/internal/server/migrate.go`(마지막 줄에서 `iapkit.Migrate`)
+책장한켠의 실제 연결: `server/internal/server/iap.go`(규칙·인증 연결), `server/internal/server/migrate.go`(마지막 줄에서 `iapkit.Migrate`)
 
 ### 3. 앱 규칙(Rules)
 
 키트는 앱의 말(선반, 연도, 코인)을 모른다. 앱마다 다른 것은 `Rules`로 받는다.
 
-| 필드 | 뜻 | 책장 한켠 | 대상이 없는 앱 |
+| 필드 | 뜻 | 책장한켠 | 대상이 없는 앱 |
 |---|---|---|---|
 | `TargetRequired` | 한 번 사는 상품이 어느 대상에 붙는지 정해져야 지급하는가 | `true` | `false` |
 | `ValidTarget` | 앱이 보낸 대상 문자열이 맞는지(64자 이하는 키트가 먼저 본다) | 2000~9999 연도, `"02026"` 거절 | `nil` |
@@ -234,7 +234,7 @@ TEST_DATABASE_URL=postgres://... go test -race ./iapkit/...
 ```
 
 - `rules_test.go`: 대상이 없는 앱 규칙(`Rules{}`, `Rules{Cap: 3}`)으로 사고, 넘기고, 환불한다
-- `purchase_test.go`의 `covebookIAPRules`: 책장 한켠과 같은 값으로 연도·상한을 시험한다
+- `purchase_test.go`의 `covebookIAPRules`: 책장한켠과 같은 값으로 연도·상한을 시험한다
 - `iap/`: 스토어 API는 가짜(`fake.go`)로 시험한다
 
 ## 하지 않는 것

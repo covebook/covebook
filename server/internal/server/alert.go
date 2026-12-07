@@ -27,7 +27,7 @@ const (
 	alertRepeat  = 6 * time.Hour
 	alertTimeout = 5 * time.Second
 	alertMaxLen  = 1800 // 디스코드 content는 2000자까지
-	alertPrefix  = "[책장 한켠 서버] "
+	alertPrefix  = "[책장한켠 서버] "
 )
 
 var errAlertURL = errors.New("ALERT_DISCORD_WEBHOOK must be https://discord.com/api/webhooks/<id>/<token>")

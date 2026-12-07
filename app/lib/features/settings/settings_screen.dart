@@ -14,7 +14,7 @@ import '../../ui/alert.dart';
 import '../../ui/kit.dart';
 import '../book/import_list_screen.dart' show openImportList;
 import '../community/community_screens.dart' show communityOpen, openCommunityProfile;
-import 'backup_screen.dart' show accountRemovalShown, openBackup, startAccountRemoval;
+import 'backup_screen.dart' show openBackup;
 import 'font_sheet.dart' show fontRowValue, showFontSheet;
 import 'inquiry_screen.dart' show openInquiry;
 import '../../services/inquiry.dart' show fetchMyInquiries;
@@ -25,7 +25,6 @@ import '../iap/seller_sheet.dart' show hasSellerInfo, showSellerSheet;
 import '../iap/subscription_screen.dart' show openSubscription;
 import 'terms.dart' show legalParagraph, openTermsPage;
 import '../../ui/feedback.dart';
-import '../../ui/theme.dart' show disabledOpacity;
 
 /// 개인정보 처리방침 전문: 우리 서버(server/internal/server/site/privacy.html). 2026-11-18 Notion에서 옮겼다(Google 브랜딩 인증은 우리 도메인이어야 한다)
 const privacyUrl = 'https://covebook.kodeploy.com/privacy';
@@ -56,9 +55,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 문의 답 중 아직 안 읽은 수(문의하기 줄 '새 답변 N', 2026-11-30 사용자 '앱 내에서 받게')
   int _newReplies = 0;
-
-  /// 회원탈퇴 요청을 보내는 동안(줄을 흐리게 하고 다시 누르지 못하게)
-  bool _removing = false;
 
   @override
   void initState() {
@@ -114,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       );
 
-  // 실제 동작과 맞춘 안내(2026-11-16 QA 현우 F3): 글자 인식·바코드는 기기 안, 검색은 책장 한켠 서버 → Google Books → Open Library,
+  // 실제 동작과 맞춘 안내(2026-11-16 QA 현우 F3): 글자 인식·바코드는 기기 안, 검색은 책장한켠 서버 → Google Books → Open Library,
   // 백업은 다운로드/책장한켠에 바로 저장하거나 공유로 보낸다, 계정 삭제는 서버를 쓰는 빌드에서만, 공개되는 것이 있는지.
   // 웹 전문(노션)에 맞출 문구 초안은 docs/legal/privacy-draft-2026-11-16.md
   Future<void> _mailTo() async {
@@ -139,10 +135,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ListGroup(title: '독서 환경', children: [
           ListItem(label: '진동', right: Toggle(label: '진동', value: _s.haptics, onChange: (v) => _s.set({'haptics': v}))),
           ListItem(label: '움직임 줄이기', value: _motion.where((m) => m.id == _s.reduceMotion).firstOrNull?.short, chevron: true, onPress: _motionSheet),
-          // 글씨체(2026-11-30): 책장 한켠 · 휴대폰 기본 · 휴대폰에 있는 한글 글꼴 · 넣은 글꼴 파일(font_sheet.dart)
+          // 글씨체(2026-11-30): 책장한켠 · 휴대폰 기본 · 휴대폰에 있는 한글 글꼴 · 넣은 글꼴 파일(font_sheet.dart)
           ListItem(label: '글씨체', value: fontRowValue(_s), chevron: true, onPress: () => showFontSheet(context)),
         ]),
-        // 줄 아래 설명 없이 이름만, 묶음 사이는 내용 폭 안 옅은 선, 바닥은 가운데 '책장 한켠'(2026-11-17 사용자 시안)
+        // 줄 아래 설명 없이 이름만, 묶음 사이는 내용 폭 안 옅은 선, 바닥은 가운데 '책장한켠'(2026-11-17 사용자 시안)
         const SectionBand(inset: true),
         ListGroup(title: '내 기록', children: [
           // 백업·복원은 뺐다(2026-11-17 사용자: 기록은 계정에 보관, 다른 앱에서 갈아타는 가져오기만)
@@ -158,19 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListItem(label: '책 목록 가져오기', chevron: true, onPress: () => openImportList(context)),
           // 커뮤니티가 열렸고 서버를 쓰는 빌드일 때만
           if (communityOpen.value && _syncAvailable) ListItem(label: '커뮤니티 공개 프로필', chevron: true, onPress: () => openCommunityProfile(context)),
-          // 회원탈퇴: 내 정보 첫 화면에서 한 번에 닿는다(탈퇴 경로를 숨기지 않는다, ADR-0003 L4). 결제를 꺼도 보인다.
-          // '계정 및 동기화' 안의 줄과 같은 흐름(구독 중이면 해지 안내 T12 → 확인창)을 탄다. 지우는 일이라 위험 색
-          if (accountRemovalShown(SyncService.instance))
-            Opacity(
-              opacity: _removing ? disabledOpacity : 1,
-              child: ListItem(
-                label: SyncService.instance.deletionPending ? '회원탈퇴 다시 요청' : '회원탈퇴',
-                danger: true,
-                onPress: _removing ? null : () => startAccountRemoval(context, onBusy: (b) {
-                  if (mounted) setState(() => _removing = b);
-                }),
-              ),
-            ),
+          // 회원탈퇴는 첫 화면에 두지 않고 '계정 및 동기화' 맨 아래에만 둔다(2026-12-06 사용자, ADR-0003 L4: 첫 화면에서 한 번에 닿는 화면)
         ]),
         const SectionBand(inset: true),
         ListGroup(title: '앱 안내', children: [
@@ -215,9 +199,9 @@ Future<void> openPrivacyPage(BuildContext context) => Navigator.of(context, root
             footer: Btn(label: '처리방침 전문 보기(웹)', kind: 'secondary', size: 'xlarge', onPress: () => openExternal(ctx, privacyUrl, what: '처리방침')),
             children: [
               const SizedBox(height: Space.s),
-              para('책장 한켠은 카카오, Google, Apple 로그인으로 써요. 책, 독서 기록, 갈피, 감상, 사진은 이 기기와 책장 한켠 서버의 내 계정에 저장돼, 폰을 바꿔도 이어 볼 수 있어요. 로그인한 서비스의 회원 식별자와 닉네임, 그 서비스가 확인한 이메일이 서버에 저장돼요. 이메일은 어느 계정으로 로그인했는지 보여 주는 데만 써요.'),
-              para('책을 찾으면 검색어가 책장 한켠 서버를 거쳐 YES24로 전송돼요. 서버에 닿지 않거나 결과가 없으면 Google Books로, 그래도 없으면 Open Library로 바로 전송돼요. 인기 많은 책 목록도 책장 한켠 서버에서 받아요. 검색과 표지 그림을 받을 때 IP 주소 같은 통신 정보가 함께 전달돼요.'),
-              para('사진은 표지를 넣거나 갈피 원문 · 감상에 붙여 보관하는 데만 쓰고, 읽었다는 인증에는 쓰지 않아요. 갈피 사진의 글자 인식과 바코드 읽기는 기기 안에서 하고, 그 사진을 밖으로 보내지 않아요. 동기화를 위해 사진은 책장 한켠 서버에 올라가요.'),
+              para('책장한켠은 카카오, Google, Apple 로그인으로 써요. 책, 독서 기록, 갈피, 감상, 사진은 이 기기와 책장한켠 서버의 내 계정에 저장돼, 폰을 바꿔도 이어 볼 수 있어요. 로그인한 서비스의 회원 식별자와 닉네임, 그 서비스가 확인한 이메일이 서버에 저장돼요. 이메일은 어느 계정으로 로그인했는지 보여 주는 데만 써요.'),
+              para('책을 찾으면 검색어가 책장한켠 서버를 거쳐 YES24로 전송돼요. 서버에 닿지 않거나 결과가 없으면 Google Books로, 그래도 없으면 Open Library로 바로 전송돼요. 인기 많은 책 목록도 책장한켠 서버에서 받아요. 검색과 표지 그림을 받을 때 IP 주소 같은 통신 정보가 함께 전달돼요.'),
+              para('사진은 표지를 넣거나 갈피 원문 · 감상에 붙여 보관하는 데만 쓰고, 읽었다는 인증에는 쓰지 않아요. 갈피 사진의 글자 인식과 바코드 읽기는 기기 안에서 하고, 그 사진을 밖으로 보내지 않아요. 동기화를 위해 사진은 책장한켠 서버에 올라가요.'),
               // 앱 안 문의(2026-11-30): 무엇이 서버에 남는지
               para('내 정보 › 문의하기로 보낸 문의는 보낸 시각, 종류와 내용, 앱 버전과 기기 정보(기종 · 운영체제 버전)와 함께 서버에 저장되고, 답하는 데만 써요. 답은 같은 화면에서 볼 수 있고, 문의는 하루 3개까지 보낼 수 있어요.'),
               para(communityOpen.value ? '내 기록은 공개되지 않아요. 커뮤니티에 직접 올린 글과 고른 항목만 공개돼요.' : '공개되는 기록은 없어요. 별점, 한줄평, 감상, 갈피는 나만 봐요.'),

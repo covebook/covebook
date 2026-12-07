@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 알림 작은 아이콘(배경 재생 '빗소리 · 책장 한켠'): 하단 탭 책장 아이콘과 같은 책 세 권(세 번째는 −18° 기댐), 한 색 -->
+<!-- 알림 작은 아이콘(배경 재생 '빗소리 · 책장한켠'): 하단 탭 책장 아이콘과 같은 책 세 권(세 번째는 −18° 기댐), 한 색 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="33" android:viewportHeight="33">

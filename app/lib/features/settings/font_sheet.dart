@@ -1,4 +1,4 @@
-// 글씨체 시트(내 정보 › 글씨체, 2026-11-30): 책장 한켠 글꼴 · 휴대폰 기본 글꼴 · 휴대폰에 있는 한글 글꼴(안드로이드: /system/fonts 등에서 한글이 있는 것) ·
+// 글씨체 시트(내 정보 › 글씨체, 2026-11-30): 책장한켠 글꼴 · 휴대폰 기본 글꼴 · 휴대폰에 있는 한글 글꼴(안드로이드: /system/fonts 등에서 한글이 있는 것) ·
 // 넣은 글꼴 파일, 맨 아래 '글꼴 파일 넣기'(.ttf · .otf). 고르면 바로 앱 전체 화면 글자가 바뀌고 시트가 닫힌다
 library;
 
@@ -16,7 +16,7 @@ import '../../ui/kit.dart';
 String fontRowValue(SettingsStore s) => switch (s.font) {
       'system' => '휴대폰',
       'device' || 'file' => s.fontName ?? '내 글꼴',
-      _ => '책장 한켠',
+      _ => '책장한켠',
     };
 
 Future<void> showFontSheet(BuildContext context) => showSheet<void>(
@@ -93,7 +93,7 @@ class _FontSheetState extends State<_FontSheet> {
     final font = _s.font;
     final device = _device;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      FilterOption(label: '책장 한켠 글꼴', selected: font == 'app', onPress: () => _choose({'font': 'app'})),
+      FilterOption(label: '책장한켠 글꼴', selected: font == 'app', onPress: () => _choose({'font': 'app'})),
       FilterOption(label: '휴대폰 기본 글꼴', selected: font == 'system', onPress: () => _choose({'font': 'system'})),
       if (font == 'file' && _s.fontPath != null && !Platform.isAndroid) FilterOption(label: '넣은 글꼴 · ${_s.fontName ?? '내 글꼴'}', selected: true, onPress: () => Navigator.of(context).pop()),
       if (Platform.isAndroid) ...[

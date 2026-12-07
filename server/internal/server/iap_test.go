@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 책장 한켠의 결제 규칙: 대상은 연도 책장, 책장 테이블(bookcases)과 같은 범위, 같은 해가 둘로 나뉘는 모양은 받지 않는다.
+// 책장한켠의 결제 규칙: 대상은 연도 책장, 책장 테이블(bookcases)과 같은 범위, 같은 해가 둘로 나뉘는 모양은 받지 않는다.
 func TestCovebookIAPRules(t *testing.T) {
 	for y, ok := range map[string]bool{"2026": true, "2000": true, "9999": true, "1999": false, "10000": false, "02026": false, "": false, "abc": false, "+2026": false} {
 		if covebookShelfYear(y) != ok {

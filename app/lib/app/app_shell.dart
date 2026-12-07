@@ -54,6 +54,13 @@ const _coverLimit = Duration(seconds: 15);
 /// 꾸미기 중 탭 바 숨기기(홈이 켠다)
 final tabBarHidden = ValueNotifier<bool>(false);
 
+/// 숨은 탭 · 다른 화면에 덮인 탭에 넘기는 화면 값: 키보드가 없을 때와 꼭 같은 값(같으면 알림이 없어 다시 만들거나 배치하지 않는다).
+/// 키보드 높이만 0으로 두면(removeViewInsets) 키보드에 덮여 0이 된 아래 안전 여백(padding)이 그대로 넘어가, 키보드를 열 때마다 숨은 책장이
+/// 다시 배치되고 책장 그림 전체를 셰이더로 다시 구웠다(2026-12-06 사용자 '키보드 올라오는 것들 전부 렉, 드드득': 에뮬에서 키보드가 멈출 때
+/// 한 프레임 그리기 0.8~1.2초). 아래 여백은 시스템 막대 몫(viewPadding) 그대로
+MediaQueryData withoutKeyboard(MediaQueryData mq) =>
+    mq.copyWith(viewInsets: mq.viewInsets.copyWith(bottom: 0), padding: mq.padding.copyWith(bottom: mq.viewPadding.bottom));
+
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -315,7 +322,7 @@ class _AppShellState extends State<AppShell> {
     // 보이는 탭(이 화면이 맨 위일 때만)에만 키보드 높이를 넘겨 그 탭의 화면 틀(Screen)이 스스로 비킨다. 숨은 탭과 다른 화면에 덮인 탭은
     // 키보드 높이 0을 받아(같은 값이라 알림도 없다) 다시 만들거나 배치하지 않는다
     final mq = MediaQuery.of(context);
-    final noKeyboard = mq.removeViewInsets(removeBottom: true);
+    final noKeyboard = withoutKeyboard(mq);
     final front = ModalRoute.isCurrentOf(context) ?? true;
     final shell = Scaffold(
       backgroundColor: AppColors.bg,

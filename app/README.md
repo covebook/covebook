@@ -1,4 +1,4 @@
-# 책장 한켠 앱 (Flutter)
+# 책장한켠 앱 (Flutter)
 
 ```bash
 flutter pub get

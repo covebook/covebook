@@ -148,7 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final off = _busy != null;
     return Scaffold(
       backgroundColor: AppColors.bg,
-      // 2026-11-18 사용자 시안: 맨 위에 책장 그림을 화면 폭 가득, 아래 큰 '책장 한켠'과 두 줄 소개, 카카오 · Apple · Google 단추, 바닥 글자 단추.
+      // 2026-11-18 사용자 시안: 맨 위에 책장 그림을 화면 폭 가득, 아래 큰 '책장한켠'과 두 줄 소개, 카카오 · Apple · Google 단추, 바닥 글자 단추.
       // 바탕은 책장 그림 아래부터 회색 기운 도는 흰색으로 점점(위는 흰색이라 책장 그림 가장자리와 이어진다), Google 단추는 흰색
       body: DecoratedBox(
         decoration: const BoxDecoration(
@@ -194,7 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               Semantics(
                                 header: true,
                                 child: Text(
-                                  '책장 한켠',
+                                  '책장한켠',
                                   textAlign: TextAlign.center,
                                   style: AppType.hero,
                                 ),

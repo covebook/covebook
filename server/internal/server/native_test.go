@@ -209,7 +209,7 @@ func TestNativeLogin(t *testing.T) {
 // 소개 홈페이지·개인정보 처리방침(Google 브랜딩 인증용)·계정 삭제 안내(Google Play 계정 삭제 링크)·이용약관(애플 3.1.2)은 DB 없이 열린다
 func TestSitePages(t *testing.T) {
 	h := New(nil).Handler()
-	for path, want := range map[string]string{"/": "책장 한켠", "/privacy": "개인정보 처리방침", "/delete-account": "앱에서 삭제하기", "/terms": "제1조 (목적)", "/icon.png": "\x89PNG"} {
+	for path, want := range map[string]string{"/": "책장한켠", "/privacy": "개인정보 처리방침", "/delete-account": "앱에서 삭제하기", "/terms": "제1조 (목적)", "/icon.png": "\x89PNG"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {

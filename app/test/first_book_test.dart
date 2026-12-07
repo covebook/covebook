@@ -15,6 +15,8 @@ import 'package:chaekjang/features/reading/read_list.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:chaekjang/store/mini_timer_store.dart' show MiniTimerPlace;
 import 'package:chaekjang/store/onboarding_store.dart';
+import 'package:chaekjang/store/reading_store.dart';
+import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/ui/kit.dart' show Space;
 import 'package:chaekjang/ui/theme.dart';
 import 'package:flutter/material.dart';
@@ -262,6 +264,13 @@ void main() {
     Onboarding.instance.reset(firstBookId: 'b1', mark: true);
     LibraryModel.instance.useForTest(lib());
     MiniTimerPlace.instance.setTab('/read');
+    // 읽기 목록은 기기 값(진행 중 독서 · 설정)을 불러온다. 가짜 시계 안에서 처음 불러오면 sqflite가 잠금을 기다리며
+    // 10초 타이머를 남겨 시험이 끝날 때 'Timer is still pending'으로 실패한다(앞 시험이 DB를 이미 열어 둔 뒤에만 그렇다).
+    // 실제 시계에서 먼저 끝까지 불러 두면 화면은 끝난 결과를 받는다
+    await t.runAsync(() async {
+      await ReadingStore.instance.load();
+      await SettingsStore.instance.load();
+    });
     await t.pumpWidget(const MediaQuery(data: MediaQueryData(size: Size(360, 800)), child: MaterialApp(home: Scaffold(body: ReadList()))));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('방금 꽂은 책으로 읽기를 시작해 보세요'), findsNothing);

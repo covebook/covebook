@@ -211,8 +211,8 @@ func (s *Server) adminTOTPSetup(w http.ResponseWriter, r *http.Request) error {
 		return apiError{409, "admin_totp_exists", "이미 인증 앱을 등록한 계정이에요. 코드를 넣어 주세요."}
 	}
 	key := b32.EncodeToString(secret)
-	label := "책장 한켠 관리자:user" + strconv.FormatInt(user, 10)
-	uri := "otpauth://totp/" + url.PathEscape(label) + "?secret=" + key + "&issuer=" + url.QueryEscape("책장 한켠 관리자")
+	label := "책장한켠 관리자:user" + strconv.FormatInt(user, 10)
+	uri := "otpauth://totp/" + url.PathEscape(label) + "?secret=" + key + "&issuer=" + url.QueryEscape("책장한켠 관리자")
 	log.Printf("admin login: who=%q totp setup started", "user:"+strconv.FormatInt(user, 10))
 	writeJSON(w, 200, map[string]string{"secret": key, "uri": uri})
 	return nil
