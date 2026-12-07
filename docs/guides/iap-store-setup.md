@@ -522,7 +522,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 |---|---|---|
 | 구글 결제 라이브러리 7 | 2026-11-01 연장까지 종료 | 앱의 `in_app_purchase`가 넣는 버전이 8 이상인지 플러그인을 올릴 때 본다 |
 | 구글 결제 라이브러리 8 | 2027-08-31 | 그 전에 9로 올린다 |
-| 구글 결제 라이브러리 9 | 2028-08-31 | |
+| 구글 결제 라이브러리 9 | 2028-08-31 | 지금 앱이 쓰는 버전. `in_app_purchase_android` 0.5.5가 `billing:9.1.0`을 넣는다(2026-12-07 확인). 확인하는 곳: `~/.pub-cache/hosted/pub.dev/in_app_purchase_android-<버전>/android/build.gradle.kts`의 `com.android.billingclient:billing` |
 | 구글 서버 API 일부(`subscriptions.get` 등) | 2027-08-31 | 서버는 v2(`subscriptionsv2`)만 쓴다. 할 일 없음 |
 | 구글 `latestOrderId` | 2027-08-31 | 서버는 `latestSuccessfulOrderId`를 쓴다. 할 일 없음 |
 | `go-iap` 라이브러리 | 6개월 넘게 릴리스가 없으면 다시 검토(ADR-0001) | |
