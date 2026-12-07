@@ -1,5 +1,6 @@
 // 환경음(ASMR) 재생(지금 앱 services/ambient.ts). 독서 타이머와 따로 움직인다(소리만 들어도 독서 시간은 쌓이지 않는다).
-// 음원은 반복용 WAV(assets/sounds/provenance.json): 빗소리는 Freesound 녹음을 모노 22kHz로 줄이고 이음매를 섞은 것, 벽난로는 사용자가 준 반복 음원(2026-11-23)을 빗소리 크기에 맞춘 것. 실제 재생 여부는 플레이어 상태로만 표시한다.
+// 음원은 반복용 WAV(assets/sounds/provenance.json): 빗소리는 사용자가 준 반복 음원(2026-12-08, George Papargyris CC BY 4.0, 처음과 끝을 4초 겹친 112.25초.
+// 출처는 [SceneInfo.credit] → 내 정보 › 앱 정보), 벽난로는 사용자가 준 반복 음원(2026-11-23)을 빗소리 크기에 맞춘 것. 실제 재생 여부는 플레이어 상태로만 표시한다.
 // 화면을 꺼도 이어 듣고 잠금 화면에 '빗소리 · 책장한켠'처럼 보인다(just_audio_background)
 library;
 
@@ -39,12 +40,17 @@ Future<void> _initBackground() => () async {
     }();
 
 class SceneInfo {
-  const SceneInfo(this.id, this.name, this.sound, this.asset);
+  const SceneInfo(this.id, this.name, this.sound, this.asset, {this.credit});
   final String id, name, sound, asset;
+
+  /// 음원 출처 한 줄(저작자 표시가 필요한 음원만). 내 정보 › 앱 정보에 그대로 보인다
+  final String? credit;
 }
 
 const scenes = [
-  SceneInfo('rain', '밤의 창가', '빗소리', 'assets/sounds/rain.wav'),
+  // 2026-12-08 사용자: 기존 빗소리(Freesound CC0)를 지우고 이 반복 음원으로. 크레딧 문구는 사용자가 준 그대로
+  SceneInfo('rain', '밤의 창가', '빗소리', 'assets/sounds/rain.wav',
+      credit: '창가의 빗소리 · George Papargyris · 원본 음원 · CC BY 4.0 · 반복 재생을 위해 구간 편집 및 크로스페이드 적용'),
   SceneInfo('fire', '벽난로', '장작 타는 소리', 'assets/sounds/fire.wav'),
 ];
 

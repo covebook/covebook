@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/ambient.dart' show scenes;
 import '../../services/sync.dart';
 import '../../store/settings_store.dart';
 import '../../ui/alert.dart';
@@ -175,14 +176,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListItem(label: '개인정보 처리방침', chevron: true, onPress: () => openPrivacyPage(context)),
           // 사업자 정보: 설정에서 한 번에 닿는다(ADR-0003 L14). 서버가 값을 준 빌드에만 있다
           if (iapOn && hasSellerInfo) ListItem(label: '사업자 정보', chevron: true, onPress: () => showSellerSheet(context)),
-          // 버전을 못 읽으면 값 없이(빈 값을 읽지 않게)
-          ListItem(label: '앱 정보', value: _version.isEmpty ? null : _version),
+          // 버전을 못 읽으면 값 없이(빈 값을 읽지 않게). 누르면 버전 · 음원 출처(2026-12-08 빗소리 CC BY 4.0 저작자 표시)
+          ListItem(label: '앱 정보', value: _version.isEmpty ? null : _version, chevron: true, onPress: () => openAppInfoPage(context, _version)),
         ]),
         const BrandFooter(center: true),
       ],
     );
   }
 }
+
+/// CC BY 4.0 이용 허락 요약(한국어)
+const ccByUrl = 'https://creativecommons.org/licenses/by/4.0/deed.ko';
+
+/// 앱 정보(내 정보 › 앱 정보, 2026-12-08 사용자 '앱 크레딧에는 이렇게 넣으면 돼'): 버전과 음원 출처. 출처 문구는 음원 곁([SceneInfo.credit])에 두고 그대로 보인다
+Future<void> openAppInfoPage(BuildContext context, String version) => Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/me/about'),
+        builder: (ctx) => Screen(
+          title: '앱 정보',
+          pinFooter: false,
+          children: [
+            if (version.isNotEmpty) ListItem(label: '버전', value: version),
+            const SectionBand(inset: true),
+            ListGroup(title: '음원 출처', children: [
+              const SizedBox(height: Space.xs),
+              for (final s in scenes)
+                if (s.credit != null) legalParagraph(s.credit!),
+              ListItem(label: 'CC BY 4.0 이용 허락 보기', chevron: true, onPress: () => openExternal(ctx, ccByUrl, what: '이용 허락')),
+            ]),
+          ],
+        ),
+      ),
+    );
 
 /// 개인정보 처리 안내 화면(내 정보 · 로그인 화면이 같은 화면을 연다, DESIGN 9장 같은 일 같은 동작). 전문은 아래 단추로 웹.
 /// 글이 길어 시트가 아니라 밀어 넣은 화면(2026-11-20 사용자 '이것도 이정도면 페이지 하나 만들어').
