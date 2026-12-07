@@ -468,7 +468,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
   1. 그 커밋의 `kodeploy-server` 실행에서 `test`와 `deploy`가 모두 성공인지
   2. `GET /healthz`의 `iap`가 전과 같은지
   3. 알림 주소 응답: 애플은 빈 본문에 400, 구글은 인증 없는 요청에 401(구글 스토어가 꺼져 있으면 404)
-  4. KoDeploy 로그에 `iap alert:`가 새로 생기지 않았는지 [사람]. `ALERT_DISCORD_WEBHOOK`을 넣어 두면 같은 글이 디스코드로 온다(관리자 화면 `결제 현황`의 '경보 시험 보내기'로 연결 확인)
+  4. KoDeploy 로그에 `iap alert:`가 새로 생기지 않았는지 [사람]. `ALERT_DISCORD_WEBHOOK`을 넣어 두면 같은 글이 디스코드로 온다(관리자 화면 `결제 현황`의 '경보 시험 보내기'로 연결 확인). 디스코드 연결은 보류 중이라(#72, 2026-12-07) 지금은 로그와 관리자 화면에서만 본다
 - 한 번에 한 PR만 머지하고 배포가 끝난 뒤 다음으로 간다. 문제가 생기면 최신 PR부터 거꾸로 되돌린다(`git revert -m 1 <머지 커밋>`)
 
 ### 10-2. 결제를 끌 때 무슨 일이 생기나
