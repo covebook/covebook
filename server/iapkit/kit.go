@@ -41,6 +41,7 @@ type Kit struct {
 	iapOffProblem     string                                                // 결제 스위치는 켰는데 스토어가 하나도 켜지지 않은 이유. StartWorker가 되풀이해 알린다
 	iapConfigProblems []string                                              // 켤 때 찾은 설정 문제(틀린 스토어 설정, 구글 알림 인증 없음). 경보와 운영자 통계에 나온다
 	iapRejected       map[string]int                                        // 서버를 켠 뒤 거절한 알림 요청 수("경로/이유"). 운영자 통계에 나온다
+	iapRejectLogs     map[string]*iapRejectLog                              // 받지 않은 알림의 로그를 종류마다 1분에 몇 줄까지만 남기려고 센다(notify.go)
 	iapRefundCap      int                                                   // 24시간에 서버가 요청하는 환불의 상한(IAP_REFUND_DAILY_CAP). 0이면 기본값, 음수면 세기만 하고 환불하지 않는다
 	iapPurgedAt       time.Time                                             // 보관 기간이 지난 기록을 마지막으로 지운 때(retention.go)
 	iapAlertedAt      map[string]time.Time                                  // 경보 종류마다 로그를 마지막으로 남긴 때

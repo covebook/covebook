@@ -93,7 +93,7 @@ func (s *Kit) iapNotify(route iap.Route) handler {
 		if route == iap.RouteGoogle {
 			if err := s.iapPushAuth(ctx, r.Header.Get("Authorization")); err != nil {
 				s.iapCountRejected(route, "auth")
-				log.Printf("iap notification rejected: route=%s reason=auth", route)
+				s.iapLogRejected(route, "auth", nil)
 				return unauthorized
 			}
 		}
@@ -107,12 +107,12 @@ func (s *Kit) iapNotify(route iap.Route) handler {
 		case errors.Is(err, iap.ErrWrongApp):
 			// 다른 앱의 알림. 다시 받아도 같으니 받았다고 답하고 버린다.
 			s.iapCountRejected(route, "otherApp")
-			log.Printf("iap notification ignored: route=%s reason=other app", route)
+			s.iapLogRejected(route, "otherApp", nil)
 			w.WriteHeader(http.StatusOK)
 			return nil
 		case errors.Is(err, iap.ErrBadNotice):
 			s.iapCountRejected(route, "malformed")
-			log.Printf("iap notification malformed: route=%s", route)
+			s.iapLogRejected(route, "malformed", nil)
 			if route == iap.RouteGoogle {
 				// Pub/Sub은 2xx가 아니면 계속 다시 보낸다. 풀 수 없는 것은 다시 받아도 못 푼다.
 				w.WriteHeader(http.StatusOK)
@@ -122,7 +122,7 @@ func (s *Kit) iapNotify(route iap.Route) handler {
 		default:
 			// 서명 확인 실패. 위조일 수도 있고 우리 쪽 문제일 수도 있다. 5xx로 답해 스토어가 다시 보내게 한다.
 			s.iapCountRejected(route, "unverified")
-			log.Printf("iap notification verify failed: route=%s err=%v", route, err)
+			s.iapLogRejected(route, "unverified", err)
 			return apiError{500, "iap_notification_unverified", "알림을 확인하지 못했어요"}
 		}
 		inserted, err := iapRecordNotification(ctx, s.DB, n, string(body))
@@ -141,6 +141,56 @@ func (s *Kit) iapNotify(route iap.Route) handler {
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}
+}
+
+// 받지 않은 알림의 로그는 종류(경로/이유)마다 1분에 iapRejectLogPerMin줄까지만 남긴다.
+// 알림 주소는 누구나 부를 수 있어, 요청마다 한 줄씩 남기면 도배 한 번에 로그가 끝없이 쌓인다(이슈 #15).
+// 넘은 것은 세기만 하고, 다음 분의 첫 줄에 "그사이 몇 건을 적지 않았는지"를 붙인다. 총 건수는 /admin/iap/stats의 rejected에 그대로 있다
+const iapRejectLogPerMin = 5
+
+type iapRejectLog struct {
+	minute     time.Time
+	n, skipped int
+}
+
+// iapLogRejected는 받지 않은 알림 요청을 로그에 남긴다(종류마다 1분에 몇 줄까지만).
+func (s *Kit) iapLogRejected(route iap.Route, reason string, cause error) {
+	if line, ok := s.iapRejectLine(route, reason, cause, time.Now()); ok {
+		log.Print(line)
+	}
+}
+
+// iapRejectLine은 남길 로그 한 줄을 만든다. 이번 분의 몫을 다 썼으면 ok=false다
+func (s *Kit) iapRejectLine(route iap.Route, reason string, cause error, now time.Time) (line string, ok bool) {
+	key := string(route) + "/" + reason
+	s.iapMu.Lock()
+	defer s.iapMu.Unlock()
+	if s.iapRejectLogs == nil {
+		s.iapRejectLogs = map[string]*iapRejectLog{}
+	}
+	l := s.iapRejectLogs[key]
+	if l == nil {
+		l = &iapRejectLog{}
+		s.iapRejectLogs[key] = l
+	}
+	skipped := 0
+	if now.Sub(l.minute) >= time.Minute {
+		skipped = l.skipped
+		*l = iapRejectLog{minute: now}
+	}
+	if l.n >= iapRejectLogPerMin {
+		l.skipped++
+		return "", false
+	}
+	l.n++
+	line = fmt.Sprintf("iap notification rejected: route=%s reason=%s", route, reason)
+	if cause != nil {
+		line += fmt.Sprintf(" err=%v", cause)
+	}
+	if skipped > 0 {
+		line += fmt.Sprintf(" (%d more not logged since the last line)", skipped)
+	}
+	return line, true
 }
 
 func (s *Kit) iapWakeUp() {

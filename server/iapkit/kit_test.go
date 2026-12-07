@@ -3,6 +3,7 @@ package iapkit
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -112,5 +113,32 @@ func TestKitAlertHook(t *testing.T) {
 	k.alert("google purchase unconfirmed for 49h")
 	if len(got) != 1 || got[0] != "google purchase unconfirmed for 49h" {
 		t.Fatalf("hook got %v", got)
+	}
+}
+
+// 받지 않은 알림의 로그는 종류마다 1분에 몇 줄까지만 남기고, 다음 분의 첫 줄에 적지 않은 수를 붙인다
+func TestIAPRejectLogThrottle(t *testing.T) {
+	k := &Kit{}
+	now := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	logged := 0
+	for i := 0; i < 1000; i++ {
+		if _, ok := k.iapRejectLine("apple", "unverified", errors.New("bad signature"), now.Add(time.Duration(i)*time.Millisecond)); ok {
+			logged++
+		}
+	}
+	if logged != iapRejectLogPerMin {
+		t.Fatalf("logged %d lines in one minute, want %d", logged, iapRejectLogPerMin)
+	}
+	// 다른 종류는 따로 센다
+	if line, ok := k.iapRejectLine("google", "auth", nil, now); !ok || !strings.Contains(line, "route=google reason=auth") || strings.Contains(line, "err=") {
+		t.Fatalf("other kind: %q %v", line, ok)
+	}
+	// 다음 분의 첫 줄에 그사이 적지 않은 수가 붙는다
+	line, ok := k.iapRejectLine("apple", "unverified", errors.New("bad signature"), now.Add(time.Minute))
+	if !ok || !strings.Contains(line, "err=bad signature") || !strings.Contains(line, "(995 more not logged") {
+		t.Fatalf("next minute: %q %v", line, ok)
+	}
+	if line, ok = k.iapRejectLine("apple", "unverified", nil, now.Add(time.Minute+time.Second)); !ok || strings.Contains(line, "more not logged") {
+		t.Fatalf("second line of the minute: %q %v", line, ok)
 	}
 }
