@@ -1741,20 +1741,23 @@ double standTurnOf(double frontSpin) => standTurnMax - frontSpin;
 /// 세운 책 돌리기(꾸미기 '돌리기', 2026-11-26 사용자 '정면이랑 측면을 세우기로 통일'): 0° = 책등이 앞(책등 자세), 90° = 표지가 앞(표지 자세 돌림 0),
 /// 그 사이는 표지 자세를 책등 쪽으로 (90 − 각)만큼 돌린 것. 책등 자세에서 처음 돌리면 같은 상자 자리에 돌림 90으로 선 표지 자세(모양이 같다)에서
 /// 바닥 가운데를 축으로 돌린다: 표지를 다 앞으로 돌릴 자리가 없어도 닿는 데까지는 돌아간다(옆 책은 필요한 만큼 비킨다, frontSpin).
-/// 0°(0.75 아래)로 돌리면 바닥 가운데를 그대로 두고 책등 자세로
+/// 바로 선 책은 돌린 뒤 가장 앞 끝을 돌리기 전 앞줄로 옮긴다(2026-12-07: 90°에서 표지가 책등 앞줄과 같은 줄). 0°(0.75 아래)로 돌리면 책등 앞면이 그 앞줄인 책등 자세로
+/// (기댄 책은 바닥 가운데 그대로)
 EditResult setStandTurn(ShelfLayout layout, BookMap books, String bookId, double deg) {
   final p = placementOf(layout, bookId), book = books[bookId], box = boxOf(layout, books, bookId);
   if (p == null || book == null || box == null) return const EditResult.fail('unknown-book');
   if (p.pose == Pose.horizontal || (p.pose == Pose.front && (p.pitch ?? 0) >= 89.95)) return const EditResult.fail('no-change');
   final dims = frontDims(book);
   final want = math.max(0.0, math.min(standTurnMax, deg));
+  // 돌리기 전 가장 앞 끝(책등 자세는 상자 앞면). 바로 선 책은 이 앞줄을 지키며 돈다(2026-12-07, [_frontToLine])
+  final frontLine = p.pose == Pose.upright ? box.z : _frontLineOf(layout, books, bookId);
   if (want < 0.75) {
     if (p.pose == Pose.upright) return const EditResult.fail('no-change');
     final fs = frontStateOf(layout, books, bookId);
     final r = setPose(layout, books, bookId, Pose.upright);
     if (!r.ok || fs == null) return r;
-    // 책등 자세 상자 앞면 = 바닥 가운데 − 표지 폭 / 2(표지 자세 바닥 가운데 = 표지 면 + 두께 / 2)
-    final d = setDepth(r.layout!, books, bookId, fs.state.depth + dims.t / 2 - dims.w / 2);
+    // 책등 앞면 = 앞줄. 기댄 책은 바닥 가운데 그대로: 책등 자세 상자 앞면 = 바닥 가운데 − 표지 폭 / 2(표지 자세 바닥 가운데 = 표지 면 + 두께 / 2)
+    final d = setDepth(r.layout!, books, bookId, frontLine ?? fs.state.depth + dims.t / 2 - dims.w / 2);
     return d.ok ? d : r;
   }
   var base = layout;
@@ -1778,11 +1781,33 @@ EditResult setStandTurn(ShelfLayout layout, BookMap books, String bookId, double
   // 책등 자세에서 0.75°(0으로 붙는 각)도 못 돌리면 모양만 같은 표지 자세가 남으니 못 돌린 것으로
   if (r == null || (base != layout && standTurnOf(r.state.spin) < 0.75)) return const EditResult.fail('no-space');
   if (checkSpace(r.layout, books) != null) return const EditResult.fail('no-space');
-  return EditResult.ok(r.layout);
+  // 돌리는 동안 가장 앞 끝은 돌리기 전 앞줄에(바로 선 책만. 기댄 책은 머리가 벽에 닿아 있어야 한다)
+  return EditResult.ok(frontLine == null ? r.layout : _frontToLine(r.layout, books, bookId, frontLine) ?? r.layout);
+}
+
+/// 똑바로 선 표지 책을 가장 앞 끝이 z = [front]인 자리로 옮긴다(벽을 넘으면 벽까지). 막히면 null
+/// (2026-12-07 사용자 '정면 보이는 책들이 붕 떠 있다': 표지 책이 책등 책 앞줄보다 뒤에 서면, 원근으로 밑선이 옆 책보다 올라가고
+/// 그 앞 판 윗면이 밝은 띠로 보였다. 그림을 덧칠하지 않고 책을 앞줄에 세운다)
+ShelfLayout? _frontToLine(ShelfLayout layout, BookMap books, String bookId, double front) {
+  final fs = frontStateOf(layout, books, bookId), book = books[bookId];
+  if (fs == null || book == null || fs.state.pitch > 0.05) return null;
+  final e = frontExtent(frontDims(book), 0, fs.state.spin);
+  final z = _round2(math.min(front - e.z0, shelfDepth - e.z1));
+  if ((z - fs.state.depth).abs() < 0.01) return layout;
+  final moved = _placeFront(layout, books, bookId, fs.qx, (depth: z, pitch: 0, spin: fs.state.spin));
+  return moved != null && checkSpace(moved, books) == null ? moved : null;
+}
+
+/// 표지 책의 가장 앞 끝 z(바로 선 때만, 기댄 책은 null)
+double? _frontLineOf(ShelfLayout layout, BookMap books, String bookId) {
+  final fs = frontStateOf(layout, books, bookId), book = books[bookId];
+  if (fs == null || book == null || fs.state.pitch > 0.05) return null;
+  return fs.state.depth + frontExtent(frontDims(book), 0, fs.state.spin).z0;
 }
 
 /// 표지 책 '기대기' 칸(꾸미기 조작부, 2026-11-21 사용자 '표지 쪽은 뒤로 기대기가 안 돼'): back이면 뒤 벽에 기댄다(처음 놓을 때와 같은
-/// wallLeanPose, 돌린 각도 그대로), 아니면 젖힘 0으로 바로 세운 뒤 손을 놓은 것처럼 무게중심대로 둔다. 머리 손잡이로 끄는 것과 같은 계산
+/// wallLeanPose, 돌린 각도 그대로), 아니면 젖힘 0으로 바로 세운 뒤 손을 놓은 것처럼 무게중심대로 두고(머리 손잡이로 끄는 것과 같은 계산),
+/// 선 책은 책등 책과 같은 앞줄로 옮긴다
 EditResult setFrontLean(ShelfLayout layout, BookMap books, String bookId, bool back) {
   final fs = frontStateOf(layout, books, bookId), book = books[bookId];
   if (fs == null || book == null) return const EditResult.fail('no-space');
@@ -1793,7 +1818,9 @@ EditResult setFrontLean(ShelfLayout layout, BookMap books, String bookId, bool b
   }
   final r = frontTilt(layout, books, bookId, fs.state, fs.qx, 0);
   final fin = r == null ? null : frontRelease(r.layout, books, bookId, r.state, fs.qx);
-  return fin != null ? EditResult.ok(fin) : const EditResult.fail('no-space');
+  if (fin == null) return const EditResult.fail('no-space');
+  // '기본'은 책등 책과 같은 앞줄(책 기준선 z = 0)에 바로 세운다(2026-12-07, [_frontToLine]). 막히면 선 자리 그대로
+  return EditResult.ok(_frontToLine(fin, books, bookId, 0) ?? fin);
 }
 
 /// 손을 놓으면 무게중심 방향으로 넘어지며 받침·벽·바닥에서 멈춘다(다시 서기·기대기·눕기·미끄러짐). 선반 밖으로는 떨어지지 않는다

@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:chaekjang/domain/book3.dart';
 import 'package:chaekjang/domain/book3_physics.dart';
+import 'package:chaekjang/domain/front_pose.dart';
 import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/layout_engine.dart';
 import 'package:chaekjang/domain/types.dart';
@@ -55,6 +56,44 @@ void main() {
     expect(placementOf(back.layout!, 'b')!.pose, Pose.upright);
     expect(checkSpace(back.layout!, books), isNull);
     expect(setStandTurn(back.layout!, books, 'b', 0).reason, 'no-change');
+  });
+
+  // 2026-12-07 사용자 '정면 보이는 책들이 붕 떠 있다': 표지 책이 책등 앞줄보다 뒤에 서면 원근으로 밑선이 올라가고 앞 판이 띠로 보였다
+  double frontOf(ShelfLayout l, String id) {
+    final fs = frontStateOf(l, books, id)!;
+    return fs.state.depth + frontExtent(frontDims(books[id]!), fs.state.pitch, fs.state.spin).z0;
+  }
+
+  test('돌리는 동안 가장 앞 끝은 책등 앞줄: 90°면 표지 앞면이 책등 앞면 자리, 0°로 되돌리면 같은 자리 책등', () {
+    final spineFront = boxOf(l, books, 'b')!.z;
+    for (final deg in [30.0, 60.0, 90.0]) {
+      final r = setStandTurn(l, books, 'b', deg);
+      expect(r.ok, isTrue, reason: '$deg ${r.reason}');
+      expect(frontOf(r.layout!, 'b'), closeTo(spineFront, 0.02), reason: '$deg');
+      expect(checkSpace(r.layout!, books), isNull);
+    }
+    final full = setStandTurn(l, books, 'b', 90).layout!;
+    expect(frontStateOf(full, books, 'b')!.state.depth, closeTo(spineFront, 0.02));
+    final back = setStandTurn(full, books, 'b', 0);
+    expect(back.ok, isTrue, reason: back.reason);
+    expect(boxOf(back.layout!, books, 'b')!.z, closeTo(spineFront, 0.02));
+  });
+
+  test("뒤 벽에 기댄 표지 책은 돌려도 머리가 벽에 닿은 채, '기본'으로 세우면 책등 앞줄(z = 0)에 바로 선다", () {
+    final full = setStandTurn(l, books, 'b', 90).layout!;
+    final leaned = setFrontLean(full, books, 'b', true);
+    expect(leaned.ok, isTrue, reason: leaned.reason);
+    final ls = frontStateOf(leaned.layout!, books, 'b')!.state;
+    expect(ls.pitch, greaterThan(1));
+    expect(ls.depth, greaterThan(10));
+    final turned = setStandTurn(leaned.layout!, books, 'b', 80);
+    if (turned.ok) expect(frontStateOf(turned.layout!, books, 'b')!.state.pitch, greaterThan(1));
+    final straight = setFrontLean(leaned.layout!, books, 'b', false);
+    expect(straight.ok, isTrue, reason: straight.reason);
+    final st = frontStateOf(straight.layout!, books, 'b')!.state;
+    expect(st.pitch, lessThan(0.05));
+    expect(frontOf(straight.layout!, 'b'), closeTo(0, 0.02));
+    expect(checkSpace(straight.layout!, books), isNull);
   });
 
   test('옆 책과 붙어 표지를 앞으로 다 돌릴 자리가 없어도 닿는 데까지는 돌아간다(겹치지 않게)', () {
