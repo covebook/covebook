@@ -1009,7 +1009,7 @@ paths:
         애플은 스토어가 서명한 거래(JWS), 구글은 구매 토큰이다. 애플 거래 ID(숫자)만으로는 받지 않는다.
 
         앱이 스토어 거래를 끝낼지는 응답으로 정한다.
-        - 끝낸다: 200, 409(`iap_purchase_refunded`, `iap_other_account`, `iap_owner_gone`), 422(`iap_purchase_rejected`, `iap_sandbox_not_allowed`)
+        - 끝낸다: 200, 409(`iap_purchase_refunded`, `iap_other_account`, `iap_owner_gone`, `iap_too_old`), 422(`iap_purchase_rejected`, `iap_sandbox_not_allowed`)
         - 끝내지 않는다(스토어가 다시 전달하면 다시 낸다): 202, 404, 422(`iap_bad_proof`, `iap_target_missing`, `iap_unknown_product`), 429, 503, 그 밖의 5xx
         결제를 켠 서버에서만 있다.
       x-feature: iap
@@ -1065,7 +1065,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "409":
-          description: 환불된 구매(`iap_purchase_refunded`), 다른 계정에 묶인 구매(`iap_other_account`), 결제한 계정이 탈퇴(`iap_owner_gone`), 추가 선반 상한(`iap_cap_full`)
+          description: 환불된 구매(`iap_purchase_refunded`), 다른 계정에 묶인 구매(`iap_other_account`), 결제한 계정이 탈퇴(`iap_owner_gone`), 원장에 없는 5년 지난 한 번 사는 상품(`iap_too_old`), 추가 선반 상한(`iap_cap_full`)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
