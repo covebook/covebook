@@ -232,6 +232,17 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 TEST_DATABASE_URL=postgres://... go test -race ./iapkit/...
 ```
 
+- `chaos_test.go`: 네트워크 장애 시험(toxiproxy). 평소에는 건너뛴다. 구매 제출과 환불 알림 처리 도중 서버와 DB 사이 연결을 여러 지점에서 끊고(`limit_data`, 요청 방향과 응답 방향을 따로), 장애가 걷힌 뒤 다시 냈을 때 정확히 한 번만 주고 한 번만 회수하는지 본다. "DB는 커밋했는데 서버는 실패로 아는" 경우가 여기에 들어 있다
+
+```sh
+brew install toxiproxy
+toxiproxy-server &
+toxiproxy-cli create -l 127.0.0.1:55433 -u 127.0.0.1:55432 pg   # 55432가 일회용 PostgreSQL
+TEST_DATABASE_URL='postgres://test@127.0.0.1:55433/test?sslmode=disable' \
+TEST_TOXIPROXY='http://127.0.0.1:8474/proxies/pg' go test ./iapkit/ -run TestIAPChaos -count=1 -v
+# 시험 전체를 지연이 낀 연결로: toxiproxy-cli toxic add -n lat -t latency -a latency=3 -a jitter=3 pg
+```
+
 - `rules_test.go`: 대상이 없는 앱 규칙(`Rules{}`, `Rules{Cap: 3}`)으로 사고, 넘기고, 환불한다
 - `purchase_test.go`의 `covebookIAPRules`: 책장한켠과 같은 값으로 연도·상한을 시험한다
 - `iap/`: 스토어 API는 가짜(`fake.go`)로 시험한다
