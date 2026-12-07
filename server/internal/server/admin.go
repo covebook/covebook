@@ -186,7 +186,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 		(SELECT count(*) FROM sessions WHERE deleted_at IS NULL),
 		(SELECT count(*) FROM bookmarks WHERE deleted_at IS NULL),
 		(SELECT count(*) FROM essays WHERE deleted_at IS NULL),
-		(SELECT COALESCE(sum(duration_ms),0)/60000 FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days'),
+		(SELECT floor(COALESCE(sum(duration_ms),0)/60000)::bigint FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days'),
 		(SELECT count(*) FROM inquiries WHERE status='open'),
 		(SELECT count(DISTINCT user_id) FROM my_books WHERE deleted_at IS NULL),
 		(SELECT count(DISTINCT user_id) FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days')`).

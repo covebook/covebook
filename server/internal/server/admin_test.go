@@ -253,6 +253,15 @@ func TestAdminOverview(t *testing.T) {
 			t.Fatalf("%s grew by %d, want %d", k, got, want)
 		}
 	}
+	// 독서 시간이 분으로 딱 떨어지지 않아도 조회가 된다(sum(bigint)은 numeric이라 나누면 소수가 나온다. 운영에서 이 탭이 500이었다, 2026-12-07)
+	ex("INSERT INTO sessions(user_id,id,started_at,ended_at,duration_ms,created_at,updated_at,rev) VALUES($1,'s-odd',now(),now(),150001,now(),now(),1)", fresh)
+	code, withRead := get(true)
+	if code != 200 {
+		t.Fatalf("overview with odd reading time %d %v", code, withRead)
+	}
+	if got := num(withRead, "readMinutes7d") - num(before, "readMinutes7d"); got < 2 || got > 3 {
+		t.Fatalf("readMinutes7d grew by %d, want 2 (150001ms, cut to minutes; 3 if earlier leftovers carried over)", got)
+	}
 	days := after["days"].([]any)
 	if len(days) != 14 {
 		t.Fatalf("days %d", len(days))
