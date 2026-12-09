@@ -316,7 +316,7 @@ function roles() {
     api('POST', '/admin/users/' + n + '/role', { role: role }).then(function () { roles(); say(role === 'admin' ? n + '번을 운영자로 올렸어요.' : n + '번의 운영자 등급을 뺐어요.'); })
       .catch(function (e) { failed(e, '그 번호의 사용자가 없어요.'); });
   }
-  $('view').appendChild(el('p', { cls: 'meta', text: '운영자로 올릴 사람이 먼저 앱에서 구글로 로그인해 있어야 해요. 사용자 번호는 그 사람이 이 페이지에서 구글 로그인을 해 보면 안내에 나와요.' }));
+  $('view').appendChild(el('p', { cls: 'meta', text: '운영자로 올릴 사람이 먼저 앱에서 구글이나 카카오로 로그인해 있어야 해요. 사용자 번호는 그 사람이 이 페이지에서 구글이나 카카오 로그인을 해 보면 안내에 나와요.' }));
   $('view').appendChild(el('div', { cls: 'row' }, [input,
     el('button', { text: '운영자로 올리기', click: function () { set('admin'); } }),
     el('button', { text: '운영자 등급 빼기', click: function () { set('user'); } }),
