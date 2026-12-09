@@ -601,6 +601,9 @@ FROM iap_purchases WHERE kind = 'product' AND state = 'paid' AND env = 'producti
   - 애플: App Store Connect › 결제 및 재무 보고서(정산), 판매 및 추세(건수)
   - 구글: Play Console › 재무 보고서 › 수익 보고서, 예상 판매 보고서
 - 서버 쪽 숫자
+  - 관리자로 로그인한 브라우저에서 `GET /admin/iap/monthly?month=2027-01`을 연다. 아래 SQL 두 개와 같은 숫자가 `bought`(그 달에 산 것)와 `refunded`(그 달에 환불된 것)로 나온다. 운영 DB를 열지 않아도 된다(2026-12-09)
+  - 시험 거래를 볼 때는 `&env=sandbox`를 붙인다
+  - SQL은 날짜를 좁혀 거래를 하나씩 찾을 때 쓴다
 
 ```sql
 -- 한 달의 운영 거래: 상품·통화별 건수, 그중 환불, 소비자 가격 합계. 날짜는 UTC다

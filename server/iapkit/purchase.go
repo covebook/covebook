@@ -119,6 +119,7 @@ func (s *Kit) routeIAP(m *http.ServeMux) {
 	m.HandleFunc("GET /admin/iap/stats", s.wrap(s.iapAdminStats))
 	m.HandleFunc("GET /admin/iap/users/{id}", s.wrap(s.iapAdminUser))
 	m.HandleFunc("GET /admin/iap/lookup", s.wrap(s.iapAdminLookup))
+	m.HandleFunc("GET /admin/iap/monthly", s.wrap(s.iapAdminMonthly))
 	m.HandleFunc("POST /admin/iap/purchases/{id}/resync", s.wrap(s.iapAdminResync))
 	m.HandleFunc("POST /iap/intent/release", s.wrap(s.iapRelease))
 }

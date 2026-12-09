@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -166,4 +167,52 @@ func validLookupOrder(v string) bool {
 		}
 	}
 	return true
+}
+
+// iapAdminMonthly는 한 달의 거래를 상품별로 세어 준다. GET /admin/iap/monthly?month=2027-01[&env=sandbox] (이슈 #37)
+// 월별 대조(세팅 가이드 11-2)에서 운영 DB를 직접 열지 않고 스토어 보고서와 건수를 견주려고 있다. 읽기만 한다.
+//   - 달의 경계는 UTC다. 스토어 보고서는 스토어의 시간대와 회계 달력을 써서 월말·월초 며칠은 옆 달로 넘어갈 수 있다
+//   - env를 안 주면 운영 거래만 센다. sandbox는 시험 거래를 볼 때만 쓴다(매출이 아니다)
+//   - 금액(consumer_total_milli)은 부가세가 든 소비자 가격의 합이고 수수료를 빼기 전이다. 정산 금액과 같을 수 없다. 건수를 맞춘다
+//   - no_price는 금액을 못 받은 거래 수다(구글 주문 조회 실패 등). 건수에는 들어 있고 합계에는 빠져 있다
+//
+// 응답: {"month", "env", "from", "to", "bought": 그 달에 산 거래(상품·통화별), "refunded": 그 달에 환불된 거래(산 달과 다를 수 있다)}
+func (s *Kit) iapAdminMonthly(w http.ResponseWriter, r *http.Request) error {
+	if !s.adminOK(r) {
+		return notFound
+	}
+	q := r.URL.Query()
+	from, err := time.Parse("2006-01", q.Get("month"))
+	if err != nil {
+		return bad
+	}
+	env := q.Get("env")
+	if env == "" {
+		env = "production"
+	}
+	if env != "production" && env != "sandbox" {
+		return bad
+	}
+	to := from.AddDate(0, 1, 0)
+	ctx := r.Context()
+	bought, err := iapAdminRows(ctx, s.DB, `SELECT route, product_id, kind, currency, count(*) AS bought,
+			count(*) FILTER (WHERE state = 'revoked') AS refunded,
+			count(*) FILTER (WHERE price_milli IS NULL) AS no_price,
+			coalesce(sum(price_milli), 0)::bigint AS consumer_total_milli
+		FROM iap_purchases WHERE env = $1 AND purchased_at >= $2 AND purchased_at < $3
+		GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`, env, from, to)
+	if err != nil {
+		return err
+	}
+	refunded, err := iapAdminRows(ctx, s.DB, `SELECT route, product_id, kind, count(*) AS refunded
+		FROM iap_purchases WHERE env = $1 AND revoked_at >= $2 AND revoked_at < $3
+		GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, env, from, to)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{
+		"month": from.Format("2006-01"), "env": env, "from": from, "to": to,
+		"bought": bought, "refunded": refunded,
+	})
+	return nil
 }

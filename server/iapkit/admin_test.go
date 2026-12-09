@@ -213,3 +213,66 @@ func TestIAPAdminResync(t *testing.T) {
 		t.Fatalf("없는 줄: %d", code)
 	}
 }
+
+// 월별 대조용 집계(이슈 #37): 그 달에 산 것과 환불된 것을 상품별로 센다. 운영과 샌드박스는 섞이지 않고, 토큰이 없으면 없는 경로다
+func TestIAPAdminMonthly(t *testing.T) {
+	e := newIAPEnv(t)
+	_, user := e.user()
+	if code, _, _ := e.admin("GET", "/admin/iap/monthly?month=2031-01", "anything"); code != 404 {
+		t.Fatalf("운영자 토큰 설정 없이: %d", code)
+	}
+	t.Setenv("ADMIN_TOKEN", "test-admin-token")
+	// 다른 시험과 겹치지 않는 먼 달에 줄을 직접 넣는다(상품 ID도 이 시험의 것)
+	prod := iapTestID(t, "monthly")
+	add := func(env, state, at, revoked string, price any) {
+		t.Helper()
+		id := iapTestID(t, "m")
+		var rev any
+		if revoked != "" {
+			rev = revoked
+		}
+		if _, err := e.db.Exec(e.ctx, `INSERT INTO iap_purchases(route, transaction_id, original_id, user_id, product_id, kind, env, state, purchased_at, revoked_at, currency, price_milli)
+			VALUES('google', $1, $1, $2, $3, 'product', $4, $5, $6::timestamptz, $7::timestamptz, 'KRW', $8)`, id, user, prod, env, state, at, rev, price); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("production", "paid", "2031-01-01T00:00:00Z", "", 1000000)                        // 달의 첫 순간은 든다
+	add("production", "revoked", "2031-01-20T10:00:00Z", "2031-02-03T00:00:00Z", 1000000) // 1월에 사고 2월에 환불
+	add("production", "paid", "2031-01-31T23:59:59Z", "", nil)                            // 금액 없는 거래
+	add("production", "paid", "2031-02-01T00:00:00Z", "", 1000000)                        // 다음 달의 첫 순간은 안 든다
+	add("sandbox", "paid", "2031-01-10T00:00:00Z", "", 1000000)                           // 샌드박스는 운영 집계에 안 든다
+	find := func(out map[string]any, key string) map[string]any {
+		t.Helper()
+		rows, _ := out[key].([]any)
+		for _, x := range rows {
+			if row := x.(map[string]any); row["product_id"] == prod {
+				return row
+			}
+		}
+		return nil
+	}
+	code, out, _ := e.admin("GET", "/admin/iap/monthly?month=2031-01", "test-admin-token")
+	row := find(out, "bought")
+	if code != 200 || row == nil || row["bought"] != 3.0 || row["refunded"] != 1.0 || row["no_price"] != 1.0 || row["consumer_total_milli"] != 2000000.0 || row["currency"] != "KRW" {
+		t.Fatalf("1월 구매: %d %v", code, row)
+	}
+	if out["env"] != "production" || find(out, "refunded") != nil {
+		t.Fatalf("1월에 환불된 것은 없어야 함: %v", out)
+	}
+	_, out, _ = e.admin("GET", "/admin/iap/monthly?month=2031-02", "test-admin-token")
+	if row = find(out, "bought"); row == nil || row["bought"] != 1.0 {
+		t.Fatalf("2월 구매: %v", row)
+	}
+	if row = find(out, "refunded"); row == nil || row["refunded"] != 1.0 {
+		t.Fatalf("2월 환불: %v", row)
+	}
+	_, out, _ = e.admin("GET", "/admin/iap/monthly?month=2031-01&env=sandbox", "test-admin-token")
+	if row = find(out, "bought"); row == nil || row["bought"] != 1.0 {
+		t.Fatalf("샌드박스: %v", row)
+	}
+	for _, bad := range []string{"", "?month=2031", "?month=2031-13", "?month=2031-01&env=test"} {
+		if code, _, _ = e.admin("GET", "/admin/iap/monthly"+bad, "test-admin-token"); code != 400 {
+			t.Fatalf("잘못된 입력 %q: %d", bad, code)
+		}
+	}
+}
