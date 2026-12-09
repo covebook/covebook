@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 수량 구매(2개 이상)는 알림이 제출보다 먼저 와도 받지 않는다(제출 경로와 같다). 1칸 값만 주면 2배를 내고 1칸을 받는다

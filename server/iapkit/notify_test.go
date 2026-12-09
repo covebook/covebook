@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // notify는 스토어 알림을 보낸다. 가짜 스토어는 본문을 iap.Notice의 JSON으로 읽는다.

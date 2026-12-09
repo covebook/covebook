@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 결제 테이블(V21)을 읽고 쓰는 함수들. 지급 판단은 여기서 하지 않는다. 부르는 쪽이 스토어 조회와 iap.Check를 끝낸 뒤 부른다.

@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 알림 연결 시험(이슈 #39). 스토어에 "연결 확인용 알림을 보내 달라"고 하고, 스토어가 우리 서버에 전달했는지 되묻는다.

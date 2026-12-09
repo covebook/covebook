@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 스토어가 한도(429)에 걸려 쉬는 동안 대조는 그 경로를 부르지 않는다. 쉬는 시간이 끝나면 이어서 한다

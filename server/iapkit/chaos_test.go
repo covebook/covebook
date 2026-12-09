@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 네트워크 장애 시험(toxiproxy). 서버와 DB 사이 연결을 구매 제출 도중 여러 지점에서 끊고, 다시 냈을 때 정확히 한 번만 주는지 본다.

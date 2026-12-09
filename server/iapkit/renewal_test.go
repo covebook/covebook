@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 갱신 예정 고지(T4): 연 구독이고, 이용 중이고, 자동 갱신이 켜져 있고, 갱신일이 N일 안일 때만 한 번 쓴다.

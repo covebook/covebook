@@ -13,7 +13,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 스토어 알림 수신과 정기 대조. 근거: docs/reports/2026-11-19-iap-pitfalls.md 3-4장, 3-5장, 8-2장(T4, T5)

@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 문의 응대용 운영자 경로(이슈 #51). 운영 DB를 직접 열지 않고 한 사용자의 결제 기록을 보고, 거래 한 건을 스토어에 다시 물어 맞춘다.

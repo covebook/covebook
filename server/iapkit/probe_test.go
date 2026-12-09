@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // probeStore는 연결 시험을 할 수 있는 가짜 스토어다. results는 ProbeResult를 부를 때마다 앞에서 하나씩 준다
