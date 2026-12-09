@@ -1405,6 +1405,22 @@ paths:
           description: 구글(또는 `/admin#error=off`)로 보냄
           headers:
             Location: { schema: { type: string } }
+  /admin/login/kakao:
+    get:
+      tags: [관리자]
+      operationId: adminKakaoStart
+      summary: 운영자 카카오 로그인 시작
+      description: |
+        카카오 로그인 화면으로 302한다. 앱에서 쓰는 카카오 계정으로 들어오고 그 계정의 등급(`users.role`)이 `admin`이어야 한다.
+        돌아올 주소는 앱 로그인과 같은 `/auth/kakao/callback`이고, 콜백이 state를 보고 운영자 로그인인지 가린다.
+        끝나면 `/admin#step=<ticket>&via=kakao`(인증 앱 코드 입력 단계) 또는 `/admin#error=...&via=kakao`로 302한다.
+        카카오 로그인이 꺼진 서버면 `/admin#error=off&via=kakao`.
+      security: []
+      responses:
+        "302":
+          description: 카카오(또는 `/admin#error=off&via=kakao`)로 보냄
+          headers:
+            Location: { schema: { type: string } }
   /admin/login/totp:
     post:
       tags: [관리자]
@@ -1508,7 +1524,7 @@ paths:
       tags: [관리자]
       operationId: adminSetRole
       summary: 계정 등급 바꾸기
-      description: 등급을 바꾸는 유일한 길이다. 구글 로그인이 연결된 계정만 `admin`으로 올릴 수 있다. 내리면 그 계정의 세션과 인증 앱 등록을 지운다. 본문 1KiB.
+      description: 등급을 바꾸는 유일한 길이다. 구글이나 카카오 로그인이 연결된 계정만 `admin`으로 올릴 수 있다. 내리면 그 계정의 세션과 인증 앱 등록을 지운다. 본문 1KiB.
       security:
         - adminSession: []
       parameters:
@@ -1535,7 +1551,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: 구글 로그인이 연결되지 않은 계정이다(`admin_needs_google`)
+          description: 구글·카카오 로그인이 연결되지 않은 계정이다(`admin_needs_google`)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }

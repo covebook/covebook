@@ -247,6 +247,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /admin/login", wrap(s.adminLoginHandler))
 	m.HandleFunc("POST /admin/logout", wrap(s.adminLogoutHandler))
 	m.HandleFunc("GET /admin/login/google", wrap(s.adminGoogleStart))
+	m.HandleFunc("GET /admin/login/kakao", wrap(s.adminKakaoStart))
 	m.HandleFunc("GET /admin/roles", wrap(s.adminRoles))
 	m.HandleFunc("GET /admin/events", wrap(s.adminEvents))
 	m.HandleFunc("GET /admin/usage", wrap(s.adminUsage))

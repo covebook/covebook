@@ -61,8 +61,9 @@ const adminRoleRecheck = time.Minute
 // adminRoleOK는 그 사용자가 지금도 운영자 등급인지 본다(New가 DB와 이어 준다. DB가 없으면 다시 보지 않는다)
 var adminRoleOK func(user int64) (admin bool, err error)
 
-// 구글 로그인을 시작해 돌아오기를 기다리는 요청(10분)
+// 구글·카카오 로그인을 시작해 돌아오기를 기다리는 요청(10분). provider는 어느 로그인으로 시작했는지다(다른 쪽 콜백에서는 못 쓴다)
 type adminOAuth struct {
+	provider            string
 	verifier, nonceHash string
 	client              string
 	exp                 time.Time
@@ -393,8 +394,19 @@ func (s *Server) adminGoogleStart(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	adminOAuthPut(r, state, adminOAuth{provider: "google", verifier: verifier, nonceHash: hash(nonce)})
+	sum := sha256.Sum256([]byte(verifier))
+	values := url.Values{"response_type": {"code"}, "client_id": {os.Getenv("GOOGLE_CLIENT_ID")}, "redirect_uri": {googleCallbackURL()}, "scope": {"openid"}, "state": {state}, "nonce": {nonce},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "prompt": {"select_account"}}
+	http.Redirect(w, r, "https://accounts.google.com/o/oauth2/v2/auth?"+values.Encode(), http.StatusFound)
+	return nil
+}
+
+// adminOAuthPut은 시작한 로그인을 표에 넣는다(돌아올 때 state로 찾는다)
+func adminOAuthPut(r *http.Request, state string, o adminOAuth) {
 	now := time.Now()
 	adminLogin.Lock()
+	defer adminLogin.Unlock()
 	for k, v := range adminLogin.oauth {
 		if now.After(v.exp) {
 			delete(adminLogin.oauth, k)
@@ -427,22 +439,27 @@ func (s *Server) adminGoogleStart(w http.ResponseWriter, r *http.Request) error 
 	if len(adminLogin.oauth) >= adminOAuthMax {
 		evict(func(adminOAuth) bool { return true })
 	}
-	adminLogin.oauth[hash(state)] = adminOAuth{verifier: verifier, nonceHash: hash(nonce), client: client, exp: now.Add(adminOAuthTTL)}
-	adminLogin.Unlock()
-	sum := sha256.Sum256([]byte(verifier))
-	values := url.Values{"response_type": {"code"}, "client_id": {os.Getenv("GOOGLE_CLIENT_ID")}, "redirect_uri": {googleCallbackURL()}, "scope": {"openid"}, "state": {state}, "nonce": {nonce},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "prompt": {"select_account"}}
-	http.Redirect(w, r, "https://accounts.google.com/o/oauth2/v2/auth?"+values.Encode(), http.StatusFound)
-	return nil
+	o.client, o.exp = client, now.Add(adminOAuthTTL)
+	adminLogin.oauth[hash(state)] = o
+}
+
+// adminOAuthTake는 돌아온 state가 그 로그인(provider)으로 시작한 운영자 로그인이면 꺼내 준다. 한 번만 쓴다.
+// 다른 로그인으로 시작한 state면 건드리지 않고 없다고 답한다(구글용 state를 카카오 콜백에 넣어도 통하지 않는다)
+func adminOAuthTake(state, provider string) (adminOAuth, bool) {
+	key := hash(state)
+	adminLogin.Lock()
+	defer adminLogin.Unlock()
+	o, ok := adminLogin.oauth[key]
+	if !ok || o.provider != provider {
+		return adminOAuth{}, false
+	}
+	delete(adminLogin.oauth, key)
+	return o, true
 }
 
 // adminGoogleCallback은 구글에서 돌아온 요청이 운영자 로그인이면 처리하고 true를 준다(googleCallback이 맨 먼저 부른다)
 func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, state string) bool {
-	key := hash(state)
-	adminLogin.Lock()
-	o, ok := adminLogin.oauth[key]
-	delete(adminLogin.oauth, key) // 한 번만 쓴다
-	adminLogin.Unlock()
+	o, ok := adminOAuthTake(state, "google")
 	if !ok {
 		return false
 	}
@@ -461,41 +478,97 @@ func (s *Server) adminGoogleCallback(w http.ResponseWriter, r *http.Request, sta
 		log.Printf("admin login: google exchange failed: %v", err)
 		return back("error=failed")
 	}
+	return back(s.adminOAuthFinish(r, "google", identity.Subject))
+}
+
+// 운영자 카카오 로그인(2026-12-09): 구글과 같은 방식이다. 앱에서 쓰는 카카오 계정으로 들어오고 그 계정의 등급이 admin이어야 한다.
+//   - 카카오에 등록한 돌아올 주소는 앱 로그인과 같다(/auth/kakao/callback). 콜백이 state를 보고 운영자 로그인인지 가린다
+//   - 계정을 만들거나 잇지 않는다. 이미 있는 계정의 등급만 본다
+//   - 인증 앱 코드(2단계)는 구글과 똑같이 거친다. 카카오 계정의 2단계 인증 여부는 서버가 알 수 없어 여기에 기대지 않는다
+//   - 결과 주소에 via=kakao를 붙여 화면이 문구를 가린다
+
+// adminKakaoStart는 카카오 로그인 화면으로 보낸다. GET /admin/login/kakao
+func (s *Server) adminKakaoStart(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !kakaoEnabled() {
+		http.Redirect(w, r, "/admin#error=off&via=kakao", http.StatusFound)
+		return nil
+	}
+	state, err := random(32)
+	if err != nil {
+		return err
+	}
+	adminOAuthPut(r, state, adminOAuth{provider: "kakao"})
+	// prompt=login: 브라우저에 남은 카카오 로그인을 그대로 쓰지 않고 다시 묻는다(공용 컴퓨터 대비)
+	values := url.Values{"response_type": {"code"}, "client_id": {kakaoLoginKey()}, "redirect_uri": {callbackURL()}, "state": {state}, "prompt": {"login"}}
+	http.Redirect(w, r, "https://kauth.kakao.com/oauth/authorize?"+values.Encode(), http.StatusFound)
+	return nil
+}
+
+// adminKakaoCallback은 카카오에서 돌아온 요청이 운영자 로그인이면 처리하고 true를 준다(kakaoCallback이 맨 먼저 부른다)
+func (s *Server) adminKakaoCallback(w http.ResponseWriter, r *http.Request, state string) bool {
+	o, ok := adminOAuthTake(state, "kakao")
+	if !ok {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	back := func(fragment string) bool {
+		http.Redirect(w, r, "/admin#"+fragment+"&via=kakao", http.StatusFound)
+		return true
+	}
+	code := r.URL.Query().Get("code")
+	if time.Now().After(o.exp) || r.URL.Query().Get("error") != "" || code == "" || len(code) > 4096 {
+		return back("error=denied")
+	}
+	who, err := s.exchange(code)
+	if err != nil || who.Subject == "" {
+		log.Printf("admin login: kakao exchange failed: %v", err)
+		return back("error=failed")
+	}
+	return back(s.adminOAuthFinish(r, "kakao", who.Subject))
+}
+
+// adminOAuthFinish는 구글·카카오가 확인해 준 계정으로 운영자 로그인의 나머지를 한다: 앱 계정 찾기, 등급 확인, 인증 앱 코드 단계 열기.
+// 돌려주는 값은 /admin# 뒤에 붙일 결과다. 세션은 여기서 주지 않는다(인증 앱 코드를 받은 뒤 admin_totp.go가 준다)
+func (s *Server) adminOAuthFinish(r *http.Request, provider, subject string) string {
+	path := "/admin/login/" + provider
 	var user int64
 	var role string
-	err = s.DB.QueryRow(r.Context(), "SELECT u.id, u.role FROM auth_identities a JOIN users u ON u.id=a.user_id WHERE a.provider='google' AND a.subject=$1", identity.Subject).Scan(&user, &role)
+	err := s.DB.QueryRow(r.Context(), "SELECT u.id, u.role FROM auth_identities a JOIN users u ON u.id=a.user_id WHERE a.provider=$1 AND a.subject=$2", provider, subject).Scan(&user, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// 앱에서 이 구글 계정으로 로그인한 적이 없다
-		log.Printf("admin login: google account without app account ok=false")
-		s.auditLogin("(unknown)", 0, "/admin/login/google", http.StatusNotFound, "google: no app account")
-		return back("error=unknown")
+		// 앱에서 이 계정으로 로그인한 적이 없다
+		log.Printf("admin login: %s account without app account ok=false", provider)
+		s.auditLogin("(unknown)", 0, path, http.StatusNotFound, provider+": no app account")
+		return "error=unknown"
 	}
 	if err != nil {
 		log.Printf("admin login: lookup failed: %v", err)
-		return back("error=failed")
+		return "error=failed"
 	}
 	name := "user:" + strconv.FormatInt(user, 10)
 	if role != "admin" {
 		log.Printf("admin login: who=%q ok=false (not admin)", name)
-		s.auditLogin(name, user, "/admin/login/google", http.StatusForbidden, "google: not admin")
+		s.auditLogin(name, user, path, http.StatusForbidden, provider+": not admin")
 		// 사용자 번호를 알려 준다: 운영자에게 등급을 달라고 할 때 필요하다
-		return back("error=forbidden&user=" + strconv.FormatInt(user, 10))
+		return "error=forbidden&user=" + strconv.FormatInt(user, 10)
 	}
 	// 등급까지 맞다. 세션은 인증 앱 코드를 받은 뒤에 준다(admin_totp.go)
 	var enrolled bool
 	if err = s.DB.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM admin_totp WHERE user_id=$1 AND confirmed_at IS NOT NULL)", user).Scan(&enrolled); err != nil {
-		return back("error=failed")
+		return "error=failed"
 	}
 	ticket, err := adminNewPending(user, time.Now())
 	if err != nil {
-		return back("error=failed")
+		return "error=failed"
 	}
-	log.Printf("admin login: who=%q google ok, waiting for code", name)
-	s.auditLogin(name, user, "/admin/login/google", 200, "google ok, waiting for code")
+	log.Printf("admin login: who=%q %s ok, waiting for code", name, provider)
+	s.auditLogin(name, user, path, 200, provider+" ok, waiting for code")
 	if enrolled {
-		return back("step=" + ticket)
+		return "step=" + ticket
 	}
-	return back("step=" + ticket + "&enroll=1")
+	return "step=" + ticket + "&enroll=1"
 }
 
 // adminRoles는 운영자 등급인 계정을 준다. GET /admin/roles
@@ -533,7 +606,7 @@ func (s *Server) adminRoles(w http.ResponseWriter, r *http.Request) error {
 }
 
 // adminSetRole은 한 계정의 등급을 바꾼다. POST /admin/users/{id}/role {"role":"admin"|"user"}
-// 등급을 바꾸는 길은 여기 하나다(운영자만, 조작 기록에 남는다). 구글 로그인이 연결되지 않은 계정은 운영자로 올리지 않는다(들어올 길이 없다)
+// 등급을 바꾸는 길은 여기 하나다(운영자만, 조작 기록에 남는다). 구글이나 카카오 로그인이 연결되지 않은 계정은 운영자로 올리지 않는다(들어올 길이 없다)
 func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
 		return notFound
@@ -550,11 +623,11 @@ func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.Role == "admin" {
 		var linked bool
-		if err := s.DB.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM auth_identities WHERE user_id=$1 AND provider='google')", id).Scan(&linked); err != nil {
+		if err := s.DB.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM auth_identities WHERE user_id=$1 AND provider IN ('google','kakao'))", id).Scan(&linked); err != nil {
 			return err
 		}
 		if !linked {
-			return apiError{409, "admin_needs_google", "구글 로그인이 연결된 계정만 운영자로 올릴 수 있어요."}
+			return apiError{409, "admin_needs_google", "구글이나 카카오 로그인이 연결된 계정만 운영자로 올릴 수 있어요."}
 		}
 	}
 	tag, err := s.DB.Exec(r.Context(), "UPDATE users SET role=$2 WHERE id=$1", id, in.Role)

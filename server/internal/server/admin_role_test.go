@@ -496,3 +496,178 @@ func TestTOTP(t *testing.T) {
 		}
 	}
 }
+
+// 운영자 카카오 로그인: 구글과 같은 길이다. 앱 계정을 만들지 않고, 등급이 admin이어야 하고, 인증 앱 코드까지 넣어야 세션을 받는다.
+// 카카오로 시작한 state는 구글 콜백에서 쓰이지 않고, 운영자 로그인이 아닌 state는 앱 로그인 흐름으로 간다
+func TestAdminKakaoLogin(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	resetAdminLogin()
+	t.Cleanup(resetAdminLogin)
+	h0 := New(db).Handler()
+	// 카카오 로그인이 꺼진 서버
+	w := httptest.NewRecorder()
+	t.Setenv("KAKAO_REST_KEY", "")
+	t.Setenv("KAKAO_LOGIN_REST_KEY", "")
+	h0.ServeHTTP(w, httptest.NewRequest("GET", "/admin/login/kakao", nil))
+	if w.Code != 302 || w.Header().Get("Location") != "/admin#error=off&via=kakao" {
+		t.Fatalf("off: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	t.Setenv("KAKAO_REST_KEY", "rest-test")
+	t.Setenv("KAKAO_ADMIN_KEY", "admin-test")
+	t.Setenv("KAKAO_APP_ID", "1234")
+	t.Setenv("PUBLIC_BASE_URL", "https://api.example.test")
+	t.Setenv("GOOGLE_CLIENT_ID", "client-test")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "secret-test")
+	subject := strconv.FormatInt(time.Now().UnixNano(), 10)
+	s := New(db)
+	tokenStatus := 200
+	s.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body, status := `{"access_token":"test"}`, tokenStatus
+		if strings.Contains(r.URL.Host, "kapi.kakao.com") {
+			body, status = `{"id":`+subject+`,"kakao_account":{"profile":{"nickname":"reader"}}}`, 200
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	h := s.Handler()
+	start := func() string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/login/kakao", nil))
+		auth, _ := url.Parse(w.Header().Get("Location"))
+		q := auth.Query()
+		if w.Code != 302 || auth.Host != "kauth.kakao.com" || q.Get("client_id") != "rest-test" || q.Get("redirect_uri") != "https://api.example.test/auth/kakao/callback" || q.Get("prompt") != "login" || q.Get("state") == "" {
+			t.Fatalf("start %d %s", w.Code, auth)
+		}
+		return q.Get("state")
+	}
+	callback := func(path, state, query string) (int, string) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path+"?state="+url.QueryEscape(state)+query, nil))
+		return w.Code, w.Header().Get("Location")
+	}
+	login := func(query string) url.Values {
+		state := start()
+		c, loc := callback("/auth/kakao/callback", state, query)
+		if c != 302 || !strings.HasPrefix(loc, "/admin#") || !strings.HasSuffix(loc, "&via=kakao") {
+			t.Fatalf("callback %d %q", c, loc)
+		}
+		// 같은 state는 한 번만 쓴다(두 번째는 앱 로그인 흐름으로 가서 만료로 답한다)
+		if c2, loc2 := callback("/auth/kakao/callback", state, query); strings.HasPrefix(loc2, "/admin#") || c2 != 400 {
+			t.Fatalf("state reused: %d %q", c2, loc2)
+		}
+		f, _ := url.ParseQuery(strings.TrimPrefix(loc, "/admin#"))
+		return f
+	}
+	var users int
+	count := func() int {
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&users); err != nil {
+			t.Fatal(err)
+		}
+		return users
+	}
+	before := count()
+	if f := login("&code=ok"); f.Get("error") != "unknown" {
+		t.Fatalf("unknown account: %v", f)
+	}
+	if count() != before {
+		t.Fatal("admin login created an account")
+	}
+	var user int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider,subject,user_id) VALUES('kakao',$1,$2)", subject, user); err != nil {
+		t.Fatal(err)
+	}
+	if f := login("&code=ok"); f.Get("error") != "forbidden" || f.Get("user") != strconv.FormatInt(user, 10) || f.Get("step") != "" {
+		t.Fatalf("not admin: %v", f)
+	}
+	if f := login("&error=access_denied"); f.Get("error") != "denied" {
+		t.Fatalf("denied: %v", f)
+	}
+	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	// 카카오가 토큰을 주지 않으면 실패로 돌려보낸다
+	tokenStatus = 400
+	if f := login("&code=ok"); f.Get("error") != "failed" {
+		t.Fatalf("exchange failed: %v", f)
+	}
+	tokenStatus = 200
+	// 카카오로 시작한 state는 구글 콜백에서 통하지 않고, 그 뒤에도 카카오 콜백에서는 쓸 수 있다
+	state := start()
+	if _, loc := callback("/auth/google/callback", state, "&code=ok"); strings.HasPrefix(loc, "/admin#step=") {
+		t.Fatalf("kakao state accepted by google callback: %q", loc)
+	}
+	if _, loc := callback("/auth/kakao/callback", state, "&code=ok"); !strings.HasPrefix(loc, "/admin#step=") {
+		t.Fatalf("kakao state lost after wrong callback: %q", loc)
+	}
+	// 등급이 맞아도 세션은 주지 않는다. 인증 앱 등록 단계로 간다
+	f := login("&code=ok")
+	pending := f.Get("step")
+	if len(pending) != 64 || f.Get("enroll") != "1" || f.Get("session") != "" {
+		t.Fatalf("first admin login: %v", f)
+	}
+	post := func(path string, body any) (int, map[string]any) {
+		b, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", path, bytes.NewReader(b)))
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	c, out := post("/admin/login/totp/setup", map[string]string{"pending": pending})
+	if c != 200 {
+		t.Fatalf("setup %d %v", c, out)
+	}
+	secret, err := b32.DecodeString(out["secret"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, out = post("/admin/login/totp", map[string]string{"pending": pending, "code": totpAt(secret, time.Now().Unix()/totpPeriod)})
+	if c != 200 {
+		t.Fatalf("code %d %v", c, out)
+	}
+	req := httptest.NewRequest("GET", "/admin/roles", nil)
+	req.Header.Set("X-Admin-Session", out["session"].(string))
+	if who, ok := adminWho(req); !ok || who != "user:"+strconv.FormatInt(user, 10) {
+		t.Fatalf("session is %q %v", who, ok)
+	}
+	// 운영자 로그인이 아닌 state는 앱 로그인 흐름이 본다(모르는 state는 만료)
+	if c, loc := callback("/auth/kakao/callback", "not-an-admin-state", "&code=ok"); c != 400 || loc != "" {
+		t.Fatalf("unknown state: %d %q", c, loc)
+	}
+	// 카카오만 연결된 계정도 운영자로 올릴 수 있다
+	var other int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	role := func(id int64) int {
+		b, _ := json.Marshal(map[string]string{"role": "admin"})
+		r := httptest.NewRequest("POST", "/admin/users/"+strconv.FormatInt(id, 10)+"/role", bytes.NewReader(b))
+		r.Header.Set("X-Admin-Session", out["session"].(string))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if c := role(other); c != 409 {
+		t.Fatalf("role without login link %d", c)
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider,subject,user_id) VALUES('kakao',$1,$2)", subject+"9", other); err != nil {
+		t.Fatal(err)
+	}
+	if c := role(other); c != 200 {
+		t.Fatalf("role with kakao link %d", c)
+	}
+}

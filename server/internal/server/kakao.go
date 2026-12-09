@@ -183,6 +183,10 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 	if state == "" || len(state) > 200 {
 		return expired
 	}
+	// 운영자 로그인(/admin/login/kakao)이 시작한 요청이면 거기서 끝낸다
+	if s.adminKakaoCallback(w, r, state) {
+		return nil
+	}
 	ctx := r.Context()
 	var user int64
 	var ret string
