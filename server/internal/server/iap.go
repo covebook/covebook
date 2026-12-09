@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit"
+	"github.com/covebook/covebook/server/iapkit"
 )
 
 // 결제는 결제 키트(server/iapkit)가 맡는다. 여기에는 책장 한켠만의 것만 둔다: 규칙(무엇을 어디에 얼마나 파는지), 로그인·운영자 확인 연결.

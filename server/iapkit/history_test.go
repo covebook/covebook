@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 func (e *iapEnv) purchases(token string) []map[string]any {

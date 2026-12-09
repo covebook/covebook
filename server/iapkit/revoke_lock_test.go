@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 상한 개수를 바꾸는 쓰기(환불 회수, 환불 되돌림)가 제출·상한 판정과 같은 유저 줄 잠금 위에서 도는지 본다.

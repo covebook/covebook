@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit/iap"
+	"github.com/covebook/covebook/server/iapkit/iap"
 )
 
 // 구매 내역, 사업자 정보, 빠진 알림 메우기, 밀린 일의 숫자.

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/yuntyu01/chaekjang-hankyeon/server/iapkit"
+	"github.com/covebook/covebook/server/iapkit"
 	"sort"
 	"strconv"
 	"strings"
