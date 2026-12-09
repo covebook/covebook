@@ -26,7 +26,10 @@
 
 - Go: 이 저장소의 `go.mod` 판(1.27). `net/http`의 메서드 경로 패턴(`"POST /iap/purchases"`)을 쓴다
 - PostgreSQL: CI는 14로 시험한다. `hashtextextended`를 쓰므로 11 이상
-- 앱 DB에 `users (id BIGINT PRIMARY KEY)` 테이블. 키트 테이블이 이 테이블을 가리키고, 유저 단위 잠금에 `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`를 쓴다(FK를 가진 다른 테이블의 쓰기는 막지 않음)
+- 앱 DB에 사용자 테이블. 기본은 `users (id BIGINT PRIMARY KEY)`. 키트 테이블이 이 테이블을 가리키고, 유저 단위 잠금에 `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`를 쓴다(FK를 가진 다른 테이블의 쓰기는 막지 않음)
+  - 이름이 다르면 `Migrate`와 `New`보다 먼저 `iapkit.SetUsers(iapkit.Users{Table: "members", ID: "member_id"})`를 한 번 부른다. 스키마를 붙일 수 있다(`app.members`). 이름은 소문자·숫자·`_`만
+  - ID 칸은 `BIGINT`여야 한다(키트의 유저 번호가 `int64`). UUID를 쓰는 앱은 아직 붙일 수 없다
+  - 마이그레이션 파일의 `{{users}}`가 이 테이블로 바뀐다. 이미 `Migrate`를 돌린 DB에서 설정만 바꿔도 FK는 그대로다
 - 키트가 쓰는 테이블 이름은 모두 `iap_`로 시작하고, 마이그레이션 이력은 `iapkit_schema_history`에 따로 남는다. 앱 테이블과 이름이 겹치면 안 된다
 
 ### 2. 코드
@@ -34,7 +37,8 @@
 ```go
 import "github.com/yuntyu01/chaekjang-hankyeon/server/iapkit"
 
-// 앱 마이그레이션(users 테이블 포함) 뒤에
+// 사용자 테이블이 users(id)가 아니면 먼저: iapkit.SetUsers(iapkit.Users{Table: "members", ID: "member_id"})
+// 앱 마이그레이션(사용자 테이블 포함) 뒤에
 if err := iapkit.Migrate(ctx, db); err != nil { ... }
 
 kit := iapkit.New(db, iapkit.StoresFromEnv(), myRules, iapkit.SandboxFromEnv())
