@@ -42,6 +42,13 @@ import "github.com/covebook/covebook/server/iapkit"
 // 앱 마이그레이션(사용자 테이블 포함) 뒤에
 if err := iapkit.Migrate(ctx, db); err != nil { ... }
 
+// 파는 것을 알려 준다(DB에 없는 줄만 넣는다. 켤 때마다 불러도 된다)
+if err := iapkit.Seed(ctx, db, iapkit.Catalog{
+    Subscriptions: []iapkit.Subscription{{Route: "apple", ProductID: "com.example.pro.monthly", Entitlement: "pro"}},
+    OneTimes:      []iapkit.OneTime{{Route: "apple", ProductID: "com.example.coins.100", Units: 100}},
+    Plans:         []iapkit.Plan{{Route: "apple", ProductID: "com.example.pro.monthly", Period: "month"}},
+}); err != nil { ... }
+
 kit := iapkit.New(db, iapkit.StoresFromEnv(), myRules, iapkit.SandboxFromEnv())
 kit.Auth = func(w http.ResponseWriter, r *http.Request) (int64, bool) {
     user, err := myAuth(r)              // 앱의 로그인 확인

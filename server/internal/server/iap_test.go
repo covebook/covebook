@@ -70,7 +70,7 @@ func TestIAPCatalogSeed(t *testing.T) {
 		}
 		return
 	}
-	if p, pl := count(); p != len(covebookIAPProducts) || pl != len(covebookIAPPlans) {
+	if p, pl := count(); p != len(covebookIAPCatalog.Subscriptions)+len(covebookIAPCatalog.OneTimes) || pl != len(covebookIAPCatalog.Plans) {
 		t.Fatalf("seeded %d products %d plans", p, pl)
 	}
 	// 구독은 권한을, 한 번 사는 상품은 수량을 준다(테이블의 CHECK와 같은 규칙)
@@ -95,7 +95,7 @@ func TestIAPCatalogSeed(t *testing.T) {
 	if err = db.QueryRow(ctx, `SELECT active FROM iap_products WHERE route='apple' AND product_id='app.covebook.shelf.1'`).Scan(&active); err != nil || active {
 		t.Fatalf("seed turned a disabled product back on: %v %v", active, err)
 	}
-	if p, pl := count(); p != len(covebookIAPProducts) || pl != len(covebookIAPPlans) {
+	if p, pl := count(); p != len(covebookIAPCatalog.Subscriptions)+len(covebookIAPCatalog.OneTimes) || pl != len(covebookIAPCatalog.Plans) {
 		t.Fatalf("second run changed counts: %d %d", p, pl)
 	}
 }
