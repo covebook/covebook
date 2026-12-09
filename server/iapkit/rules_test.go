@@ -2,9 +2,14 @@ package iapkit
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 다른 앱의 규칙으로도 결제가 돈다(결제 키트). 대상이 없는 상품(계정 전체에 붙음)을 판다.
@@ -98,5 +103,41 @@ func TestIAPRulesCommonMessages(t *testing.T) {
 	}
 	if got := read(Rules{Messages: map[string]string{"unauthorized": "Sign in required"}}, unauthorized); got != "Sign in required" {
 		t.Fatalf("바꾼 문구: %q", got)
+	}
+}
+
+// 공통 오류의 상태 코드와 코드 값은 앱과의 약속이다(앱은 상태 코드로 거래를 끝낼지 다시 낼지 정한다).
+// 문구를 설정으로 바꿀 수 있게 한 뒤에도(PR #73) 이 둘은 바뀌지 않아야 한다. 문구를 바꿔도 마찬가지다
+func TestIAPCommonErrorContract(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"잘못된 요청", bad, 400, "bad_request"},
+		{"로그인 없음", unauthorized, 401, "unauthorized"},
+		{"없는 것", notFound, 404, "not_found"},
+		{"줄 없음(DB)", pgx.ErrNoRows, 404, "not_found"},
+		{"제약 위반(DB)", &pgconn.PgError{Code: "23505"}, 400, "bad_request"},
+		{"잠금 대기 초과", &pgconn.PgError{Code: "55P03"}, 503, "iap_busy"},
+		{"문장 시간 초과", &pgconn.PgError{Code: "57014"}, 503, "iap_busy"},
+		{"교착", &pgconn.PgError{Code: "40P01"}, 503, "iap_busy"},
+		{"감싼 오류도 같다", fmt.Errorf("제출: %w", &pgconn.PgError{Code: "55P03"}), 503, "iap_busy"},
+		{"모르는 오류", errors.New("boom"), 500, "internal_error"},
+		{"스토어 꺼짐", keyedError{409, "iap_store_off", "iap_store_off"}, 409, "iap_store_off"},
+	}
+	for _, rules := range []Rules{{}, {Messages: map[string]string{"bad_request": "x", "unauthorized": "x", "not_found": "x", "iap_busy": "x", "internal_error": "x", "iap_store_off": "x"}}} {
+		for _, c := range cases {
+			w := httptest.NewRecorder()
+			rules.fail(w, c.err)
+			var body map[string]map[string]string
+			if e := json.Unmarshal(w.Body.Bytes(), &body); e != nil {
+				t.Fatal(e)
+			}
+			if w.Code != c.status || body["error"]["code"] != c.code || body["error"]["message"] == "" {
+				t.Fatalf("%s: %d %v (기대 %d %s)", c.name, w.Code, body["error"], c.status, c.code)
+			}
+		}
 	}
 }
