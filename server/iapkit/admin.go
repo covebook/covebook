@@ -92,7 +92,7 @@ func (s *Kit) iapAdminResync(w http.ResponseWriter, r *http.Request) error {
 	}
 	store, ok := s.IAP[iap.Route(route)]
 	if !ok {
-		return apiError{409, "iap_store_off", "이 스토어는 지금 꺼져 있어요"}
+		return keyedError{409, "iap_store_off", "iap_store_off"}
 	}
 	var note string
 	if kind == string(iap.KindSubscription) {
@@ -103,7 +103,7 @@ func (s *Kit) iapAdminResync(w http.ResponseWriter, r *http.Request) error {
 	// 언제 무엇을 다시 물었는지는 서버 로그에 남는다(운영자 토큰이 하나라 누구인지는 문의 기록 시트로 맞춰 본다)
 	log.Printf("iap admin resync: purchase=%d route=%s kind=%s note=%q err=%v", id, route, kind, note, err)
 	if err != nil {
-		return apiError{502, "iap_store_unavailable", "스토어에 다시 묻지 못했어요. 잠시 뒤 다시 해 주세요"}
+		return keyedError{502, "iap_store_unavailable", "iap_resync_failed"}
 	}
 	rows, err := iapAdminRows(ctx, s.DB, `SELECT id, route, product_id, kind, env, state, target, over_cap, purchased_at, revoked_at, confirmed_at
 		FROM iap_purchases WHERE id=$1`, id)

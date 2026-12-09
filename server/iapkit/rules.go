@@ -88,4 +88,12 @@ var DefaultMessages = map[string]string{
 	"iap_owner_refunded": "결제한 계정이 탈퇴해 받을 수 없어요. 결제는 환불돼요",
 	"iap_owner_later":    "결제한 계정이 탈퇴해 받을 수 없어요. 결제는 며칠 안에 환불돼요",
 	"iap_owner_apple":    "결제한 계정이 탈퇴해 받을 수 없어요. App Store에서 환불을 요청해 주세요",
+	// 공통 오류(응답 코드와 같은 키). iap_resync_failed만 운영자 다시 묻기 실패(응답 코드 iap_store_unavailable)
+	"bad_request":       "요청 형식이 올바르지 않아요",
+	"unauthorized":      "로그인이 필요해요",
+	"not_found":         "찾을 수 없어요",
+	"iap_busy":          "잠시 뒤 다시 시도해 주세요",
+	"internal_error":    "서버 오류가 발생했어요",
+	"iap_store_off":     "이 스토어는 지금 꺼져 있어요",
+	"iap_resync_failed": "스토어에 다시 묻지 못했어요. 잠시 뒤 다시 해 주세요",
 }

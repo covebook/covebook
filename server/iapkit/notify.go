@@ -32,11 +32,11 @@ type iapNoticeParser interface {
 
 func (s *Kit) routeIAPNotify(m *http.ServeMux) {
 	if _, ok := s.IAP[iap.RouteApple].(iapNoticeParser); ok {
-		m.HandleFunc("POST /iap/notifications/apple", wrap(s.iapNotify(iap.RouteApple)))
+		m.HandleFunc("POST /iap/notifications/apple", s.wrap(s.iapNotify(iap.RouteApple)))
 	}
 	// 구글 알림은 보낸 쪽이 구글인지 확인할 설정이 있을 때만 받는다. 없으면 경로를 열지 않는다.
 	if _, ok := s.IAP[iap.RouteGoogle].(iapNoticeParser); ok && s.iapPushAuth != nil {
-		m.HandleFunc("POST /iap/notifications/google", wrap(s.iapNotify(iap.RouteGoogle)))
+		m.HandleFunc("POST /iap/notifications/google", s.wrap(s.iapNotify(iap.RouteGoogle)))
 	}
 }
 

@@ -53,7 +53,9 @@ kit.Routes(mux)                         // 결제가 꺼져 있으면 아무것�
 kit.StartWorker(ctx)                    // 고루틴을 직접 띄워 1분마다 정기 대조한다(go를 붙이지 않는다, 한 번만 부른다). 결제가 꺼져 있으면 바로 돌아온다
 ```
 
-책장한켠의 실제 연결: `server/internal/server/iap.go`(규칙·인증 연결), `server/internal/server/migrate.go`(마지막 줄에서 `iapkit.Migrate`)
+책장한켠의 실제 연결: `server/internal/server/iap.go`(규칙·인증 연결), `server/internal/server/migrate.go`(`iapkit.Migrate`를 부른 다음 `seedIAPCatalog`를 부른다. 상품 시드는 `iap.go`)
+
+새 앱도 `iap_products`·`iap_plans`에 시드를 직접 넣어야 한다. `Migrate`는 테이블만 만들고 파는 상품은 넣지 않는다.
 
 ### 3. 앱 규칙(Rules)
 
@@ -169,6 +171,8 @@ INSERT INTO iap_plans (route, product_id, plan_id, period) VALUES ('google', 'pr
 | `iap_target_missing` | `iap_target_missing` |
 | `iap_granted_owner` | `iap_other_account` |
 | `iap_owner_refunded`, `iap_owner_later`, `iap_owner_apple` | `iap_owner_gone` |
+| `bad_request`, `unauthorized`, `not_found`, `iap_busy`, `internal_error`, `iap_store_off` | 같은 이름 |
+| `iap_resync_failed` | `iap_store_unavailable`(운영자 다시 묻기 실패) |
 
 ## 테이블
 
@@ -247,7 +251,7 @@ TEST_TOXIPROXY='http://127.0.0.1:8474/proxies/pg' go test ./iapkit/ -run TestIAP
 ```
 
 - `rules_test.go`: 대상이 없는 앱 규칙(`Rules{}`, `Rules{Cap: 3}`)으로 사고, 넘기고, 환불한다
-- `purchase_test.go`의 `covebookIAPRules`: 책장한켠과 같은 값으로 연도·상한을 시험한다
+- `kit_test.go`의 `covebookIAPRules`: 책장한켠과 같은 값으로 연도·상한을 시험한다
 - `iap/`: 스토어 API는 가짜(`fake.go`)로 시험한다
 
 ## 하지 않는 것

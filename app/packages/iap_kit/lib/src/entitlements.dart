@@ -64,10 +64,10 @@ class IapSubscription {
 
   /// 화면에 보일 상태(고지 문구 T11: 이용 중 / 해지 예약 / 결제 확인 필요)
   String get statusLabel {
-    if (!active) return '이용하고 있지 않아요';
+    if (!active) return IapKit.text('status_inactive');
     final grace = graceUntil;
-    if (grace != null && grace.isAfter(expiresAt)) return '결제 확인 필요';
-    return autoRenew ? '이용 중' : '해지 예약';
+    if (grace != null && grace.isAfter(expiresAt)) return IapKit.text('status_check_payment');
+    return IapKit.text(autoRenew ? 'status_active' : 'status_canceling');
   }
 }
 
