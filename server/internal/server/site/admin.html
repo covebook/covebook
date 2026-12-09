@@ -7,46 +7,97 @@
 <title>관리자 · 책장한켠</title>
 <link rel="icon" href="/icon.png">
 <style>
-:root{--bg:#fff;--ink:#191f28;--sub:#646f7e;--line:#e5e8eb;--accent:#6c534a;--soft:#f6f4f2;--warn:#b3261e}
+:root{--bg:#f6f7f9;--surface:#fff;--ink:#17202b;--sub:#5b6675;--line:#e2e6eb;--accent:#6c534a;--onaccent:#fff;--soft:#f1eeec;--warn:#b3261e;--data:#2370cd;--track:#e6edf6;--good:#0a8a1f}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--surface:#1c2026;--ink:#e8ebef;--sub:#9ba6b3;--line:#2d333b;--accent:#cdb1a5;--onaccent:#1c2026;--soft:#272c33;--warn:#ff8a80;--data:#519ced;--track:#2a3340;--good:#3fc65a}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
-main{max-width:1040px;margin:0 auto;padding:24px 16px 56px}
-h1{font-size:22px;margin:0 0 16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:1280px;margin:0 auto;padding:20px 20px 64px}
+h1{font-size:17px;margin:0 0 20px;letter-spacing:-.01em}
 h2{font-size:17px;margin:28px 0 8px}
 button,input,select,textarea{font:inherit;color:inherit}
-button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
-button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--onaccent)}
 button.danger{color:var(--warn)}
-input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff}
+:focus-visible{outline:2px solid var(--data);outline-offset:2px}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--surface)}
 textarea{width:100%;min-height:88px;display:block;margin:8px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
-.tabs{border-bottom:1px solid var(--line);padding-bottom:12px}
-.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.gate{max-width:560px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.app{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;align-items:start}
+.nav{position:sticky;top:16px;display:flex;flex-direction:column;gap:2px}
+.navgroup{margin:14px 0 4px;padding:0 10px;font-size:12px;color:var(--sub)}
+.navgroup:first-child{margin-top:0}
+.nav button{border:0;background:none;text-align:left;padding:7px 10px}
+.nav button:hover{background:var(--soft)}
+.nav button.on{background:var(--soft);color:var(--ink);font-weight:600;box-shadow:inset 3px 0 0 var(--accent)}
+.nav .leave{margin-top:16px;color:var(--sub)}
+@media (max-width:860px){.app{grid-template-columns:1fr;gap:12px}.nav{position:static;flex-direction:row;flex-wrap:wrap}.navgroup{display:none}.nav .leave{margin-top:0}}
+.pagetitle{font-size:22px;margin:0 0 12px;letter-spacing:-.01em}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:0 0 16px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.tile .k{font-size:13px;color:var(--sub)}
+.tile .v{font-size:28px;font-weight:650;line-height:1.3;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.tile .n{font-size:12px;color:var(--sub)}
+.tile.alert{border-color:var(--warn)}
+.tile.alert .v{color:var(--warn)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 16px}
+.panel h3{font-size:15px;margin:0 0 2px}
+.panel .meta{margin:0 0 10px;max-width:78ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.cols .panel{margin:0}
+.cols{margin:0 0 16px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 20px;margin:0}
+.facts dt{font-size:12px;color:var(--sub)}
+.facts dd{margin:0;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.facts dd small{font-size:12px;font-weight:400;color:var(--sub)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
 .meta{color:var(--sub);font-size:13px}
 .body{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
 .reply{background:var(--soft);border-radius:8px;padding:8px 10px}
-.msg{color:var(--sub);margin:12px 0}
+.msg{color:var(--sub);margin:0 0 12px}
+.msg:empty{display:none}
 .msg.err{color:var(--warn)}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;font-size:13px;white-space:nowrap}
-th,td{border-bottom:1px solid var(--line);padding:5px 10px;text-align:left}
+th,td{border-bottom:1px solid var(--line);padding:6px 12px;text-align:left}
 th{color:var(--sub);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr:hover{background:var(--soft)}
 .kv{display:grid;grid-template-columns:minmax(220px,auto) 1fr;gap:2px 16px;font-size:14px}
 .kv dt{color:var(--sub)}
 .kv dd{margin:0;overflow-wrap:anywhere}
 .grow{flex:1}
 .hide{display:none}
-.chart{width:100%;max-width:640px;height:auto;display:block}
-.bar{fill:var(--accent)}
-.bar2{fill:#b9a79f}
-.axis{fill:var(--sub);font-size:10px}
+.chart{width:100%;height:auto;display:block;max-width:900px}
+.bar{fill:var(--data)}
+.hit{fill:transparent}
+.hit:hover{fill:var(--track);opacity:.5}
+.gridline{stroke:var(--line);stroke-width:1}
+.axis{fill:var(--sub);font-size:11px}
+.rank{display:grid;grid-template-columns:minmax(110px,220px) minmax(80px,1fr) auto;gap:7px 12px;align-items:center;font-size:13px}
+.rank .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank svg{width:100%;height:10px;display:block;border-radius:5px}
+.rank .val{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.rank .val small{color:var(--sub)}
+.track{fill:var(--track)}
+.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 24px}
+.st{display:grid;grid-template-columns:1.4em 1fr auto;gap:0 6px;font-size:14px}
+.st .mark{font-weight:700}
+.st.ok .mark{color:var(--good)}
+.st.bad .mark,.st.bad .num{color:var(--warn)}
+.st.bad .what{font-weight:600}
+.st .num{font-variant-numeric:tabular-nums}
+.st small{grid-column:2 / 4;color:var(--sub);font-size:12px}
+#tip{position:fixed;z-index:10;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap}
+details{margin:10px 0 0}
+summary{cursor:pointer;color:var(--sub);font-size:13px}
 </style>
 </head>
 <body>
 <main>
 <h1>책장한켠 관리자</h1>
 
-<section id="login">
+<section id="login" class="gate">
   <p class="meta">운영자 등급인 계정의 구글이나 카카오 로그인으로 들어갑니다(앱에서 쓰는 그 계정). 이 탭을 닫으면 다시 로그인합니다.</p>
   <div class="row"><button id="google" class="on">Google로 로그인</button> <button id="kakao" class="on">카카오로 로그인</button></div>
   <p class="meta">비상용: 구글·카카오 로그인을 쓸 수 없을 때는 이름과 비밀번호로 들어갑니다.</p>
@@ -74,21 +125,27 @@ th{color:var(--sub);font-weight:600}
 </section>
 
 <section id="app" class="hide">
-  <div class="row tabs">
+  <nav class="nav" aria-label="관리자 메뉴">
+    <p class="navgroup">살펴보기</p>
     <button data-tab="overview">이용 현황</button>
     <button data-tab="events">사용자 행동</button>
-    <button data-tab="inquiries">문의</button>
-    <button data-tab="support">결제 문의 기록</button>
-    <button data-tab="reports">신고</button>
+    <p class="navgroup">결제</p>
     <button data-tab="stats">결제 현황</button>
     <button data-tab="user">결제 사용자 조회</button>
+    <button data-tab="support">결제 문의 기록</button>
+    <p class="navgroup">응대</p>
+    <button data-tab="inquiries">문의</button>
+    <button data-tab="reports">신고</button>
+    <p class="navgroup">관리</p>
     <button data-tab="roles">운영자</button>
     <button data-tab="audit">조작 기록</button>
-    <span class="grow"></span>
-    <button id="leave">나가기</button>
+    <button id="leave" class="leave">나가기</button>
+  </nav>
+  <div>
+    <h2 id="title" class="pagetitle"></h2>
+    <div id="msg" class="msg"></div>
+    <div id="view"></div>
   </div>
-  <div id="msg" class="msg"></div>
-  <div id="view"></div>
 </section>
 </main>
 <script>
@@ -137,12 +194,43 @@ function failed(err, off) {
   else say(err.message || '요청하지 못했어요.', true);
 }
 
+function num(v) { return typeof v === 'number' ? v.toLocaleString('ko-KR') : show(v); }
+// 숫자 칸은 오른쪽으로 맞춘다(자릿수를 눈으로 비교하기 쉽게)
 function table(rows) {
   if (!rows || !rows.length) return el('p', { cls: 'meta', text: '없음' });
   var cols = Object.keys(rows[0]);
-  var head = el('tr', {}, cols.map(function (c) { return el('th', { text: c }); }));
-  var body = rows.map(function (r) { return el('tr', {}, cols.map(function (c) { return el('td', { text: show(r[c]) }); })); });
+  var isNum = {};
+  cols.forEach(function (c) { isNum[c] = rows.every(function (r) { return typeof r[c] === 'number'; }); });
+  var head = el('tr', {}, cols.map(function (c) { return el('th', { text: c, cls: isNum[c] ? 'num' : '' }); }));
+  var body = rows.map(function (r) { return el('tr', {}, cols.map(function (c) { return el('td', { text: isNum[c] ? num(r[c]) : show(r[c]), cls: isNum[c] ? 'num' : '' }); })); });
   return el('div', { cls: 'scroll' }, [el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)])]);
+}
+// 화면 조각: 큰 숫자 칸, 묶음 상자, 접어 두는 표
+function tile(label, value, note, alert) {
+  return el('div', { cls: 'tile' + (alert ? ' alert' : '') }, [el('div', { cls: 'k', text: label }), el('div', { cls: 'v', text: value }), note ? el('div', { cls: 'n', text: note }) : null]);
+}
+function panel(title, desc, kids) {
+  return el('section', { cls: 'panel' }, [el('h3', { text: title }), desc ? el('p', { cls: 'meta', text: desc }) : null].concat(kids || []));
+}
+function fold(label, node) { return el('details', {}, [el('summary', { text: label }), node]); }
+function facts(pairs) {
+  var dl = el('dl', { cls: 'facts' });
+  pairs.forEach(function (p) {
+    dl.appendChild(el('div', {}, [el('dt', { text: p[0] }), el('dd', {}, [document.createTextNode(p[1]), p[2] ? el('small', { text: ' ' + p[2] }) : null])]));
+  });
+  return dl;
+}
+// 마우스를 올리면 뜨는 작은 설명. 위치는 스크립트로 준다(이 페이지는 style 속성을 쓰지 않는다)
+var tipEl = null;
+function tip(node, text) {
+  node.addEventListener('mousemove', function (e) {
+    if (!tipEl) { tipEl = el('div', { id: 'tip', role: 'tooltip' }); document.body.appendChild(tipEl); }
+    tipEl.textContent = text;
+    tipEl.className = '';
+    tipEl.style.left = (e.clientX + 12) + 'px';
+    tipEl.style.top = (e.clientY + 14) + 'px';
+  });
+  node.addEventListener('mouseleave', function () { if (tipEl) tipEl.className = 'hide'; });
 }
 
 // 문의: 새 문의는 오래된 것부터, 답한 문의는 최근 답한 것부터
@@ -205,50 +293,148 @@ function reports() {
 
 // 결제 현황: 서버가 준 숫자를 그대로 보여 준다. 뜻은 server/iapkit/history.go의 iapBacklog에 있다
 // 이용 현황: 이미 있는 기록을 센 숫자(새로 모으는 것은 없다). 활성 사용자는 로그인 토큰을 마지막으로 쓴 시각 기준
-var overviewLabels = {
-  users: '가입자(전체)', newToday: '오늘 가입', new7d: '최근 7일 가입', new30d: '최근 30일 가입',
-  active1d: '활성 사용자(24시간)', active7d: '활성 사용자(7일)', active30d: '활성 사용자(30일)',
-  usersWithBooks: '책을 넣은 사용자', usersReading7d: '최근 7일에 독서를 기록한 사용자',
-  books: '책(전체)', sessions: '독서 기록(전체)', bookmarks: '갈피(전체)', essays: '감상(전체)',
-  readMinutes7d: '최근 7일 독서 시간(분)', openInquiries: '답하지 않은 문의'
-};
 var overviewCols = { date: '날짜', signups: '가입', books: '책 추가', sessions: '독서 기록', readers: '독서한 사람', bookmarks: '갈피', essays: '감상' };
+function minutes(m) { m = m || 0; return m < 60 ? m + '분' : Math.floor(m / 60).toLocaleString('ko-KR') + '시간 ' + (m % 60) + '분'; }
+function share(part, whole) { return whole ? '전체의 ' + (part * 100 / whole).toFixed(0) + '%' : ''; }
 function overview() {
   clear();
   api('GET', '/admin/overview').then(function (d) {
-    var dl = el('dl', { cls: 'kv' });
-    Object.keys(overviewLabels).forEach(function (k) {
-      dl.appendChild(el('dt', { text: overviewLabels[k] }));
-      dl.appendChild(el('dd', { text: show(d.totals[k]) }));
-    });
-    $('view').appendChild(dl);
-    $('view').appendChild(el('h2', { text: '최근 14일(한국 날짜)' }));
-    $('view').appendChild(table((d.days || []).map(function (r) {
-      var o = {};
-      Object.keys(overviewCols).forEach(function (k) { o[overviewCols[k]] = r[k]; });
-      return o;
-    })));
+    var v = $('view'), s = d.totals || {};
+    var days = (d.days || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile('가입자', num(s.users), '오늘 ' + num(s.newToday) + '명, 최근 7일 ' + num(s.new7d) + '명'),
+      tile('최근 7일 활성 사용자', num(s.active7d), '24시간 ' + num(s.active1d) + '명, 30일 ' + num(s.active30d) + '명'),
+      tile('최근 7일 독서 시간', minutes(s.readMinutes7d), '독서를 기록한 사람 ' + num(s.usersReading7d) + '명'),
+      tile('답하지 않은 문의', num(s.openInquiries), s.openInquiries ? '문의에서 답해 주세요' : '모두 답했어요', s.openInquiries > 0)
+    ]));
+    v.appendChild(panel('최근 14일', '한국 날짜 기준이에요. 막대에 마우스를 올리면 그날 숫자가 보여요.', [
+      el('div', { cls: 'cols' }, [
+        el('div', {}, [el('div', { cls: 'meta', text: '가입' }), bars(days, 'signups', '가입', true)]),
+        el('div', {}, [el('div', { cls: 'meta', text: '독서한 사람' }), bars(days, 'readers', '독서한 사람', true)]),
+        el('div', {}, [el('div', { cls: 'meta', text: '독서 기록' }), bars(days, 'sessions', '독서 기록', true)])
+      ]),
+      fold('날짜별 숫자 표', table(days.slice().reverse().map(function (r) {
+        var o = {};
+        Object.keys(overviewCols).forEach(function (k) { o[overviewCols[k]] = r[k]; });
+        return o;
+      })))
+    ]));
+    v.appendChild(panel('쌓인 기록', '', [facts([
+      ['책', num(s.books)], ['독서 기록', num(s.sessions)], ['갈피', num(s.bookmarks)], ['감상', num(s.essays)],
+      ['책을 넣은 사용자', num(s.usersWithBooks), share(s.usersWithBooks, s.users)],
+      ['최근 30일 가입', num(s.new30d)]
+    ])]));
   }).catch(function (e) { failed(e); });
 }
 
+// 결제 현황: 0이어야 하는 것(사람이 봐야 하는 일)을 먼저 보여 주고, 그 밖의 숫자와 월별 집계를 아래에 둔다
+var statsWatch = [
+  ['pendingNotifications', '처리를 기다리는 스토어 알림', '받았지만 아직 처리하지 않은 알림'],
+  ['failedNotifications', '처리에 실패한 알림', '다시 시도할 알림'],
+  ['unconfirmedPurchases', '스토어 확인을 못 마친 구매', '지급했는데 확인을 못 끝낸 것. 구글은 3일 안에 해야 해요'],
+  ['overCap', '넘게 사서 돈이 아직 안 돌아간 거래', '상한을 넘겨 주지 않은 거래'],
+  ['overCapApple', '넘게 산 애플 거래(사용자가 환불 요청)', '개발자가 환불할 수 없어요'],
+  ['noTarget', '주지 않았고 환불도 못 요청한 거래', '대상 모름, 주인 없음'],
+  ['noPlan', '요금제 주기를 모르는 구독', '0이 아니면 iap_plans에 줄을 넣어요'],
+  ['refundsGaveUp', '서버가 환불을 그만둔 거래', '사람이 환불해야 해요'],
+  ['notificationsGaveUp30Days', '8일 넘게 처리 못 한 알림', '키나 권한을 고치면 반영돼요'],
+  ['notificationsAbandoned90Days', '다시 시도하지 않는 알림', '스토어 화면과 맞춰 봐야 해요']
+];
+var statsAges = [
+  ['oldestPendingSeconds', '가장 오래 기다린 알림'],
+  ['oldestUnconfirmedSeconds', '가장 오래된 미확인 구글 구매'],
+  ['oldestUnprocessedSeconds', '한 번도 처리 안 한 알림 중 가장 오래된 것']
+];
+var statsLists = { silentRoutes: '알림이 끊긴 스토어', rejectedNotificationsSinceStart: '받지 않은 알림 요청(서버를 켠 뒤)', notificationProbeProblems: '알림 연결 시험 실패', configProblems: '설정 문제' };
+function age(sec) {
+  if (!sec) return '없음';
+  if (sec < 120) return sec + '초';
+  if (sec < 7200) return Math.round(sec / 60) + '분';
+  if (sec < 172800) return (sec / 3600).toFixed(1) + '시간';
+  return (sec / 86400).toFixed(1) + '일';
+}
+function statusRow(bad, what, value, hint) {
+  return el('div', { cls: 'st ' + (bad ? 'bad' : 'ok') }, [
+    el('span', { cls: 'mark', text: bad ? '!' : '✓', 'aria-label': bad ? '확인 필요' : '정상' }),
+    el('span', { cls: 'what', text: what }), el('span', { cls: 'num', text: value }),
+    hint ? el('small', { text: hint }) : null
+  ]);
+}
+function won(milli, currency) { return (milli / 1000).toLocaleString('ko-KR') + ' ' + (currency || ''); }
+function monthly(box) {
+  var now = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 7);
+  var month = el('input', { type: 'month', value: now, 'aria-label': '달' });
+  var env = el('select', { 'aria-label': '환경' }, [el('option', { value: 'production', text: '운영' }), el('option', { value: 'sandbox', text: '샌드박스(시험)' })]);
+  var out = el('div');
+  function load() {
+    out.replaceChildren(el('p', { cls: 'meta', text: '불러오는 중이에요.' }));
+    api('GET', '/admin/iap/monthly?month=' + encodeURIComponent(month.value) + '&env=' + env.value).then(function (d) {
+      out.replaceChildren(
+        el('div', { cls: 'meta', text: '그 달에 산 거래' }),
+        table((d.bought || []).map(function (r) {
+          return { '스토어': r.route, '상품': r.product_id, '종류': r.kind === 'subscription' ? '구독' : '한 번 구매', '구매': r.bought, '그중 환불': r.refunded, '금액 없음': r.no_price, '소비자가 합계': won(r.consumer_total_milli, r.currency) };
+        })),
+        el('div', { cls: 'meta', text: '그 달에 환불된 거래(산 달과 관계없이)' }),
+        table((d.refunded || []).map(function (r) { return { '스토어': r.route, '상품': r.product_id, '환불': r.refunded }; }))
+      );
+    }).catch(function (e) { out.replaceChildren(el('p', { cls: 'msg err', text: e.message || '불러오지 못했어요.' })); });
+  }
+  box.appendChild(el('div', { cls: 'row' }, [month, env, el('button', { text: '보기', click: load })]));
+  box.appendChild(out);
+  load();
+}
 function stats() {
   clear();
-  // 경보 연결 시험: 디스코드 채널까지 가는지 본다(결제가 꺼져 있어도 된다)
-  var test = el('button', { text: '경보 시험 보내기', click: function () {
-    test.disabled = true;
-    api('POST', '/admin/alert/test')
-      .then(function () { say('디스코드로 시험 글을 보냈어요. 채널을 확인해 주세요.'); })
-      .catch(function (e) { say(e.message || '보내지 못했어요.', true); })
-      .then(function () { test.disabled = false; });
-  } });
-  $('view').appendChild(el('div', { cls: 'row' }, [test, el('span', { cls: 'meta', text: '서버가 남기는 경보(알림 끊김, 확인 지연, 환불 실패 같은 것)는 디스코드로도 가요. 같은 경보는 6시간에 한 번이에요.' })]));
+  var v = $('view');
   api('GET', '/admin/iap/stats').then(function (d) {
-    var dl = el('dl', { cls: 'kv' });
-    Object.keys(d).forEach(function (k) {
-      dl.appendChild(el('dt', { text: k }));
-      dl.appendChild(el('dd', { text: show(d[k]) }));
+    var used = {};
+    var problems = 0;
+    var rows = statsWatch.filter(function (w) { return d[w[0]] !== undefined; }).map(function (w) {
+      used[w[0]] = 1;
+      if (d[w[0]] > 0) problems++;
+      return statusRow(d[w[0]] > 0, w[1], num(d[w[0]]), d[w[0]] > 0 ? w[2] : '');
     });
-    $('view').appendChild(dl);
+    Object.keys(statsLists).forEach(function (k) {
+      used[k] = 1;
+      var val = d[k];
+      var has = val && (Array.isArray(val) ? val.length : Object.keys(val).length);
+      if (has) { problems++; rows.push(statusRow(true, statsLists[k], '', Array.isArray(val) ? val.join(', ') : JSON.stringify(val))); }
+    });
+    ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days'].forEach(function (k) { used[k] = 1; });
+    statsAges.forEach(function (a) { used[a[0]] = 1; });
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile('사람이 봐야 할 일', problems ? problems + '가지' : '없음', problems ? '아래에서 ! 표시를 확인해 주세요' : '밀린 것과 실패가 없어요', problems > 0),
+      tile('이용 중인 구독', num(d.activeSubscriptions), '운영 환경, 지금 유효한 구독'),
+      tile('최근 30일 환불', num(d.revokedPurchases30Days), '환불된 거래 수'),
+      tile('최근 24시간 환불 요청', num(d.refundsRequested24Hours) + ' / ' + num(d.refundDailyCap), '상한에 닿으면 자동 환불이 멈춰요', d.refundDailyCap > 0 && d.refundsRequested24Hours >= d.refundDailyCap)
+    ]));
+    v.appendChild(panel('0이어야 하는 것', '0이 아니면 사람이 확인해야 해요. 운영 환경 기준이에요.', [el('div', { cls: 'status' }, rows)]));
+    v.appendChild(panel('그 밖의 숫자', '', [facts(statsAges.map(function (a) { return [a[1], age(d[a[0]])]; }).concat([
+      ['샌드박스 거래(30일)', num(d.sandboxPurchases30Days), '갑자기 늘면 확인'],
+      ['넘게 사서 환불 요청한 구글 거래', num(d.overCapRefunded)]
+    ]))]));
+    var kinds = Object.keys(d.notices30Days || {});
+    v.appendChild(panel('보낸 고지(30일)', '결제 완료, 갱신 예정 같은 안내가 종류별로 몇 건 나갔는지예요.', [
+      kinds.length ? table(kinds.map(function (k) { return { '종류': k, '건수': d.notices30Days[k] }; })) : el('p', { cls: 'meta', text: '없음' })
+    ]));
+    var rest = Object.keys(d).filter(function (k) { return !used[k]; });
+    if (rest.length) {
+      var dl = el('dl', { cls: 'kv' });
+      rest.forEach(function (k) { dl.appendChild(el('dt', { text: k })); dl.appendChild(el('dd', { text: show(d[k]) })); });
+      v.appendChild(panel('이름을 아직 안 붙인 값', '', [dl]));
+    }
+    var box = panel('월별 집계', '스토어 정산 보고서와 맞춰 볼 때 써요. 구매는 산 날, 환불은 환불된 날 기준이에요.', []);
+    v.appendChild(box);
+    monthly(box);
+    // 경보 연결 시험: 디스코드 채널까지 가는지 본다(결제가 꺼져 있어도 된다)
+    var test = el('button', { text: '경보 시험 보내기', click: function () {
+      test.disabled = true;
+      api('POST', '/admin/alert/test')
+        .then(function () { say('디스코드로 시험 글을 보냈어요. 채널을 확인해 주세요.'); })
+        .catch(function (e) { say(e.message || '보내지 못했어요.', true); })
+        .then(function () { test.disabled = false; });
+    } });
+    v.appendChild(panel('경보', '서버가 남기는 경보(알림 끊김, 확인 지연, 환불 실패 같은 것)는 디스코드로도 가요. 같은 경보는 6시간에 한 번이에요.', [test]));
   }).catch(function (e) { failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
 }
 
@@ -348,58 +534,107 @@ function svgEl(tag, attrs, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
-function bars(rows, key, cls) {
-  var W = 640, H = 130, top = 14, bottom = 16, n = rows.length || 1;
-  var max = Math.max.apply(null, rows.map(function (r) { return r[key]; }).concat([1]));
-  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '날짜별 ' + key });
-  var bw = W / n;
-  rows.forEach(function (r, i) {
-    var h = Math.round((H - top - bottom) * r[key] / max);
-    var rect = svgEl('rect', { 'class': cls, x: (i * bw + bw * 0.12).toFixed(1), y: H - bottom - h, width: (bw * 0.76).toFixed(1), height: h });
-    rect.appendChild(svgEl('title', {}, r.date + ' · ' + r[key]));
-    svg.appendChild(rect);
+// 눈금 맨 위 값을 읽기 쉬운 수로 올린다(1, 2, 4, 6, 8, 10의 배수)
+function nice(m) {
+  if (m <= 2) return 2;
+  var p = Math.pow(10, Math.floor(Math.log(m) / Math.LN10)), f = m / p;
+  var steps = [1, 2, 4, 6, 8, 10];
+  for (var i = 0; i < steps.length; i++) if (f <= steps[i]) return steps[i] * p;
+  return 10 * p;
+}
+// 날짜별 막대: 한 가지 색, 가는 막대, 옅은 눈금. 칸에 마우스를 올리면 날짜와 값이 뜬다
+// small이면 좁은 칸에 맞춰 작게 그린다(글자가 줄어들지 않게 그림의 기준 폭을 줄인다)
+function bars(rows, key, label, small) {
+  var W = small ? 340 : 720, H = small ? 150 : 190, L = 36, T = 10, B = 22, n = rows.length || 1;
+  var max = nice(Math.max.apply(null, rows.map(function (r) { return r[key] || 0; }).concat([1])));
+  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '날짜별 ' + label });
+  [0, 0.5, 1].forEach(function (g) {
+    var y = T + (H - T - B) * (1 - g);
+    svg.appendChild(svgEl('line', { 'class': 'gridline', x1: L, x2: W, y1: y, y2: y }));
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: L - 6, y: y + 4, 'text-anchor': 'end' }, num(max * g)));
   });
-  svg.appendChild(svgEl('text', { 'class': 'axis', x: 0, y: 10 }, '최대 ' + max));
-  if (rows.length) {
-    svg.appendChild(svgEl('text', { 'class': 'axis', x: 0, y: H - 3 }, rows[0].date));
-    svg.appendChild(svgEl('text', { 'class': 'axis', x: W, y: H - 3, 'text-anchor': 'end' }, rows[rows.length - 1].date));
-  }
+  var bw = (W - L) / n, w = Math.max(2, Math.min(28, bw - 2)), base = H - B;
+  rows.forEach(function (r, i) {
+    var val = r[key] || 0, h = (H - T - B) * val / max, x = L + i * bw + (bw - w) / 2, y = base - h, rad = Math.min(4, w / 2, h);
+    if (h > 0) svg.appendChild(svgEl('path', { 'class': 'bar', d: 'M' + x + ',' + base + 'V' + (y + rad) + 'Q' + x + ',' + y + ' ' + (x + rad) + ',' + y + 'H' + (x + w - rad) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + rad) + 'V' + base + 'Z' }));
+    var hit = svgEl('rect', { 'class': 'hit', x: L + i * bw, y: T, width: bw, height: H - T - B });
+    tip(hit, r.date + '  ' + label + ' ' + num(val));
+    svg.appendChild(hit);
+  });
+  var marks = n >= 7 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
+  marks.forEach(function (i, k) {
+    if (!rows[i]) return;
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: L + i * bw + bw / 2, y: H - 6, 'text-anchor': k === 0 ? 'start' : (k === marks.length - 1 ? 'end' : 'middle') }, rows[i].date.slice(5)));
+  });
   return svg;
 }
-function pct(b) { return b.rate === null || b.rate === undefined ? '표본 없음' : (b.rate * 100).toFixed(1) + '% (' + b.returned + '/' + b.eligible + ')'; }
+// 가로 막대 줄: 이름, 막대, 값. 순위 · 재방문 · 단계별 전환에 같이 쓴다
+function rank(rows) {
+  var max = Math.max.apply(null, rows.map(function (r) { return r.value || 0; }).concat([1]));
+  var box = el('div', { cls: 'rank' });
+  rows.forEach(function (r) {
+    var svg = svgEl('svg', { viewBox: '0 0 100 10', preserveAspectRatio: 'none', role: 'img', 'aria-label': r.name + ' ' + r.text });
+    svg.appendChild(svgEl('rect', { 'class': 'track', x: 0, y: 0, width: 100, height: 10 }));
+    svg.appendChild(svgEl('rect', { 'class': 'bar', x: 0, y: 0, width: (100 * (r.value || 0) / (r.max || max)).toFixed(2), height: 10 }));
+    var name = el('div', { cls: 'name', text: r.name });
+    if (r.title) tip(name, r.title);
+    box.appendChild(name);
+    box.appendChild(svg);
+    box.appendChild(el('div', { cls: 'val' }, [document.createTextNode(r.text), r.sub ? el('small', { text: ' ' + r.sub }) : null]));
+  });
+  return box;
+}
+function rate(part, whole) { return whole ? (part * 100 / whole).toFixed(1) + '%' : '표본 없음'; }
 
 // 사용자 행동: events(앱이 연 화면 이름 · 시각)와 users를 센 집계. 한 사람씩의 목록은 없다
 function events(days) {
   clear();
   days = days || 14;
-  var row = el('div', { cls: 'row' }, [7, 14, 30, 90].map(function (n) {
-    return el('button', { text: '최근 ' + n + '일', cls: n === days ? 'on' : '', click: function () { events(n); } });
-  }));
-  $('view').appendChild(row);
-  $('view').appendChild(el('p', { cls: 'meta', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓이고, 날짜는 한국 날짜예요. 오늘 포함 ' + days + '일.' }));
+  var v = $('view');
+  v.appendChild(el('div', { cls: 'row' }, [7, 14, 30, 90].map(function (n) {
+    return el('button', { text: '최근 ' + n + '일', cls: n === days ? 'on' : '', 'aria-pressed': n === days ? 'true' : 'false', click: function () { events(n); } });
+  })));
   api('GET', '/admin/usage?days=' + days).then(function (d) {
-    var v = $('view');
-    v.appendChild(el('p', { text: '기록을 남긴 사람 ' + show(d.users) + '명 · 화면 열람 ' + show(d.views) + '번' }));
-    v.appendChild(el('h2', { text: '날마다 활성 사용자(DAU)' }));
-    v.appendChild(bars(d.daily, 'users', 'bar'));
-    v.appendChild(el('h2', { text: '날마다 화면 열람 수' }));
-    v.appendChild(bars(d.daily, 'views', 'bar2'));
-    v.appendChild(el('h2', { text: '날마다 신규 가입' }));
-    v.appendChild(bars(d.daily, 'signups', 'bar'));
-    v.appendChild(el('div', { cls: 'meta', text: '아래 표는 같은 숫자예요.' }));
-    v.appendChild(table(d.daily.slice().reverse().map(function (r) { return { '날짜': r.date, '활성 사용자': r.users, '화면 열람': r.views, '신규 가입': r.signups }; })));
-    v.appendChild(el('h2', { text: '재방문' }));
-    v.appendChild(el('p', { cls: 'meta', text: '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + show(d.retention.activeOnSignupDay) + '명, 기간 가입자 ' + show(d.retention.signups) + '명) 중, 가입 다음 날(1일차)과 7일 뒤(7일차)에 화면 기록이 또 있는 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요.' }));
-    v.appendChild(table([{ '1일차 재방문': pct(d.retention.day1), '7일차 재방문': pct(d.retention.day7) }]));
-    v.appendChild(el('h2', { text: '화면별 열람' }));
-    v.appendChild(table((d.screens || []).map(function (r) {
-      return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? r.perUser.toFixed(1) : '' };
-    })));
-    v.appendChild(el('h2', { text: '결제 화면' }));
-    v.appendChild(el('p', { cls: 'meta', text: '요금제 · 구독 관리 · 결제 동의 화면을 연 사람 ' + show(d.payment.users) + '명. 같은 기간(실결제만, 환불 포함)에 산 사람 ' + show(d.payment.buyers) + '명 중 이 화면들을 연 기록이 있는 사람 ' + show(d.payment.buyersViewed) + '명. 선반 구매는 화면이 아니라 시트라서 화면 기록에 없어요.' }));
-    v.appendChild(table((d.payment.screens || []).map(function (r) {
-      return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? r.perUser.toFixed(1) : '' };
-    })));
+    var daily = d.daily || [], ret = d.retention || {}, pay = d.payment || {};
+    var avg = daily.length ? daily.reduce(function (a, r) { return a + r.users; }, 0) / daily.length : 0;
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile('기록을 남긴 사람', num(d.users), '오늘 포함 ' + days + '일'),
+      tile('하루 평균 활성 사용자', avg.toFixed(1), d.users ? '기간 활성의 ' + (avg * 100 / d.users).toFixed(0) + '%가 하루에 들어와요' : ''),
+      tile('화면 열람', num(d.views), d.users ? '한 사람당 ' + (d.views / d.users).toFixed(1) + '번' : ''),
+      tile('가입 다음 날 재방문', ret.day1 && ret.day1.eligible ? rate(ret.day1.returned, ret.day1.eligible) : '표본 없음', ret.day1 && ret.day1.eligible ? ret.day1.eligible + '명 중 ' + ret.day1.returned + '명' : '다음 날이 끝난 가입자가 아직 없어요')
+    ]));
+    v.appendChild(panel('날마다 활성 사용자', '그날 앱에서 화면을 한 번이라도 연 사람이에요. 한국 날짜 기준.', [bars(daily, 'users', '활성 사용자')]));
+    v.appendChild(el('div', { cls: 'cols' }, [
+      panel('날마다 화면 열람', '', [bars(daily, 'views', '화면 열람', true)]),
+      panel('날마다 신규 가입', '', [bars(daily, 'signups', '신규 가입', true)])
+    ]));
+    var steps = ['day1', 'day7'].map(function (k) {
+      var b = ret[k] || {};
+      var ok = b.eligible > 0;
+      return { name: k === 'day1' ? '가입 다음 날' : '가입 7일 뒤', value: ok ? b.returned : 0, max: ok ? b.eligible : 1, text: ok ? rate(b.returned, b.eligible) : '표본 없음', sub: ok ? b.eligible + '명 중 ' + b.returned + '명' : '' };
+    });
+    v.appendChild(panel('재방문', '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + num(ret.activeOnSignupDay) + '명, 기간 가입자 ' + num(ret.signups) + '명) 가운데 그 날에 또 온 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요.', [rank(steps)]));
+    var screens = (d.screens || []).slice().sort(function (a, b) { return b.users - a.users; });
+    v.appendChild(panel('어느 화면을 많이 쓰나', '화면을 연 사람 수로 줄을 세웠어요(많은 순 12개). 이름에 마우스를 올리면 기록된 이름이 보여요.', [
+      rank(screens.slice(0, 12).map(function (r) {
+        return { name: screenNames[r.name] || r.name, title: r.name, value: r.users, text: num(r.users) + '명', sub: num(r.views) + '번 열람' };
+      })),
+      fold('모든 화면 표', table((d.screens || []).map(function (r) {
+        return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? Number(r.perUser.toFixed(1)) : 0 };
+      })))
+    ]));
+    v.appendChild(panel('결제까지', '요금제 · 구독 관리 · 결제 동의 화면을 연 사람과, 같은 기간에 산 사람(실결제만, 환불 포함) ' + num(pay.buyers) + '명 중 그 화면을 연 기록이 있는 사람이에요. 선반 구매는 화면이 아니라 시트라서 화면 기록에 없어요.', [
+      rank([
+        { name: '기록을 남긴 사람', value: d.users, max: d.users || 1, text: num(d.users) + '명' },
+        { name: '결제 화면을 연 사람', value: pay.users, max: d.users || 1, text: num(pay.users) + '명', sub: '앞 단계의 ' + rate(pay.users, d.users) },
+        { name: '화면을 보고 산 사람', value: pay.buyersViewed, max: d.users || 1, text: num(pay.buyersViewed) + '명', sub: '앞 단계의 ' + rate(pay.buyersViewed, pay.users) }
+      ]),
+      fold('결제 화면별 표', table((pay.screens || []).map(function (r) {
+        return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? Number(r.perUser.toFixed(1)) : 0 };
+      })))
+    ]));
+    v.appendChild(fold('날짜별 숫자 표', table(daily.slice().reverse().map(function (r) { return { '날짜': r.date, '활성 사용자': r.users, '화면 열람': r.views, '신규 가입': r.signups }; }))));
+    v.appendChild(el('p', { cls: 'meta', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요.' }));
   }).catch(function (e) { failed(e); });
 }
 
@@ -504,12 +739,16 @@ function support(status, find) {
 
 var tabs = { support: function () { support('open'); }, events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
 function open(name) {
-  document.querySelectorAll('[data-tab]').forEach(function (b) { b.className = b.getAttribute('data-tab') === name ? 'on' : ''; });
+  document.querySelectorAll('[data-tab]').forEach(function (b) {
+    var on = b.getAttribute('data-tab') === name;
+    b.className = on ? 'on' : '';
+    if (on) { b.setAttribute('aria-current', 'page'); $('title').textContent = b.textContent; } else b.removeAttribute('aria-current');
+  });
   tabs[name]();
 }
 function start() {
   $('login').className = 'hide';
-  $('app').className = '';
+  $('app').className = 'app';
   open('overview');
 }
 function leave() {
@@ -518,7 +757,7 @@ function leave() {
   try { sessionStorage.removeItem(KEY); } catch (e) {}
   $('view').replaceChildren();
   $('app').className = 'hide';
-  $('login').className = '';
+  $('login').className = 'gate';
 }
 document.querySelectorAll('[data-tab]').forEach(function (b) {
   b.addEventListener('click', function () { open(b.getAttribute('data-tab')); });
@@ -564,9 +803,9 @@ $('kakao').addEventListener('click', function () { location.href = '/admin/login
 // 2단계: 구글 로그인을 지난 뒤 인증 앱 코드를 받는다. pending은 이 화면에서만 들고 있다(저장하지 않는다)
 function codeStep(pending, enroll) {
   function stepSay(text) { var m = $('stepMsg'); m.textContent = text || ''; m.className = text ? 'msg err' : 'msg'; }
-  function back(text) { $('step').className = 'hide'; $('login').className = ''; $('code').value = ''; $('secret').textContent = ''; pending = ''; loginSay(text || ''); }
+  function back(text) { $('step').className = 'hide'; $('login').className = 'gate'; $('code').value = ''; $('secret').textContent = ''; pending = ''; loginSay(text || ''); }
   $('login').className = 'hide';
-  $('step').className = '';
+  $('step').className = 'gate';
   token = '';
   if (enroll) {
     api('POST', '/admin/login/totp/setup', { pending: pending }).then(function (d) {
