@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	qrcode "github.com/skip2/go-qrcode"
 	"log"
 	"net/http"
 	"net/url"
@@ -214,7 +215,8 @@ func (s *Server) adminTOTPSetup(w http.ResponseWriter, r *http.Request) error {
 	label := "책장한켠 관리자:user" + strconv.FormatInt(user, 10)
 	uri := "otpauth://totp/" + url.PathEscape(label) + "?secret=" + key + "&issuer=" + url.QueryEscape("책장한켠 관리자")
 	log.Printf("admin login: who=%q totp setup started", "user:"+strconv.FormatInt(user, 10))
-	writeJSON(w, 200, map[string]string{"secret": key, "uri": uri})
+	// QR은 서버가 만든다: 관리자 페이지는 바깥 스크립트를 못 쓴다(CSP). 무늬는 줄마다 0·1 글자로 보낸다
+	writeJSON(w, 200, map[string]any{"secret": key, "uri": uri, "qr": qrRows(uri)})
 	return nil
 }
 
@@ -299,4 +301,26 @@ func (s *Server) adminTOTPReset(w http.ResponseWriter, r *http.Request) error {
 	auditDetail(r, "reset="+strconv.FormatBool(tag.RowsAffected() > 0))
 	writeJSON(w, 200, map[string]any{"userId": id, "reset": tag.RowsAffected() > 0})
 	return nil
+}
+
+// qrRows는 글을 QR 무늬로 바꾼다. 한 줄이 한 글자열이고 1이 검은 칸이다(둘레 여백 포함).
+// 만들지 못하면 nil을 준다. 화면은 그때 키 글자만 보여 준다.
+func qrRows(text string) []string {
+	q, err := qrcode.New(text, qrcode.Medium)
+	if err != nil {
+		return nil
+	}
+	bits := q.Bitmap()
+	rows := make([]string, len(bits))
+	for i, line := range bits {
+		b := make([]byte, len(line))
+		for j, on := range line {
+			b[j] = '0'
+			if on {
+				b[j] = '1'
+			}
+		}
+		rows[i] = string(b)
+	}
+	return rows
 }

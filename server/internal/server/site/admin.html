@@ -68,6 +68,8 @@ tbody tr:hover{background:var(--soft)}
 .kv dd{margin:0;overflow-wrap:anywhere}
 .grow{flex:1}
 .hide{display:none}
+.qr svg{width:200px;height:200px;display:block;margin:8px 0;border-radius:8px}
+.qr:empty{display:none}
 .chart{width:100%;height:auto;display:block;max-width:900px}
 .bar{fill:var(--data)}
 .hit{fill:transparent}
@@ -112,7 +114,9 @@ summary{cursor:pointer;color:var(--sub);font-size:13px}
 <section id="step" class="hide">
   <p class="meta">2단계 인증: 인증 앱(Google Authenticator, 1Password, 애플 암호 앱 등)의 6자리 코드를 넣어 주세요.</p>
   <div id="enroll" class="hide">
-    <p class="meta">처음이라 인증 앱에 등록해야 해요. 인증 앱에서 "키 직접 입력"을 골라 아래 키를 넣거나(종류: 시간 기준), 휴대폰에서 이 페이지를 열었다면 링크를 누르세요. 등록 뒤 앱에 나오는 코드를 넣으면 끝나요.</p>
+    <p class="meta">처음이라 인증 앱에 등록해야 해요. 인증 앱에서 QR을 찍어 주세요. 등록 뒤 앱에 나오는 코드를 넣으면 끝나요.</p>
+    <div id="qr" class="qr"></div>
+    <p class="meta">QR을 못 찍으면 "키 직접 입력"을 골라 이 키를 넣으세요(종류: 시간 기준). 휴대폰에서 이 페이지를 열었다면 아래 링크를 눌러도 돼요.</p>
     <p><code id="secret"></code></p>
     <p><a id="otpauth" href="#">인증 앱에서 열기</a></p>
   </div>
@@ -801,9 +805,22 @@ $('kakao').addEventListener('click', function () { location.href = '/admin/login
   if (err) loginSay(texts[err] || via + ' 로그인을 끝내지 못했어요.');
 })();
 // 2단계: 구글 로그인을 지난 뒤 인증 앱 코드를 받는다. pending은 이 화면에서만 들고 있다(저장하지 않는다)
+// 서버가 준 0·1 줄을 그린다. 어두운 화면에서도 흰 바탕에 검은 칸이어야 찍힌다
+function drawQR(rows) {
+  $('qr').replaceChildren();
+  if (!rows || !rows.length) return;
+  var n = rows.length, d = '';
+  rows.forEach(function (r, y) {
+    for (var x = 0; x < r.length; x++) if (r.charAt(x) === '1') d += 'M' + x + ' ' + y + 'h1v1h-1z';
+  });
+  var svg = svgEl('svg', { viewBox: '0 0 ' + n + ' ' + n, role: 'img', 'aria-label': '인증 앱 등록 QR', 'shape-rendering': 'crispEdges' });
+  svg.appendChild(svgEl('rect', { x: 0, y: 0, width: n, height: n, fill: '#fff' }));
+  svg.appendChild(svgEl('path', { d: d, fill: '#000' }));
+  $('qr').appendChild(svg);
+}
 function codeStep(pending, enroll) {
   function stepSay(text) { var m = $('stepMsg'); m.textContent = text || ''; m.className = text ? 'msg err' : 'msg'; }
-  function back(text) { $('step').className = 'hide'; $('login').className = 'gate'; $('code').value = ''; $('secret').textContent = ''; pending = ''; loginSay(text || ''); }
+  function back(text) { $('step').className = 'hide'; $('login').className = 'gate'; $('code').value = ''; $('secret').textContent = ''; $('qr').replaceChildren(); pending = ''; loginSay(text || ''); }
   $('login').className = 'hide';
   $('step').className = 'gate';
   token = '';
@@ -811,6 +828,7 @@ function codeStep(pending, enroll) {
     api('POST', '/admin/login/totp/setup', { pending: pending }).then(function (d) {
       $('secret').textContent = d.secret.replace(/(.{4})/g, '$1 ').trim();
       $('otpauth').setAttribute('href', d.uri);
+      drawQR(d.qr);
       $('enroll').className = '';
     }).catch(function (e) { if (e.status === 409) stepSay(e.message); else back(e.message); });
   }
@@ -822,7 +840,7 @@ function codeStep(pending, enroll) {
     api('POST', '/admin/login/totp', { pending: pending, code: code }).then(function (d) {
       token = d.session;
       try { sessionStorage.setItem(KEY, token); } catch (e) {}
-      $('step').className = 'hide'; $('code').value = ''; $('secret').textContent = ''; pending = '';
+      $('step').className = 'hide'; $('code').value = ''; $('secret').textContent = ''; $('qr').replaceChildren(); pending = '';
       start();
     }).catch(function (e) {
       if (e.status === 401 && !/코드가/.test(e.message || '')) back(e.message); else { stepSay(e.message || '확인하지 못했어요.'); $('code').value = ''; }
