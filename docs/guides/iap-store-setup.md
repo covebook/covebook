@@ -294,7 +294,7 @@ gcloud pubsub subscriptions describe play-rtdn-push --format='value(pushConfig)'
 
 - PR 머지: 끝남(2026-11-27)
   - 서버 스택(#44·#46·#47·#48·#53·#55)을 위에서부터 접어 #43으로 main에 한 번 넣음(`3e0d80c`), 앱은 #54·#56을 접어 #45로(`ab3f27b`)
-  - 결제 테이블은 결제 키트가 따로 만든다(`server/iapkit/migrations/001~004`, 이력 `iapkit_schema_history`). 운영에 들어갔던 옛 V21 테이블은 기동 때 지워졌다(줄이 있었다면 서버가 기동을 거부한다. 떴으니 비어 있었다)
+  - 결제 테이블은 결제 키트가 따로 만든다(iapkit 저장소 `migrations/001~004`, 이력 `iapkit_schema_history`). 운영에 들어갔던 옛 V21 테이블은 기동 때 지워졌다(줄이 있었다면 서버가 기동을 거부한다. 떴으니 비어 있었다)
   - 자동 배포(`kodeploy-server.yml`) 성공, `/healthz`의 `iap`는 false(아직 꺼짐)
 - KoDeploy 환경 변수 [사람]: 7장 표의 값을 넣는다
 - KoDeploy 재배포 [사람]: 코드는 main push로 자동 배포되지만, 환경 변수를 바꾼 뒤에는 KoDeploy에서 다시 띄워야 반영된다
@@ -323,7 +323,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
   ('google', 'app.covebook.plus', 'yearly',  'year');
 ```
 
-- 칸 이름은 머지된 키트 마이그레이션(`server/iapkit/migrations/001_iap.sql`, `003_plans.sql`) 기준이다. 선반 칸 수는 `units`
+- 칸 이름은 머지된 키트 마이그레이션(iapkit 저장소 `migrations/001_iap.sql`, `003_plans.sql`) 기준이다. 선반 칸 수는 `units`
 - 상품 ID를 제안과 다르게 만들었으면 실제 ID로 바꿔 넣는다
 - `iap_plans` 줄이 없으면 서버가 주기를 몰라 연 구독 갱신 예정 고지와 앱의 갱신 전 알림이 나가지 않는다
 - 웹 약관 `/terms`: 만듦(2-8). 재배포해야 열린다
@@ -460,7 +460,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 - main에 `server/**`가 들어가면 시험 뒤 운영에 자동 배포된다. 머지가 곧 배포다
 - 머지 전
   1. PR의 CI(`kodeploy-server`의 `test`)가 통과했는지
-  2. 마이그레이션이 있으면 번호를 main과 맞춘다. 결제 테이블은 `server/iapkit/migrations/`, 그 밖은 `server/internal/server/migrations/`
+  2. 마이그레이션이 있으면 번호를 main과 맞춘다. 결제 테이블은 iapkit 저장소 `migrations/`, 그 밖은 `server/internal/server/migrations/`
   3. 마이그레이션이 있으면 운영 DB 백업 시각을 먼저 확인한다 [사람]. 마이그레이션은 앞으로만 간다
   4. `git diff --stat`으로 엉뚱한 파일이나 큰 삭제가 없는지
   5. PR이 다른 PR 브랜치 위에 쌓여 있으면 base를 main으로 바꾼 뒤 머지한다
@@ -561,7 +561,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 
 ### 11-1. 숫자를 보는 곳
 
-- 먼저 `GET /admin/iap/stats`(운영자 토큰)를 본다. 밀린 일과 경보의 근거 숫자가 다 나온다. 칸의 뜻은 `server/iapkit/README.md`의 경보 표
+- 먼저 `GET /admin/iap/stats`(운영자 토큰)를 본다. 밀린 일과 경보의 근거 숫자가 다 나온다. 칸의 뜻은 iapkit 저장소 `docs/server.md`의 경보 표
 - 그 밖의 숫자는 아래 SQL로 본다. 운영 DB는 범수만 연다. 읽기만 한다
 - 구매 토큰과 거래 ID는 화면에 길게 띄우지 않는다. 아래 SQL은 줄 번호(`id`)로 가리킨다
 
