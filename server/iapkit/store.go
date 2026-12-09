@@ -69,7 +69,7 @@ func iapDBBusy(err error) bool {
 // 키트를 붙인 앱의 다른 기능(책 추가 등)이 결제 트랜잭션 때문에 멈추지 않게. 유저 줄의 키를 바꾸거나 지우지 않으니 충분하다
 func iapLockUser(ctx context.Context, tx pgx.Tx, user int64) error {
 	var locked int64
-	return tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE", user).Scan(&locked)
+	return tx.QueryRow(ctx, userLockSQL(), user).Scan(&locked)
 }
 
 // 대상마다의 상한(Rules.Cap)은 두 겹으로 지킨다(D1)

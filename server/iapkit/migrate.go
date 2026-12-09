@@ -48,7 +48,8 @@ func migrationFiles() ([]string, error) {
 }
 
 // Migrate는 키트의 테이블을 만들거나 고친다. 여러 서버가 동시에 불러도 한 번만 적용한다(트랜잭션 잠금).
-// 앱 DB에 users(id BIGINT PRIMARY KEY) 테이블이 먼저 있어야 한다(키트 테이블이 유저를 가리킨다).
+// 앱 DB에 사용자 테이블이 먼저 있어야 한다(키트 테이블이 유저를 가리킨다). 기본은 users(id BIGINT PRIMARY KEY)이고,
+// 이름이 다르면 Migrate 전에 SetUsers로 알려 준다.
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 	files, err := migrationFiles()
 	if err != nil {
@@ -84,7 +85,8 @@ func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, string(data)); err != nil {
+		// 파일 안의 {{users}}는 앱의 사용자 테이블(SetUsers, 기본 users(id))로 바뀐다
+		if _, err = tx.Exec(ctx, strings.ReplaceAll(string(data), "{{users}}", userRef())); err != nil {
 			return fmt.Errorf("iapkit migration %s: %w", name, err)
 		}
 		if _, err = tx.Exec(ctx, "INSERT INTO iapkit_schema_history(version, name) VALUES ($1,$2)", i+1, name); err != nil {
