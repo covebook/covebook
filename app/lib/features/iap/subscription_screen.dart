@@ -4,6 +4,8 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/iap.dart';
@@ -24,6 +26,22 @@ String storeName(String route) => route == 'apple' ? 'App Store' : 'Google Play'
 Uri storeManageUrl(String route, String productId) => route == 'apple'
     ? Uri.parse('https://apps.apple.com/account/subscriptions')
     : Uri.parse('https://play.google.com/store/account/subscriptions?package=app.covebook&sku=${Uri.encodeQueryComponent(productId)}');
+
+/// 스토어의 구독 관리를 연다(해지는 스토어에서 한다).
+/// 아이폰에서 App Store 구독이면 StoreKit의 구독 관리 시트를 앱 위에 띄운다: 앱을 떠나지 않고 해지할 수 있고,
+/// TestFlight·샌드박스 구독도 여기에는 나온다(웹 주소의 목록에는 실제 구독만 나온다, 2026-12-09 실기기 시험).
+/// 시트를 띄우지 못하면 스토어 주소로 간다. 다른 스토어에서 구독한 계정은 늘 그 스토어 주소로 간다
+Future<void> openStoreManage(String route, String productId) async {
+  if (route == 'apple' && iapRoute == 'apple') {
+    try {
+      await InAppPurchase.instance.getPlatformAddition<InAppPurchaseStoreKitPlatformAddition>().showManageSubscriptions();
+      return;
+    } catch (_) {
+      // 아래 주소로 간다
+    }
+  }
+  await launchUrl(storeManageUrl(route, productId), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {});
+}
 
 /// 스토어의 환불 신청 주소
 Uri storeRefundUrl(String route) => route == 'apple' ? Uri.parse('https://reportaproblem.apple.com') : Uri.parse('https://play.google.com/store/account/orderhistory');
@@ -64,7 +82,7 @@ class SubscriptionScreen extends StatefulWidget {
   State<SubscriptionScreen> createState() => _SubscriptionScreenState();
 }
 
-class _SubscriptionScreenState extends State<SubscriptionScreen> {
+class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBindingObserver {
   final _e = EntitlementStore.instance;
   final _iap = IapService.instance;
 
@@ -73,11 +91,19 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     super.initState();
     _e.addListener(_changed);
     _iap.addListener(_changed);
+    WidgetsBinding.instance.addObserver(this);
     _iap.refresh();
+  }
+
+  // 스토어에 다녀오면(해지, 결제 수단 변경) 상태가 바뀌었을 수 있다. 앱이 다시 앞으로 오면 새로 읽는다
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _iap.refresh();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _e.removeListener(_changed);
     _iap.removeListener(_changed);
     super.dispose();
@@ -87,7 +113,14 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _open(Uri url) => launchUrl(url, mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {});
+  // 스토어 구독 관리를 열고, 돌아오면 상태를 새로 읽는다. 스토어 알림이 서버에 닿는 데 몇 초 걸릴 수 있어 한 번 더 읽는다
+  Future<void> _manage(String route, String productId) async {
+    await openStoreManage(route, productId);
+    if (!mounted) return;
+    await _iap.refresh();
+    await Future<void>.delayed(const Duration(seconds: 5));
+    if (mounted) await _iap.refresh();
+  }
 
   Future<void> _restore() async {
     await _iap.restorePurchases();
@@ -139,7 +172,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             ),
           const SizedBox(height: Space.section),
           // 누르면 스토어 구독 관리로 바로 간다. 사이에 아무것도 두지 않는다
-          Btn(label: '$store에서 해지하기', kind: 'secondary', size: 'l', onPress: () => _open(storeManageUrl(route, sub.productId))),
+          Btn(label: '$store에서 해지하기', kind: 'secondary', size: 'l', onPress: () => _manage(route, sub.productId)),
           const SizedBox(height: Space.s),
         ],
         // 구독하지 않은 계정: 요금제 화면으로 가는 길 하나(구독을 권하는 문장은 두지 않는다)
