@@ -1,6 +1,7 @@
 import AuthenticationServices
 import Flutter
 import Photos
+import StoreKit
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
@@ -46,6 +47,7 @@ final class ChaekjangChannels: NSObject, FlutterPlugin, FlutterSceneLifeCycleDel
     FlutterMethodChannel(name: "app.covebook/gallery", binaryMessenger: m).setMethodCallHandler { call, result in me.gallery(call, result) }
     FlutterMethodChannel(name: "app.covebook/files", binaryMessenger: m).setMethodCallHandler { call, result in me.files(call, result) }
     FlutterMethodChannel(name: "app.covebook/text_recognition", binaryMessenger: m).setMethodCallHandler { call, result in me.text(call, result) }
+    FlutterMethodChannel(name: "app.covebook/iap", binaryMessenger: m).setMethodCallHandler { call, result in me.iap(call, result) }
     ReadingWidgetBridge.register(m)
     // 위젯의 '앱으로 이동'(chaekjang://widget/...)을 받는다
     registrar.addSceneDelegate(me)
@@ -59,6 +61,26 @@ final class ChaekjangChannels: NSObject, FlutterPlugin, FlutterSceneLifeCycleDel
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
     ReadingWidgetBridge.opened(URLContexts.map { $0.url })
+  }
+
+  // MARK: 결제
+
+  // refundRequest: 그 상품의 가장 최근 거래에 대해 StoreKit의 환불 요청 시트를 앱 위에 띄운다.
+  // 결과: requested(요청함) · cancelled(닫음) · none(이 기기의 App Store 계정에 그 상품 거래가 없음) · failed
+  // 한 번 사는 상품(소모성)은 끝난 거래가 StoreKit 목록에 남지 않아 none이 된다. 그때는 앱이 환불 주소로 보낸다
+  private func iap(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    guard call.method == "refundRequest" else { result(FlutterMethodNotImplemented); return }
+    guard let productId = (call.arguments as? [String: Any])?["productId"] as? String,
+          let scene = ChaekjangChannels.keyWindow()?.windowScene else { result("failed"); return }
+    Task { @MainActor in
+      guard let latest = await StoreKit.Transaction.latest(for: productId) else { result("none"); return }
+      do {
+        let status = try await StoreKit.Transaction.beginRefundRequest(for: latest.unsafePayloadValue.id, in: scene)
+        result(status == .success ? "requested" : "cancelled")
+      } catch {
+        result("failed")
+      }
+    }
   }
 
   // MARK: 화면

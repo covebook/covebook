@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -60,8 +61,25 @@ String iapDate(DateTime t) {
   return '${d.year}년 ${d.month}월 ${d.day}일';
 }
 
-/// 환불 안내 시트(구독 관리, 결제 화면이 같이 쓴다)
-Future<void> showRefundSheet(BuildContext context, String route) => showSheet<void>(
+/// 스토어에 환불을 신청하러 간다.
+/// 아이폰에서 App Store 구독이면 StoreKit의 환불 요청 시트를 앱 위에 띄운다(TestFlight·샌드박스 구매도 고를 수 있다).
+/// 시트를 띄울 거래가 없거나 실패하면 스토어의 환불 주소로 간다. 환불을 요청했으면 true
+Future<bool> requestStoreRefund(String route, String? productId) async {
+  if (route == 'apple' && iapRoute == 'apple' && productId != null) {
+    try {
+      final r = await const MethodChannel('app.covebook/iap').invokeMethod<String>('refundRequest', {'productId': productId});
+      if (r == 'requested') return true;
+      if (r == 'cancelled') return false;
+    } catch (_) {
+      // 아래 주소로 간다
+    }
+  }
+  await launchUrl(storeRefundUrl(route), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {});
+  return false;
+}
+
+/// 환불 안내 시트(구독 관리, 결제 화면이 같이 쓴다). productId는 지금 구독 중인 상품(없으면 스토어 주소로 간다)
+Future<void> showRefundSheet(BuildContext context, String route, {String? productId}) => showSheet<void>(
       context,
       title: '환불 안내',
       builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -70,7 +88,10 @@ Future<void> showRefundSheet(BuildContext context, String route) => showSheet<vo
         WordText('환불이 처리되면 구독이 종료되고, 구매한 선반은 잠겨요. 그 선반에 꽂아 둔 책은 내 책에 보관되고 기록은 그대로 있어요.', style: AppType.body),
         Padding(
           padding: const EdgeInsets.only(top: Space.item),
-          child: Btn(label: '${storeName(route)}에서 환불 신청하기', kind: 'secondary', onPress: () => launchUrl(storeRefundUrl(route), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
+          child: Btn(label: '${storeName(route)}에서 환불 신청하기', kind: 'secondary', onPress: () async {
+            final requested = await requestStoreRefund(route, productId);
+            if (requested && ctx.mounted) showToast(ctx, '환불을 요청했어요. 결과는 ${storeName(route)}가 알려 줘요.');
+          }),
         ),
       ]),
     );
@@ -184,7 +205,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
         const SizedBox(height: Space.section),
         const SectionBand(inset: true),
         ListGroup(children: [
-          ListItem(label: '환불 안내', chevron: true, onPress: () => showRefundSheet(context, route)),
+          ListItem(label: '환불 안내', chevron: true, onPress: () => showRefundSheet(context, route, productId: sub?.productId)),
           ListItem(label: '이용약관', chevron: true, onPress: () => openTermsPage(context)),
         ]),
       ],
