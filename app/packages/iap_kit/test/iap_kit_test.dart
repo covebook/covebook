@@ -9,6 +9,16 @@ void main() {
     IapKit.messages = const {};
   });
 
+  test('구독 상태 문구: 기본은 한국어, configure의 messages로 바꾼다', () {
+    final base = DateTime.now().add(const Duration(days: 30));
+    IapSubscription sub({bool active = true, bool autoRenew = true}) =>
+        IapSubscription(route: 'google', productId: 'pro', state: 'paid', active: active, autoRenew: autoRenew, expiresAt: base);
+    expect((sub().statusLabel, sub(autoRenew: false).statusLabel, sub(active: false).statusLabel), ('이용 중', '해지 예약', '이용하고 있지 않아요'));
+    addTearDown(() => IapKit.messages = const {});
+    IapKit.messages = const {'status_active': 'Active'};
+    expect((sub().statusLabel, sub(autoRenew: false).statusLabel), ('Active', '해지 예약'));
+  });
+
   test('서버 응답 반영: 권한 이름과 대상별 수량을 그대로, 대상이 없는 앱은 키가 빈 문자열', () {
     final e = EntitlementStore.instance;
     e.apply({

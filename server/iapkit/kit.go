@@ -147,10 +147,18 @@ type apiError struct {
 
 func (e apiError) Error() string { return e.message }
 
+// keyedError는 문구를 Rules.message(key)로 정하는 오류다(앱이 Rules.Messages로 바꿀 수 있다)
+type keyedError struct {
+	status    int
+	code, key string
+}
+
+func (e keyedError) Error() string { return DefaultMessages[e.key] }
+
 var (
-	bad          = apiError{400, "bad_request", "요청 형식이 올바르지 않아요"}
-	unauthorized = apiError{401, "unauthorized", "로그인이 필요해요"}
-	notFound     = apiError{404, "not_found", "찾을 수 없어요"}
+	bad          = keyedError{400, "bad_request", "bad_request"}
+	unauthorized = keyedError{401, "unauthorized", "unauthorized"}
+	notFound     = keyedError{404, "not_found", "not_found"}
 	// errAnswered는 Auth가 이미 응답을 썼다는 뜻이다
 	errAnswered = errors.New("iapkit: response already written")
 )
@@ -161,36 +169,48 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func fail(w http.ResponseWriter, err error) {
+// fail은 기본 문구로 오류 응답을 쓴다(시험용). 서버는 Kit.wrap이 Rules.fail로 문구를 바꿔 쓴다
+func fail(w http.ResponseWriter, err error) { Rules{}.fail(w, err) }
+
+func (r Rules) fail(w http.ResponseWriter, err error) {
 	if errors.Is(err, errAnswered) {
 		return
 	}
+	var status int
+	var code, msg string
 	var ae apiError
-	if !errors.As(err, &ae) {
+	var ke keyedError
+	switch {
+	case errors.As(err, &ke):
+		status, code, msg = ke.status, ke.code, r.message(ke.key)
+	case errors.As(err, &ae):
+		status, code, msg = ae.status, ae.code, ae.message
+	default:
 		var pe *pgconn.PgError
 		switch {
 		case errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "23") || strings.HasPrefix(pe.Code, "22")):
-			ae = bad
+			ke = bad
 		case errors.Is(err, pgx.ErrNoRows):
-			ae = notFound
+			ke = notFound
 		case iapDBBusy(err):
 			// 잠금을 기다리다 끊김(iapBegin의 제한 시간). 5xx라 앱은 거래를 끝내지 않고 다시 낸다
 			log.Printf("iap request busy: %v", err)
-			ae = apiError{503, "iap_busy", "잠시 뒤 다시 시도해 주세요"}
+			ke = keyedError{503, "iap_busy", "iap_busy"}
 		default:
 			log.Printf("iap request failed: %v", err)
-			ae = apiError{500, "internal_error", "서버 오류가 발생했어요"}
+			ke = keyedError{500, "internal_error", "internal_error"}
 		}
+		status, code, msg = ke.status, ke.code, r.message(ke.key)
 	}
-	writeJSON(w, ae.status, map[string]any{"error": map[string]string{"code": ae.code, "message": ae.message}})
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
 }
 
 type handler func(http.ResponseWriter, *http.Request) error
 
-func wrap(h handler) http.HandlerFunc {
+func (s *Kit) wrap(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := h(w, r); err != nil {
-			fail(w, err)
+			s.IAPRules.fail(w, err)
 		}
 	}
 }

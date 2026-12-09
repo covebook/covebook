@@ -110,17 +110,17 @@ func (s *Kit) routeIAP(m *http.ServeMux) {
 	if len(s.IAP) == 0 {
 		return
 	}
-	m.HandleFunc("GET /iap/me", wrap(s.iapMe))
-	m.HandleFunc("POST /iap/purchases", wrap(s.iapSubmit))
-	m.HandleFunc("POST /iap/intent", wrap(s.iapIntent))
-	m.HandleFunc("GET /iap/purchases", wrap(s.iapPurchases))
-	m.HandleFunc("GET /iap/notices", wrap(s.iapNotices))
-	m.HandleFunc("POST /iap/notices/read", wrap(s.iapNoticesRead))
-	m.HandleFunc("GET /admin/iap/stats", wrap(s.iapAdminStats))
-	m.HandleFunc("GET /admin/iap/users/{id}", wrap(s.iapAdminUser))
-	m.HandleFunc("GET /admin/iap/lookup", wrap(s.iapAdminLookup))
-	m.HandleFunc("POST /admin/iap/purchases/{id}/resync", wrap(s.iapAdminResync))
-	m.HandleFunc("POST /iap/intent/release", wrap(s.iapRelease))
+	m.HandleFunc("GET /iap/me", s.wrap(s.iapMe))
+	m.HandleFunc("POST /iap/purchases", s.wrap(s.iapSubmit))
+	m.HandleFunc("POST /iap/intent", s.wrap(s.iapIntent))
+	m.HandleFunc("GET /iap/purchases", s.wrap(s.iapPurchases))
+	m.HandleFunc("GET /iap/notices", s.wrap(s.iapNotices))
+	m.HandleFunc("POST /iap/notices/read", s.wrap(s.iapNoticesRead))
+	m.HandleFunc("GET /admin/iap/stats", s.wrap(s.iapAdminStats))
+	m.HandleFunc("GET /admin/iap/users/{id}", s.wrap(s.iapAdminUser))
+	m.HandleFunc("GET /admin/iap/lookup", s.wrap(s.iapAdminLookup))
+	m.HandleFunc("POST /admin/iap/purchases/{id}/resync", s.wrap(s.iapAdminResync))
+	m.HandleFunc("POST /iap/intent/release", s.wrap(s.iapRelease))
 }
 
 var (

@@ -1,6 +1,8 @@
 package iapkit
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -77,5 +79,24 @@ func TestIAPRulesHoldDefault(t *testing.T) {
 	}
 	if got := (Rules{Hold: time.Minute}).hold(); got != time.Minute {
 		t.Fatalf("준 값을 쓴다, got %v", got)
+	}
+}
+
+// 공통 오류(로그인 필요 등)의 문구도 Rules.Messages로 바꿀 수 있고, 주지 않으면 기본 문구다
+func TestIAPRulesCommonMessages(t *testing.T) {
+	read := func(r Rules, err error) string {
+		w := httptest.NewRecorder()
+		r.fail(w, err)
+		var body map[string]map[string]string
+		if e := json.Unmarshal(w.Body.Bytes(), &body); e != nil {
+			t.Fatal(e)
+		}
+		return body["error"]["message"]
+	}
+	if got := read(Rules{}, unauthorized); got != "로그인이 필요해요" {
+		t.Fatalf("기본 문구: %q", got)
+	}
+	if got := read(Rules{Messages: map[string]string{"unauthorized": "Sign in required"}}, unauthorized); got != "Sign in required" {
+		t.Fatalf("바꾼 문구: %q", got)
 	}
 }

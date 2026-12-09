@@ -9,6 +9,8 @@ import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
 import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 import 'package:in_app_purchase_storekit/store_kit_wrappers.dart';
 
+import 'kit.dart';
+
 /// 이 기기의 결제 경로(서버의 route 값)
 String get iapRoute => Platform.isIOS ? 'apple' : 'google';
 
@@ -26,8 +28,8 @@ class IapPlan {
   String get price => details.price;
 
   /// 화면에 보일 주기(고지 문구 T1의 {주기})
-  String get periodLabel => period == 'year' ? '매년' : '매월';
-  String get name => period == 'year' ? '연간' : '월간';
+  String get periodLabel => IapKit.text(period == 'year' ? 'period_year' : 'period_month');
+  String get name => IapKit.text(period == 'year' ? 'plan_year' : 'plan_month');
 }
 
 /// 구글이 주는 결제 주기(ISO 8601: P1M, P1Y)를 month, year로. 그 밖은 빈 값

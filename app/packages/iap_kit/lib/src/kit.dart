@@ -80,6 +80,14 @@ const defaultMessages = <String, String>{
   'expired': '구독 기간이 끝난 구매예요.',
   'over_cap': '이미 더 살 수 없는 상태라 이번 결제는 반영하지 않았어요. 환불 안내는 알림에서 확인해 주세요.',
   'unfinished_cleared': '끝나지 않은 지난 결제를 먼저 확인했어요. 반영된 내용을 확인한 뒤 필요하면 다시 결제해 주세요.',
+  'period_year': '매년',
+  'period_month': '매월',
+  'plan_year': '연간',
+  'plan_month': '월간',
+  'status_inactive': '이용하고 있지 않아요',
+  'status_check_payment': '결제 확인 필요',
+  'status_active': '이용 중',
+  'status_canceling': '해지 예약',
   'unfinished_left': '지난 결제를 아직 확인하지 못해 새 결제를 시작할 수 없어요. 잠시 뒤 다시 시도해 주세요.',
 };
 
