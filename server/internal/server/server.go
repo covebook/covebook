@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/dj258255/iapkit"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/covebook/covebook/server/iapkit"
 	"github.com/yuntyu01/chaekjang-hankyeon/server/internal/llm"
 )
 
@@ -27,7 +27,7 @@ type Server struct {
 	DB                *pgxpool.Pool
 	HTTP              *http.Client
 	LLM               *llm.Gateway
-	IAP               *iapkit.Kit   // 결제(server/iapkit). 결제가 꺼져 있으면 경로가 없다
+	IAP               *iapkit.Kit   // 결제(github.com/dj258255/iapkit). 결제가 꺼져 있으면 경로가 없다
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
 	ConfigError       error
