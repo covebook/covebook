@@ -23,6 +23,12 @@ import 'subscription_screen.dart' show openSubscription, showRefundSheet, storeN
 Future<void> openPlans(BuildContext context) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/plans'), builder: (_) => const PlanScreen()));
 
+/// 요금제 화면에서 결제가 끝났다고 볼 결과인지(결제 완료 창 T3를 띄울지).
+/// granted는 늘. already는 이 화면에서 구독하기를 눌러 시작한 결제일 때만: 스토어 알림이 앱 제출보다 먼저 서버에 닿으면
+/// 새 결제여도 already로 온다. 누르지 않았는데 온 already(앱을 켤 때 남은 거래를 다시 낸 것 등)는 새 결제가 아니다
+bool planPurchaseDone(IapResult? result, {required bool bought}) =>
+    result == IapResult.granted || (bought && result == IapResult.already);
+
 class PlanScreen extends StatefulWidget {
   const PlanScreen({super.key});
 
@@ -42,6 +48,11 @@ class _PlanScreenState extends State<PlanScreen> {
 
   /// 구매 복원 중인지. 복원으로 구독이 살아나도 결제 완료 창(T3)을 띄우지 않는다(새로 결제한 것이 아니다)
   bool _restoring = false;
+
+  /// 이 화면에서 구독하기를 눌러 결제를 시작했는지. 결제 직후 스토어 알림이 앱 제출보다 먼저 서버에 닿으면
+  /// 서버가 이미 이 계정의 구독으로 적어 두어 제출 결과가 granted가 아니라 already로 온다(2026-12-10 실기기, 두 스토어 모두).
+  /// 이때도 새로 결제한 것이라 결제 완료 창(T3)과 연 구독 갱신 알림 예약을 건너뛰지 않게 한다
+  bool _bought = false;
 
   @override
   void initState() {
@@ -66,7 +77,7 @@ class _PlanScreenState extends State<PlanScreen> {
     setState(() {});
     // 이 화면에서 결제가 끝났다: 결제 완료를 알린다(T3)
     final sub = _e.subscription;
-    if (!_wasActive && !_restoring && sub != null && sub.active && _iap.lastResult == IapResult.granted) {
+    if (!_wasActive && !_restoring && sub != null && sub.active && planPurchaseDone(_iap.lastResult, bought: _bought)) {
       _wasActive = true;
       final price = _picked?.price;
       final yearly = (_picked?.period ?? sub.period) == 'year';
@@ -166,7 +177,12 @@ class _PlanScreenState extends State<PlanScreen> {
             final product = p == null ? null : _productOf(p);
             if (p == null) return;
             // 스토어가 준 요금제가 서버 상품 목록에 없다: 말없이 끝내지 않고 알린다
-            product == null ? _iap.couldNotStart() : _iap.buy(product, plan: p);
+            if (product == null) {
+              _iap.couldNotStart();
+              return;
+            }
+            _bought = true;
+            _iap.buy(product, plan: p);
           },
         ),
       ),

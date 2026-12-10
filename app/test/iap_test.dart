@@ -660,6 +660,28 @@ void main() {
     await _shot(t, '12-purchase-done');
   });
 
+  test('결제 완료 판정: 스토어 알림이 먼저 와 already로 와도, 이 화면에서 구독하기를 눌렀으면 결제 완료로 본다', () {
+    expect(planPurchaseDone(IapResult.granted, bought: false), isTrue);
+    expect(planPurchaseDone(IapResult.granted, bought: true), isTrue);
+    expect(planPurchaseDone(IapResult.already, bought: true), isTrue); // 2026-12-10 실기기: 알림이 제출보다 먼저 닿음
+    expect(planPurchaseDone(IapResult.already, bought: false), isFalse); // 누르지 않았는데 온 already(남은 거래 다시 내기)
+    expect(planPurchaseDone(IapResult.pending, bought: true), isFalse);
+    expect(planPurchaseDone(IapResult.rejected, bought: true), isFalse);
+    expect(planPurchaseDone(null, bought: true), isFalse);
+  });
+
+  testWidgets('결제 완료: 누르지 않았는데 already가 와서 구독이 살아나면 결제 완료 창을 띄우지 않는다', (t) async {
+    plans();
+    await _pump(t, const PlanScreen());
+    IapService.instance.lastResult = IapResult.already;
+    EntitlementStore.instance.apply({
+      'entitlements': ['plus'],
+      'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
+    }, save: false);
+    await t.pumpAndSettle();
+    expect(_says('결제가 완료됐습니다'), findsNothing);
+  });
+
   testWidgets('결제 대기: 실패가 아니라 기다리는 중이라고 알리고 버튼을 잠그지 않는다', (t) async {
     plans();
     IapService.instance
