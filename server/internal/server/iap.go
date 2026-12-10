@@ -22,7 +22,7 @@ var covebookIAPRules = iapkit.Rules{
 	Messages: map[string]string{
 		"iap_cap_full":       "이 책장의 추가 선반을 모두 열었어요",
 		"iap_cap_too_many":   "이 책장에 남은 칸보다 많아요",
-		"iap_target_busy":    "다른 기기에서 이 책장의 선반을 결제하고 있어요. 잠시 뒤 다시 시도해 주세요",
+		"iap_target_busy":    "이 책장의 선반 결제가 이미 진행 중이에요. 결제가 끝나면 자동으로 반영돼요. 취소했다면 잠시 뒤 다시 시도해 주세요",
 		"iap_target_missing": "어느 해 책장의 선반인지 알 수 없어요. 문의해 주시면 확인해 드릴게요",
 		"iap_granted_owner":  "결제한 다른 계정에 선반을 넣었어요. 그 계정으로 로그인하면 보여요",
 		"iap_owner_refunded": "결제한 계정이 탈퇴해 선반을 열 수 없어요. 결제는 환불돼요",
