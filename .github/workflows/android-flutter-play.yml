@@ -51,6 +51,13 @@ jobs:
       run:
         working-directory: app
     steps:
+      # 결제를 켠 빌드는 내부 테스트에만. 기본 트랙이 alpha라 그냥 돌리면 비공개 테스트 사용자에게 결제 화면이 열리고,
+      # 라이선스 테스터가 아니면 실제 결제가 된다(2026-12-10 한 번 그렇게 올라감). 출시 빌드는 이 검사를 고쳐서 낸다
+      - name: Refuse IAP build outside internal track
+        if: inputs.enable_iap == true && inputs.track != 'internal'
+        run: |
+          echo "::error::enable_iap=true 는 track=internal 에서만 올릴 수 있습니다 (지금: ${{ inputs.track }})"
+          exit 1
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
