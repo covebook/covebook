@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/iap.dart';
 import '../../services/renewal_reminder.dart' show askRenewalPermission, syncRenewalReminder;
 import '../../store/entitlement_store.dart';
+import '../../ui/feedback.dart' show showToast;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../settings/settings_screen.dart' show privacyUrl;
@@ -39,6 +40,9 @@ class _PlanScreenState extends State<PlanScreen> {
   /// 이 화면을 열었을 때 이미 구독 중이었는지(여기서 결제가 끝난 순간을 알아보려고)
   bool _wasActive = false;
 
+  /// 구매 복원 중인지. 복원으로 구독이 살아나도 결제 완료 창(T3)을 띄우지 않는다(새로 결제한 것이 아니다)
+  bool _restoring = false;
+
   @override
   void initState() {
     super.initState();
@@ -62,7 +66,7 @@ class _PlanScreenState extends State<PlanScreen> {
     setState(() {});
     // 이 화면에서 결제가 끝났다: 결제 완료를 알린다(T3)
     final sub = _e.subscription;
-    if (!_wasActive && sub != null && sub.active && _iap.lastResult == IapResult.granted) {
+    if (!_wasActive && !_restoring && sub != null && sub.active && _iap.lastResult == IapResult.granted) {
       _wasActive = true;
       final price = _picked?.price;
       final yearly = (_picked?.period ?? sub.period) == 'year';
@@ -75,6 +79,17 @@ class _PlanScreenState extends State<PlanScreen> {
     }
   }
 
+  /// 이미 구독한 사람이 이 화면에서 바로 되살린다(애플 결제 화면 요건: 기존 구독자의 복원 수단, 구독 관리 화면과 같은 동작)
+  Future<void> _restore() async {
+    setState(() => _restoring = true);
+    await _iap.restorePurchases();
+    if (!mounted) return;
+    _wasActive = _e.subscription?.active ?? false;
+    setState(() => _restoring = false);
+    final m = _iap.lastMessage;
+    if (m != null) showToast(context, m);
+  }
+
   IapProduct? _productOf(IapPlan plan) => _e.products.where((p) => p.kind == 'subscription' && p.productId == plan.details.id).firstOrNull;
 
   @override
@@ -84,6 +99,7 @@ class _PlanScreenState extends State<PlanScreen> {
     // 결제 조건은 본문과 같은 크기로 적는다(작은 글씨로 숨기지 않는다, 고지 문구 T1)
     Widget line(String t) => Padding(padding: const EdgeInsets.only(bottom: 6), child: WordText(t, style: AppType.body));
     final links = ListGroup(children: [
+      ListItem(label: '구매 복원', chevron: true, onPress: _iap.busy ? null : _restore),
       ListItem(label: '이용약관', chevron: true, onPress: () => openTermsPage(context)),
       ListItem(label: '환불 안내', chevron: true, onPress: () => showRefundSheet(context, iapRoute)),
       ListItem(label: '개인정보 처리방침', chevron: true, onPress: () => launchUrl(Uri.parse(privacyUrl), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
