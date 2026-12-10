@@ -544,9 +544,11 @@ packages:
   iap_kit:
     dependency: "direct main"
     description:
-      path: "packages/iap_kit"
-      relative: true
-    source: path
+      path: flutter
+      ref: "v0.3.0"
+      resolved-ref: "48a320071bda06f450e4b2bd11b42df74256f9c8"
+      url: "https://github.com/dj258255/iapkit.git"
+    source: git
     version: "0.1.0"
   image:
     dependency: "direct main"

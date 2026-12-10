@@ -40,9 +40,3 @@ jobs:
         run: flutter test --dart-define=IAP=true
         env:
           TZ: Asia/Seoul
-      - name: Payment kit package
-        working-directory: app/packages/iap_kit
-        run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos
-          flutter test

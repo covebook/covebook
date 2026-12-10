@@ -1,4 +1,4 @@
-// 책장 한켠의 결제 상태. 결제 키트(packages/iap_kit)의 EntitlementStore에 책장 한켠의 말을 붙인다:
+// 책장 한켠의 결제 상태. 결제 키트(iap_kit, github.com/dj258255/iapkit의 flutter)의 EntitlementStore에 책장 한켠의 말을 붙인다:
 // 구독 권한 'plus'(유료 꾸미기), 연도 책장마다 산 선반 칸(키트의 대상 = 연도 "2026", 수량 = 칸).
 // 결제 화면은 빌드 플래그로 꺼 둔다(--dart-define=IAP=true일 때만 켜짐, AGENTS.md)
 library;
