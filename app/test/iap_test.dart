@@ -545,6 +545,12 @@ void main() {
       expect(IapNotice.from({'id': 1}), isNull);
       expect(IapNotice.from('깨짐'), isNull);
       expect(n(9, 'future_kind', '2027-01-01T00:00:00Z').text, isNull);
+      // 결제 재시도 중(T16): 이용이 멈췄다고 알리고 결제 수단 확인을 권한다. 유예처럼 '계속 이용'이라고 하지 않는다
+      final retry = n(8, 'billing_retry', '2027-02-04T03:00:00Z', params: {'route': iapRoute, 'productId': 'plus', 'expiresAt': '2027-02-03T03:00:00Z'});
+      expect(retry.text!.$1, contains('이용이 멈췄습니다'));
+      expect(retry.text!.$2, contains('결제 수단을 확인해 주세요'));
+      expect(retry.text!.$2, isNot(contains('계속 이용할 수 있습니다')));
+      expect(retry.important, isTrue);
       expect(list[1].unread, isTrue);
       expect(list[2].unread, isFalse);
       expect(list[2].text!.$1, contains('자동 갱신이 꺼졌습니다'));

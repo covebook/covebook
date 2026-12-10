@@ -69,7 +69,7 @@ extension CovebookNoticeText on IapNotice {
     return plan.length == 1 ? plan.first.price : iapPriceOf(IapService.instance, sub);
   }
 
-  /// 제목과 본문(고지 문구 T3, T7~T10). 모르는 종류는 null(새 종류를 아는 앱 버전이 나오기 전까지 보이지 않는다)
+  /// 제목과 본문(고지 문구 T3, T7~T10, T16). 모르는 종류는 null(새 종류를 아는 앱 버전이 나오기 전까지 보이지 않는다)
   (String, String)? get text {
     const name = '책장한켠 플러스';
     final store = route.isEmpty ? '결제한 스토어' : storeName(route);
@@ -83,6 +83,8 @@ extension CovebookNoticeText on IapNotice {
     final paid = createdAt; // 결제 완료 고지는 서버가 거래를 원장에 넣을 때 쓴다(T3의 결제일)
     return switch (kind) {
       'payment_failed' => ('$name 결제가 이뤄지지 않았습니다', '${grace == null ? '' : '${iapDate(grace)}까지는 계속 이용할 수 있습니다. '}$store 계정의 결제 수단을 확인해 주세요. 그때까지 결제되지 않으면 구독이 끝납니다.'),
+      // 결제 재시도 중(고지 문구 T16): 유예와 달리 이용이 멈춘 상태다. 스토어가 결제를 다시 시도하는 동안 결제 수단을 고치면 이어진다
+      'billing_retry' => ('$name 결제가 이뤄지지 않아 이용이 멈췄습니다', '$store 계정의 결제 수단을 확인해 주세요. $store가 한동안 결제를 다시 시도하고, 결제되지 않으면 구독이 끝납니다. 만든 책장과 기록은 그대로 있습니다.'),
       'expired' => ('$name 구독이 끝났습니다', '만든 책장과 기록은 그대로 있습니다. ${route == 'google' ? '유료 벽지와 선반 색, 투명한 책장 위젯은' : '유료 벽지와 선반 색은'} 기본 모양으로 보이고, 고른 설정은 저장돼 있습니다.'),
       'subscription_refunded' => ('$name 결제가 환불 처리됐습니다', '$when구독이 종료됐습니다. 환불 금액과 시기는 $store에서 확인할 수 있습니다.'),
       // 어느 해 책장인지 몰라 칸을 열지 않은 결제를 서버가 환불했다(opened=false). 잠글 선반이 없다
@@ -155,8 +157,8 @@ Future<void> showIapNotice(BuildContext context, IapNotice n) async {
   final text = n.text;
   if (text == null) return;
   final (title, message) = text;
-  // 결제 실패만 할 일이 있다: 결제 수단 확인을 주 버튼으로, 미루기('나중에')는 아래 글자 버튼으로
-  if (n.kind == 'payment_failed' && n.route.isNotEmpty) {
+  // 결제 실패(유예 중, 재시도 중)만 할 일이 있다: 결제 수단 확인을 주 버튼으로, 미루기('나중에')는 아래 글자 버튼으로
+  if ((n.kind == 'payment_failed' || n.kind == 'billing_retry') && n.route.isNotEmpty) {
     return appAlert(context, title, message, [
       AlertButton('${storeName(n.route)}에서 결제 수단 확인하기', onPress: () => launchUrl(storeManageUrl(n.route, n.productId), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
       const AlertButton('나중에', style: AlertStyle.cancel),
