@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -19,8 +20,22 @@ import (
 var openAPISources = []string{
 	"server.go",
 	"community.go",
-	"../../iapkit/purchase.go",
-	"../../iapkit/notify.go",
+}
+
+// 결제 키트는 저장소 밖 모듈이다(go.mod에 판 고정). 경로를 등록하는 소스는 내려받은 모듈 폴더에서 읽는다
+const iapkitModule = "github.com/dj258255/iapkit"
+
+var iapkitSources = []string{"purchase.go", "notify.go"}
+
+// iapkitDir는 go.mod가 고정한 판의 키트 소스 폴더다(모듈 캐시)
+func iapkitDir(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", iapkitModule).Output()
+	dir := strings.TrimSpace(string(out))
+	if err != nil || dir == "" {
+		t.Fatalf("결제 키트 모듈 폴더를 찾지 못했어요: %v %q", err, dir)
+	}
+	return dir
 }
 
 var (
@@ -39,7 +54,12 @@ func openAPIKey(method, path string) string {
 func registeredRoutes(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, src := range openAPISources {
+	sources := append([]string{}, openAPISources...)
+	kit := iapkitDir(t)
+	for _, name := range iapkitSources {
+		sources = append(sources, filepath.Join(kit, name))
+	}
+	for _, src := range sources {
 		b, err := os.ReadFile(filepath.FromSlash(src))
 		if err != nil {
 			t.Fatalf("소스를 읽지 못했어요: %v", err)

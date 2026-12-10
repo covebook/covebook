@@ -4,7 +4,7 @@ info:
   version: "1.0"
   description: |
     책장한켠(Covebook) Go 서버의 REST API 명세다. 경로 등록은 `server/internal/server/server.go`,
-    커뮤니티는 `community.go`, 결제는 `server/iapkit/purchase.go`와 `notify.go`에 있다.
+    커뮤니티는 `community.go`, 결제는 `iapkit 저장소의 purchase.go`와 `notify.go`에 있다.
     `openapi_test.go`가 이 파일의 경로·메서드와 소스에 등록된 경로가 같은지 지킨다.
 
     ## 공통
@@ -2025,7 +2025,7 @@ paths:
       operationId: adminIapStats
       summary: 결제 밀린 일의 숫자
       description: |
-        밀린 알림, 확인 못 한 구매, 환불 대기, 설정 문제 등의 숫자를 준다(칸 이름과 뜻은 `server/iapkit/history.go`의 `iapBacklog`).
+        밀린 알림, 확인 못 한 구매, 환불 대기, 설정 문제 등의 숫자를 준다(칸 이름과 뜻은 `iapkit 저장소의 history.go`의 `iapBacklog`).
         운영자 인증이 틀리면 없는 경로처럼 404다. 결제를 켠 서버에서만 있다.
       x-feature: iap
       security:

@@ -62,7 +62,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 
 ## 결제 스위치
 
-결제는 `server/iapkit`(서버 키트)이 맡고, 이 서버는 `internal/server/iap.go`에서 키트를 붙인다. API, 환경 변수, 오류 코드, 정기 대조, 경보는 [`iapkit/README.md`](iapkit/README.md)에 있다. 여기에는 이 앱에만 해당하는 것만 적는다.
+결제는 서버 키트 [`github.com/dj258255/iapkit`](https://github.com/dj258255/iapkit)(`go.mod`에 판 고정)이 맡고, 이 서버는 `internal/server/iap.go`에서 키트를 붙인다. API, 환경 변수, 오류 코드, 정기 대조, 경보는 [iapkit의 `docs/server.md`](https://github.com/dj258255/iapkit/blob/main/docs/server.md)에 있다. 여기에는 이 앱에만 해당하는 것만 적는다.
 
 - 스위치: `IAP_ENABLED=1`이고 스토어 키(`IAP_APPLE_*`, `IAP_GOOGLE_*`)가 있을 때만 결제 경로가 붙는다. 꺼져 있으면 `/healthz`의 `iap`가 false다
 - 스토어 설정은 스토어마다 따로 본다. 한쪽이 틀리면 그쪽만 꺼지고 나머지는 켜진다. 틀린 설정과 구글 알림 인증 누락은 `iap alert:` 로그와 `/admin/iap/stats`의 `configProblems`로 나온다
