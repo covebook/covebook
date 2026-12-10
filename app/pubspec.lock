@@ -545,8 +545,8 @@ packages:
     dependency: "direct main"
     description:
       path: flutter
-      ref: "v0.4.3"
-      resolved-ref: "0b1177530d4697a76800c024e6792889d35bc2e8"
+      ref: "v0.4.4"
+      resolved-ref: "3ad2b56f782f02cff5469f0f838c4363f62c1cc3"
       url: "https://github.com/dj258255/iapkit.git"
     source: git
     version: "0.1.0"
