@@ -303,6 +303,27 @@ gcloud pubsub subscriptions describe play-rtdn-push --format='value(pushConfig)'
   - 그 계정을 비공개 테스트 트랙 테스터에도 넣고 Play 스토어에서 설치해야 한다
 - 앱 콘텐츠 → 데이터 보안: "금융 정보 › 구매 기록" 추가
 
+### 3-8. 구글 반려 사유 점검 (2026-12-10, Play Console 읽기와 공식 도움말 조사)
+
+| 위험 | 정책 | 우리 상태(2026-12-10 콘솔에서 읽음) | 할 일 |
+|---|---|---|---|
+| 심사관이 로그인 못 함 | 로그인 세부정보(옛 이름 "앱 액세스") | **"제한된 부분 없음(아니요)"으로 신고돼 있음.** 앱은 로그인 필수(D9)이고 구독을 판다. 콘솔 문구: "Google은 앱 검토를 위해 새 계정을 만들거나, 개인 계정으로 구매하거나, 무료 체험판을 쓸 수 없다" | "예"로 바꾸고 심사용 계정과 영어 안내를 넣는다 [사람]. 소셜 로그인만 있어 넣을 값이 없으므로 아래 "심사용 계정" 중 하나를 고른다 |
+| 포그라운드 서비스 선언 기한 지남 | 포그라운드 서비스 권한(Android 14+) | **"주의 필요", 기한(2024-01-31) 지남.** `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `audio_service`의 `mediaPlayback`(ASMR 소리). 콘솔: "앱 업데이트를 계속 출시하려면" 선언하거나 권한을 빼야 함 | 선언 작성: 쓰임새(독서 타이머 중 ASMR·백색소음을 화면을 꺼도 이어 재생), 사용자가 직접 켜는 기능, 시연 영상 링크 [사람] |
+| 데이터 보안 불일치 | 데이터 보안 | 수집 "예", 전송 암호화 "예", 계정 생성 OAuth, 계정 삭제 URL `/delete-account`, 금융 정보 "구매 내역" 신고됨 | 맞음. 결제 기록 보관(5년)은 처리방침·삭제 안내에 있음 |
+| 계정 삭제 | 계정 삭제 요건 | 앱 안 회원탈퇴 + 웹 `/delete-account`(로그인 없이 열림, 남는 결제 기록과 기간, "구독 먼저 해지" 안내) | 맞음 |
+| 결제 라이브러리 버전 | PBL 지원 중단 일정 | `in_app_purchase_android` 0.5.5 → `billing:9.1.0`. PBL 7은 연장까지 2026-11-01에 끝남 | 맞음. 플러그인을 올릴 때 PBL 판을 다시 본다 |
+| 대상 API | 대상 API 요건 | targetSdk 36(2026-08-31부터 36 이상 필요) | 맞음 |
+| 개인 계정 테스트 조건 | 신규 개인 계정 12명·14일 | 대시보드의 세 조건(비공개 테스트 게시, 12명 참여, 14일) 모두 체크, "프로덕션 신청" 가능 | 신청서에 시험에서 찾아 고친 것(결제 대기, 확인 경쟁, 문구)을 구체적으로 적는다 [사람] |
+| 구독 투명성 | 구독 정책 | 요금제 화면이 스토어 가격 문자열 그대로, 월 환산·할인율 계산 안 함, 갱신·해지 안내가 버튼 위 본문 크기, 구독 관리로 가는 길 있음 | 맞음. 무료 체험이 없으니 "무료" 문구 없음(유료 전환 동의 화면 T6은 체험 도입 때만) |
+| 외부 결제 유도 | 결제 정책 | 앱 코드에서 "웹에서 결제" 같은 문구 없음. 대체 결제(한국 User Choice Billing) 안 씀 | 맞음 |
+| 스토어 그래픽의 책 표지 | 지식재산권·메타데이터 | 확인 안 함 | 스토어 사진에 실제 서점 표지가 보이면 직접 만든 예시로 바꿀지 정환 님과 정한다 [사람] |
+
+- 심사용 계정 고르기(구글은 소셜 로그인만으로 면제된다는 문구가 없음)
+  - A. 심사 전용 구글 계정을 새로 만들고 2단계 인증을 끈 채, 그 계정으로 "Google로 계속하기"를 하라고 적는다. 코드 변경 없음. 새 기기 로그인에서 구글이 추가 확인을 요구하면 막힐 수 있다
+  - B. 서버가 인정하는 심사용 로그인(이메일+암호)을 숨은 경로로 둔다. 가장 확실하지만 로그인 코드와 서버를 바꾼다(로그인 필수 원칙은 그대로)
+  - 어느 쪽이든 그 계정을 라이선스 테스터에 넣으면 심사관이 구독·선반 결제창을 실제 돈 없이 끝까지 볼 수 있다
+- 출처: [로그인 세부정보](https://support.google.com/googleplay/android-developer/answer/15748846), [계정 삭제](https://support.google.com/googleplay/android-developer/answer/13327111), [데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469), [구독](https://support.google.com/googleplay/android-developer/answer/9900533), [결제](https://support.google.com/googleplay/android-developer/answer/9858738), [개인 계정 테스트](https://support.google.com/googleplay/android-developer/answer/14151465), [PBL 일정](https://developer.android.com/google/play/billing/deprecation-faq), [대상 API](https://developer.android.com/google/play/requirements/target-sdk)
+
 ## 4. 서버 [Claude + 사람]
 
 - PR 머지: 끝남(2026-11-27)
