@@ -2283,7 +2283,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     showSheet<void>(
       context,
       title: '선반 한 칸 더 열기',
-      description: '책을 더 진열할 수 있는 선반이 한 칸 늘어나요. 앞으로 $free칸 더 열 수 있어요.',
+      description: '책을 더 진열할 수 있는 선반이 한 칸 늘어나요. 지금 열 수 있는 선반은 $free칸이에요.',
       builder: (ctx) => Padding(
         padding: const EdgeInsets.only(top: Space.s),
         child: Btn(

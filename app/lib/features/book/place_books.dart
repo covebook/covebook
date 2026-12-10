@@ -72,7 +72,7 @@ Future<bool?> _askNoRoom(BuildContext context, List<String> ids, int free) {
   return showSheet<bool>(
     context,
     title: '책장에 빈 자리가 없어요',
-    description: '${ids.length}권을 진열할 자리가 없어요. 선반을 한 칸 더 열까요? 앞으로 $free칸 더 열 수 있어요.',
+    description: '${ids.length}권을 진열할 자리가 없어요. 선반을 한 칸 더 열까요? 지금 열 수 있는 선반은 $free칸이에요.',
     builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(
         label: '진열하려던 책 ${ids.length}권',
