@@ -347,6 +347,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 - 상품 ID는 앱에 적혀 있지 않다. 앱이 서버(`/iap/me`)에서 받으므로 4장 DB 줄만 맞으면 앱은 고칠 것이 없다
 - 심사 제출 빌드와 TestFlight·Play 워크플로에는 켜는 날 `--dart-define=IAP=true`를 넣는다(9장)
 - 그 전의 시험 빌드: 워크플로를 손으로 돌리면서 `enable_iap`을 고른다. main push 빌드는 늘 결제가 꺼진 채다
+  - 안드로이드는 트랙을 꼭 `internal`로 고른다(`gh workflow run android-flutter-play.yml -f track=internal -f enable_iap=true`). 기본값이 `alpha`라 그냥 돌리면 비공개 테스트 사용자에게 결제 화면이 열리고, 라이선스 테스터가 아니면 실제 결제가 된다(2026-12-10 한 번 그렇게 올라가 결제 끈 빌드로 덮음)
   - 안드로이드 `android-flutter-play.yml`: 있음(2026-11-28)
   - iOS `ios-testflight.yml`: PR #60에 있음(머지 뒤 쓸 수 있음)
 
