@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       enable_iap:
-        description: "테스트 빌드에서 인앱 결제 화면 켜기"
+        description: "인앱 결제 화면 켜기(끄면 결제 화면이 없는 빌드)"
         type: boolean
-        default: false
+        default: true
   push:
     branches: [main]
     paths: ['app/**', '.github/workflows/ios-testflight.yml', '.github/scripts/ios-signing.py']
@@ -57,9 +57,10 @@ jobs:
         env:
           TZ: Asia/Seoul
       - name: Sign and upload to TestFlight
-        # 결제 화면은 손으로 돌릴 때 고른 경우에만 켠다. main push 빌드는 늘 꺼진 채다(안드로이드 워크플로의 enable_iap과 같다)
+        # 결제 화면을 켠 채로 만든다(2026-12-11 정식 출시 준비, 사업자 준비 끝). main push 빌드도 켜진다.
+        # 끈 빌드가 필요하면 손으로 돌리면서 enable_iap을 끈다(안드로이드 워크플로와 같다)
         env:
-          IAP_ENABLED: ${{ inputs.enable_iap == true }}
+          IAP_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_iap == true }}
         run: bundle exec fastlane ios beta
       - name: Remove signing material
         if: always()
