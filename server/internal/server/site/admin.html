@@ -297,7 +297,11 @@ function reports() {
         el('div', { cls: 'row' }, [act('hide', '대상 숨기기'), act('dismiss', '기각')])
       ]));
     });
-  }).catch(function (e) { failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 커뮤니티가 꺼져 있어요.'); });
+  }).catch(function (e) {
+    // 커뮤니티가 꺼진 서버에서는 신고 경로가 없다(404). 고장이 아니라서 붉은 글 대신 안내로 보여 준다
+    if (e.status === 404) $('view').appendChild(el('p', { cls: 'meta', text: '커뮤니티 기능이 꺼져 있어 신고가 없어요. 이 화면이 계속 안 열리면 나갔다가 다시 로그인해 주세요.' }));
+    else failed(e);
+  });
 }
 
 // 결제 현황: 서버가 준 숫자를 그대로 보여 준다. 뜻은 iapkit 저장소의 history.go의 iapBacklog에 있다
@@ -414,7 +418,7 @@ function stats() {
       var has = val && (Array.isArray(val) ? val.length : Object.keys(val).length);
       if (has) { problems++; rows.push(statusRow(true, statsLists[k], '', Array.isArray(val) ? val.join(', ') : JSON.stringify(val))); }
     });
-    ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days', 'salesPaused'].forEach(function (k) { used[k] = 1; });
+    ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days', 'salesPaused', 'priceIncreasePending', 'billingRetrySubscriptions'].forEach(function (k) { used[k] = 1; });
     statsAges.forEach(function (a) { used[a[0]] = 1; });
     v.appendChild(el('div', { cls: 'tiles' }, [
       tile('사람이 봐야 할 일', problems ? problems + '가지' : '없음', problems ? '아래에서 ! 표시를 확인해 주세요' : '밀린 것과 실패가 없어요', problems > 0),
@@ -427,7 +431,9 @@ function stats() {
     v.appendChild(panel('0이어야 하는 것', '0이 아니면 사람이 확인해야 해요. 운영 환경 기준이에요.', [el('div', { cls: 'status' }, rows)]));
     v.appendChild(panel('그 밖의 숫자', '', [facts(statsAges.map(function (a) { return [a[1], age(d[a[0]])]; }).concat([
       ['샌드박스 거래(30일)', num(d.sandboxPurchases30Days), '갑자기 늘면 확인'],
-      ['넘게 사서 환불 요청한 구글 거래', num(d.overCapRefunded)]
+      ['넘게 사서 환불 요청한 구글 거래', num(d.overCapRefunded)],
+      ['결제 재시도 중인 구독', num(d.billingRetrySubscriptions || 0), '스토어가 결제를 다시 시도하는 중'],
+      ['가격 인상 동의를 기다리는 구독', num(d.priceIncreasePending || 0)]
     ]))]));
     var kinds = Object.keys(d.notices30Days || {});
     v.appendChild(panel('보낸 고지(30일)', '결제 완료, 갱신 예정 같은 안내가 종류별로 몇 건 나갔는지예요.', [
