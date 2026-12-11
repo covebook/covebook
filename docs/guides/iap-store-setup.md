@@ -759,6 +759,26 @@ SELECT id, user_id, product_id, state, purchased_at FROM iap_purchases WHERE rou
   > 지금 결제 확인이 늦어지고 있습니다. 결제하신 내용은 스토어에 남아 있어 사라지지 않습니다. 복구되면 자동으로 반영되고, 반영되지 않으면 '구매 복원'으로 다시 확인할 수 있습니다.
 - 결제를 꺼야 할 때의 순서는 10-2를 따른다
 
+### 12-7. 장애 보상: 구독 기간 늘리기 (키트 v0.5.0)
+
+- 근거: 약관 '(서비스 중지와 장애 보상)'. 쓰지 못한 시간에 맞춰 구독 기간을 무료로 늘린다
+- 날수 정하기 [사람]
+  - 미리 알리지 않은 장애: 쓰지 못한 시간의 3배(막을 수 없는 이유였으면 1배)
+  - 미리 알린 중지: 한 달 10시간까지는 그 시간만큼, 넘으면 10시간 + 넘은 시간의 2배
+  - 스토어는 하루 단위로만 늘린다. 계산한 시간을 날로 올림한다(회원에게 유리한 쪽)
+- 실행: 관리자 권한으로 `POST /admin/iap/extend`
+  1. 대상 수 보기: `?request=outage-2027-01-15&days=1&dry=1`
+  2. 실행: `?request=outage-2027-01-15&days=1`. 응답의 `remaining`이 0이 될 때까지 같은 주소를 다시 부른다(한 번에 50건)
+  3. 한 사람만: `&user=계정번호`를 붙인다(문의로 들어온 개별 보상)
+- 알아 둘 것
+  - **되돌릴 수 없다.** `request` 이름과 `days`를 `dry=1`로 먼저 확인한다
+  - 같은 `request` 이름은 구독마다 한 번만 늘린다. 중간에 끊겨도 같은 이름으로 다시 부르면 된다. 날수를 바꾸려면 이름도 바꾼다
+  - 대상은 부르는 시점에 유효한 구독이다. 장애가 끝난 직후에 실행한다
+  - 애플은 한 사람에게 365일 동안 2번, 한 번에 90일까지다. 무료 체험 중이거나 결제 재시도 중인 구독은 애플이 거절한다(`failed`). 이 사람들은 문의로 따로 처리한다
+  - 애플은 늘어난 사실을 고객에게 메일로 알린다. 구글은 알리지 않는다. 앱 공지나 알림함으로 따로 알린다
+  - 실패한 구독과 사유: `SELECT route, error, attempts FROM iap_extensions WHERE request_id = '이름' AND done_at IS NULL;`
+  - 실제 스토어에서 시험해 보지 않았다(2026-12-11 기준). 첫 실행은 `user=`로 한 사람에게 먼저 해 본다
+
 ## 출처
 
 - 애플: [Small Business Program](https://developer.apple.com/app-store/small-business-program/), [App Store Server Notifications](https://developer.apple.com/documentation/appstoreservernotifications), [In-App Purchase 키](https://developer.apple.com/documentation/appstoreserverapi/creating-api-keys-to-authorize-api-requests)

@@ -2144,6 +2144,47 @@ paths:
                   refunded: { type: array, items: { type: object, additionalProperties: true }, description: "그 달에 환불된 거래(산 달과 다를 수 있다): route, product_id, kind, refunded" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/extend":
+    post:
+      tags: [관리자]
+      operationId: adminIapExtend
+      summary: 구독 기간을 무료로 늘리기(서비스 장애 보상)
+      description: |
+        지금 유효한 구독의 기간을 스토어에서 `days`일 늘린다(애플 갱신일 연장, 구글 다음 결제일 미루기). 되돌릴 수 없다.
+        같은 `request` 이름으로 다시 불러도 구독마다 한 번만 늘린다. 한 번에 50건이고 `remaining`이 0이 될 때까지 다시 부른다.
+        애플은 한 사람에게 365일 동안 2번까지이고, 무료 체험 중·결제 재시도 중인 구독은 거절한다(`failed`로 센다).
+        결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: request, in: query, required: true, schema: { type: string, maxLength: 64 }, description: "보상 1건의 이름(예: outage-2027-01-15). 공백 없는 ASCII" }
+        - { name: days, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 90 } }
+        - { name: user, in: query, required: false, schema: { type: integer, format: int64 }, description: 한 사용자만 늘릴 때 }
+        - { name: dry, in: query, required: false, schema: { type: string, enum: ["1"] }, description: 스토어를 부르지 않고 대상 수만 센다 }
+      responses:
+        "200":
+          description: 처리했다(또는 미리 보기)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { type: string }
+                  days: { type: integer }
+                  targets: { type: integer, description: 이번에 본 구독 수 }
+                  extended: { type: integer }
+                  already: { type: integer, description: 전에 끝난 구독 }
+                  failed: { type: integer }
+                  remaining: { type: integer, description: 아직 남은 대상. 0이 될 때까지 다시 부른다 }
+                  dry: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 연장할 수 있는 스토어가 꺼져 있다(`iap_store_off`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   "/admin/iap/purchases/{id}/resync":
     post:
       tags: [관리자]
