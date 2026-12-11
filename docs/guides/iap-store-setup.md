@@ -448,7 +448,7 @@ INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES
 | `IAP_ALLOW_SANDBOX` | `1` (계속 켜 둔다. 앱을 고칠 때마다 심사·TestFlight 결제가 샌드박스로 온다. #31 결정) | |
 | `IAP_RENEWAL_NOTICE_DAYS` | 연 구독 갱신 예정 고지를 며칠 전에. 비우면 14 | |
 | `IAP_VAT_RATES` | 회계 장부의 부가세율. `나라:%` 쉼표로(0~30, 소수 둘째 자리까지). 비우면 부가세 줄 없음. 세무사 확인 뒤 | |
-| `IAP_FEE_RATES` | 회계 장부의 스토어 수수료율 추정. `apple:%`, `google:%`(0~50). 비우면 수수료 분개 없음. 확정은 관리자 화면 정산 대사에서 | |
+| `IAP_FEE_RATES` | 회계 장부의 스토어 수수료율 추정. `apple:%,google:%`(0보다 크고 50까지, 넣으면 둘 다). 비우면 수수료 분개 없음. 확정은 관리자 화면 정산 대사에서 | |
 | `IAP_JOURNAL_KEEP_YEARS` | 분개와 정산 보고서를 남기는 해 수(5~100). 비우면 10 | |
 | `ADMIN_TOKEN` | 관리자 페이지(`/admin`)와 운영 숫자 조회용(`GET /admin/iap/stats`). 운영에 아직 없다(2026-11-23 확인). 긴 무작위 값을 새로 만들어 넣는다(`openssl rand -hex 32`) | |
 

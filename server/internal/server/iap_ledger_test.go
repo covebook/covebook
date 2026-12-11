@@ -78,13 +78,16 @@ func TestAccountingFromEnv(t *testing.T) {
 		ok            bool
 	}{
 		{"apple:15,google:15", 1500, 1500, true},
-		{"Apple:30", 3000, 0, true}, // 없는 스토어는 0 = 수수료 분개 없음
-		{"google:15.5", 0, 1550, true},
-		{"apple:50", 5000, 0, true}, // 상한
-		{"apple:50.5", 0, 0, false},
-		{"amazon:10", 0, 0, false},
-		{"apple:15,apple:30", 0, 0, false},
-		{"apple:", 0, 0, false},
+		{"Apple:30,GOOGLE:15.5", 3000, 1550, true},
+		{"apple:50,google:0.01", 5000, 1, true}, // 상한과 하한
+		// 한 스토어만 주거나 0을 주면 거절한다. 키트가 수수료율 0인 거래를 1분마다 다시 살펴 장부 단계의 시간을 써서 환불 분개가 밀릴 수 있다
+		{"Apple:30", 0, 0, false},
+		{"google:15.5", 0, 0, false},
+		{"apple:15,google:0", 0, 0, false},
+		{"apple:50.5,google:15", 0, 0, false},
+		{"amazon:10,apple:15,google:15", 0, 0, false},
+		{"apple:15,apple:30,google:15", 0, 0, false},
+		{"apple:,google:15", 0, 0, false},
 		{"apple", 0, 0, false},
 	}
 	for _, c := range fee {
@@ -241,7 +244,7 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	t.Setenv("ADMIN_TOKEN", "")
 	t.Setenv("ADMIN_TOKENS", "ops-a:token-a,ops-b:token-b")
 	t.Setenv("IAP_VAT_RATES", "KR:10")
-	t.Setenv("IAP_FEE_RATES", "apple:15")
+	t.Setenv("IAP_FEE_RATES", "apple:15,google:15")
 	t.Setenv("IAP_JOURNAL_KEEP_YEARS", "")
 	kdb := ledgerTestKit(t, ctx, dsn)
 

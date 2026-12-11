@@ -140,7 +140,7 @@ func splitPairs(name, v string, each func(k, val string) error) error {
 // accountingFromEnv는 장부 설정을 환경 변수에서 읽는다. 틀린 값이 하나라도 있으면 무엇이 틀렸는지 모두 모아 오류로 준다.
 //
 //	IAP_VAT_RATES          나라:부가세율(%), 쉼표로 여럿. 예 KR:10. 소비자가에 부가세가 들어 있다고 보고 뗀다. 없는 나라는 부가세 줄이 없다
-//	IAP_FEE_RATES          스토어:수수료율(%), 예 apple:15,google:15. 소비자가에 매긴다(키트 기본). 없는 스토어는 수수료 분개가 없다
+//	IAP_FEE_RATES          스토어:수수료율(%), 예 apple:15,google:15. 소비자가에 매긴다(키트 기본). 넣으면 두 스토어 모두, 0보다 크게(아래 주석)
 //	IAP_JOURNAL_KEEP_YEARS 분개와 정산 보고서를 남기는 해 수(5~100). 비우면 키트 기본 10년
 func accountingFromEnv(getenv func(string) string) (iapkit.Accounting, error) {
 	acc := iapkit.Accounting{Timezone: covebookAccountingTZ}
@@ -179,8 +179,8 @@ func accountingFromEnv(getenv func(string) string) (iapkit.Accounting, error) {
 				return fmt.Errorf("IAP_FEE_RATES: store %q must be apple or google %s", route, accountingHelp)
 			}
 			bp, ok := percentToBP(p, maxFeePercent)
-			if !ok {
-				return fmt.Errorf("IAP_FEE_RATES: %s=%q must be a percent 0-%d with up to 2 decimals, e.g. apple:15 for 15%% %s", route, p, maxFeePercent, accountingHelp)
+			if !ok || bp == 0 {
+				return fmt.Errorf("IAP_FEE_RATES: %s=%q must be a percent above 0 up to %d with up to 2 decimals, e.g. apple:15 for 15%% %s", route, p, maxFeePercent, accountingHelp)
 			}
 			if _, dup := fees[route]; dup {
 				return fmt.Errorf("IAP_FEE_RATES: %s appears twice %s", route, accountingHelp)
@@ -188,6 +188,12 @@ func accountingFromEnv(getenv func(string) string) (iapkit.Accounting, error) {
 			fees[route] = bp
 			return nil
 		})
+		// 두 스토어를 모두 받는다. 키트는 수수료율 0인 거래(빠진 스토어 포함)를 "아직 수수료 분개가 없는 거래"로 남겨 1분마다 처음부터 다시 살피고,
+		// 장부 단계의 30초를 수수료 → 환불 → 환불 되돌림 순서로 나눠 쓴다. 한 스토어만 주면 다른 스토어의 거래가 쌓일수록
+		// 그 30초를 수수료 단계가 다 써서 환불 분개가 밀릴 수 있다(키트 journal.go iapLedgerFill)
+		if err == nil && len(fees) > 0 && (fees["apple"] == 0 || fees["google"] == 0) {
+			err = fmt.Errorf("IAP_FEE_RATES: give both stores, e.g. apple:15,google:15 (a store left out is rechecked every minute) %s", accountingHelp)
+		}
 		if err != nil {
 			errs = append(errs, err)
 		} else if len(fees) > 0 {

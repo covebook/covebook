@@ -3301,7 +3301,7 @@ paths:
       operationId: adminIapLedgerExport
       summary: 한 달의 장부 CSV(회계 프로그램에 옮기기)
       description: |
-        UTF-8 BOM으로 시작한다. 금액은 통화 단위의 십진수(4900원 → 4900, 2.99달러 → 2.99). 거래 ID와 구매 토큰은 없다.
+        UTF-8 BOM으로 시작한다. 금액은 통화 단위의 십진수(3000원 → 3000, 1.25달러 → 1.25). 거래 ID와 구매 토큰은 없다.
         totals 칸: period, currency, account, opening, debit, credit, closing. lines 칸: journal_no, journal_date, period, origin_period, kind, basis, route, product_id, purchase_id, country, currency, account, debit, credit, memo, actor, posted_at.
       x-feature: iap
       security:
@@ -4357,12 +4357,14 @@ components:
         uploadedAt: { type: string, format: date-time }
     IapReconItem:
       type: object
-      description: 대사 결과 한 줄. 거래 ID는 없고 원장 줄 번호(purchaseId)로 가리킨다
+      description: |
+        대사 결과 한 줄. 원장의 거래는 원장 줄 번호(purchaseId)로 가리킨다. 다만 구글의 `key`는 보고서의 주문 번호(GPA.…)이고,
+        구글 구독 거래는 원장의 거래 번호가 이 주문 번호와 같다(운영자가 Play Console에서 찾아보려면 필요하다). 구매 토큰과 사용자 번호는 없다
       properties:
         id: { type: integer, format: int64 }
         kind: { type: string }
         period: { type: string }
-        key: { type: string, description: "구글 주문 번호 또는 '상품|나라|통화'" }
+        key: { type: string, description: "구글 주문 번호(GPA.…) 또는 애플 '상품|나라|통화'" }
         status: { type: string, enum: [matched, mismatch, only_store, only_ledger, pending] }
         reasons: { type: array, items: { type: string, enum: [amount, currency, refund, product, quantity, partial_refund] } }
         reportId: { type: integer, format: int64, nullable: true }
