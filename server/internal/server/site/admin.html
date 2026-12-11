@@ -265,8 +265,12 @@ code{font:13px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgro
     <button data-tab="overview"><span>이용 현황</span></button>
     <button data-tab="events"><span>사용자 행동</span></button>
     <button data-tab="errors"><span>앱 오류</span><span class="count" id="nErrors"></span></button>
+    <button data-tab="members"><span>회원</span></button>
     <p class="navgroup">결제</p>
     <button data-tab="stats"><span>결제 현황</span><span class="count" id="nStats"></span></button>
+    <button data-tab="sales"><span>매출과 장부</span></button>
+    <button data-tab="subs"><span>구독</span></button>
+    <button data-tab="notifs"><span>스토어 알림</span></button>
     <button data-tab="user"><span>결제 사용자 조회</span></button>
     <button data-tab="support"><span>결제 문의 기록</span></button>
     <p class="navgroup">응대</p>
@@ -275,6 +279,7 @@ code{font:13px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgro
     <p class="navgroup">관리</p>
     <button data-tab="roles"><span>운영자</span></button>
     <button data-tab="audit"><span>조작 기록</span></button>
+    <button data-tab="system"><span>서버 상태</span></button>
     <button id="leave" class="leave"><span>나가기</span></button>
   </nav>
   <main class="page">
@@ -330,8 +335,17 @@ function api(method, path, body) {
   });
 }
 function failed(err, off) {
-  if (err.status === 404) say(off || '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 이 기능이 꺼져 있어요.');
+  if (err.status === 404) { say(off || '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 이 기능이 꺼져 있어요.'); sessionCheck(); }
   else say(err.message || '요청하지 못했어요.');
+}
+// 로그인이 끝나면 운영자 경로가 모두 404가 된다(없는 경로처럼 답한다). 늘 있는 경로를 한 번 물어 보고, 그것도 404면 로그인 창으로 돌려보낸다
+var checking = false;
+function sessionCheck() {
+  if (checking || !token) return;
+  checking = true;
+  api('GET', '/admin/audit?limit=1').catch(function (e) {
+    if (e.status === 404 && token) { leave(); loginSay('로그인이 끝났어요. 다시 로그인해 주세요.'); }
+  }).then(function () { checking = false; });
 }
 
 // 숫자 · 시각 적는 법: 천 단위 쉼표, 날짜는 yyyy-mm-dd, 시각은 24시간제(한국 시간)
@@ -662,15 +676,18 @@ function rank(rows) {
 
 // ───── 이용 현황: 지금 처리할 일을 먼저, 그다음 지난 7일을 앞 7일과 견준다 ─────
 var overviewCols = { date: '날짜', signups: '가입', books: '책 추가', sessions: '독서 기록', readers: '독서한 사람', bookmarks: '갈피', essays: '감상' };
-function overview() {
+function overview(span) {
   clear();
+  span = span === undefined ? 14 : span;
   var v = $('view');
   v.appendChild(loading());
-  api('GET', '/admin/overview').then(function (d) {
+  api('GET', '/admin/overview?days=' + (span || 'all')).then(function (d) {
     v.replaceChildren();
     var s = d.totals || {};
     var days = (d.days || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    var late = days.slice(-7), early = days.slice(-14, -7);
+    var late = days.slice(-7), early = days.slice(-14, -7), keys = ['signups', 'books', 'sessions', 'readers', 'bookmarks', 'essays'];
+    // 독서한 사람은 날마다 따로 센 수라 주 · 달로 더하면 같은 사람이 여러 번 들어간다. 묶어 그릴 때는 뺀다
+    var b = bucket(days, keys);
     function sum(rows, k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); }
     function series(k) { return days.map(function (r) { return r[k] || 0; }); }
     var todo = el('div', { cls: 'todo' });
@@ -705,11 +722,12 @@ function overview() {
       tile({ label: '최근 7일 책 추가', value: num(sum(late, 'books')), delta: [sum(late, 'books'), sum(early, 'books')], spark: series('books') }),
       tile({ label: '최근 7일 독서 시간', value: minutes(s.readMinutes7d), note: '독서를 기록한 사람 ' + num(s.usersReading7d) + '명' })
     ]));
-    v.appendChild(panel('최근 14일', '한국 날짜 기준이에요. 막대에 마우스를 올리면 그날 숫자가 보여요.', [
+    v.appendChild(panel('흐름', '한국 날짜 기준이에요. 막대에 마우스를 올리면 숫자가 보여요.' + (b.unit !== '날' ? ' 기간이 길어 ' + b.unit + '마다 묶었어요.' : ''), [
+      el('div', { cls: 'bar' }, [seg({ label: '기간', value: span, change: overview, options: [[14, '14일'], [30, '30일'], [90, '90일'], [365, '1년'], [0, '전체']] })]),
       el('div', { cls: 'cols3' }, [
-        el('div', {}, [el('div', { cls: 'meta', text: '가입' }), bars(days, 'signups', '가입', true)]),
-        el('div', {}, [el('div', { cls: 'meta', text: '독서한 사람' }), bars(days, 'readers', '독서한 사람', true)]),
-        el('div', {}, [el('div', { cls: 'meta', text: '독서 기록' }), bars(days, 'sessions', '독서 기록', true)])
+        el('div', {}, [el('div', { cls: 'meta', text: '가입' }), bars(b.rows, 'signups', '가입', true)]),
+        el('div', {}, [el('div', { cls: 'meta', text: '책 추가' }), bars(b.rows, 'books', '책 추가', true)]),
+        el('div', {}, [el('div', { cls: 'meta', text: '독서 기록' }), bars(b.rows, 'sessions', '독서 기록', true)])
       ]),
       fold('날짜별 숫자 표', grid({ csv: '이용현황-날짜별', sort: { k: 'date', asc: false }, rows: days,
         cols: Object.keys(overviewCols).map(function (k) { return { k: k, name: overviewCols[k], num: k !== 'date', desc: k === 'date' }; }) }))
@@ -852,7 +870,7 @@ function errorDetail(g, days) {
     kids.push(grid({ rows: d.recent || [], size: 10, cols: [
       { k: 'at', name: '시각', desc: true, text: function (r) { return when(r.at); } }, { k: 'appVersion', name: '버전' }, { k: 'os', name: 'OS' },
       { k: 'screen', name: '화면', text: function (r) { return screenNames[r.screen] || r.screen; } },
-      { k: 'userId', name: '사용자', num: true, node: function (r) { return el('button', { type: 'button', cls: 'link', text: String(r.userId), click: function () { dr.close(); go('user', r.userId); } }); } }
+      { k: 'userId', name: '사용자', num: true, node: function (r) { return el('button', { type: 'button', cls: 'link', text: String(r.userId), click: function () { dr.close(); go('member', r.userId); } }); } }
     ] }));
     more.replaceChildren.apply(more, kids);
   }).catch(function () { more.replaceChildren(el('p', { cls: 'meta', text: '버전별 건수를 불러오지 못했어요.' })); });
@@ -1321,6 +1339,8 @@ var auditRules = [
   [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
   [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
+  [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'],
+  [/^GET \/admin\/iap\/purchases$/, '거래 장부 봄'], [/^GET \/admin\/iap\/daily$/, '날짜별 매출 봄'], [/^GET \/admin\/iap\/subscriptions$/, '구독 현황 봄'], [/^GET \/admin\/iap\/notifications$/, '스토어 알림 봄'], [/^POST \/admin\/iap\/extend$/, '구독 기간 연장'],
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
   [/^LOGIN \/admin\/login\/totp$/, '로그인(인증 코드)'], [/^LOGIN \/admin\/login\/google.*$/, '구글 로그인'], [/^LOGIN \/admin\/login\/kakao.*$/, '카카오 로그인'], [/^LOGIN \/admin\/login$/, '이름과 비밀번호로 로그인']
 ];
@@ -1341,23 +1361,24 @@ function auditNote(r) {
   if (/^[a-z]+(,[a-z]+)*$/.test(r.detail)) return r.detail.split(',').map(function (w) { return auditWords[w] || w; }).join(', ');
   return r.detail;
 }
-function audit(limit, f) {
+function audit(limit, f, older) {
   clear();
   limit = limit || 100;
   f = f || { who: '', kind: '', q: '' };
+  older = older || [];
   var v = $('view');
   var hold = loading();
   v.appendChild(el('p', { cls: 'note', text: '누가, 언제, 무엇을(방식, 경로, 상태 코드) 했는지만 남아요. 요청 내용, 토큰, 코드, 비밀번호, IP는 남기지 않고 3년 보관해요.' }));
   v.appendChild(hold);
-  api('GET', '/admin/audit?limit=' + limit).then(function (d) {
+  api('GET', '/admin/audit?limit=' + limit + (older.length ? '&before=' + older[older.length - 1] : '')).then(function (d) {
     hold.remove();
     var all = d.items || [], who = {};
     all.forEach(function (r) { who[r.actor] = (who[r.actor] || 0) + 1; });
-    var q = input({ label: '찾기', placeholder: '한 일이나 경로', size: 20, value: f.q, enter: function () { f.q = q.value.trim(); audit(limit, f); } });
+    var q = input({ label: '찾기', placeholder: '한 일이나 경로', size: 20, value: f.q, enter: function () { f.q = q.value.trim(); audit(limit, f, older); } });
     v.insertBefore(el('div', { cls: 'bar' }, [
-      field('가져올 줄 수', seg({ label: '가져올 줄 수', value: limit, change: function (n) { audit(n, f); }, options: [[100, '100'], [300, '300'], [500, '500']] })),
-      field('누가', choose({ label: '누가', value: f.who, change: function (x) { f.who = x; audit(limit, f); }, options: [['', '모두']].concat(Object.keys(who).sort().map(function (k) { return [k, k, who[k]]; })) })),
-      field('무엇을', choose({ label: '무엇을', value: f.kind, change: function (x) { f.kind = x; audit(limit, f); }, options: [['', '모두'], ['change', '바꾼 것만'], ['login', '로그인만'], ['fail', '실패 · 거부만']] })),
+      field('가져올 줄 수', seg({ label: '가져올 줄 수', value: limit, change: function (n) { audit(n, f, older); }, options: [[100, '100'], [300, '300'], [500, '500']] })),
+      field('누가', choose({ label: '누가', value: f.who, change: function (x) { f.who = x; audit(limit, f, older); }, options: [['', '모두']].concat(Object.keys(who).sort().map(function (k) { return [k, k, who[k]]; })) })),
+      field('무엇을', choose({ label: '무엇을', value: f.kind, change: function (x) { f.kind = x; audit(limit, f, older); }, options: [['', '모두'], ['change', '바꾼 것만'], ['login', '로그인만'], ['fail', '실패 · 거부만']] })),
       field('찾기', q)
     ]), v.firstChild);
     var rows = all.filter(function (r) {
@@ -1375,12 +1396,342 @@ function audit(limit, f) {
       { k: 'status', name: '결과', node: function (r) { return r.status < 400 ? tag('good', '됨') : r.status < 500 ? tag('warn', '거부 ' + r.status) : tag('bad', '오류 ' + r.status); }, csv: function (r) { return r.status; } },
       { k: 'path', name: '방식과 경로', text: function (r) { return r.method + ' ' + r.path; } }
     ] }));
+    // 3년치를 쪽으로 넘겨 본다. 조건(누가 · 무엇을 · 찾기)은 지금 불러온 줄 안에서만 거른다
+    v.appendChild(el('div', { cls: 'rowend' }, [
+      older.length ? btn('더 최근 기록', function () { audit(limit, f, older.slice(0, -1)); }) : null,
+      all.length === limit ? btn('더 오래된 기록', function () { audit(limit, f, older.concat([all[all.length - 1].id])); }) : null,
+      el('span', { cls: 'meta', text: all.length ? when(all[all.length - 1].at) + '부터 ' + when(all[0].at) + '까지의 기록이에요.' : '' })
+    ]));
   }).catch(function (e) { hold.remove(); failed(e); });
+}
+
+// ───── 기간 고르기: 며칠 전부터 지금까지. 0은 전체 기간 ─────
+var periods = [[7, '7일'], [30, '30일'], [90, '90일'], [365, '1년'], [0, '전체']];
+function since(days) { return days ? '&from=' + encodeURIComponent(new Date(Date.now() - days * 86400000).toISOString()) : ''; }
+function kstDate(t) { return kst(t).toISOString().slice(0, 10); }
+// 날짜가 빈 날을 0으로 채운다. first가 없으면 받은 줄의 첫 날짜부터
+function fillDays(rows, days, keys) {
+  var by = {};
+  rows.forEach(function (r) { by[r.date] = r; });
+  var dates = Object.keys(by).sort();
+  var start = days ? Date.now() - (days - 1) * 86400000 : (dates.length ? new Date(dates[0] + 'T00:00:00+09:00').getTime() : Date.now());
+  var out = [];
+  for (var t = start; kstDate(t) <= kstDate(Date.now()); t += 86400000) {
+    var d = kstDate(t), row = by[d] || { date: d };
+    keys.forEach(function (k) { if (row[k] === undefined) row[k] = 0; });
+    out.push(row);
+    if (out.length > 4000) break;
+  }
+  return out;
+}
+// 줄이 많으면 주나 달로 묶어 그린다(막대가 너무 가늘어지지 않게)
+function bucket(rows, keys) {
+  if (rows.length <= 92) return { rows: rows, unit: '날' };
+  var month = rows.length > 400, by = {}, order = [];
+  rows.forEach(function (r) {
+    var t = new Date(r.date + 'T00:00:00+09:00').getTime();
+    var k = month ? r.date.slice(0, 7) + '-01' : kstDate(t - ((new Date(t + 9 * 3600000).getUTCDay() + 6) % 7) * 86400000);
+    if (!by[k]) { by[k] = { date: k }; keys.forEach(function (x) { by[k][x] = 0; }); order.push(k); }
+    keys.forEach(function (x) { by[k][x] += r[x] || 0; });
+  });
+  return { rows: order.map(function (k) { return by[k]; }), unit: month ? '달' : '주' };
+}
+// 서버에서 쪽으로 받아 오는 표: 처음 한 쪽을 그리고 '더 불러오기'로 잇는다
+function paged(o) {
+  var box = el('div'), rows = [], next = null;
+  function draw() {
+    var more = next ? btn('더 불러오기', load, 'small') : null;
+    box.replaceChildren(grid({ title: o.title, csv: o.csv, rows: rows, sort: o.sort, cols: o.cols, open: o.open, empty: o.empty,
+      tools: el('span', { cls: 'rowend' }, [o.total !== undefined && rows.length < o.total() ? el('span', { cls: 'meta', text: '전체 ' + num(o.total()) + '건 중 불러온 것' }) : null, more]) }));
+  }
+  function load() {
+    return o.fetch(next).then(function (d) { rows = rows.concat(d.items || []); next = d.next || null; if (o.got) o.got(d); draw(); });
+  }
+  box.appendChild(loading());
+  load().catch(function (e) { box.replaceChildren(); failed(e, o.off); });
+  return box;
+}
+var payOff = '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.';
+var offerKinds = { free_trial: '무료 체험', intro_price: '첫 구독 할인', promotion: '프로모션' };
+var issues = { unconfirmed: '스토어 확인을 못 마친 것', over_cap: '상한을 넘게 산 것', refund_wait: '환불을 아직 못 보낸 것', no_price: '금액이 없는 것' };
+
+// ───── 매출과 장부: 기간의 구매 · 환불 흐름과 모든 거래 ─────
+function sales(f) {
+  clear();
+  f = f || { days: 30, env: 'production', route: '', state: '', kind: '', issue: '', archived: false };
+  var v = $('view');
+  function again(k) { return function (x) { f[k] = x; sales(f); }; }
+  var arch = el('input', { type: 'checkbox' }); arch.checked = f.archived;
+  arch.addEventListener('change', function () { f.archived = arch.checked; sales(f); });
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('기간', seg({ label: '기간', value: f.days, change: again('days'), options: periods })),
+    field('환경', choose({ label: '환경', value: f.env, change: again('env'), options: [['production', '운영'], ['sandbox', '샌드박스(시험)'], ['all', '둘 다']] })),
+    field('스토어', choose({ label: '스토어', value: f.route, change: again('route'), options: options(routes, ['', '모든 스토어']) })),
+    field('상태', choose({ label: '상태', value: f.state, change: again('state'), options: [['', '모든 상태'], ['paid', '유효'], ['revoked', '환불 · 회수']] })),
+    field('종류', choose({ label: '종류', value: f.kind, change: again('kind'), options: [['', '구독과 한 번 구매'], ['subscription', '구독'], ['product', '한 번 구매']] })),
+    field('확인할 것', choose({ label: '확인할 것', value: f.issue, change: again('issue'), options: options(issues, ['', '모든 거래']) })),
+    el('label', { cls: 'check' }, [arch, '탈퇴한 계정 것도'])
+  ]));
+  var top = el('div'), chart = el('div');
+  v.appendChild(top); v.appendChild(chart);
+  var query = 'env=' + f.env + since(f.days) + (f.route ? '&route=' + f.route : '') + (f.state ? '&state=' + f.state : '') + (f.kind ? '&kind=' + f.kind : '') + (f.issue ? '&issue=' + f.issue : '') + (f.archived ? '&archived=1' : '');
+  var total = 0;
+  api('GET', '/admin/iap/daily?tz=Asia/Seoul&env=' + f.env + since(f.days)).then(function (d) {
+    var by = {};
+    (d.bought || []).forEach(function (r) { var o = by[r.date] || (by[r.date] = { date: r.date, count: 0, subscriptions: 0, products: 0 }); o.count += r.count; o.subscriptions += r.subscriptions; o.products += r.products; });
+    (d.refunded || []).forEach(function (r) { var o = by[r.date] || (by[r.date] = { date: r.date }); o.refunded = r.count; });
+    var keys = ['count', 'subscriptions', 'products', 'refunded'];
+    var days = fillDays(Object.keys(by).map(function (k) { return by[k]; }), f.days, keys), b = bucket(days, keys);
+    chart.replaceChildren(panel(b.unit + '마다 구매와 환불', '스토어 · 상태 조건과 관계없이 이 기간과 환경의 모든 거래예요. 한국 날짜 기준. 환불은 환불된 날에 세요(산 날과 다를 수 있어요).', [
+      el('div', { cls: 'cols3' }, [
+        el('div', {}, [el('div', { cls: 'meta', text: '구매' }), bars(b.rows, 'count', '구매', true)]),
+        el('div', {}, [el('div', { cls: 'meta', text: '그중 구독 결제' }), bars(b.rows, 'subscriptions', '구독 결제', true)]),
+        el('div', {}, [el('div', { cls: 'meta', text: '환불' }), bars(b.rows, 'refunded', '환불', true)])
+      ]),
+      fold('날짜별 숫자 표', grid({ csv: '매출-날짜별', rows: days.slice().reverse(), sort: { k: 'date', asc: false }, cols: [{ k: 'date', name: '날짜', desc: true }, { k: 'count', name: '구매', num: true }, { k: 'subscriptions', name: '구독 결제', num: true }, { k: 'products', name: '한 번 구매', num: true }, { k: 'refunded', name: '환불', num: true }] }))
+    ]));
+  }).catch(function (e) { failed(e, payOff); });
+  v.appendChild(paged({ title: '거래', csv: '거래장부', off: payOff, total: function () { return total; },
+    fetch: function (next) { return api('GET', '/admin/iap/purchases?' + query + (next ? '&beforeAt=' + encodeURIComponent(next.at) + '&beforeId=' + next.id : '')); },
+    got: function (d) {
+      total = d.total || 0;
+      var sums = d.sums || [], refunded = sums.reduce(function (a, s) { return a + s.refunded; }, 0);
+      top.replaceChildren(el('div', { cls: 'tiles' }, [
+        tile({ label: '거래', value: num(total) + '건', note: '위 조건에 맞는 것 전부' }),
+        tile({ label: '그중 환불 · 회수', value: num(refunded) + '건', note: total ? rate(refunded, total) : '' })
+      ].concat(sums.filter(function (s) { return s.currency; }).map(function (s) { return tile({ label: '소비자가 합계(' + s.currency + ')', value: (s.consumer_total_milli / 1000).toLocaleString('ko-KR'), note: num(s.count) + '건. 수수료를 빼기 전이고 환불된 거래도 들어 있어요' }); }))));
+    },
+    empty: empty('조건에 맞는 거래가 없어요', '기간을 늘리거나 조건을 풀어 보세요.'), sort: null,
+    cols: [
+      { k: 'id', name: '번호', num: true },
+      { k: 'purchasedAt', name: '산 때', desc: true, text: function (p) { return when(p.purchasedAt); } },
+      { k: 'userId', name: '사용자', num: true, node: function (p) { return p.userId ? el('button', { type: 'button', cls: 'link', text: String(p.userId), click: function () { go('member', p.userId); } }) : (p.archived ? '탈퇴' : '-'); }, csv: function (p) { return p.userId || ''; } },
+      { k: 'state', name: '상태', node: function (p) { return el('span', {}, [stateTag(payStates, p.state), p.overCap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); }, csv: function (p) { return (payStates[p.state] || ['', p.state])[1]; } },
+      { k: 'route', name: '스토어', text: function (p) { return label(routes, p.route); } }, { k: 'productId', name: '상품' },
+      { k: 'kind', name: '종류', text: function (p) { return (p.kind === 'subscription' ? '구독' : '한 번 구매') + (p.offerKind ? ' (' + label(offerKinds, p.offerKind) + ')' : ''); } },
+      { k: 'priceMilli', name: '금액', num: true, text: function (p) { return p.priceMilli ? won(p.priceMilli, p.currency) : '-'; } },
+      { k: 'country', name: '나라' },
+      { k: 'confirmedAt', name: '스토어 확인', desc: true, node: function (p) { return p.confirmedAt ? when(p.confirmedAt) : tag('warn', '아직'); }, csv: function (p) { return when(p.confirmedAt); } },
+      { k: 'revokedAt', name: '환불 · 회수', desc: true, text: function (p) { return when(p.revokedAt); } }
+    ] }));
+  v.appendChild(el('p', { cls: 'note', text: '금액은 부가세가 든 소비자 가격이에요. 스토어 수수료를 빼기 전이라 정산 금액과 같지 않아요. 정산과는 건수로 맞춰요. 거래 기록은 5년 보관해요.' }));
+}
+
+// ───── 구독: 지금 상태, 상품별, 달마다 시작 · 끝, 구독 목록, 기간 연장 ─────
+var subShows = { active: '이용 중', cancelling: '해지 예약', grace: '결제 유예 중', retry: '결제 재시도 중', ended: '끝남', revoked: '환불로 회수' };
+function subState(s) {
+  if (s.state === 'revoked') return tag('bad', '환불로 회수');
+  if (!s.active) return s.billingRetry ? tag('warn', '결제 재시도 중') : tag('mute', '끝남');
+  if (s.graceUntil && new Date(s.expiresAt) <= new Date()) return tag('warn', '결제 유예 중');
+  return s.autoRenew ? tag('good', '이용 중') : tag('info', '해지 예약');
+}
+function subs(f) {
+  clear();
+  f = f || { env: 'production', show: '', route: '' };
+  var v = $('view');
+  function again(k) { return function (x) { f[k] = x; subs(f); }; }
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('환경', choose({ label: '환경', value: f.env, change: again('env'), options: [['production', '운영'], ['sandbox', '샌드박스(시험)'], ['all', '둘 다']] })),
+    field('목록에 보일 것', choose({ label: '목록에 보일 것', value: f.show, change: again('show'), options: options(subShows, ['', '모든 구독']) })),
+    field('스토어', choose({ label: '스토어', value: f.route, change: again('route'), options: options(routes, ['', '모든 스토어']) }))
+  ]));
+  var top = el('div');
+  v.appendChild(top);
+  var drawn = false;
+  v.appendChild(paged({ title: '구독', csv: '구독', off: payOff,
+    fetch: function (next) { return api('GET', '/admin/iap/subscriptions?env=' + f.env + (f.show ? '&show=' + f.show : '') + (f.route ? '&route=' + f.route : '') + (next ? '&before=' + next : '')); },
+    got: function (d) {
+      if (drawn) return;
+      drawn = true;
+      var s = d.summary || {}, months = (d.monthly || []).slice().reverse();
+      top.replaceChildren(
+        el('div', { cls: 'tiles' }, [
+          tile({ label: '이용 중인 구독', value: num(s.active), note: '지금 권한이 있는 구독(유예 포함)' }),
+          tile({ label: '해지 예약', value: num(s.autoRenewOff), note: s.active ? '이용 중의 ' + rate(s.autoRenewOff, s.active) + ', 7일 안에 끝나는 것 ' + num(s.expiring7Days) : '' }),
+          tile({ label: '결제 문제', value: num((s.inGrace || 0) + (s.billingRetry || 0)), note: '유예 중 ' + num(s.inGrace) + ', 재시도 중 ' + num(s.billingRetry), bad: (s.inGrace || 0) + (s.billingRetry || 0) > 0 }),
+          tile({ label: '끝난 구독', value: num(s.ended), note: '환불로 회수 ' + num(s.revoked) + ', 전체 ' + num(s.total) })
+        ]),
+        el('div', { cls: 'cols' }, [
+          panel('상품별 이용 중', '', [(d.byProduct || []).length ? rank((d.byProduct || []).map(function (p) { return { name: p.productId + (p.planId ? ' / ' + p.planId : ''), title: label(routes, p.route), value: p.active, text: num(p.active), sub: label(routes, p.route) + ', 해지 예약 ' + num(p.autoRenewOff) }; })) : el('p', { cls: 'meta', text: '아직 구독이 없어요.' })]),
+          panel('달마다 시작과 끝', '끝은 그 구독 줄이 마지막으로 바뀐 달로 센 어림값이에요. UTC 기준, 최근 24달.', [months.length ? grid({ rows: months, size: 24, sort: { k: 'month', asc: false }, cols: [{ k: 'month', name: '달', desc: true }, { k: 'started', name: '시작', num: true }, { k: 'ended', name: '끝', num: true },
+            { k: 'net', name: '늘어난 수', num: true, val: function (m) { return m.started - m.ended; }, text: function (m) { var n = m.started - m.ended; return (n > 0 ? '+' : '') + n; } }] }) : el('p', { cls: 'meta', text: '아직 구독이 없어요.' })])
+        ])
+      );
+    },
+    empty: empty('조건에 맞는 구독이 없어요'), sort: null,
+    cols: [
+      { k: 'id', name: '번호', num: true },
+      { k: 'userId', name: '사용자', num: true, node: function (s) { return s.userId ? el('button', { type: 'button', cls: 'link', text: String(s.userId), click: function () { go('member', s.userId); } }) : '-'; }, csv: function (s) { return s.userId || ''; } },
+      { k: 'state', name: '상태', sort: false, node: function (s) { return el('span', {}, [subState(s), s.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null, s.offerKind ? el('span', {}, [' ', tag('plain mute', label(offerKinds, s.offerKind))]) : null, s.priceChange === 'pending' ? el('span', {}, [' ', tag('warn', '가격 인상 동의 대기')]) : null]); }, csv: function (s) { return s.state; } },
+      { k: 'route', name: '스토어', text: function (s) { return label(routes, s.route); } }, { k: 'productId', name: '상품' }, { k: 'planId', name: '요금제' },
+      { k: 'expiresAt', name: '끝나는 때', desc: true, text: function (s) { return when(s.expiresAt); } },
+      { k: 'autoRenew', name: '자동 갱신', text: function (s) { return s.autoRenew ? '켜짐' : '꺼짐'; } },
+      { k: 'createdAt', name: '시작', desc: true, text: function (s) { return when(s.createdAt); } },
+      { k: 'updatedAt', name: '바뀐 때', desc: true, text: function (s) { return when(s.updatedAt); } }
+    ] }));
+  // 구독 기간 무료 연장: 장애 보상. 스토어에서 실제로 늘어나고 되돌릴 수 없다
+  var name = input({ label: '보상 이름', placeholder: 'outage-2027-01-15', max: 64, size: 22 }), days = input({ label: '늘릴 날 수', placeholder: '1~90', inputmode: 'numeric', size: 6 }), who = input({ label: '사용자 번호', placeholder: '비우면 모두', inputmode: 'numeric', size: 10 });
+  var result = el('p', { cls: 'meta' });
+  function extend(dry) {
+    var n = parseInt(days.value, 10), req = name.value.trim();
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(req)) { say('보상 이름은 영문, 숫자, . - _ 로 적어 주세요.'); name.focus(); return; }
+    if (!(n >= 1 && n <= 90)) { say('늘릴 날 수는 1에서 90 사이로 넣어 주세요.'); days.focus(); return; }
+    say('');
+    var path = '/admin/iap/extend?request=' + encodeURIComponent(req) + '&days=' + n + (who.value.trim() ? '&user=' + encodeURIComponent(who.value.trim()) : '');
+    function show(d, done) { result.textContent = (done ? '' : '시험으로 세어 봤어요(스토어는 부르지 않음). ') + '대상 ' + num(d.targets) + '건, 늘린 것 ' + num(d.extended) + '건, 전에 끝난 것 ' + num(d.already) + '건, 실패 ' + num(d.failed) + '건, 남은 것 ' + num(d.remaining) + '건' + (done && d.remaining > 0 ? '. 남은 것이 0이 될 때까지 다시 눌러 주세요.' : ''); }
+    if (dry) { api('POST', path + '&dry=1').then(function (d) { show(d, false); }).catch(function (e) { failed(e, payOff); }); return; }
+    ask({ title: '구독 기간을 늘릴까요?', body: '스토어에서 실제로 기간이 늘어나요. 되돌릴 수 없어요. 한 번에 50건씩 처리해요.', facts: [['보상 이름', req], ['늘릴 날 수', n + '일'], ['대상', who.value.trim() ? '사용자 ' + who.value.trim() + '번' : '지금 이용 중인 구독 모두']], ok: '기간 늘리기', danger: true }).then(function (yes) {
+      if (!yes) return;
+      api('POST', path).then(function (d) { show(d, true); toast('구독 ' + num(d.extended) + '건의 기간을 늘렸어요.'); }).catch(function (e) { failed(e, payOff); });
+    });
+  }
+  v.appendChild(panel('구독 기간 무료 연장', '서비스 장애 보상으로 지금 이용 중인 구독의 기간을 스토어에서 늘려요. 같은 보상 이름으로 다시 눌러도 이미 늘린 구독은 건너뛰어요. 애플은 한 사람에게 1년에 2번까지만 돼요.', [
+    el('div', { cls: 'bar' }, [field('보상 이름', name), field('늘릴 날 수', days), field('사용자 번호', who), btn('대상 수 먼저 세기', function () { extend(true); }), btn('기간 늘리기', function () { extend(false); }, 'danger')]), result
+  ]));
+}
+
+// ───── 스토어 알림: 애플 · 구글이 보낸 알림을 받은 순으로 ─────
+function notifs(f) {
+  clear();
+  f = f || { days: 30, result: '', route: '' };
+  var v = $('view');
+  function again(k) { return function (x) { f[k] = x; notifs(f); }; }
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('기간', seg({ label: '기간', value: f.days, change: again('days'), options: periods })),
+    field('결과', choose({ label: '결과', value: f.result, change: again('result'), options: [['', '모든 결과'], ['received', '받고 아직 처리 전'], ['processed', '처리함'], ['ignored', '넘어감'], ['failed', '실패']] })),
+    field('스토어', choose({ label: '스토어', value: f.route, change: again('route'), options: options(routes, ['', '모든 스토어']) }))
+  ]));
+  var top = el('div');
+  v.appendChild(top);
+  v.appendChild(paged({ title: '알림', csv: '스토어알림', off: payOff,
+    fetch: function (next) { return api('GET', '/admin/iap/notifications?limit=100' + since(f.days) + (f.result ? '&result=' + f.result : '') + (f.route ? '&route=' + f.route : '') + (next ? '&before=' + next : '')); },
+    got: function (d) {
+      var c = {};
+      (d.counts || []).forEach(function (x) { c[x.result] = x.count; });
+      top.replaceChildren(el('div', { cls: 'tiles' }, [
+        tile({ label: '처리함', value: num(c.processed || 0) }), tile({ label: '넘어감', value: num(c.ignored || 0), note: '권한과 관계없는 알림' }),
+        tile({ label: '받고 아직 처리 전', value: num(c.received || 0), bad: (c.received || 0) > 0, note: '곧 처리돼요. 오래 남아 있으면 확인' }),
+        tile({ label: '실패', value: num(c.failed || 0), bad: (c.failed || 0) > 0, note: '서버가 다시 시도해요' })
+      ]));
+    },
+    empty: empty('조건에 맞는 알림이 없어요', '출시 전이라면 스토어 알림이 아직 오지 않는 것이 정상이에요.'), sort: null,
+    cols: [
+      { k: 'id', name: '번호', num: true }, { k: 'receivedAt', name: '받은 때', desc: true, text: function (x) { return when(x.receivedAt); } },
+      { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), x.hasError ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); }, csv: function (x) { return x.result; } },
+      { k: 'route', name: '스토어', text: function (x) { return label(routes, x.route); } }, { k: 'kind', name: '종류' },
+      { k: 'targetKind', name: '대상', text: function (x) { return x.targetKind === 'subscription' ? '구독' : x.targetKind === 'product' ? '한 번 구매' : '-'; } },
+      { k: 'attempts', name: '시도', num: true }, { k: 'processedAt', name: '처리한 때', desc: true, text: function (x) { return when(x.processedAt); } }
+    ] }));
+  v.appendChild(el('p', { cls: 'note', text: '알림의 원문과 오류 문구는 화면에 내보내지 않아요(거래 번호가 들어 있어요). 실패한 알림의 자세한 사유는 서버 로그에 있어요.' }));
+}
+
+// ───── 회원: 목록에서 찾고, 한 사람을 열어 본다 ─────
+var loginNames = { google: '구글', kakao: '카카오', apple: '애플' };
+function members(f) {
+  clear();
+  f = f || { q: '', role: '', login: '', sort: 'new' };
+  var v = $('view');
+  function again(k) { return function (x) { f[k] = x; members(f); }; }
+  var q = input({ label: '찾기', placeholder: '사용자 번호, 닉네임, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('찾기', q, '이메일은 주소 전체가 맞아야 찾아요'), 
+    field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '연결 안 함(기기 계정)']] })),
+    field('등급', choose({ label: '등급', value: f.role, change: again('role'), options: [['', '모두'], ['user', '일반'], ['admin', '운영자']] })),
+    field('순서', seg({ label: '순서', value: f.sort, change: again('sort'), options: [['new', '가입 늦은 순'], ['seen', '최근에 쓴 순']] }))
+  ]));
+  var total = 0;
+  v.appendChild(paged({ title: '회원', csv: '회원', total: function () { return total; },
+    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (next ? '&before=' + next : '')); },
+    got: function (d) { total = d.total || 0; },
+    open: function (u) { go('member', u.id); }, sort: null,
+    empty: empty('조건에 맞는 회원이 없어요', '닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
+    cols: [
+      { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
+      { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return (u.logins || []).length ? u.logins.map(function (p) { return label(loginNames, p); }).join(', ') : '기기 계정'; } },
+      { k: 'role', name: '등급', node: function (u) { return u.role === 'admin' ? tag('info', '운영자') : '일반'; }, csv: function (u) { return u.role; } },
+      { k: 'books', name: '책', num: true }, { k: 'sessions', name: '독서 기록', num: true },
+      { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt); } },
+      { k: 'lastSeenAt', name: '마지막 이용', desc: true, node: function (u) { return agoEl(u.lastSeenAt); }, csv: function (u) { return when(u.lastSeenAt); } }
+    ] }));
+  v.appendChild(el('p', { cls: 'note', text: f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요.' : '줄을 누르면 그 사람의 기록, 문의, 오류, 결제를 한 화면에서 봐요.' }));
+}
+function member(id) {
+  clear();
+  var v = $('view');
+  if (!id) { go('members'); return; }
+  v.appendChild(el('div', { cls: 'bar' }, [btn('회원 목록으로', function () { go('members'); }, 'quiet')]));
+  var hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/users/' + id).then(function (d) {
+    hold.remove();
+    var u = d.user;
+    $('title').textContent = '사용자 ' + u.id + '번' + (u.nickname ? ' ' + u.nickname : '');
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '가입', value: when(u.createdAt).slice(0, 10), note: ago(u.createdAt) + ', ' + (u.role === 'admin' ? '운영자' : '일반 회원') }),
+      tile({ label: '마지막 이용', value: ago(u.lastSeenAt), note: when(u.lastSeenAt) + ', 로그인한 기기 ' + num(u.devices) + '대' }),
+      tile({ label: '최근 30일', value: num(u.activeDays30d) + '일 씀', note: '화면 열람 ' + num(u.screenViews30d) + '번' }),
+      tile({ label: '독서 시간', value: minutes(u.readMinutes), note: u.lastReadAt ? '마지막 독서 ' + ago(u.lastReadAt) : '독서 기록 없음' })
+    ]));
+    v.appendChild(el('div', { cls: 'cols' }, [
+      panel('쌓은 기록', '', [facts([['책', num(u.books)], ['독서 기록', num(u.sessions)], ['갈피', num(u.bookmarks)], ['감상', num(u.essays)]])]),
+      panel('로그인 수단', '이메일은 앞 글자와 도메인만 보여요.', [(d.logins || []).length ? kv(d.logins.map(function (l) { return [label(loginNames, l.provider), (l.email || '이메일 없음') + ', 연결 ' + when(l.createdAt).slice(0, 10)]; })) : el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })])
+    ]));
+    // 결제는 따로 묻는다. 결제가 꺼져 있거나 기록이 없어도 나머지는 보인다
+    var pay = panel('결제', '', [el('div', { cls: 'skel w60' })]);
+    v.appendChild(pay);
+    api('GET', '/admin/iap/users/' + id).then(function (p) {
+      var live = (p.subscriptions || []).filter(function (s) { return s.state === 'paid'; })[0], buys = p.purchases || [];
+      pay.replaceChildren(el('h3', { text: '결제' }), facts([
+        ['구독', live ? '이용 중' : '없음', live ? when(live.expires_at) + '까지' : ''], ['거래', num(buys.length) + '건'],
+        ['환불 · 회수', num(buys.filter(function (x) { return x.state === 'revoked'; }).length) + '건'], ['보낸 고지', num((p.notices || []).length) + '건']
+      ]), el('div', { cls: 'replyrow' }, [el('span'), btn('결제 기록 자세히', function () { go('user', id); }, 'small')]));
+    }).catch(function () { pay.replaceChildren(el('h3', { text: '결제' }), el('p', { cls: 'meta', text: '결제 기록을 불러오지 못했어요. 결제가 꺼져 있을 수 있어요.' })); });
+    v.appendChild(grid({ title: '보낸 문의', rows: d.inquiries || [], sort: { k: 'id', asc: false }, empty: empty('보낸 문의가 없어요'), open: function () { go('inquiries'); }, cols: [
+      { k: 'id', name: '번호', num: true }, { k: 'status', name: '상태', node: function (x) { return x.status === 'open' ? tag('bad', '답 안 함') : tag('good', '답함'); } },
+      { k: 'category', name: '분류', text: function (x) { return label(inquiryKinds, x.category); } }, { k: 'body', name: '내용', wrap: true },
+      { k: 'appVersion', name: '앱 버전' }, { k: 'createdAt', name: '보낸 때', desc: true, text: function (x) { return when(x.createdAt); } }] }));
+    v.appendChild(grid({ title: '결제 문의 기록', rows: d.supportCases || [], sort: { k: 'id', asc: false }, empty: empty('결제 문의 기록이 없어요'), cols: [
+      { k: 'id', name: '번호', num: true }, { k: 'closedAt', name: '상태', node: function (c) { return c.closedAt ? tag('good', '끝냄') : c.ackedAt ? tag('info', '회신함') : tag('bad', '회신 안 함'); } },
+      { k: 'kind', name: '종류', text: function (c) { return label(supportKinds, c.kind); } }, { k: 'summary', name: '내용', wrap: true },
+      { k: 'receivedAt', name: '받은 때', desc: true, text: function (c) { return when(c.receivedAt); } }] }));
+    v.appendChild(grid({ title: '겪은 오류(최근 30일)', rows: d.errors || [], sort: { k: 'last', asc: false }, empty: empty('겪은 오류가 없어요'), cols: [
+      { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [g.type, el('span', { cls: 'sub', text: g.message || '메시지 없음' })]); } },
+      { k: 'count', name: '건수', num: true }, { k: 'appVersion', name: '앱 버전' }, { k: 'os', name: 'OS' },
+      { k: 'last', name: '마지막', desc: true, text: function (g) { return when(g.last); } }] }));
+    if ((d.screens || []).length) v.appendChild(panel('자주 연 화면(최근 30일)', '', [rank(d.screens.map(function (s) { return { name: screenNames[s.name] || s.name, title: s.name, value: s.views, text: num(s.views) + '번', sub: '마지막 ' + ago(s.last) }; }))]));
+  }).catch(function (e) { hold.remove(); failed(e, '그 번호의 사용자가 없어요. 탈퇴했거나 번호가 틀렸어요.'); });
+}
+
+// ───── 서버 상태 ─────
+function bytes(n) { return n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+function system() {
+  clear();
+  var v = $('view');
+  v.appendChild(loading());
+  api('GET', '/admin/system').then(function (d) {
+    v.replaceChildren();
+    var db = d.db || {}, b = d.build || {}, ft = d.features || {}, pool = d.pool || {};
+    function onoff(x) { return x ? tag('good', '켜짐') : tag('mute', '꺼짐'); }
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '서버를 켠 지', value: span((new Date(d.now) - new Date(d.startedAt)) / 1000), note: when(d.startedAt) + '에 시작(마지막 배포)' }),
+      tile({ label: 'DB 크기', value: bytes(db.sizeBytes || 0), note: 'PostgreSQL ' + (db.version || '') }),
+      tile({ label: 'DB 연결', value: num(db.connections) + ' / ' + num(db.maxConnections), note: '이 서버가 쓰는 중 ' + num(pool.inUse) + ', 쉬는 것 ' + num(pool.idle) + ', 최대 ' + num(pool.max), bad: db.maxConnections > 0 && db.connections * 10 >= db.maxConnections * 8 }),
+      tile({ label: '마이그레이션', value: 'V' + num(db.schemaVersion), note: '결제 키트 ' + num(db.iapkitSchemaVersion) + '번까지' })
+    ]));
+    v.appendChild(el('div', { cls: 'cols' }, [
+      panel('켜진 기능', '', [kv([['결제', onoff(ft.iap)], ['새 판매', ft.salesPaused ? tag('warn', '막아 둠') : tag('good', '열림')], ['커뮤니티', onoff(ft.community)], ['디스코드 경보', onoff(ft.alerts)], ['책 검색', String(ft.books || '-')], ['LLM 키', num(ft.llmKeys)]])]),
+      panel('배포된 코드', '', [kv([['커밋', b['vcs.revision'] ? b['vcs.revision'].slice(0, 8) : '알 수 없음'], ['커밋한 때', b['vcs.time'] ? when(b['vcs.time']) : ''], ['결제 키트', b.iapkit || ''], ['Go', d.go], ['고루틴', num(d.goroutines)]])]),
+      panel('보관 기간', '기간이 지나면 서버가 지워요.', [kv([['앱 오류', d.retention.clientErrorsDays + '일'], ['화면 기록', d.retention.eventsDays + '일'], ['조작 기록', '3년'], ['결제 기록', '5년'], ['결제 문의 기록', '끝낸 뒤 3년']])])
+    ]));
+    v.appendChild(grid({ title: '테이블', csv: '테이블', rows: d.tables || [], sort: { k: 'sizeBytes', asc: false }, size: 80, cols: [
+      { k: 'name', name: '이름' }, { k: 'rows', name: '줄 수(어림)', num: true }, { k: 'sizeBytes', name: '크기', num: true, text: function (t) { return bytes(t.sizeBytes); } }] }));
+    v.appendChild(el('p', { cls: 'note', text: '줄 수는 PostgreSQL 통계의 어림값이에요. 정확한 수가 아니에요.' }));
+  }).catch(function (e) { v.replaceChildren(); failed(e); });
 }
 
 // ───── 메뉴와 주소: 주소의 # 뒤(#/이름)로 화면을 가리킨다. 새로 고침해도 같은 화면이 열린다 ─────
 var tabs = {
-  overview: ['이용 현황', '지금 처리할 일과 지난 7일의 흐름이에요.', overview],
+  overview: ['이용 현황', '지금 처리할 일과 지난 7일의 흐름이에요.', function () { overview(); }],
   events: ['사용자 행동', '어느 화면을 쓰는지, 다시 오는지, 결제 화면까지 가는지 봐요.', function () { events(14); }],
   errors: ['앱 오류', '앱이 보낸 오류를 같은 것끼리 묶었어요. 겪은 사람이 많은 것부터 고쳐요.', function () { errors(7); }],
   stats: ['결제 현황', '밀린 것과 실패가 있는지 먼저 보고, 월별 집계로 정산과 맞춰요.', stats],
@@ -1389,7 +1740,13 @@ var tabs = {
   inquiries: ['문의', '앱에서 보낸 문의를 읽고 답해요.', function () { inquiries('open'); }],
   reports: ['신고', '신고된 글을 숨기거나 기각해요.', reports],
   roles: ['운영자', '이 화면에 들어올 수 있는 계정이에요.', roles],
-  audit: ['조작 기록', '이 화면에서 누가 무엇을 했는지 남은 기록이에요.', function () { audit(100); }]
+  audit: ['조작 기록', '이 화면에서 누가 무엇을 했는지 남은 기록이에요.', function () { audit(100); }],
+  members: ['회원', '가입한 사람을 찾고 한 사람의 기록을 열어 봐요.', function () { members(); }],
+  member: ['회원', '한 사람의 이용, 문의, 오류, 결제를 한 화면에서 봐요.', function (arg) { member(arg); }],
+  sales: ['매출과 장부', '기간의 구매와 환불 흐름, 그리고 모든 거래예요.', function () { sales(); }],
+  subs: ['구독', '지금 구독 상태와 달마다의 시작과 끝이에요.', function () { subs(); }],
+  notifs: ['스토어 알림', '애플과 구글이 보낸 알림이 제대로 처리됐는지 봐요.', function () { notifs(); }],
+  system: ['서버 상태', '배포된 코드, DB, 켜진 기능이에요.', system]
 };
 var current = '';
 function go(name, arg) {
@@ -1397,7 +1754,7 @@ function go(name, arg) {
   current = name;
   inboxKeys = null;
   document.querySelectorAll('[data-tab]').forEach(function (b) {
-    var on = b.getAttribute('data-tab') === name;
+    var on = b.getAttribute('data-tab') === (name === 'member' ? 'members' : name);
     b.className = on ? 'on' : '';
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -1429,7 +1786,6 @@ function leave() {
   if (token) api('POST', '/admin/logout').catch(function () {});
   token = '';
   try { sessionStorage.removeItem(KEY); } catch (e) {}
-  try { history.replaceState(null, '', location.pathname); } catch (e) {}
   $('view').replaceChildren();
   $('app').className = 'hide';
   $('login').className = 'gate';

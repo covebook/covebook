@@ -1634,9 +1634,11 @@ paths:
       description: 이미 있는 테이블을 센 숫자뿐이고 개인을 가리키는 값은 없다. 날짜는 한국 시간. 활성 사용자는 토큰을 마지막으로 쓴 시각으로 센다.
       security:
         - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: string, default: "14" }, description: 날짜별 줄을 며칠치 줄지. 1~3650 또는 all(첫 가입일부터) }
       responses:
         "200":
-          description: 합계와 최근 14일
+          description: 합계와 날짜별 수(기본 14일)
           content:
             application/json:
               schema:
@@ -1673,6 +1675,90 @@ paths:
                         bookmarks: { type: integer, format: int64 }
                         essays: { type: integer, format: int64 }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/users:
+    get:
+      tags: [관리자]
+      operationId: adminUsers
+      summary: 회원 목록
+      description: |
+        `q`가 숫자면 사용자 번호, `@`가 있으면 이메일(주소 전체가 맞아야 한다), 그 밖에는 닉네임에 든 글자로 찾는다.
+        이메일은 응답에 나가지 않는다. `sort=new`(가입 늦은 순)일 때만 `next`를 `before`로 주어 다음 쪽을 본다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: role, in: query, schema: { type: string, enum: [user, admin] } }
+        - { name: login, in: query, schema: { type: string, enum: [google, kakao, apple, device] }, description: device는 연결한 로그인이 없는 기기 계정 }
+        - { name: sort, in: query, schema: { type: string, enum: [new, seen], default: new } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 회원 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer, format: int64, description: 조건 전체의 수 }
+                  next: { type: integer, format: int64, nullable: true }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        nickname: { type: string }
+                        role: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        lastSeenAt: { type: string, format: date-time }
+                        logins: { type: array, items: { type: string } }
+                        books: { type: integer, format: int64 }
+                        sessions: { type: integer, format: int64 }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않음 }
+  /admin/users/{id}:
+    get:
+      tags: [관리자]
+      operationId: adminUserDetail
+      summary: 회원 한 사람
+      description: |
+        가입 · 마지막 이용 · 기록 수 · 최근 30일 이용, 로그인 수단(이메일은 `a***@example.com`처럼 가린다),
+        보낸 문의 30건, 결제 문의 기록 30건, 겪은 오류 20가지, 자주 연 화면 12개. 결제 기록은 `/admin/iap/users/{id}`에 있다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 회원 요약
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { type: object }
+                  logins: { type: array, items: { type: object } }
+                  inquiries: { type: array, items: { type: object } }
+                  supportCases: { type: array, items: { type: object } }
+                  errors: { type: array, items: { type: object } }
+                  screens: { type: array, items: { type: object } }
+        "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
+  /admin/system:
+    get:
+      tags: [관리자]
+      operationId: adminSystem
+      summary: 서버 상태
+      description: 서버를 켠 때, 배포된 커밋, DB 크기 · 연결 수 · 마이그레이션 번호, 켜진 기능, 보관 기간, 테이블별 줄 수(통계의 어림값)와 크기.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 서버 상태
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { description: 로그인하지 않음 }
   /admin/errors/{fingerprint}:
     get:
       tags: [관리자]
@@ -1858,11 +1944,16 @@ paths:
       summary: 운영자 조작 기록
       description: |
         누가, 언제, 무엇을 했는지의 최근 기록(최신순). `/admin/` 아래의 GET이 아닌 요청과 로그인 성공·실패·로그아웃(`method`가 `LOGIN`)이 남는다.
+        한 사람의 기록을 여는 조회(`/admin/users/{id}`, `/admin/iap/users/{id}`, `/admin/iap/lookup`)도 남는다.
+        `before`(이 번호보다 앞선 줄)와 `from`·`to`(RFC 3339)로 오래된 기록을 넘겨 본다.
         요청 본문, 토큰, 코드, 비밀번호, IP는 남기지 않는다. 3년 지난 줄은 지운다.
       security:
         - adminSession: []
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
       responses:
         "200":
           description: 조작 기록
@@ -2250,6 +2341,106 @@ paths:
                         purchasedAt: { type: string, format: date-time }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/purchases:
+    get:
+      tags: [관리자]
+      operationId: iapAdminPurchases
+      summary: 전체 거래 장부
+      description: |
+        모든 사용자의 거래를 산 때가 늦은 순으로 준다. `next`의 `at`·`id`를 `beforeAt`·`beforeId`로 주면 다음 쪽이다.
+        `total`과 `sums`(통화별 건수 · 환불 수 · 소비자가 합계)는 쪽과 관계없이 조건 전체를 센다. 구매 토큰과 거래 ID는 나가지 않는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: env, in: query, schema: { type: string, enum: [production, sandbox, all], default: production } }
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: state, in: query, schema: { type: string, enum: [paid, revoked] } }
+        - { name: kind, in: query, schema: { type: string, enum: [subscription, product] } }
+        - { name: product, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: issue, in: query, schema: { type: string, enum: [unconfirmed, over_cap, no_price, refund_wait] } }
+        - { name: archived, in: query, schema: { type: string, enum: ["1"] }, description: 탈퇴한 계정의 보관 거래도 }
+        - { name: beforeAt, in: query, schema: { type: string, format: date-time } }
+        - { name: beforeId, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 전체 거래 장부
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
+  /admin/iap/daily:
+    get:
+      tags: [관리자]
+      operationId: iapAdminDaily
+      summary: 날짜별 구매와 환불
+      description: |
+        `bought`는 그날 산 거래(통화별), `refunded`는 그날 환불된 거래. `from`·`to`가 없으면 전체 기간이다. 거래가 없는 날은 줄이 없다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: env, in: query, schema: { type: string, enum: [production, sandbox, all], default: production } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: tz, in: query, schema: { type: string, default: UTC }, description: 날짜를 끊는 시간대(IANA 이름) }
+      responses:
+        "200":
+          description: 날짜별 구매와 환불
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
+  /admin/iap/subscriptions:
+    get:
+      tags: [관리자]
+      operationId: iapAdminSubscriptions
+      summary: 구독 현황과 목록
+      description: |
+        `summary`(지금 상태별 수), `byProduct`, `monthly`(달마다 시작 · 끝, 최근 24달)와 구독 목록(`items`, 번호가 큰 순, `next`를 `before`로).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: env, in: query, schema: { type: string, enum: [production, sandbox, all], default: production } }
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: show, in: query, schema: { type: string, enum: [active, cancelling, grace, retry, ended, revoked] } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 구독 현황과 목록
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
+  /admin/iap/notifications:
+    get:
+      tags: [관리자]
+      operationId: iapAdminNotifications
+      summary: 받은 스토어 알림 목록
+      description: |
+        늦게 받은 순. `counts`는 기간 · 스토어 안에서 결과별 건수다. 원문과 오류 문구는 나가지 않는다(`hasError`만).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: result, in: query, schema: { type: string, enum: [received, processed, ignored, failed] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 받은 스토어 알림 목록
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
   /admin/iap/monthly:
     get:
       tags: [관리자]
