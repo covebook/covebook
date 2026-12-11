@@ -56,7 +56,7 @@ func TestMigrateDropsLegacyIAP(t *testing.T) {
 		// 키트가 만든 것을 걷고, 옛 V21을 그대로 깔아 운영 상태를 만든다.
 		// 앱의 새 V21(2026-11-30 책 태그 · 감상 사진) · V22(문의)는 그때 운영 DB에 없었다: 되돌려 그 모양을 만든다
 		mustExec(t, db, `DROP TABLE inquiries; ALTER TABLE essays DROP COLUMN photos; ALTER TABLE my_books DROP COLUMN tags; DELETE FROM go_schema_history WHERE version >= 21`)
-		mustExec(t, db, `DROP TABLE iapkit_schema_history, iap_notices, iap_plans, iap_reservations, iap_notifications, iap_subscriptions, iap_purchases, iap_products, iap_account_tokens CASCADE`)
+		mustExec(t, db, `DROP TABLE iapkit_schema_history, iap_extensions, iap_withdrawn_purchases, iap_withdrawn_subscriptions, iap_withdrawn_notices, iap_notices, iap_plans, iap_reservations, iap_notifications, iap_subscriptions, iap_purchases, iap_products, iap_account_tokens CASCADE`)
 		mustExec(t, db, string(legacy))
 		mustExec(t, db, `INSERT INTO go_schema_history(version) VALUES (21)`)
 		if filled {
