@@ -7,116 +7,242 @@
 <title>관리자 · 책장한켠</title>
 <link rel="icon" href="/icon.png">
 <style>
-:root{--bg:#f6f7f9;--surface:#fff;--ink:#17202b;--sub:#5b6675;--line:#e2e6eb;--accent:#6c534a;--onaccent:#fff;--soft:#f1eeec;--warn:#b3261e;--data:#2370cd;--track:#e6edf6;--good:#0a8a1f}
-@media (prefers-color-scheme:dark){:root{--bg:#14171b;--surface:#1c2026;--ink:#e8ebef;--sub:#9ba6b3;--line:#2d333b;--accent:#cdb1a5;--onaccent:#1c2026;--soft:#272c33;--warn:#ff8a80;--data:#519ced;--track:#2a3340;--good:#3fc65a}}
+:root{--bg:#f3f4f6;--surface:#fff;--ink:#1b1f24;--sub:#59616c;--faint:#8b929c;--line:#e2e5e9;--edge:#cdd2d8;--accent:#6c534a;--onaccent:#fff;--soft:#f0edeb;--hover:#f5f6f8;--data:#2a6fc9;--track:#e4ebf5;
+--good:#1a7f37;--goodbg:#e6f4ea;--warn:#8a5a00;--warnbg:#fdf1d6;--bad:#b3261e;--badbg:#fce8e6;--info:#2a6fc9;--infobg:#e6eefb;--mute:#59616c;--mutebg:#eceef1;--shadow:0 8px 28px rgba(20,28,40,.16)}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--surface:#1a1e24;--ink:#e7eaee;--sub:#a0a9b5;--faint:#727b87;--line:#2a3038;--edge:#3a424c;--accent:#d2b6aa;--onaccent:#1a1e24;--soft:#262b32;--hover:#20252c;--data:#5aa2f0;--track:#28323f;
+--good:#56d06f;--goodbg:#17301e;--warn:#e9b44c;--warnbg:#3a2f14;--bad:#ff8a80;--badbg:#3d1f1c;--info:#7ab4f5;--infobg:#1b2c44;--mute:#a0a9b5;--mutebg:#262b32;--shadow:0 8px 28px rgba(0,0,0,.5)}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
-main{max-width:1280px;margin:0 auto;padding:20px 20px 64px}
-h1{font-size:17px;margin:0 0 20px;letter-spacing:-.01em}
-h2{font-size:17px;margin:28px 0 8px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/22px "Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,p,dl,dd,ul{margin:0;padding:0}
+ul{list-style:none}
 button,input,select,textarea{font:inherit;color:inherit}
-button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;cursor:pointer}
-button.on{background:var(--accent);border-color:var(--accent);color:var(--onaccent)}
-button.danger{color:var(--warn)}
 :focus-visible{outline:2px solid var(--data);outline-offset:2px}
-input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--surface)}
-textarea{width:100%;min-height:88px;display:block;margin:8px 0}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
-.gate{max-width:560px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
-.app{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;align-items:start}
-.nav{position:sticky;top:16px;display:flex;flex-direction:column;gap:2px}
-.navgroup{margin:14px 0 4px;padding:0 10px;font-size:12px;color:var(--sub)}
-.navgroup:first-child{margin-top:0}
-.nav button{border:0;background:none;text-align:left;padding:7px 10px}
-.nav button:hover{background:var(--soft)}
-.nav button.on{background:var(--soft);color:var(--ink);font-weight:600;box-shadow:inset 3px 0 0 var(--accent)}
-.nav .leave{margin-top:16px;color:var(--sub)}
-@media (max-width:860px){.app{grid-template-columns:1fr;gap:12px}.nav{position:static;flex-direction:row;flex-wrap:wrap}.navgroup{display:none}.nav .leave{margin-top:0}}
-.pagetitle{font-size:22px;margin:0 0 12px;letter-spacing:-.01em}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:0 0 16px}
-.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.tile .k{font-size:13px;color:var(--sub)}
-.tile .v{font-size:28px;font-weight:650;line-height:1.3;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.tile .n{font-size:12px;color:var(--sub)}
-.tile.alert{border-color:var(--warn)}
-.tile.alert .v{color:var(--warn)}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 16px}
-.panel h3{font-size:15px;margin:0 0 2px}
-.panel .meta{margin:0 0 10px;max-width:78ch}
-.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
-.cols .panel{margin:0}
-.cols{margin:0 0 16px}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 20px;margin:0}
-.facts dt{font-size:12px;color:var(--sub)}
-.facts dd{margin:0;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
-.facts dd small{font-size:12px;font-weight:400;color:var(--sub)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
-.meta{color:var(--sub);font-size:13px}
-.body{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
-.reply{background:var(--soft);border-radius:8px;padding:8px 10px}
-.msg{color:var(--sub);margin:0 0 12px}
+.hide{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.meta{color:var(--sub);font-size:13px;line-height:20px}
+.faint{color:var(--faint)}
+/* 버튼 · 입력 */
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--edge);background:var(--surface);border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:500}
+.btn:hover{background:var(--hover)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--onaccent);font-weight:600}
+.btn.main:hover{filter:brightness(1.08)}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn.quiet{border-color:transparent;background:none;color:var(--sub)}
+.btn.quiet:hover{background:var(--hover);color:var(--ink)}
+.btn.small{height:26px;padding:0 8px;font-size:13px}
+.link{border:0;background:none;padding:0;color:var(--data);cursor:pointer;text-align:left;font-weight:500}
+.link:hover{text-decoration:underline}
+.in{height:32px;border:1px solid var(--edge);border-radius:6px;padding:0 10px;background:var(--surface);min-width:0}
+.in:hover{border-color:var(--faint)}
+textarea.in{height:auto;min-height:96px;padding:8px 10px;width:100%;display:block;resize:vertical;line-height:22px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field>span{font-size:12px;line-height:16px;color:var(--sub);font-weight:600}
+.field>small{font-size:12px;line-height:16px;color:var(--faint)}
+.bar{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:flex-end;margin:0 0 16px}
+.bar .grow{flex:1}
+.check{display:inline-flex;align-items:center;gap:6px;height:32px;cursor:pointer}
+.check input{width:16px;height:16px;accent-color:var(--accent);margin:0}
+/* 골라 쓰는 상자(드롭다운) */
+.sel{position:relative;display:inline-block}
+.sel>button{display:flex;align-items:center;justify-content:space-between;gap:10px;height:32px;min-width:136px;padding:0 10px;border:1px solid var(--edge);border-radius:6px;background:var(--surface);cursor:pointer;text-align:left;width:100%}
+.sel>button:hover{border-color:var(--faint)}
+.sel>button::after{content:"";width:7px;height:7px;border-right:1.5px solid var(--sub);border-bottom:1.5px solid var(--sub);transform:rotate(45deg) translateY(-2px);flex:none}
+.sel>button[aria-expanded=true]{border-color:var(--data)}
+.sel>ul{position:absolute;z-index:30;top:36px;left:0;min-width:100%;max-height:288px;overflow:auto;background:var(--surface);border:1px solid var(--edge);border-radius:8px;box-shadow:var(--shadow);padding:4px}
+.sel>ul.up{top:auto;bottom:36px}
+.sel li{display:flex;align-items:center;gap:8px;padding:5px 10px 5px 28px;border-radius:5px;cursor:pointer;white-space:nowrap;position:relative}
+.sel li[aria-selected=true]{font-weight:600}
+.sel li[aria-selected=true]::before{content:"";position:absolute;left:10px;top:9px;width:9px;height:5px;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:rotate(-45deg)}
+.sel li.act{background:var(--soft)}
+.sel li small{color:var(--faint);margin-left:auto;padding-left:12px}
+/* 나눠 고르는 단추 */
+.seg{display:inline-flex;background:var(--mutebg);border-radius:7px;padding:2px;gap:2px}
+.seg button{height:28px;padding:0 12px;border:0;background:none;border-radius:5px;cursor:pointer;color:var(--sub);font-weight:500;white-space:nowrap}
+.seg button[aria-checked=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(20,28,40,.14)}
+.seg button small{font-weight:400;color:var(--faint);margin-left:4px}
+/* 상태 표시 */
+.tag{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;vertical-align:1px}
+.tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.tag.good{color:var(--good);background:var(--goodbg)}.tag.warn{color:var(--warn);background:var(--warnbg)}.tag.bad{color:var(--bad);background:var(--badbg)}.tag.info{color:var(--info);background:var(--infobg)}.tag.mute{color:var(--mute);background:var(--mutebg)}
+.tag.plain::before{display:none}
+/* 뼈대 */
+.gate{max-width:440px;margin:12vh auto 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:28px}
+.gate h1{font-size:20px;line-height:28px;margin:0 0 4px}
+.gate .or{margin:20px 0 12px;padding-top:16px;border-top:1px solid var(--line)}
+.gate .stack{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.gate .btn{height:40px;justify-content:center}
+.gate .in{height:40px}
+.app{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:100vh}
+.nav{position:sticky;top:0;height:100vh;overflow:auto;padding:20px 12px;border-right:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;gap:1px}
+.brand{padding:0 10px 16px;font-size:16px;font-weight:700;letter-spacing:-.01em}
+.brand small{display:block;font-size:12px;font-weight:400;color:var(--faint);line-height:16px}
+.navgroup{margin:16px 0 4px;padding:0 10px;font-size:12px;line-height:16px;color:var(--faint);font-weight:600}
+.nav button{display:flex;align-items:center;justify-content:space-between;gap:8px;height:34px;border:0;background:none;text-align:left;padding:0 10px;border-radius:6px;cursor:pointer;color:var(--sub);font-weight:500}
+.nav button:hover{background:var(--hover);color:var(--ink)}
+.nav button.on{background:var(--soft);color:var(--ink);font-weight:600}
+.nav .count{min-width:20px;height:18px;padding:0 6px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:700}
+.nav .count:empty{display:none}
+.nav .leave{margin-top:auto}
+.page{padding:24px 32px 72px;max-width:1320px;width:100%}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:0 0 20px}
+.head h2{font-size:20px;line-height:28px;letter-spacing:-.01em}
+.head p{max-width:72ch}
+.head .acts{display:flex;align-items:center;gap:8px;flex:none}
+@media (max-width:900px){.app{grid-template-columns:1fr}.nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:10px}.navgroup,.brand small{display:none}.brand{padding:6px 10px;width:100%}.nav .leave{margin:0}.page{padding:16px}}
+.msg{color:var(--bad);background:var(--badbg);border-radius:6px;padding:8px 12px;margin:0 0 16px}
 .msg:empty{display:none}
-.msg.err{color:var(--warn)}
+.note{color:var(--sub);font-size:13px;line-height:20px;margin:0 0 12px;max-width:80ch}
+/* 숫자 칸 */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 0 16px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-content:start;text-align:left;color:inherit}
+button.tile{cursor:pointer}
+button.tile:hover{border-color:var(--edge);background:var(--hover)}
+.tile .k{font-size:13px;line-height:20px;color:var(--sub);grid-column:1 / 3}
+.tile .v{font-size:26px;line-height:34px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.tile .sp{align-self:end;width:72px;height:28px}
+.tile .n{font-size:12px;line-height:18px;color:var(--sub);grid-column:1 / 3}
+.tile .d{font-weight:600;margin-right:6px}
+.tile .d.up{color:var(--good)}.tile .d.down{color:var(--bad)}
+.tile.bad{border-color:var(--bad)}.tile.bad .v{color:var(--bad)}
+.spark{fill:none;stroke:var(--data);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:0 0 16px}
+.panel>h3{font-size:16px;line-height:24px}
+.panel>h3+.meta{margin:0 0 12px;max-width:80ch}
+.panel>h3:only-child,.panel>h3+*{margin-top:0}
+.panel>h3{margin:0 0 8px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:0 0 16px}
+.cols .panel{margin:0}
+.cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px 24px}
+.facts dt{font-size:12px;line-height:16px;color:var(--sub)}
+.facts dd{font-size:16px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.facts dd small{font-size:12px;font-weight:400;color:var(--sub)}
+.kv{display:grid;grid-template-columns:132px 1fr;gap:6px 16px}
+.kv dt{color:var(--sub);font-size:13px}
+.kv dd{overflow-wrap:anywhere}
+/* 지금 볼 것 */
+.todo{display:flex;flex-direction:column}
+.todo>div{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.todo>div:first-child{border-top:0;padding-top:0}
+.todo>div:last-child{padding-bottom:0}
+.todo b{font-weight:600}
+.todo small{display:block;color:var(--sub);font-size:13px}
+/* 표 */
+.gridbox{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0 0 16px}
+.gridtop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 8px 16px;border-bottom:1px solid var(--line);min-height:44px}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;font-size:13px;white-space:nowrap}
-th,td{border-bottom:1px solid var(--line);padding:6px 12px;text-align:left}
-th{color:var(--sub);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px;line-height:20px}
+th,td{padding:0 12px;height:40px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{padding-left:16px}
+th{font-size:12px;color:var(--sub);font-weight:600;background:var(--surface);position:sticky;top:0;z-index:1}
+th button{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+th button::after{content:"↕";opacity:0;font-size:11px}
+th button:hover::after{opacity:.5}
+th[aria-sort=ascending] button::after{content:"↑";opacity:1;color:var(--ink)}
+th[aria-sort=descending] button::after{content:"↓";opacity:1;color:var(--ink)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-tbody tr:hover{background:var(--soft)}
-.kv{display:grid;grid-template-columns:minmax(220px,auto) 1fr;gap:2px 16px;font-size:14px}
-.kv dt{color:var(--sub)}
-.kv dd{margin:0;overflow-wrap:anywhere}
-.grow{flex:1}
-.hide{display:none}
-.qr svg{width:200px;height:200px;display:block;margin:8px 0;border-radius:8px}
-.qr:empty{display:none}
-.chart{width:100%;height:auto;display:block;max-width:900px}
-.bar{fill:var(--data)}
+td.wrap{white-space:normal;min-width:260px;max-width:520px;padding-top:8px;padding-bottom:8px}
+td.wrap .sub{display:block;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
+tbody tr:last-child td{border-bottom:0}
+tbody tr.go{cursor:pointer}
+tbody tr.go:hover,tbody tr.go:focus-visible{background:var(--hover)}
+.pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}
+.empty{padding:36px 16px;text-align:center;color:var(--sub)}
+.empty b{display:block;color:var(--ink);font-size:15px;margin:0 0 2px}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--mutebg),var(--hover),var(--mutebg));background-size:200% 100%;animation:skel 1.2s linear infinite;margin:10px 0}
+.skel.w60{width:60%}.skel.w40{width:40%}.skel.w80{width:80%}
+@keyframes skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+/* 그림 */
+.chart{width:100%;height:auto;display:block;max-width:920px}
+.chart .b{fill:var(--data)}
 .hit{fill:transparent}
-.hit:hover{fill:var(--track);opacity:.5}
+.hit:hover{fill:var(--track);opacity:.55}
 .gridline{stroke:var(--line);stroke-width:1}
 .axis{fill:var(--sub);font-size:11px}
-.rank{display:grid;grid-template-columns:minmax(110px,220px) minmax(80px,1fr) auto;gap:7px 12px;align-items:center;font-size:13px}
+.rank{display:grid;grid-template-columns:minmax(110px,220px) minmax(80px,1fr) auto;gap:8px 12px;align-items:center;font-size:13px}
 .rank .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rank svg{width:100%;height:10px;display:block;border-radius:5px}
+.rank svg{width:100%;height:8px;display:block;border-radius:4px}
+.rank svg .b{fill:var(--data)}
 .rank .val{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .rank .val small{color:var(--sub)}
 .track{fill:var(--track)}
-.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 24px}
-.st{display:grid;grid-template-columns:1.4em 1fr auto;gap:0 6px;font-size:14px}
-.st .mark{font-weight:700}
-.st.ok .mark{color:var(--good)}
-.st.bad .mark,.st.bad .num{color:var(--warn)}
-.st.bad .what{font-weight:600}
-.st .num{font-variant-numeric:tabular-nums}
-.st small{grid-column:2 / 4;color:var(--sub);font-size:12px}
-#tip{position:fixed;z-index:10;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap}
-details{margin:10px 0 0}
+#tip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;line-height:18px;padding:3px 8px;border-radius:5px;white-space:nowrap}
+details{margin:12px 0 0}
 summary{cursor:pointer;color:var(--sub);font-size:13px}
-.stack{white-space:pre;overflow-x:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);border-radius:8px;padding:10px 12px;margin:8px 0 0}
-.badge{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--warn);color:var(--warn);border-radius:999px;padding:0 8px;margin-left:8px;vertical-align:2px}
-.err h4{font-size:15px;margin:0 0 2px;overflow-wrap:anywhere}
-.err .body{margin:2px 0 6px}
+details .gridbox{margin-top:8px}
+/* 문의함 */
+.inbox{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:520px}
+.inbox .list{border-right:1px solid var(--line);overflow:auto;max-height:calc(100vh - 220px)}
+.inbox .item{display:block;width:100%;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;padding:12px 16px;cursor:pointer}
+.inbox .item:hover{background:var(--hover)}
+.inbox .item[aria-current=true]{background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+.inbox .item .top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:0 0 4px}
+.inbox .item .pv{color:var(--sub);font-size:13px;line-height:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.inbox .read{padding:20px 24px;min-width:0}
+.inbox .read h3{font-size:16px;line-height:24px;margin:0 0 4px}
+.quote{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--hover);border-radius:8px;padding:12px 14px;margin:12px 0 16px;line-height:24px}
+.ctx{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 20px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 16px}
+.ctx dt{font-size:12px;line-height:16px;color:var(--sub)}
+.ctx dd{font-weight:600}
+.replyrow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+@media (max-width:900px){.inbox{grid-template-columns:1fr}.inbox .list{border-right:0;border-bottom:1px solid var(--line);max-height:320px}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 12px}
+.card .top{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
+.card .body{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 10px}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:0 0 12px}
+.formgrid .wide{grid-column:1 / -1}
+.rowend{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* 시간 순 기록 */
+.line{position:relative;padding:0 0 0 20px;border-left:2px solid var(--line);margin:0 0 0 6px}
+.line>div{position:relative;padding:0 0 16px}
+.line>div::before{content:"";position:absolute;left:-27px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--surface);border:2px solid var(--faint)}
+.line>div.good::before{border-color:var(--good)}.line>div.bad::before{border-color:var(--bad)}.line>div.info::before{border-color:var(--info)}.line>div.warn::before{border-color:var(--warn)}
+.line time{display:block;font-size:12px;line-height:16px;color:var(--faint)}
+/* 창 */
+dialog{border:1px solid var(--edge);border-radius:12px;background:var(--surface);color:var(--ink);padding:0;box-shadow:var(--shadow);max-width:calc(100vw - 32px)}
+dialog::backdrop{background:rgba(20,24,30,.45)}
+dialog.ask{width:440px}
+dialog.ask .in2{padding:20px 22px 8px}
+dialog.ask h3{font-size:16px;line-height:24px;margin:0 0 6px}
+dialog.ask .kv{margin:12px 0 4px;padding:10px 12px;background:var(--hover);border-radius:8px;grid-template-columns:96px 1fr}
+dialog.ask .foot{display:flex;justify-content:flex-end;gap:8px;padding:14px 22px 18px}
+dialog.drawer{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(640px,100vw);border-radius:0;border:0;border-left:1px solid var(--edge);overflow:auto}
+dialog.drawer .dhead{position:sticky;top:0;background:var(--surface);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 24px 12px;border-bottom:1px solid var(--line);z-index:2}
+dialog.drawer .dhead h3{font-size:16px;line-height:24px;overflow-wrap:anywhere}
+dialog.drawer .dbody{padding:16px 24px 40px}
+dialog.drawer h4{font-size:13px;line-height:20px;color:var(--sub);margin:20px 0 8px}
+.stack{white-space:pre;overflow-x:auto;font:12px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--hover);border-radius:8px;padding:10px 12px}
+.stack span{display:block;color:var(--faint)}
+.stack span.mine{color:var(--ink);font-weight:600}
+#toasts{position:fixed;right:20px;bottom:20px;z-index:70;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.toast{background:var(--ink);color:var(--surface);padding:9px 14px;border-radius:8px;box-shadow:var(--shadow);max-width:420px}
+.toast.bad{background:var(--bad);color:#fff}
+.qr svg{width:200px;height:200px;display:block;margin:8px 0;border-radius:8px}
+.qr:empty{display:none}
+code{font:13px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--hover);padding:1px 6px;border-radius:4px}
 </style>
 </head>
 <body>
-<main>
-<h1>책장한켠 관리자</h1>
-
 <section id="login" class="gate">
-  <p class="meta">운영자 등급인 계정의 구글이나 카카오 로그인으로 들어갑니다(앱에서 쓰는 그 계정). 이 탭을 닫으면 다시 로그인합니다.</p>
-  <div class="row"><button id="google" class="on">Google로 로그인</button> <button id="kakao" class="on">카카오로 로그인</button></div>
-  <p class="meta">비상용: 구글·카카오 로그인을 쓸 수 없을 때는 이름과 비밀번호로 들어갑니다.</p>
-  <div class="row">
-    <input id="name" type="text" autocomplete="username" spellcheck="false" autocapitalize="off" size="16" placeholder="이름" aria-label="운영자 이름">
-    <input id="password" type="password" autocomplete="current-password" size="28" placeholder="비밀번호" aria-label="비밀번호">
-    <button id="enter">로그인</button>
+  <h1>책장한켠 관리자</h1>
+  <p class="meta">운영자 등급인 계정으로 들어갑니다. 앱에서 쓰는 그 계정이에요. 이 탭을 닫으면 다시 로그인합니다.</p>
+  <div class="stack"><button id="google" class="btn main">Google로 로그인</button><button id="kakao" class="btn">카카오로 로그인</button></div>
+  <div class="or">
+    <p class="meta">구글 · 카카오 로그인을 쓸 수 없을 때만 이름과 비밀번호로 들어갑니다.</p>
+    <div class="stack">
+      <input id="name" class="in" type="text" autocomplete="username" spellcheck="false" autocapitalize="off" placeholder="이름" aria-label="운영자 이름">
+      <input id="password" class="in" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호">
+      <button id="enter" class="btn">로그인</button>
+    </div>
   </div>
   <div id="loginMsg" class="msg" role="alert"></div>
 </section>
 
 <section id="step" class="hide">
-  <p class="meta">2단계 인증: 인증 앱(Google Authenticator, 1Password, 애플 암호 앱 등)의 6자리 코드를 넣어 주세요.</p>
+  <h1>2단계 인증</h1>
+  <p class="meta">인증 앱(Google Authenticator, 1Password, 애플 암호 앱 등)의 6자리 코드를 넣어 주세요.</p>
   <div id="enroll" class="hide">
     <p class="meta">처음이라 인증 앱에 등록해야 해요. 인증 앱에서 QR을 찍어 주세요. 등록 뒤 앱에 나오는 코드를 넣으면 끝나요.</p>
     <div id="qr" class="qr"></div>
@@ -124,39 +250,43 @@ summary{cursor:pointer;color:var(--sub);font-size:13px}
     <p><code id="secret"></code></p>
     <p><a id="otpauth" href="#">인증 앱에서 열기</a></p>
   </div>
-  <div class="row">
-    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" size="8" placeholder="6자리 코드" aria-label="인증 코드">
-    <button id="codeEnter" class="on">확인</button>
-    <button id="codeCancel">취소</button>
+  <div class="stack">
+    <input id="code" class="in" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6자리 코드" aria-label="인증 코드">
+    <button id="codeEnter" class="btn main">확인</button>
+    <button id="codeCancel" class="btn quiet">취소</button>
   </div>
   <div id="stepMsg" class="msg" role="alert"></div>
 </section>
 
 <section id="app" class="hide">
   <nav class="nav" aria-label="관리자 메뉴">
+    <div class="brand">책장한켠<small>관리자</small></div>
     <p class="navgroup">살펴보기</p>
-    <button data-tab="overview">이용 현황</button>
-    <button data-tab="events">사용자 행동</button>
-    <button data-tab="errors">앱 오류</button>
+    <button data-tab="overview"><span>이용 현황</span></button>
+    <button data-tab="events"><span>사용자 행동</span></button>
+    <button data-tab="errors"><span>앱 오류</span><span class="count" id="nErrors"></span></button>
     <p class="navgroup">결제</p>
-    <button data-tab="stats">결제 현황</button>
-    <button data-tab="user">결제 사용자 조회</button>
-    <button data-tab="support">결제 문의 기록</button>
+    <button data-tab="stats"><span>결제 현황</span><span class="count" id="nStats"></span></button>
+    <button data-tab="user"><span>결제 사용자 조회</span></button>
+    <button data-tab="support"><span>결제 문의 기록</span></button>
     <p class="navgroup">응대</p>
-    <button data-tab="inquiries">문의</button>
-    <button data-tab="reports">신고</button>
+    <button data-tab="inquiries"><span>문의</span><span class="count" id="nInquiries"></span></button>
+    <button data-tab="reports"><span>신고</span></button>
     <p class="navgroup">관리</p>
-    <button data-tab="roles">운영자</button>
-    <button data-tab="audit">조작 기록</button>
-    <button id="leave" class="leave">나가기</button>
+    <button data-tab="roles"><span>운영자</span></button>
+    <button data-tab="audit"><span>조작 기록</span></button>
+    <button id="leave" class="leave"><span>나가기</span></button>
   </nav>
-  <div>
-    <h2 id="title" class="pagetitle"></h2>
-    <div id="msg" class="msg"></div>
+  <main class="page">
+    <div class="head">
+      <div><h2 id="title"></h2><p id="lead" class="meta"></p></div>
+      <div class="acts"><span id="asof" class="meta"></span><button id="refresh" class="btn quiet">새로 고침</button></div>
+    </div>
+    <div id="msg" class="msg" role="alert"></div>
     <div id="view"></div>
-  </div>
+  </main>
 </section>
-</main>
+<div id="toasts" role="status" aria-live="polite"></div>
 <script>
 'use strict';
 var KEY = 'covebook-admin-session';
@@ -167,23 +297,24 @@ function $(id) { return document.getElementById(id); }
 function el(tag, attrs, kids) {
   var n = document.createElement(tag);
   Object.keys(attrs || {}).forEach(function (k) {
-    if (k === 'text') n.textContent = attrs[k];
-    else if (k === 'click') n.addEventListener('click', attrs[k]);
-    else if (k === 'cls') n.className = attrs[k];
-    else n.setAttribute(k, attrs[k]);
+    var v = attrs[k];
+    if (v === null || v === undefined || v === false) return;
+    if (k === 'text') n.textContent = v;
+    else if (k === 'click') n.addEventListener('click', v);
+    else if (k === 'cls') n.className = v;
+    else n.setAttribute(k, v);
   });
-  (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+  (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
   return n;
 }
-function say(text, bad) { var m = $('msg'); m.textContent = text || ''; m.className = bad ? 'msg err' : 'msg'; }
-function clear() { $('view').replaceChildren(); say(''); }
-function when(v) { return v ? new Date(v).toLocaleString('ko-KR') : ''; }
-function show(v) {
-  if (v === null || v === undefined) return '';
-  if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) return when(v);
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
+function svgEl(tag, attrs, text) {
+  var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+  if (text !== undefined) n.textContent = text;
+  return n;
 }
+function say(text) { $('msg').textContent = text || ''; }
+function clear() { $('view').replaceChildren(); say(''); }
 
 // 요청마다 로그인 때 받은 세션 값을 헤더에 붙인다. 쿠키는 쓰지 않는다
 function api(method, path, body) {
@@ -199,36 +330,43 @@ function api(method, path, body) {
   });
 }
 function failed(err, off) {
-  if (err.status === 404) say(off || '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 이 기능이 꺼져 있어요.', true);
-  else say(err.message || '요청하지 못했어요.', true);
+  if (err.status === 404) say(off || '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 이 기능이 꺼져 있어요.');
+  else say(err.message || '요청하지 못했어요.');
 }
 
-function num(v) { return typeof v === 'number' ? v.toLocaleString('ko-KR') : show(v); }
-// 숫자 칸은 오른쪽으로 맞춘다(자릿수를 눈으로 비교하기 쉽게)
-function table(rows) {
-  if (!rows || !rows.length) return el('p', { cls: 'meta', text: '없음' });
-  var cols = Object.keys(rows[0]);
-  var isNum = {};
-  cols.forEach(function (c) { isNum[c] = rows.every(function (r) { return typeof r[c] === 'number'; }); });
-  var head = el('tr', {}, cols.map(function (c) { return el('th', { text: c, cls: isNum[c] ? 'num' : '' }); }));
-  var body = rows.map(function (r) { return el('tr', {}, cols.map(function (c) { return el('td', { text: isNum[c] ? num(r[c]) : show(r[c]), cls: isNum[c] ? 'num' : '' }); })); });
-  return el('div', { cls: 'scroll' }, [el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)])]);
+// 숫자 · 시각 적는 법: 천 단위 쉼표, 날짜는 yyyy-mm-dd, 시각은 24시간제(한국 시간)
+function num(v) { return typeof v === 'number' ? v.toLocaleString('ko-KR') : (v === null || v === undefined || v === '' ? '-' : String(v)); }
+function pad(n) { return n < 10 ? '0' + n : '' + n; }
+function kst(v) { return new Date(new Date(v).getTime() + 9 * 3600 * 1000); }
+function when(v) {
+  if (!v) return '-';
+  var d = kst(v);
+  return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
 }
-// 화면 조각: 큰 숫자 칸, 묶음 상자, 접어 두는 표
-function tile(label, value, note, alert) {
-  return el('div', { cls: 'tile' + (alert ? ' alert' : '') }, [el('div', { cls: 'k', text: label }), el('div', { cls: 'v', text: value }), note ? el('div', { cls: 'n', text: note }) : null]);
+// 얼마 전인지: 1분 안은 방금, 1시간 안은 분, 하루 안은 시간, 그 뒤는 날짜
+function ago(v) {
+  if (!v) return '-';
+  var s = (Date.now() - new Date(v).getTime()) / 1000;
+  if (s < 60) return '방금';
+  if (s < 3600) return Math.floor(s / 60) + '분 전';
+  if (s < 86400) return Math.floor(s / 3600) + '시간 전';
+  if (s < 86400 * 30) return Math.floor(s / 86400) + '일 전';
+  return when(v).slice(0, 10);
 }
-function panel(title, desc, kids) {
-  return el('section', { cls: 'panel' }, [el('h3', { text: title }), desc ? el('p', { cls: 'meta', text: desc }) : null].concat(kids || []));
+function agoEl(v) { var n = el('span', { text: ago(v) }); if (v) tip(n, when(v)); return n; }
+function span(sec) {
+  if (!sec) return '없음';
+  if (sec < 120) return Math.round(sec) + '초';
+  if (sec < 7200) return Math.round(sec / 60) + '분';
+  if (sec < 172800) return (sec / 3600).toFixed(1) + '시간';
+  return (sec / 86400).toFixed(1) + '일';
 }
-function fold(label, node) { return el('details', {}, [el('summary', { text: label }), node]); }
-function facts(pairs) {
-  var dl = el('dl', { cls: 'facts' });
-  pairs.forEach(function (p) {
-    dl.appendChild(el('div', {}, [el('dt', { text: p[0] }), el('dd', {}, [document.createTextNode(p[1]), p[2] ? el('small', { text: ' ' + p[2] }) : null])]));
-  });
-  return dl;
-}
+function minutes(m) { m = m || 0; return m < 60 ? m + '분' : Math.floor(m / 60).toLocaleString('ko-KR') + '시간 ' + (m % 60) + '분'; }
+function rate(part, whole) { return whole ? (part * 100 / whole).toFixed(1) + '%' : '표본 없음'; }
+function share(part, whole) { return whole ? '전체의 ' + (part * 100 / whole).toFixed(0) + '%' : ''; }
+function won(milli, currency) { return (milli / 1000).toLocaleString('ko-KR') + ' ' + (currency || ''); }
+function label(map, k) { return map[k] || k || '-'; }
+
 // 마우스를 올리면 뜨는 작은 설명. 위치는 스크립트로 준다(이 페이지는 style 속성을 쓰지 않는다)
 var tipEl = null;
 function tip(node, text) {
@@ -236,116 +374,497 @@ function tip(node, text) {
     if (!tipEl) { tipEl = el('div', { id: 'tip', role: 'tooltip' }); document.body.appendChild(tipEl); }
     tipEl.textContent = text;
     tipEl.className = '';
-    tipEl.style.left = (e.clientX + 12) + 'px';
+    tipEl.style.left = Math.min(e.clientX + 12, window.innerWidth - tipEl.offsetWidth - 8) + 'px';
     tipEl.style.top = (e.clientY + 14) + 'px';
   });
   node.addEventListener('mouseleave', function () { if (tipEl) tipEl.className = 'hide'; });
 }
 
-// 문의: 새 문의는 오래된 것부터, 답한 문의는 최근 답한 것부터
-function inquiries(status) {
-  clear();
-  var pick = el('div', { cls: 'row' }, [
-    el('button', { text: '새 문의', cls: status === 'open' ? 'on' : '', click: function () { inquiries('open'); } }),
-    el('button', { text: '답한 문의', cls: status === 'answered' ? 'on' : '', click: function () { inquiries('answered'); } })
-  ]);
-  $('view').appendChild(pick);
-  api('GET', '/admin/inquiries?status=' + status).then(function (d) {
-    if (!d.items.length) $('view').appendChild(el('p', { cls: 'meta', text: '없음' }));
-    d.items.forEach(function (q) {
-      var box = el('textarea', { maxlength: '2000', 'aria-label': '답변' });
-      box.value = q.reply || '';
-      var send = el('button', { text: q.reply ? '답변 고치기' : '답변 보내기', cls: 'on', click: function () {
-        var text = box.value.trim();
-        if (!text) { say('답변을 적어 주세요.', true); return; }
-        if (!confirm('문의 ' + q.id + '번에 답변을 보낼까요? 사용자 앱에 새 답변으로 뜹니다.')) return;
-        send.disabled = true;
-        api('POST', '/admin/inquiries/' + q.id + '/reply', { reply: text })
-          .then(function () { inquiries(status); say('문의 ' + q.id + '번에 답했어요.'); })
-          .catch(function (e) { send.disabled = false; failed(e); });
-      } });
-      var read = q.repliedAt ? (q.replyReadAt ? ' · 읽음 ' + when(q.replyReadAt) : ' · 아직 안 읽음') : '';
-      $('view').appendChild(el('div', { cls: 'card' }, [
-        el('div', { cls: 'meta', text: '#' + q.id + ' · 사용자 ' + q.userId + ' · ' + q.category + ' · ' + when(q.createdAt) }),
-        el('div', { cls: 'meta', text: [q.platform, q.osVersion, q.appVersion].filter(Boolean).join(' · ') }),
-        el('div', { cls: 'body', text: q.body }),
-        q.repliedAt ? el('div', { cls: 'meta', text: '답한 때 ' + when(q.repliedAt) + read }) : null,
-        box,
-        el('div', { cls: 'row' }, [send, el('button', { text: '이 사용자의 결제 보기', click: function () { user(q.userId); } })])
-      ]));
-    });
-  }).catch(function (e) { failed(e); });
+// 끝난 일 알림: 오른쪽 아래에 잠깐 뜬다. 실패는 사람이 닫을 때까지 조금 더 둔다
+function toast(text, bad) {
+  var t = el('div', { cls: 'toast' + (bad ? ' bad' : ''), text: text });
+  $('toasts').appendChild(t);
+  setTimeout(function () { t.remove(); }, bad ? 7000 : 3500);
 }
 
-// 신고: 숨기면 피드·상세·집계에서 빠진다
-function reports() {
-  clear();
-  api('GET', '/admin/reports').then(function (d) {
-    if (!d.items.length) $('view').appendChild(el('p', { cls: 'meta', text: '처리할 신고가 없어요.' }));
-    d.items.forEach(function (r) {
-      function act(action, label) {
-        return el('button', { text: label, cls: action === 'hide' ? 'danger' : '', click: function () {
-          if (!confirm('신고 ' + r.id + '번: ' + label + ' 할까요?')) return;
-          api('POST', '/admin/reports/' + r.id + '/resolve', { action: action })
-            .then(function () { reports(); say('신고 ' + r.id + '번을 처리했어요.'); })
-            .catch(function (e) { failed(e); });
-        } });
-      }
-      $('view').appendChild(el('div', { cls: 'card' }, [
-        el('div', { cls: 'meta', text: '#' + r.id + ' · 신고자 ' + r.reporterId + ' · ' + r.kind + ' ' + r.targetId + ' · ' + when(r.createdAt) }),
-        el('div', { cls: 'body', text: r.reason || '(사유 없음)' }),
-        el('div', { cls: 'row' }, [act('hide', '대상 숨기기'), act('dismiss', '기각')])
-      ]));
-    });
-  }).catch(function (e) {
-    // 커뮤니티가 꺼진 서버에서는 신고 경로가 없다(404). 고장이 아니라서 붉은 글 대신 안내로 보여 준다
-    if (e.status === 404) $('view').appendChild(el('p', { cls: 'meta', text: '커뮤니티 기능이 꺼져 있어 신고가 없어요. 이 화면이 계속 안 열리면 나갔다가 다시 로그인해 주세요.' }));
-    else failed(e);
+// 확인 창: 무엇에 무엇을 하는지 적어 보여 준다. 되돌리기 어려운 일은 '취소'에 먼저 초점을 둔다
+function ask(o) {
+  return new Promise(function (done) {
+    var kv = el('dl', { cls: 'kv' });
+    (o.facts || []).forEach(function (p) { kv.appendChild(el('dt', { text: p[0] })); kv.appendChild(el('dd', { text: p[1] })); });
+    var ok = el('button', { cls: 'btn ' + (o.danger ? 'danger' : 'main'), text: o.ok || '확인' });
+    var no = el('button', { cls: 'btn', text: '취소' });
+    var d = el('dialog', { cls: 'ask' }, [
+      el('div', { cls: 'in2' }, [el('h3', { text: o.title }), o.body ? el('p', { cls: 'meta', text: o.body }) : null, (o.facts || []).length ? kv : null]),
+      el('div', { cls: 'foot' }, [no, ok])
+    ]);
+    var answer = false;
+    ok.addEventListener('click', function () { answer = true; d.close(); });
+    no.addEventListener('click', function () { d.close(); });
+    d.addEventListener('close', function () { d.remove(); done(answer); });
+    document.body.appendChild(d);
+    d.showModal();
+    (o.danger ? no : ok).focus();
   });
 }
 
-// 결제 현황: 서버가 준 숫자를 그대로 보여 준다. 뜻은 iapkit 저장소의 history.go의 iapBacklog에 있다
-// 이용 현황: 이미 있는 기록을 센 숫자(새로 모으는 것은 없다). 활성 사용자는 로그인 토큰을 마지막으로 쓴 시각 기준
+// 옆에서 열리는 상세 창. Esc나 바깥을 누르면 닫힌다
+function drawer(title, sub) {
+  var body = el('div', { cls: 'dbody' });
+  var close = el('button', { cls: 'btn quiet small', text: '닫기' });
+  var d = el('dialog', { cls: 'drawer' }, [
+    el('div', { cls: 'dhead' }, [el('div', {}, [el('h3', { text: title }), sub ? el('p', { cls: 'meta', text: sub }) : null]), close]), body
+  ]);
+  close.addEventListener('click', function () { d.close(); });
+  d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+  d.addEventListener('close', function () { d.remove(); });
+  document.body.appendChild(d);
+  d.showModal();
+  return { body: body, close: function () { d.close(); } };
+}
+
+// 골라 쓰는 상자. 키보드는 WAI-ARIA의 select-only combobox 규칙을 따른다
+// (닫힘: ↓ Enter Space로 열기, Home · End로 처음 · 끝 / 열림: ↑↓ 이동, Enter Space Tab으로 정하기, Esc로 닫기, 글자로 찾기)
+var selSeq = 0;
+function choose(o) {
+  var id = 'sel' + (++selSeq), opts = o.options, value = o.value !== undefined ? o.value : opts[0][0], act = 0, typed = '', timer = 0;
+  var btn = el('button', { type: 'button', role: 'combobox', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id, 'aria-label': o.label });
+  var list = el('ul', { id: id, role: 'listbox', cls: 'hide', 'aria-label': o.label });
+  var box = el('div', { cls: 'sel' }, [btn, list]);
+  function index(v) { for (var i = 0; i < opts.length; i++) if (opts[i][0] === v) return i; return 0; }
+  function paint() {
+    btn.replaceChildren(el('span', { text: opts[index(value)][1] }));
+    list.replaceChildren.apply(list, opts.map(function (p, i) {
+      var li = el('li', { id: id + '-' + i, role: 'option', 'aria-selected': p[0] === value ? 'true' : 'false', cls: i === act ? 'act' : '' }, [el('span', { text: p[1] }), p[2] !== undefined ? el('small', { text: String(p[2]) }) : null]);
+      li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(i); });
+      li.addEventListener('mousemove', function () { if (act !== i) { act = i; mark(); } });
+      return li;
+    }));
+    mark();
+  }
+  function mark() {
+    Array.prototype.forEach.call(list.children, function (li, i) { li.className = i === act ? 'act' : ''; });
+    if (isOpen()) { btn.setAttribute('aria-activedescendant', id + '-' + act); var li = list.children[act]; if (li && li.scrollIntoView) li.scrollIntoView({ block: 'nearest' }); }
+    else btn.removeAttribute('aria-activedescendant');
+  }
+  function isOpen() { return btn.getAttribute('aria-expanded') === 'true'; }
+  function open(at) {
+    act = at === undefined ? index(value) : at;
+    list.className = '';
+    btn.setAttribute('aria-expanded', 'true');
+    // 아래에 자리가 모자라면 위로 연다
+    var r = btn.getBoundingClientRect();
+    if (window.innerHeight - r.bottom < Math.min(288, list.offsetHeight) + 12 && r.top > list.offsetHeight) list.className = 'up';
+    mark();
+  }
+  function shut() { list.className = 'hide'; btn.setAttribute('aria-expanded', 'false'); mark(); }
+  function pick(i) {
+    var before = value;
+    value = opts[i][0];
+    shut(); paint();
+    if (before !== value && o.change) o.change(value);
+  }
+  function type(ch) {
+    clearTimeout(timer);
+    typed += ch.toLowerCase();
+    timer = setTimeout(function () { typed = ''; }, 500);
+    for (var k = 0; k < opts.length; k++) {
+      var i = (act + (typed.length === 1 ? 1 : 0) + k) % opts.length;
+      if (String(opts[i][1]).toLowerCase().indexOf(typed) === 0) { act = i; mark(); return; }
+    }
+  }
+  btn.addEventListener('click', function () { if (isOpen()) shut(); else open(); });
+  btn.addEventListener('blur', function () { if (isOpen()) shut(); });
+  btn.addEventListener('keydown', function (e) {
+    var k = e.key, last = opts.length - 1;
+    if (!isOpen()) {
+      if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ') { e.preventDefault(); open(); }
+      else if (k === 'Home') { e.preventDefault(); open(0); }
+      else if (k === 'End') { e.preventDefault(); open(last); }
+      else if (k.length === 1 && !e.ctrlKey && !e.metaKey) { open(); type(k); }
+      return;
+    }
+    if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(); }
+    else if (k === 'Enter' || k === ' ' || (k === 'ArrowUp' && e.altKey)) { e.preventDefault(); pick(act); }
+    else if (k === 'Tab') pick(act);
+    else if (k === 'ArrowDown') { e.preventDefault(); act = Math.min(last, act + 1); mark(); }
+    else if (k === 'ArrowUp') { e.preventDefault(); act = Math.max(0, act - 1); mark(); }
+    else if (k === 'Home') { e.preventDefault(); act = 0; mark(); }
+    else if (k === 'End') { e.preventDefault(); act = last; mark(); }
+    else if (k === 'PageDown') { e.preventDefault(); act = Math.min(last, act + 10); mark(); }
+    else if (k === 'PageUp') { e.preventDefault(); act = Math.max(0, act - 10); mark(); }
+    else if (k.length === 1 && !e.ctrlKey && !e.metaKey) type(k);
+  });
+  paint();
+  Object.defineProperty(box, 'value', { get: function () { return value; }, set: function (v) { value = v; paint(); } });
+  return box;
+}
+// 선택지가 적을 때(다섯 개 미만) 쓰는 나눠 고르는 단추. 방향키로 옮긴다
+function seg(o) {
+  var box = el('div', { cls: 'seg', role: 'radiogroup', 'aria-label': o.label });
+  o.options.forEach(function (p, i) {
+    var on = p[0] === o.value;
+    var b = el('button', { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1' }, [p[1], p[2] !== undefined ? el('small', { text: String(p[2]) }) : null]);
+    b.addEventListener('click', function () { if (p[0] !== o.value) o.change(p[0]); });
+    b.addEventListener('keydown', function (e) {
+      var d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      o.change(o.options[(i + d + o.options.length) % o.options.length][0]);
+    });
+    box.appendChild(b);
+  });
+  return box;
+}
+function field(name, control, hint) { return el('label', { cls: 'field' }, [el('span', { text: name }), control, hint ? el('small', { text: hint }) : null]); }
+function input(o) { var n = el('input', { cls: 'in', type: o.type || 'text', placeholder: o.placeholder, 'aria-label': o.label, inputmode: o.inputmode, maxlength: o.max, size: o.size, autocomplete: 'off' }); if (o.value !== undefined) n.value = o.value; if (o.enter) n.addEventListener('keydown', function (e) { if (e.key === 'Enter') o.enter(); }); return n; }
+function area(o) { var n = el('textarea', { cls: 'in', placeholder: o.placeholder, 'aria-label': o.label, maxlength: o.max }); n.value = o.value || ''; return n; }
+function btn(text, click, cls) { return el('button', { type: 'button', cls: 'btn' + (cls ? ' ' + cls : ''), text: text, click: click }); }
+function tag(tone, text) { return el('span', { cls: 'tag ' + tone, text: text }); }
+
+// 화면 조각
+function tile(o) {
+  var kids = [el('div', { cls: 'k', text: o.label }), el('div', { cls: 'v', text: o.value })];
+  kids.push(o.spark && o.spark.length > 1 ? spark(o.spark) : el('span'));
+  var note = el('div', { cls: 'n' });
+  if (o.delta) {
+    var now = o.delta[0], prev = o.delta[1];
+    if (prev > 0) { var p = (now - prev) * 100 / prev; note.appendChild(el('span', { cls: 'd ' + (p > 0 ? 'up' : p < 0 ? 'down' : ''), text: (p > 0 ? '▲ ' : p < 0 ? '▼ ' : '') + Math.abs(p).toFixed(0) + '%' })); note.appendChild(document.createTextNode('앞 7일 ' + num(prev) + ' 대비')); }
+    else note.appendChild(document.createTextNode(now > 0 ? '앞 7일에는 없었어요' : '앞 7일과 같아요'));
+  } else if (o.note) note.textContent = o.note;
+  kids.push(note);
+  var n = el(o.go ? 'button' : 'div', { cls: 'tile' + (o.bad ? ' bad' : ''), type: o.go ? 'button' : null }, kids);
+  if (o.go) n.addEventListener('click', o.go);
+  return n;
+}
+function spark(vals) {
+  var W = 72, H = 28, max = Math.max.apply(null, vals.concat([1])), n = vals.length;
+  var svg = svgEl('svg', { 'class': 'sp', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' });
+  svg.appendChild(svgEl('polyline', { 'class': 'spark', points: vals.map(function (v, i) { return (i * W / (n - 1)).toFixed(1) + ',' + (H - 2 - (H - 4) * v / max).toFixed(1); }).join(' ') }));
+  return svg;
+}
+function panel(title, desc, kids) { return el('section', { cls: 'panel' }, [el('h3', { text: title }), desc ? el('p', { cls: 'meta', text: desc }) : null].concat(kids || [])); }
+function fold(name, node) { return el('details', {}, [el('summary', { text: name }), node]); }
+function facts(pairs) {
+  var dl = el('dl', { cls: 'facts' });
+  pairs.forEach(function (p) { dl.appendChild(el('div', {}, [el('dt', { text: p[0] }), el('dd', {}, [p[1], p[2] ? el('small', { text: ' ' + p[2] }) : null])])); });
+  return dl;
+}
+function kv(pairs) {
+  var dl = el('dl', { cls: 'kv' });
+  pairs.forEach(function (p) { if (p[1] === null || p[1] === undefined || p[1] === '') return; dl.appendChild(el('dt', { text: p[0] })); dl.appendChild(el('dd', {}, [typeof p[1] === 'object' ? p[1] : String(p[1])])); });
+  return dl;
+}
+function empty(title, text) { return el('div', { cls: 'empty' }, [el('b', { text: title }), text ? el('span', { text: text }) : null]); }
+function loading() { return el('div', { cls: 'panel', 'aria-busy': 'true', 'aria-label': '불러오는 중' }, [el('div', { cls: 'skel w40' }), el('div', { cls: 'skel w80' }), el('div', { cls: 'skel w60' })]); }
+
+// 표: 머리글을 눌러 정렬(숫자는 큰 것부터), 50줄씩 나눠 보기, CSV로 받기. 줄을 누르면 상세가 열린다
+// cols: { k 값 이름, name 머리글, num 숫자 칸, text(row) 보일 글, node(row) 보일 조각, wrap 줄바꿈 칸, sort false면 정렬 안 함 }
+function grid(o) {
+  var rows = (o.rows || []).slice(), cols = o.cols, sort = o.sort || null, page = 0, size = o.size || 50;
+  var box = el('div', { cls: 'gridbox' });
+  function val(c, r) { return c.val ? c.val(r) : r[c.k]; }
+  function cellText(c, r) { var v = c.text ? c.text(r) : val(c, r); return c.num && typeof v === 'number' ? num(v) : (v === null || v === undefined || v === '' ? '-' : String(v)); }
+  function csv() {
+    var q = function (v) { v = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [cols.map(function (c) { return q(c.name); }).join(',')].concat(rows.map(function (r) { return cols.map(function (c) { return q(c.csv ? c.csv(r) : (c.text ? c.text(r) : val(c, r))); }).join(','); }));
+    var a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' })), download: (o.csv || 'export') + '.csv' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function draw() {
+    if (sort) {
+      var c = cols.filter(function (x) { return x.k === sort.k; })[0];
+      rows.sort(function (a, b) { var x = val(c, a), y = val(c, b); x = x === null || x === undefined ? '' : x; y = y === null || y === undefined ? '' : y; return (x < y ? -1 : x > y ? 1 : 0) * (sort.asc ? 1 : -1); });
+    }
+    var pages = Math.max(1, Math.ceil(rows.length / size));
+    if (page >= pages) page = pages - 1;
+    var top = el('div', { cls: 'gridtop' }, [el('span', { cls: 'meta', text: (o.title ? o.title + ' ' : '') + num(rows.length) + '건' }),
+      el('div', { cls: 'rowend' }, [o.tools || null, o.csv && rows.length ? btn('CSV로 받기', csv, 'quiet small') : null])]);
+    if (!rows.length) { box.replaceChildren(top, o.empty || empty('없어요')); return; }
+    var head = el('tr', {}, cols.map(function (c) {
+      var th = el('th', { cls: c.num ? 'num' : '', scope: 'col' });
+      if (c.sort === false) { th.textContent = c.name; return th; }
+      if (sort && sort.k === c.k) th.setAttribute('aria-sort', sort.asc ? 'ascending' : 'descending');
+      th.appendChild(el('button', { type: 'button', text: c.name, click: function () { sort = sort && sort.k === c.k ? { k: c.k, asc: !sort.asc } : { k: c.k, asc: !c.num && !c.desc }; draw(); } }));
+      return th;
+    }));
+    var body = rows.slice(page * size, page * size + size).map(function (r) {
+      var tr = el('tr', {}, cols.map(function (c) { return el('td', { cls: (c.num ? 'num' : '') + (c.wrap ? ' wrap' : '') }, [c.node ? c.node(r) : cellText(c, r)]); }));
+      if (o.open) {
+        tr.className = 'go'; tr.tabIndex = 0;
+        tr.addEventListener('click', function (e) { if (e.target.closest('button,a')) return; o.open(r); });
+        tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === tr) o.open(r); });
+      }
+      return tr;
+    });
+    var kids = [top, el('div', { cls: 'scroll' }, [el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)])])];
+    // 한 쪽에 다 들어가면 쪽 넘김은 보이지 않는다
+    if (pages > 1) kids.push(el('div', { cls: 'pager' }, [
+      el('span', { cls: 'meta', text: (page * size + 1) + '-' + Math.min(rows.length, page * size + size) + ' / ' + num(rows.length) }),
+      el('button', { type: 'button', cls: 'btn small', text: '이전', disabled: page === 0 ? '' : null, click: function () { page--; draw(); } }),
+      el('button', { type: 'button', cls: 'btn small', text: '다음', disabled: page >= pages - 1 ? '' : null, click: function () { page++; draw(); } })
+    ]));
+    box.replaceChildren.apply(box, kids);
+  }
+  draw();
+  return box;
+}
+
+// 눈금 맨 위 값을 읽기 쉬운 수로 올린다(1, 2, 4, 6, 8, 10의 배수)
+function nice(m) {
+  if (m <= 2) return 2;
+  var p = Math.pow(10, Math.floor(Math.log(m) / Math.LN10)), f = m / p;
+  var steps = [1, 2, 4, 6, 8, 10];
+  for (var i = 0; i < steps.length; i++) if (f <= steps[i]) return steps[i] * p;
+  return 10 * p;
+}
+// 날짜별 막대: 한 가지 색, 가는 막대, 옅은 눈금. 칸에 마우스를 올리면 날짜와 값이 뜬다
+function bars(rows, key, name, small) {
+  var W = small ? 340 : 720, H = small ? 150 : 190, L = 36, T = 10, B = 22, n = rows.length || 1;
+  var max = nice(Math.max.apply(null, rows.map(function (r) { return r[key] || 0; }).concat([1])));
+  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '날짜별 ' + name });
+  [0, 0.5, 1].forEach(function (g) {
+    var y = T + (H - T - B) * (1 - g);
+    svg.appendChild(svgEl('line', { 'class': 'gridline', x1: L, x2: W, y1: y, y2: y }));
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: L - 6, y: y + 4, 'text-anchor': 'end' }, num(max * g)));
+  });
+  var bw = (W - L) / n, w = Math.max(2, Math.min(28, bw - 2)), base = H - B;
+  rows.forEach(function (r, i) {
+    var val = r[key] || 0, h = (H - T - B) * val / max, x = L + i * bw + (bw - w) / 2, y = base - h, rad = Math.min(4, w / 2, h);
+    if (h > 0) svg.appendChild(svgEl('path', { 'class': 'b', d: 'M' + x + ',' + base + 'V' + (y + rad) + 'Q' + x + ',' + y + ' ' + (x + rad) + ',' + y + 'H' + (x + w - rad) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + rad) + 'V' + base + 'Z' }));
+    var hit = svgEl('rect', { 'class': 'hit', x: L + i * bw, y: T, width: bw, height: H - T - B });
+    tip(hit, r.date + '  ' + name + ' ' + num(val));
+    svg.appendChild(hit);
+  });
+  var marks = n >= 7 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
+  marks.forEach(function (i, k) {
+    if (!rows[i]) return;
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: L + i * bw + bw / 2, y: H - 6, 'text-anchor': k === 0 ? 'start' : (k === marks.length - 1 ? 'end' : 'middle') }, rows[i].date.slice(5)));
+  });
+  return svg;
+}
+// 가로 막대 줄: 이름, 막대, 값. 순위 · 재방문 · 단계별 전환 · 버전별 건수에 같이 쓴다
+function rank(rows) {
+  var max = Math.max.apply(null, rows.map(function (r) { return r.value || 0; }).concat([1]));
+  var box = el('div', { cls: 'rank' });
+  rows.forEach(function (r) {
+    var svg = svgEl('svg', { viewBox: '0 0 100 10', preserveAspectRatio: 'none', role: 'img', 'aria-label': r.name + ' ' + r.text });
+    svg.appendChild(svgEl('rect', { 'class': 'track', x: 0, y: 0, width: 100, height: 10 }));
+    svg.appendChild(svgEl('rect', { 'class': 'b', x: 0, y: 0, width: (100 * (r.value || 0) / (r.max || max)).toFixed(2), height: 10 }));
+    var name = el('div', { cls: 'name', text: r.name });
+    if (r.title) tip(name, r.title);
+    box.appendChild(name);
+    box.appendChild(svg);
+    box.appendChild(el('div', { cls: 'val' }, [r.text, r.sub ? el('small', { text: ' ' + r.sub }) : null]));
+  });
+  return box;
+}
+
+// ───── 이용 현황: 지금 처리할 일을 먼저, 그다음 지난 7일을 앞 7일과 견준다 ─────
 var overviewCols = { date: '날짜', signups: '가입', books: '책 추가', sessions: '독서 기록', readers: '독서한 사람', bookmarks: '갈피', essays: '감상' };
-function minutes(m) { m = m || 0; return m < 60 ? m + '분' : Math.floor(m / 60).toLocaleString('ko-KR') + '시간 ' + (m % 60) + '분'; }
-function share(part, whole) { return whole ? '전체의 ' + (part * 100 / whole).toFixed(0) + '%' : ''; }
 function overview() {
   clear();
+  var v = $('view');
+  v.appendChild(loading());
   api('GET', '/admin/overview').then(function (d) {
-    var v = $('view'), s = d.totals || {};
+    v.replaceChildren();
+    var s = d.totals || {};
     var days = (d.days || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    var top = el('div', { cls: 'tiles' }, [
-      tile('가입자', num(s.users), '오늘 ' + num(s.newToday) + '명, 최근 7일 ' + num(s.new7d) + '명'),
-      tile('최근 7일 활성 사용자', num(s.active7d), '24시간 ' + num(s.active1d) + '명, 30일 ' + num(s.active30d) + '명'),
-      tile('최근 7일 독서 시간', minutes(s.readMinutes7d), '독서를 기록한 사람 ' + num(s.usersReading7d) + '명'),
-      tile('답하지 않은 문의', num(s.openInquiries), s.openInquiries ? '문의에서 답해 주세요' : '모두 답했어요', s.openInquiries > 0)
-    ]);
-    v.appendChild(top);
-    // 첫 화면에서 바로 보이게: 최근 24시간에 앱 오류를 겪은 사람. 못 받아도 이 화면은 그대로 둔다
+    var late = days.slice(-7), early = days.slice(-14, -7);
+    function sum(rows, k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); }
+    function series(k) { return days.map(function (r) { return r[k] || 0; }); }
+    var todo = el('div', { cls: 'todo' });
+    var todoBox = panel('지금 볼 것', '', [todo]);
+    v.appendChild(todoBox);
+    var count = 0;
+    function need(tone, mark, title, sub, tab) {
+      count++;
+      if (count === 1) todo.replaceChildren();
+      todo.appendChild(el('div', {}, [tag(tone, mark), el('div', {}, [el('b', { text: title }), sub ? el('small', { text: sub }) : null]), btn('열기', function () { go(tab); }, 'small')]));
+    }
+    todo.appendChild(el('p', { cls: 'meta', text: '지금 처리할 일이 없어요. 문의, 앱 오류, 결제 처리 모두 밀린 것이 없어요.' }));
+    // 세 가지를 따로 묻는다. 하나를 못 받아도 나머지는 보여 준다
+    if (s.openInquiries > 0) api('GET', '/admin/inquiries?status=open').then(function (q) {
+      var first = (q.items || [])[0];
+      need('bad', '문의', '답하지 않은 문의 ' + num(s.openInquiries) + '건', first ? '가장 오래 기다린 문의는 ' + ago(first.createdAt) + '에 왔어요' : '', 'inquiries');
+    }).catch(function () { need('bad', '문의', '답하지 않은 문의 ' + num(s.openInquiries) + '건', '', 'inquiries'); });
     api('GET', '/admin/errors?days=1').then(function (e) {
-      top.appendChild(tile('최근 24시간 앱 오류', num(e.users) + '명', e.total ? num(e.total) + '건 · ' + num((e.groups || []).length) + '가지. 앱 오류에서 봐요' : '받은 오류가 없어요', e.users > 0));
+      var fresh = (e.groups || []).filter(function (g) { return g.new; }).length;
+      if (e.users > 0) need(fresh ? 'bad' : 'warn', '앱 오류', '최근 24시간에 ' + num(e.users) + '명이 오류를 겪었어요', num(e.total) + '건, ' + num((e.groups || []).length) + '가지' + (fresh ? ' (새로 나타난 것 ' + fresh + '가지)' : ''), 'errors');
     }).catch(function () {});
+    api('GET', '/admin/iap/stats').then(function (p) {
+      var n = payProblems(p);
+      if (p.salesPaused) need('warn', '결제', '새 판매를 막아 두었어요', '앱에서 새로 살 수 없어요. 이미 산 것, 갱신, 환불 처리는 그대로예요', 'stats');
+      if (n > 0) need('bad', '결제', '결제에서 사람이 봐야 할 일 ' + n + '가지', '밀린 알림, 확인 못 한 구매, 환불 실패 같은 것이에요', 'stats');
+    }).catch(function () {});
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '가입자', value: num(s.users), note: '오늘 ' + num(s.newToday) + '명, 최근 30일 ' + num(s.new30d) + '명' }),
+      tile({ label: '최근 7일 가입', value: num(sum(late, 'signups')), delta: [sum(late, 'signups'), sum(early, 'signups')], spark: series('signups') }),
+      tile({ label: '최근 7일 활성 사용자', value: num(s.active7d), note: '24시간 ' + num(s.active1d) + '명, 30일 ' + num(s.active30d) + '명' }),
+      tile({ label: '최근 7일 독서 기록', value: num(sum(late, 'sessions')), delta: [sum(late, 'sessions'), sum(early, 'sessions')], spark: series('sessions') }),
+      tile({ label: '최근 7일 책 추가', value: num(sum(late, 'books')), delta: [sum(late, 'books'), sum(early, 'books')], spark: series('books') }),
+      tile({ label: '최근 7일 독서 시간', value: minutes(s.readMinutes7d), note: '독서를 기록한 사람 ' + num(s.usersReading7d) + '명' })
+    ]));
     v.appendChild(panel('최근 14일', '한국 날짜 기준이에요. 막대에 마우스를 올리면 그날 숫자가 보여요.', [
-      el('div', { cls: 'cols' }, [
+      el('div', { cls: 'cols3' }, [
         el('div', {}, [el('div', { cls: 'meta', text: '가입' }), bars(days, 'signups', '가입', true)]),
         el('div', {}, [el('div', { cls: 'meta', text: '독서한 사람' }), bars(days, 'readers', '독서한 사람', true)]),
         el('div', {}, [el('div', { cls: 'meta', text: '독서 기록' }), bars(days, 'sessions', '독서 기록', true)])
       ]),
-      fold('날짜별 숫자 표', table(days.slice().reverse().map(function (r) {
-        var o = {};
-        Object.keys(overviewCols).forEach(function (k) { o[overviewCols[k]] = r[k]; });
-        return o;
-      })))
+      fold('날짜별 숫자 표', grid({ csv: '이용현황-날짜별', sort: { k: 'date', asc: false }, rows: days,
+        cols: Object.keys(overviewCols).map(function (k) { return { k: k, name: overviewCols[k], num: k !== 'date', desc: k === 'date' }; }) }))
     ]));
     v.appendChild(panel('쌓인 기록', '', [facts([
       ['책', num(s.books)], ['독서 기록', num(s.sessions)], ['갈피', num(s.bookmarks)], ['감상', num(s.essays)],
-      ['책을 넣은 사용자', num(s.usersWithBooks), share(s.usersWithBooks, s.users)],
-      ['최근 30일 가입', num(s.new30d)]
+      ['책을 넣은 사용자', num(s.usersWithBooks), share(s.usersWithBooks, s.users)]
     ])]));
-  }).catch(function (e) { failed(e); });
+  }).catch(function (e) { v.replaceChildren(); failed(e); });
 }
 
-// 결제 현황: 0이어야 하는 것(사람이 봐야 하는 일)을 먼저 보여 주고, 그 밖의 숫자와 월별 집계를 아래에 둔다
+// ───── 사용자 행동: events(앱이 연 화면 이름 · 시각)와 users를 센 집계. 한 사람씩의 목록은 없다 ─────
+var screenNames = { 'tab/shelf': '책장 탭', 'tab/books': '내 책 탭', 'tab/read': '읽기 탭', 'tab/records': '기록 탭', 'tab/stats': '통계 탭',
+  '/book': '책 상세', '/book/add': '책 추가', '/book/scan': '바코드 찍기', '/book/import': '책 가져오기', '/book/edit': '책 정보 수정', '/book/binding': '책 모양', '/book/share': '공유 카드',
+  '/bookmark': '갈피', '/bookmark/new': '갈피 쓰기', '/bookmark/camera': '페이지 찍기', '/bookmark/crop': '사진 자르기', '/bookmark/sentence': '문장 고르기', '/bookmark/board': '갈피 보드',
+  '/essay': '감상', '/essay/new': '감상 쓰기', '/essay/edit': '감상 고치기', '/session': '읽은 기록', '/session/new': '읽은 기록 쓰기', '/reading/session': '읽기(타이머)', '/reading/finish': '읽기 마침',
+  '/me': '내 정보', '/me/plans': '요금제', '/me/subscription': '구독 관리', '/me/purchases': '구매 내역', '/me/notices': '알림', '/me/inquiry': '문의', '/me/consent': '동의',
+  '/backup': '백업', '/terms': '약관', '/privacy': '처리방침', '/community/post': '모임 글' };
+function screenCols() {
+  return [{ k: 'name', name: '화면', text: function (r) { return screenNames[r.name] || r.name; } }, { k: 'raw', name: '기록된 이름', val: function (r) { return r.name; } },
+    { k: 'users', name: '사람 수', num: true }, { k: 'views', name: '열람 수', num: true }, { k: 'perUser', name: '사람당 평균', num: true, text: function (r) { return r.users ? r.perUser.toFixed(1) : '-'; } }];
+}
+function events(days) {
+  clear();
+  days = days || 14;
+  var v = $('view');
+  v.appendChild(el('div', { cls: 'bar' }, [seg({ label: '기간', value: days, change: events, options: [[7, '7일'], [14, '14일'], [30, '30일'], [90, '90일']] })]));
+  var hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/usage?days=' + days).then(function (d) {
+    hold.remove();
+    var daily = d.daily || [], ret = d.retention || {}, pay = d.payment || {};
+    var avg = daily.length ? daily.reduce(function (a, r) { return a + r.users; }, 0) / daily.length : 0;
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '기록을 남긴 사람', value: num(d.users), note: '오늘 포함 ' + days + '일', spark: daily.map(function (r) { return r.users; }) }),
+      tile({ label: '하루 평균 활성 사용자', value: avg.toFixed(1), note: d.users ? '기간 활성의 ' + (avg * 100 / d.users).toFixed(0) + '%가 하루에 들어와요' : '' }),
+      tile({ label: '화면 열람', value: num(d.views), note: d.users ? '한 사람당 ' + (d.views / d.users).toFixed(1) + '번' : '', spark: daily.map(function (r) { return r.views; }) }),
+      tile({ label: '가입 다음 날 재방문', value: ret.day1 && ret.day1.eligible ? rate(ret.day1.returned, ret.day1.eligible) : '표본 없음', note: ret.day1 && ret.day1.eligible ? ret.day1.eligible + '명 중 ' + ret.day1.returned + '명' : '다음 날이 끝난 가입자가 아직 없어요' })
+    ]));
+    v.appendChild(panel('날마다 활성 사용자', '그날 앱에서 화면을 한 번이라도 연 사람이에요. 한국 날짜 기준.', [bars(daily, 'users', '활성 사용자')]));
+    v.appendChild(el('div', { cls: 'cols' }, [
+      panel('날마다 화면 열람', '', [bars(daily, 'views', '화면 열람', true)]),
+      panel('날마다 신규 가입', '', [bars(daily, 'signups', '신규 가입', true)])
+    ]));
+    var steps = ['day1', 'day7'].map(function (k) {
+      var b = ret[k] || {}, ok = b.eligible > 0;
+      return { name: k === 'day1' ? '가입 다음 날' : '가입 7일 뒤', value: ok ? b.returned : 0, max: ok ? b.eligible : 1, text: ok ? rate(b.returned, b.eligible) : '표본 없음', sub: ok ? b.eligible + '명 중 ' + b.returned + '명' : '' };
+    });
+    v.appendChild(panel('재방문', '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + num(ret.activeOnSignupDay) + '명, 기간 가입자 ' + num(ret.signups) + '명) 가운데 그 날에 또 온 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요.', [rank(steps)]));
+    var screens = (d.screens || []).slice().sort(function (a, b) { return b.users - a.users; });
+    v.appendChild(panel('어느 화면을 많이 쓰나', '화면을 연 사람 수가 많은 순으로 12개예요. 이름에 마우스를 올리면 기록된 이름이 보여요.', [
+      rank(screens.slice(0, 12).map(function (r) { return { name: screenNames[r.name] || r.name, title: r.name, value: r.users, text: num(r.users) + '명', sub: num(r.views) + '번 열람' }; })),
+      fold('모든 화면 표', grid({ csv: '화면별-이용', rows: d.screens || [], sort: { k: 'users', asc: false }, cols: screenCols() }))
+    ]));
+    v.appendChild(panel('결제까지', '요금제 · 구독 관리 · 결제 동의 화면을 연 사람과, 같은 기간에 산 사람(실결제만, 환불 포함) ' + num(pay.buyers) + '명 중 그 화면을 연 기록이 있는 사람이에요. 선반 구매는 화면이 아니라 시트라서 화면 기록에 없어요.', [
+      rank([
+        { name: '기록을 남긴 사람', value: d.users, max: d.users || 1, text: num(d.users) + '명' },
+        { name: '결제 화면을 연 사람', value: pay.users, max: d.users || 1, text: num(pay.users) + '명', sub: '앞 단계의 ' + rate(pay.users, d.users) },
+        { name: '화면을 보고 산 사람', value: pay.buyersViewed, max: d.users || 1, text: num(pay.buyersViewed) + '명', sub: '앞 단계의 ' + rate(pay.buyersViewed, pay.users) }
+      ]),
+      fold('결제 화면별 표', grid({ rows: pay.screens || [], sort: { k: 'users', asc: false }, cols: screenCols() }))
+    ]));
+    v.appendChild(fold('날짜별 숫자 표', grid({ csv: '사용자행동-날짜별', rows: daily, sort: { k: 'date', asc: false },
+      cols: [{ k: 'date', name: '날짜', desc: true }, { k: 'users', name: '활성 사용자', num: true }, { k: 'views', name: '화면 열람', num: true }, { k: 'signups', name: '신규 가입', num: true }] })));
+    v.appendChild(el('p', { cls: 'note', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요.' }));
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+
+// ───── 앱 오류: 같은 오류끼리 묶은 목록. 줄을 누르면 버전 · OS · 화면별 건수와 최근 발생이 열린다 ─────
+var errorKinds = { flutter: '화면을 그리다', dart: '화면 밖 작업', platform: '기기 쪽' };
+function mine(line) { return line.indexOf('(package:chaekjang/') >= 0 || line.indexOf('(package:iap_kit/') >= 0; }
+function errors(days, f) {
+  clear();
+  days = days || 7;
+  f = f || { kind: '', version: '', q: '', fresh: false };
+  var v = $('view');
+  var hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/errors?days=' + days).then(function (d) {
+    hold.remove();
+    var groups = d.groups || [], fresh = groups.filter(function (g) { return g.new; }).length;
+    var versions = {};
+    groups.forEach(function (g) { (g.versions || []).forEach(function (x) { versions[x] = 1; }); });
+    var q = input({ label: '찾기', placeholder: '오류 이름이나 메시지', value: f.q, size: 24, enter: function () { f.q = q.value.trim(); errors(days, f); } });
+    var onlyNew = el('input', { type: 'checkbox' }); onlyNew.checked = f.fresh;
+    onlyNew.addEventListener('change', function () { f.fresh = onlyNew.checked; errors(days, f); });
+    v.appendChild(el('div', { cls: 'bar' }, [
+      field('기간', seg({ label: '기간', value: days, change: function (n) { errors(n, f); }, options: [[1, '24시간'], [7, '7일'], [30, '30일']] })),
+      field('어디서 난 오류', choose({ label: '어디서 난 오류', value: f.kind, change: function (x) { f.kind = x; errors(days, f); }, options: [['', '모두']].concat(Object.keys(errorKinds).map(function (k) { return [k, errorKinds[k]]; })) })),
+      field('앱 버전', choose({ label: '앱 버전', value: f.version, change: function (x) { f.version = x; errors(days, f); }, options: [['', '모든 버전']].concat(Object.keys(versions).sort().reverse().map(function (x) { return [x, x]; })) })),
+      field('찾기', q),
+      el('label', { cls: 'check' }, [onlyNew, '새로 나타난 것만'])
+    ]));
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '오류를 겪은 사람', value: num(d.users) + '명', note: d.activeUsers >= d.users && d.activeUsers ? '화면을 연 ' + num(d.activeUsers) + '명 중 ' + rate(d.users, d.activeUsers) : '같은 기간 화면을 연 사람 ' + num(d.activeUsers) + '명', bad: d.users > 0 && d.users * 20 >= d.activeUsers }),
+      tile({ label: '받은 오류', value: num(d.total) + '건', note: d.users ? '한 사람당 ' + (d.total / d.users).toFixed(1) + '건' : '', spark: (d.daily || []).map(function (r) { return r.count; }) }),
+      tile({ label: '오류 종류', value: num(groups.length) + '가지', note: groups.length >= 100 ? '많은 순 100가지만 보여요' : '' }),
+      tile({ label: '새로 나타난 오류', value: num(fresh) + '가지', note: '이 기간에 처음 본 것', bad: fresh > 0 })
+    ]));
+    if (days > 1) v.appendChild(panel('날마다 받은 오류', '한국 날짜 기준. 새 버전을 낸 날 뒤로 늘었는지 봐요.', [bars(d.daily || [], 'count', '오류')]));
+    var rows = groups.filter(function (g) {
+      if (f.kind && g.kind !== f.kind) return false;
+      if (f.version && (g.versions || []).indexOf(f.version) < 0) return false;
+      if (f.fresh && !g.new) return false;
+      if (f.q && (g.type + ' ' + g.message).toLowerCase().indexOf(f.q.toLowerCase()) < 0) return false;
+      return true;
+    });
+    v.appendChild(grid({ title: '오류', csv: '앱오류-' + days + '일', rows: rows, sort: { k: 'users', asc: false },
+      open: function (g) { errorDetail(g, days); },
+      empty: groups.length ? empty('조건에 맞는 오류가 없어요', '위의 조건을 바꿔 보세요.') : empty('이 기간에 받은 오류가 없어요', '앱이 켜지기도 전에 죽는 경우는 여기 오지 않아요. 그건 Play Console과 App Store Connect의 비정상 종료 보고서에서 봐요.'),
+      cols: [
+        { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [el('button', { type: 'button', cls: 'link', text: g.type, click: function () { errorDetail(g, days); } }), g.new ? el('span', {}, [' ', tag('bad', '새로 나타남')]) : null, el('span', { cls: 'sub', text: g.message || '메시지 없음' })]); }, csv: function (g) { return g.type + ': ' + g.message; } },
+        { k: 'users', name: '겪은 사람', num: true }, { k: 'count', name: '건수', num: true },
+        { k: 'last', name: '마지막', desc: true, node: function (g) { return agoEl(g.last); }, csv: function (g) { return when(g.last); } },
+        { k: 'first', name: '처음', desc: true, node: function (g) { return agoEl(g.first); }, csv: function (g) { return when(g.first); } },
+        { k: 'versions', name: '앱 버전', sort: false, text: function (g) { var x = g.versions || []; return x.length ? x[x.length - 1] + (x.length > 1 ? ' 외 ' + (x.length - 1) : '') : '-'; }, csv: function (g) { return (g.versions || []).join(' '); } },
+        { k: 'kind', name: '어디서', text: function (g) { return label(errorKinds, g.kind); } }
+      ] }));
+    v.appendChild(el('p', { cls: 'note', text: '같은 오류는 오류 종류와 우리 코드의 맨 위 위치 3줄이 같은 것으로 묶어요. 메시지는 가장 최근 것이에요. 30일 보관해요.' }));
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+function errorDetail(g, days) {
+  var dr = drawer(g.type, g.message || '');
+  var lines = (g.stack || '').split('\n').filter(Boolean);
+  var where = (lines.filter(mine)[0] || lines[0] || '').replace(/^#\d+\s+/, '');
+  dr.body.appendChild(kv([
+    ['겪은 사람', num(g.users) + '명'], ['건수', num(g.count) + '건'], ['어디서 난 오류', label(errorKinds, g.kind)],
+    ['마지막', when(g.last) + ' (' + ago(g.last) + ')'], ['처음 본 때', when(g.first)], ['우리 코드 위치', where]
+  ]));
+  var more = el('div', {}, [el('div', { cls: 'skel w60' }), el('div', { cls: 'skel w80' })]);
+  dr.body.appendChild(more);
+  api('GET', '/admin/errors/' + encodeURIComponent(g.fingerprint) + '?days=' + days).then(function (d) {
+    function part(title, rows, names) {
+      if (!rows || !rows.length) return [];
+      return [el('h4', { text: title }), rank(rows.map(function (r) { return { name: (names && names[r.name]) || r.name || '알 수 없음', title: r.name, value: r.count, text: num(r.count) + '건', sub: num(r.users) + '명' }; }))];
+    }
+    var kids = [el('h4', { text: '처음 나타난 버전' }), el('p', { text: d.firstVersion || '알 수 없음' })]
+      .concat(part('앱 버전별', d.versions)).concat(part('OS별', d.os)).concat(part('화면별', d.screens, screenNames));
+    kids.push(el('h4', { text: '최근 발생 ' + (d.recent || []).length + '건' }));
+    kids.push(grid({ rows: d.recent || [], size: 10, cols: [
+      { k: 'at', name: '시각', desc: true, text: function (r) { return when(r.at); } }, { k: 'appVersion', name: '버전' }, { k: 'os', name: 'OS' },
+      { k: 'screen', name: '화면', text: function (r) { return screenNames[r.screen] || r.screen; } },
+      { k: 'userId', name: '사용자', num: true, node: function (r) { return el('button', { type: 'button', cls: 'link', text: String(r.userId), click: function () { dr.close(); go('user', r.userId); } }); } }
+    ] }));
+    more.replaceChildren.apply(more, kids);
+  }).catch(function () { more.replaceChildren(el('p', { cls: 'meta', text: '버전별 건수를 불러오지 못했어요.' })); });
+  if (lines.length) {
+    dr.body.appendChild(el('h4', { text: '코드 위치(굵은 줄이 우리 코드)' }));
+    dr.body.appendChild(el('div', { cls: 'stack' }, lines.map(function (l) { return el('span', { cls: mine(l) ? 'mine' : '', text: l }); })));
+    dr.body.appendChild(el('div', { cls: 'rowend' }, [btn('위치 복사', function () { navigator.clipboard.writeText(g.type + ': ' + g.message + '\n' + g.stack).then(function () { toast('복사했어요.'); }, function () { toast('복사하지 못했어요.', true); }); }, 'small quiet')]));
+  }
+}
+
+// ───── 결제 현황: 0이어야 하는 것(사람이 봐야 하는 일)을 먼저, 그 밖의 숫자와 월별 집계를 아래에 ─────
+// 숫자의 뜻은 iapkit 저장소 history.go의 iapBacklog에 있다
 var statsWatch = [
   ['pendingNotifications', '처리를 기다리는 스토어 알림', '받았지만 아직 처리하지 않은 알림'],
   ['failedNotifications', '처리에 실패한 알림', '다시 시도할 알림'],
@@ -358,471 +877,566 @@ var statsWatch = [
   ['notificationsGaveUp30Days', '8일 넘게 처리 못 한 알림', '키나 권한을 고치면 반영돼요'],
   ['notificationsAbandoned90Days', '다시 시도하지 않는 알림', '스토어 화면과 맞춰 봐야 해요']
 ];
-var statsAges = [
-  ['oldestPendingSeconds', '가장 오래 기다린 알림'],
-  ['oldestUnconfirmedSeconds', '가장 오래된 미확인 구글 구매'],
-  ['oldestUnprocessedSeconds', '한 번도 처리 안 한 알림 중 가장 오래된 것']
-];
+var statsAges = [['oldestPendingSeconds', '가장 오래 기다린 알림'], ['oldestUnconfirmedSeconds', '가장 오래된 미확인 구글 구매'], ['oldestUnprocessedSeconds', '한 번도 처리 안 한 알림 중 가장 오래된 것']];
 var statsLists = { silentRoutes: '알림이 끊긴 스토어', rejectedNotificationsSinceStart: '받지 않은 알림 요청(서버를 켠 뒤)', notificationProbeProblems: '알림 연결 시험 실패', configProblems: '설정 문제' };
-function age(sec) {
-  if (!sec) return '없음';
-  if (sec < 120) return sec + '초';
-  if (sec < 7200) return Math.round(sec / 60) + '분';
-  if (sec < 172800) return (sec / 3600).toFixed(1) + '시간';
-  return (sec / 86400).toFixed(1) + '일';
+var statsKnown = ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days', 'salesPaused', 'priceIncreasePending', 'billingRetrySubscriptions'];
+function hasAny(val) { return val && (Array.isArray(val) ? val.length : Object.keys(val).length); }
+function payProblems(d) {
+  var n = statsWatch.filter(function (w) { return d[w[0]] > 0; }).length;
+  Object.keys(statsLists).forEach(function (k) { if (hasAny(d[k])) n++; });
+  return n;
 }
-function statusRow(bad, what, value, hint) {
-  return el('div', { cls: 'st ' + (bad ? 'bad' : 'ok') }, [
-    el('span', { cls: 'mark', text: bad ? '!' : '✓', 'aria-label': bad ? '확인 필요' : '정상' }),
-    el('span', { cls: 'what', text: what }), el('span', { cls: 'num', text: value }),
-    hint ? el('small', { text: hint }) : null
-  ]);
-}
-function won(milli, currency) { return (milli / 1000).toLocaleString('ko-KR') + ' ' + (currency || ''); }
+var routes = { apple: '애플', google: '구글' };
+var envs = { production: '운영', sandbox: '샌드박스' };
 function monthly(box) {
   var now = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 7);
-  var month = el('input', { type: 'month', value: now, 'aria-label': '달' });
-  var env = el('select', { 'aria-label': '환경' }, [el('option', { value: 'production', text: '운영' }), el('option', { value: 'sandbox', text: '샌드박스(시험)' })]);
+  var month = el('input', { cls: 'in', type: 'month', value: now, 'aria-label': '달' });
+  var env = choose({ label: '환경', value: 'production', change: load, options: [['production', '운영'], ['sandbox', '샌드박스(시험)']] });
   var out = el('div');
   function load() {
-    out.replaceChildren(el('p', { cls: 'meta', text: '불러오는 중이에요.' }));
+    out.replaceChildren(el('div', { cls: 'skel w60' }));
     api('GET', '/admin/iap/monthly?month=' + encodeURIComponent(month.value) + '&env=' + env.value).then(function (d) {
       out.replaceChildren(
-        el('div', { cls: 'meta', text: '그 달에 산 거래' }),
-        table((d.bought || []).map(function (r) {
-          return { '스토어': r.route, '상품': r.product_id, '종류': r.kind === 'subscription' ? '구독' : '한 번 구매', '구매': r.bought, '그중 환불': r.refunded, '금액 없음': r.no_price, '소비자가 합계': won(r.consumer_total_milli, r.currency) };
-        })),
-        el('div', { cls: 'meta', text: '그 달에 환불된 거래(산 달과 관계없이)' }),
-        table((d.refunded || []).map(function (r) { return { '스토어': r.route, '상품': r.product_id, '환불': r.refunded }; }))
+        grid({ title: '그 달에 산 거래', csv: '월별-구매-' + month.value, rows: d.bought || [], empty: empty('그 달에 산 거래가 없어요'), cols: [
+          { k: 'route', name: '스토어', text: function (r) { return label(routes, r.route); } }, { k: 'product_id', name: '상품' },
+          { k: 'kind', name: '종류', text: function (r) { return r.kind === 'subscription' ? '구독' : '한 번 구매'; } },
+          { k: 'bought', name: '구매', num: true }, { k: 'refunded', name: '그중 환불', num: true }, { k: 'no_price', name: '금액 없음', num: true },
+          { k: 'consumer_total_milli', name: '소비자가 합계', num: true, text: function (r) { return won(r.consumer_total_milli, r.currency); } }] }),
+        grid({ title: '그 달에 환불된 거래(산 달과 관계없이)', rows: d.refunded || [], empty: empty('그 달에 환불된 거래가 없어요'), cols: [
+          { k: 'route', name: '스토어', text: function (r) { return label(routes, r.route); } }, { k: 'product_id', name: '상품' }, { k: 'refunded', name: '환불', num: true }] })
       );
-    }).catch(function (e) { out.replaceChildren(el('p', { cls: 'msg err', text: e.message || '불러오지 못했어요.' })); });
+    }).catch(function (e) { out.replaceChildren(el('p', { cls: 'msg', text: e.message || '불러오지 못했어요.' })); });
   }
-  box.appendChild(el('div', { cls: 'row' }, [month, env, el('button', { text: '보기', click: load })]));
+  month.addEventListener('change', load);
+  box.appendChild(el('div', { cls: 'bar' }, [field('달', month), field('환경', env)]));
   box.appendChild(out);
   load();
 }
 function stats() {
   clear();
   var v = $('view');
+  v.appendChild(loading());
   api('GET', '/admin/iap/stats').then(function (d) {
-    var used = {};
-    var problems = 0;
-    var rows = statsWatch.filter(function (w) { return d[w[0]] !== undefined; }).map(function (w) {
-      used[w[0]] = 1;
-      if (d[w[0]] > 0) problems++;
-      return statusRow(d[w[0]] > 0, w[1], num(d[w[0]]), d[w[0]] > 0 ? w[2] : '');
-    });
+    v.replaceChildren();
+    var used = {}, problems = payProblems(d);
+    statsKnown.forEach(function (k) { used[k] = 1; });
+    statsAges.forEach(function (a) { used[a[0]] = 1; });
+    $('nStats').textContent = problems ? String(problems) : '';
+    var rows = statsWatch.filter(function (w) { return d[w[0]] !== undefined; }).map(function (w) { used[w[0]] = 1; return { what: w[1], n: d[w[0]], hint: w[2], bad: d[w[0]] > 0 }; });
     Object.keys(statsLists).forEach(function (k) {
       used[k] = 1;
-      var val = d[k];
-      var has = val && (Array.isArray(val) ? val.length : Object.keys(val).length);
-      if (has) { problems++; rows.push(statusRow(true, statsLists[k], '', Array.isArray(val) ? val.join(', ') : JSON.stringify(val))); }
+      if (hasAny(d[k])) rows.push({ what: statsLists[k], n: Array.isArray(d[k]) ? d[k].length : Object.keys(d[k]).length, hint: Array.isArray(d[k]) ? d[k].join(', ') : JSON.stringify(d[k]), bad: true });
     });
-    ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days', 'salesPaused', 'priceIncreasePending', 'billingRetrySubscriptions'].forEach(function (k) { used[k] = 1; });
-    statsAges.forEach(function (a) { used[a[0]] = 1; });
-    v.appendChild(el('div', { cls: 'tiles' }, [
-      tile('사람이 봐야 할 일', problems ? problems + '가지' : '없음', problems ? '아래에서 ! 표시를 확인해 주세요' : '밀린 것과 실패가 없어요', problems > 0),
-      tile('이용 중인 구독', num(d.activeSubscriptions), '운영 환경, 지금 유효한 구독'),
-      tile('최근 30일 환불', num(d.revokedPurchases30Days), '환불된 거래 수'),
-      tile('최근 24시간 환불 요청', num(d.refundsRequested24Hours) + ' / ' + num(d.refundDailyCap), '상한에 닿으면 자동 환불이 멈춰요', d.refundDailyCap > 0 && d.refundsRequested24Hours >= d.refundDailyCap)
-    ]));
     // 새 판매를 막아 둔 동안(서버 IAP_SALES_PAUSED)에는 잊지 않게 맨 위에 알린다
-    if (d.salesPaused) v.insertBefore(el('div', { cls: 'tiles' }, [tile('새 판매', '막아 둠', '앱에서 새로 살 수 없어요. 이미 산 것, 갱신, 환불 처리는 그대로예요. 풀려면 서버의 IAP_SALES_PAUSED를 비우고 다시 띄워요', true)]), v.firstChild);
-    v.appendChild(panel('0이어야 하는 것', '0이 아니면 사람이 확인해야 해요. 운영 환경 기준이에요.', [el('div', { cls: 'status' }, rows)]));
-    v.appendChild(panel('그 밖의 숫자', '', [facts(statsAges.map(function (a) { return [a[1], age(d[a[0]])]; }).concat([
+    if (d.salesPaused) v.appendChild(el('div', { cls: 'tiles' }, [tile({ label: '새 판매', value: '막아 둠', note: '앱에서 새로 살 수 없어요. 이미 산 것, 갱신, 환불 처리는 그대로예요. 풀려면 서버의 IAP_SALES_PAUSED를 비우고 다시 띄워요', bad: true })]));
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '사람이 봐야 할 일', value: problems ? problems + '가지' : '없음', note: problems ? '아래 표에서 확인 필요인 줄을 봐 주세요' : '밀린 것과 실패가 없어요', bad: problems > 0 }),
+      tile({ label: '이용 중인 구독', value: num(d.activeSubscriptions), note: '운영 환경, 지금 유효한 구독' }),
+      tile({ label: '최근 30일 환불', value: num(d.revokedPurchases30Days), note: '환불된 거래 수' }),
+      tile({ label: '최근 24시간 환불 요청', value: num(d.refundsRequested24Hours) + ' / ' + num(d.refundDailyCap), note: '상한에 닿으면 자동 환불이 멈춰요', bad: d.refundDailyCap > 0 && d.refundsRequested24Hours >= d.refundDailyCap })
+    ]));
+    v.appendChild(grid({ title: '0이어야 하는 것', rows: rows, sort: { k: 'bad', asc: false }, cols: [
+      { k: 'bad', name: '상태', desc: true, node: function (r) { return r.bad ? tag('bad', '확인 필요') : tag('good', '정상'); } },
+      { k: 'what', name: '무엇', wrap: true, node: function (r) { return el('div', {}, [r.what, r.bad ? el('span', { cls: 'sub', text: r.hint }) : null]); } },
+      { k: 'n', name: '건수', num: true }] }));
+    v.appendChild(panel('그 밖의 숫자', '운영 환경 기준이에요.', [facts(statsAges.map(function (a) { return [a[1], span(d[a[0]])]; }).concat([
       ['샌드박스 거래(30일)', num(d.sandboxPurchases30Days), '갑자기 늘면 확인'],
       ['넘게 사서 환불 요청한 구글 거래', num(d.overCapRefunded)],
       ['결제 재시도 중인 구독', num(d.billingRetrySubscriptions || 0), '스토어가 결제를 다시 시도하는 중'],
       ['가격 인상 동의를 기다리는 구독', num(d.priceIncreasePending || 0)]
     ]))]));
     var kinds = Object.keys(d.notices30Days || {});
-    v.appendChild(panel('보낸 고지(30일)', '결제 완료, 갱신 예정 같은 안내가 종류별로 몇 건 나갔는지예요.', [
-      kinds.length ? table(kinds.map(function (k) { return { '종류': k, '건수': d.notices30Days[k] }; })) : el('p', { cls: 'meta', text: '없음' })
-    ]));
+    v.appendChild(grid({ title: '보낸 고지(30일)', rows: kinds.map(function (k) { return { kind: k, n: d.notices30Days[k] }; }), sort: { k: 'n', asc: false }, empty: empty('보낸 고지가 없어요', '결제 완료, 갱신 예정 같은 안내가 나가면 여기 종류별로 보여요.'),
+      cols: [{ k: 'kind', name: '종류' }, { k: 'n', name: '건수', num: true }] }));
     var rest = Object.keys(d).filter(function (k) { return !used[k]; });
-    if (rest.length) {
-      var dl = el('dl', { cls: 'kv' });
-      rest.forEach(function (k) { dl.appendChild(el('dt', { text: k })); dl.appendChild(el('dd', { text: show(d[k]) })); });
-      v.appendChild(panel('이름을 아직 안 붙인 값', '', [dl]));
-    }
+    if (rest.length) v.appendChild(panel('이름을 아직 안 붙인 값', '', [kv(rest.map(function (k) { return [k, typeof d[k] === 'object' ? JSON.stringify(d[k]) : String(d[k])]; }))]));
     var box = panel('월별 집계', '스토어 정산 보고서와 맞춰 볼 때 써요. 구매는 산 날, 환불은 환불된 날 기준이에요.', []);
     v.appendChild(box);
     monthly(box);
     // 경보 연결 시험: 디스코드 채널까지 가는지 본다(결제가 꺼져 있어도 된다)
-    var test = el('button', { text: '경보 시험 보내기', click: function () {
+    var test = btn('경보 시험 보내기', function () {
       test.disabled = true;
-      api('POST', '/admin/alert/test')
-        .then(function () { say('디스코드로 시험 글을 보냈어요. 채널을 확인해 주세요.'); })
-        .catch(function (e) { say(e.message || '보내지 못했어요.', true); })
-        .then(function () { test.disabled = false; });
-    } });
+      api('POST', '/admin/alert/test').then(function () { toast('디스코드로 시험 글을 보냈어요. 채널을 확인해 주세요.'); })
+        .catch(function (e) { toast(e.message || '보내지 못했어요.', true); }).then(function () { test.disabled = false; });
+    });
     v.appendChild(panel('경보', '서버가 남기는 경보(알림 끊김, 확인 지연, 환불 실패 같은 것)는 디스코드로도 가요. 같은 경보는 6시간에 한 번이에요.', [test]));
-  }).catch(function (e) { failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
+  }).catch(function (e) { v.replaceChildren(); failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
 }
 
-// 결제 사용자 조회: 한 사람의 거래·구독·알림·고지. 거래 줄은 스토어에 다시 물어 맞출 수 있다
+// ───── 결제 사용자 조회: 사용자 번호나 주문 번호로 찾아 거래 · 구독 · 알림 · 고지를 본다 ─────
+var payStates = { paid: ['good', '유효'], revoked: ['bad', '환불 · 회수'], inactive: ['mute', '끝남'] };
+var noticeResults = { received: ['info', '받음'], processed: ['good', '처리함'], ignored: ['mute', '넘어감'], failed: ['bad', '실패'] };
+function stateTag(map, k) { var s = map[k]; return s ? tag(s[0], s[1]) : tag('mute', k || '-'); }
 function user(id) {
   clear();
-  var input = el('input', { type: 'number', min: '1', placeholder: '사용자 번호', 'aria-label': '사용자 번호' });
-  if (id) input.value = id;
+  var v = $('view');
+  var no = input({ label: '사용자 번호', placeholder: '사용자 번호', inputmode: 'numeric', size: 12, value: id || '', enter: load });
+  var order = input({ label: '주문 번호', placeholder: '스토어 영수증의 주문 번호(거래 ID)', max: 256, size: 34, enter: find });
   var out = el('div');
   function load() {
-    var n = parseInt(input.value, 10);
-    if (!(n > 0)) { say('사용자 번호를 넣어 주세요.', true); return; }
+    var n = parseInt(no.value, 10);
+    if (!(n > 0)) { say('사용자 번호를 넣어 주세요.'); return; }
     say('');
+    out.replaceChildren(loading());
     api('GET', '/admin/iap/users/' + n).then(function (d) {
+      var buys = d.purchases || [], subs = d.subscriptions || [], notes = d.notifications || [], notices = d.notices || [];
+      var live = subs.filter(function (s) { return s.state === 'paid'; })[0];
+      var refunded = buys.filter(function (p) { return p.state === 'revoked'; }).length;
       out.replaceChildren();
-      out.appendChild(el('h2', { text: '거래' }));
-      (d.purchases || []).forEach(function (p) {
-        out.appendChild(el('div', { cls: 'row' }, [
-          el('span', { cls: 'meta', text: '#' + p.id + ' ' + p.route + ' ' + p.product_id + ' ' + p.state + ' ' + when(p.purchased_at) }),
-          el('button', { text: '스토어에 다시 묻기', click: function () {
-            if (!confirm('거래 ' + p.id + '번을 스토어에 다시 물어 상태를 맞출까요?')) return;
-            api('POST', '/admin/iap/purchases/' + p.id + '/resync')
-              .then(function (r) { load(); say('거래 ' + p.id + '번: ' + (r.result || '맞춤')); })
-              .catch(function (e) { failed(e); });
-          } })
-        ]));
+      out.appendChild(el('div', { cls: 'tiles' }, [
+        tile({ label: '사용자 ' + n + '번의 구독', value: live ? '이용 중' : (subs.length ? '없음(끝남)' : '없음'), note: live ? label(routes, live.route) + ', ' + when(live.expires_at) + '까지' + (live.auto_renew === false ? ', 자동 갱신 꺼짐' : '') : '' }),
+        tile({ label: '거래', value: num(buys.length) + '건', note: refunded ? '그중 환불 · 회수 ' + refunded + '건' : '환불 없음', bad: false }),
+        tile({ label: '받은 스토어 알림', value: num(notes.length) + '건', note: '최근 50건까지', bad: notes.some(function (x) { return x.result === 'failed' || x.has_error; }) }),
+        tile({ label: '보낸 고지', value: num(notices.length) + '건', note: notices.length ? '읽지 않은 것 ' + notices.filter(function (x) { return !x.read_at; }).length + '건' : '' })
+      ]));
+      // 시간 순으로 한 줄씩: 무슨 일이 언제 있었는지 한눈에 본다
+      var steps = [];
+      buys.forEach(function (p) {
+        steps.push({ at: p.purchased_at, tone: 'good', text: label(routes, p.route) + '에서 ' + p.product_id + ' 구매', sub: '거래 ' + p.id + '번' + (p.env === 'sandbox' ? ', 샌드박스' : '') });
+        if (p.refund_requested_at) steps.push({ at: p.refund_requested_at, tone: 'warn', text: '서버가 환불을 요청', sub: '거래 ' + p.id + '번, 시도 ' + (p.refund_attempts || 0) + '번' });
+        if (p.revoked_at) steps.push({ at: p.revoked_at, tone: 'bad', text: '환불 · 회수', sub: '거래 ' + p.id + '번' });
       });
-      out.appendChild(table(d.purchases));
-      out.appendChild(el('h2', { text: '구독' })); out.appendChild(table(d.subscriptions));
-      out.appendChild(el('h2', { text: '받은 스토어 알림(최근 50건)' })); out.appendChild(table(d.notifications));
-      out.appendChild(el('h2', { text: '사용자에게 보낸 고지' })); out.appendChild(table(d.notices));
-    }).catch(function (e) { out.replaceChildren(); failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
+      notes.forEach(function (x) { steps.push({ at: x.received_at, tone: x.result === 'failed' ? 'bad' : 'info', text: '스토어 알림 ' + x.kind, sub: label(routes, x.route) + ', ' + (noticeResults[x.result] || ['', x.result])[1] + (x.attempts > 1 ? ', 시도 ' + x.attempts + '번' : '') }); });
+      notices.forEach(function (x) { steps.push({ at: x.created_at, tone: '', text: '사용자에게 고지 ' + x.kind, sub: x.read_at ? '읽음 ' + when(x.read_at) : '아직 안 읽음' }); });
+      steps = steps.filter(function (s) { return s.at; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+      if (steps.length) {
+        var shown = steps.slice(0, 30);
+        out.appendChild(panel('있었던 일', '최근 것이 위예요.' + (steps.length > 30 ? ' 30건만 보여요. 전부는 아래 표에 있어요.' : ''), [
+          el('div', { cls: 'line' }, shown.map(function (s) { return el('div', { cls: s.tone }, [el('time', { text: when(s.at) }), el('div', { text: s.text }), el('div', { cls: 'meta', text: s.sub })]); }))
+        ]));
+      }
+      out.appendChild(grid({ title: '거래', csv: '사용자' + n + '-거래', rows: buys, sort: { k: 'purchased_at', asc: false }, empty: empty('거래가 없어요', '이 사용자는 산 적이 없어요.'), cols: [
+        { k: 'id', name: '번호', num: true }, { k: 'state', name: '상태', node: function (p) { return el('span', {}, [stateTag(payStates, p.state), p.over_cap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); } },
+        { k: 'route', name: '스토어', text: function (p) { return label(routes, p.route); } }, { k: 'product_id', name: '상품' },
+        { k: 'price_milli', name: '금액', num: true, text: function (p) { return p.price_milli ? won(p.price_milli, p.currency) : '-'; } },
+        { k: 'purchased_at', name: '산 때', desc: true, text: function (p) { return when(p.purchased_at); } },
+        { k: 'confirmed_at', name: '스토어 확인', desc: true, node: function (p) { return p.confirmed_at ? when(p.confirmed_at) : tag('warn', '아직'); }, csv: function (p) { return when(p.confirmed_at); } },
+        { k: 'revoked_at', name: '환불 · 회수', desc: true, text: function (p) { return when(p.revoked_at); } },
+        { k: 'act', name: '', sort: false, csv: function () { return ''; }, node: function (p) { return btn('스토어에 다시 묻기', function () {
+          ask({ title: '스토어에 다시 물어 상태를 맞출까요?', body: '스토어의 지금 상태대로 이 거래의 권한이 주어지거나 회수될 수 있어요.', facts: [['사용자', n + '번'], ['거래', p.id + '번'], ['상품', p.product_id], ['지금 상태', (payStates[p.state] || ['', p.state])[1]]], ok: '다시 묻기' }).then(function (yes) {
+            if (!yes) return;
+            api('POST', '/admin/iap/purchases/' + p.id + '/resync').then(function (r) { toast('거래 ' + p.id + '번: ' + (r.result || '맞췄어요')); load(); }).catch(function (e) { toast(e.message || '다시 묻지 못했어요.', true); });
+          });
+        }, 'small'); } }
+      ] }));
+      out.appendChild(grid({ title: '구독', rows: subs, sort: { k: 'updated_at', asc: false }, empty: empty('구독이 없어요'), cols: [
+        { k: 'id', name: '번호', num: true }, { k: 'state', name: '상태', node: function (s) { return el('span', {}, [stateTag(payStates, s.state), s.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); } },
+        { k: 'route', name: '스토어', text: function (s) { return label(routes, s.route); } }, { k: 'product_id', name: '상품' }, { k: 'plan_id', name: '요금제' },
+        { k: 'expires_at', name: '끝나는 때', desc: true, text: function (s) { return when(s.expires_at); } },
+        { k: 'grace_until', name: '유예 끝', desc: true, text: function (s) { return when(s.grace_until); } },
+        { k: 'auto_renew', name: '자동 갱신', text: function (s) { return s.auto_renew === true ? '켜짐' : s.auto_renew === false ? '꺼짐' : '-'; } },
+        { k: 'updated_at', name: '바뀐 때', desc: true, text: function (s) { return when(s.updated_at); } }
+      ] }));
+      out.appendChild(grid({ title: '받은 스토어 알림', rows: notes, sort: { k: 'received_at', asc: false }, empty: empty('받은 알림이 없어요'), cols: [
+        { k: 'id', name: '번호', num: true }, { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), x.has_error ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); } },
+        { k: 'route', name: '스토어', text: function (x) { return label(routes, x.route); } }, { k: 'kind', name: '종류' }, { k: 'attempts', name: '시도', num: true },
+        { k: 'received_at', name: '받은 때', desc: true, text: function (x) { return when(x.received_at); } }, { k: 'processed_at', name: '처리한 때', desc: true, text: function (x) { return when(x.processed_at); } }
+      ] }));
+      out.appendChild(grid({ title: '사용자에게 보낸 고지', rows: notices, sort: { k: 'created_at', asc: false }, empty: empty('보낸 고지가 없어요'), cols: [
+        { k: 'kind', name: '종류' }, { k: 'template', name: '문구 번호' }, { k: 'env', name: '환경', text: function (x) { return label(envs, x.env); } },
+        { k: 'created_at', name: '보낸 때', desc: true, text: function (x) { return when(x.created_at); } },
+        { k: 'read_at', name: '읽은 때', desc: true, node: function (x) { return x.read_at ? when(x.read_at) : tag('mute', '안 읽음'); } }
+      ] }));
+    }).catch(function (e) { out.replaceChildren(); failed(e, '찾을 수 없어요. 그 번호의 사용자가 없거나, 로그인이 끝났거나(나가기 뒤 다시 로그인), 결제가 꺼져 있어요.'); });
   }
-  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(); });
-  $('view').appendChild(el('div', { cls: 'row' }, [input, el('button', { text: '조회', cls: 'on', click: load })]));
-  // 스토어 영수증의 주문 번호(거래 ID)로 사용자를 찾는다. 정확히 일치하는 번호만 되고, 찾으면 위 사용자 조회로 이어진다
-  var order = el('input', { type: 'text', maxlength: '256', autocomplete: 'off', placeholder: '주문 번호(거래 ID)', 'aria-label': '주문 번호' });
+  // 스토어 영수증의 주문 번호(거래 ID)로 사용자를 찾는다. 정확히 일치하는 번호만 된다
   function find() {
-    var v = order.value.trim();
-    if (!v) { say('주문 번호를 넣어 주세요.', true); return; }
+    var q = order.value.trim();
+    if (!q) { say('주문 번호를 넣어 주세요.'); return; }
     say('');
-    api('GET', '/admin/iap/lookup?order=' + encodeURIComponent(v)).then(function (d) {
-      var m = d.matches || [];
-      var linked = m.filter(function (x) { return x.linked; });
-      if (!linked.length) { say('거래는 찾았지만 계정 연결이 없어요(탈퇴한 계정).', true); return; }
+    api('GET', '/admin/iap/lookup?order=' + encodeURIComponent(q)).then(function (d) {
+      var linked = (d.matches || []).filter(function (x) { return x.linked; });
+      if (!linked.length) { say('거래는 찾았지만 계정 연결이 없어요(탈퇴한 계정).'); return; }
       var ids = linked.map(function (x) { return x.userId; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
-      input.value = ids[0];
+      no.value = ids[0];
       load();
-      if (ids.length > 1) say('사용자 ' + ids.join(', ') + '번에게 걸려 있어요. 첫 사용자를 보여 줘요.', true);
+      if (ids.length > 1) toast('사용자 ' + ids.join(', ') + '번에게 걸려 있어요. 첫 사용자를 보여 줘요.');
     }).catch(function (e) { out.replaceChildren(); failed(e, '그 번호의 거래를 찾지 못했어요. 번호 전체가 정확해야 해요.'); });
   }
-  order.addEventListener('keydown', function (e) { if (e.key === 'Enter') find(); });
-  $('view').appendChild(el('div', { cls: 'row' }, [order, el('button', { text: '주문 번호로 찾기', click: find })]));
-  $('view').appendChild(out);
-  if (id) load();
+  v.appendChild(el('div', { cls: 'bar' }, [field('사용자 번호', no), btn('조회', load, 'main'), el('span', { cls: 'grow' }), field('주문 번호로 찾기', order), btn('찾기', find)]));
+  v.appendChild(out);
+  if (id) load(); else out.appendChild(empty('사용자 번호나 주문 번호로 찾아 주세요', '사용자 번호는 문의 화면과 결제 문의 기록에 나와요. 주문 번호는 사용자가 받은 스토어 영수증에 있어요.'));
 }
 
-// 운영자: 등급이 admin인 계정 목록, 사용자 번호로 등급 주기 · 빼기
-function roles() {
-  clear();
-  var input = el('input', { type: 'number', min: '1', placeholder: '사용자 번호', 'aria-label': '사용자 번호' });
-  function set(role) {
-    var n = parseInt(input.value, 10);
-    if (!(n > 0)) { say('사용자 번호를 넣어 주세요.', true); return; }
-    api('POST', '/admin/users/' + n + '/role', { role: role }).then(function () { roles(); say(role === 'admin' ? n + '번을 운영자로 올렸어요.' : n + '번의 운영자 등급을 뺐어요.'); })
-      .catch(function (e) { failed(e, '그 번호의 사용자가 없어요.'); });
-  }
-  $('view').appendChild(el('p', { cls: 'meta', text: '운영자로 올릴 사람이 먼저 앱에서 구글이나 카카오로 로그인해 있어야 해요. 사용자 번호는 그 사람이 이 페이지에서 구글이나 카카오 로그인을 해 보면 안내에 나와요.' }));
-  $('view').appendChild(el('div', { cls: 'row' }, [input,
-    el('button', { text: '운영자로 올리기', click: function () { set('admin'); } }),
-    el('button', { text: '운영자 등급 빼기', click: function () { set('user'); } }),
-    el('button', { text: '2단계 인증 초기화', click: function () {
-      var n = parseInt(input.value, 10);
-      if (!(n > 0)) { say('사용자 번호를 넣어 주세요.', true); return; }
-      api('POST', '/admin/users/' + n + '/totp/reset').then(function (d) { roles(); say(d.reset ? n + '번의 인증 앱 등록을 지웠어요. 다음 로그인 때 다시 등록해요.' : n + '번은 등록한 인증 앱이 없어요.'); }).catch(function (e) { failed(e); });
-    } })]));
-  $('view').appendChild(el('p', { cls: 'meta', text: '2단계 인증 초기화: 인증 앱이 든 기기를 잃은 운영자를 위해 다른 운영자가 눌러 줘요.' }));
-  var list = el('div');
-  $('view').appendChild(list);
-  api('GET', '/admin/roles').then(function (d) {
-    list.appendChild(el('h2', { text: '운영자 계정' }));
-    list.appendChild(table((d.items || []).map(function (r) { return { '사용자 번호': r.userId, '닉네임': r.nickname, '연결된 로그인': r.logins, '2단계 인증': r.totp ? '등록됨' : '아직', '가입': r.createdAt }; })));
-  }).catch(function (e) { failed(e); });
-}
-
-// 화면별 이용: 앱이 보낸 화면 기록의 합계(내용은 없다: 화면 이름 · 연 횟수 · 사람 수)
-var screenNames = { 'tab/shelf': '책장 탭', 'tab/books': '내 책 탭', 'tab/read': '읽기 탭', 'tab/records': '기록 탭', 'tab/stats': '통계 탭',
-  '/book': '책 상세', '/book/add': '책 추가', '/book/scan': '바코드 찍기', '/book/import': '책 가져오기', '/book/edit': '책 정보 수정', '/book/binding': '책 모양', '/book/share': '공유 카드',
-  '/bookmark': '갈피', '/bookmark/new': '갈피 쓰기', '/bookmark/camera': '페이지 찍기', '/bookmark/crop': '사진 자르기', '/bookmark/sentence': '문장 고르기', '/bookmark/board': '갈피 보드',
-  '/essay': '감상', '/essay/new': '감상 쓰기', '/essay/edit': '감상 고치기', '/session': '읽은 기록', '/session/new': '읽은 기록 쓰기', '/reading/session': '읽기(타이머)', '/reading/finish': '읽기 마침',
-  '/me': '내 정보', '/me/plans': '요금제', '/me/subscription': '구독 관리', '/me/purchases': '구매 내역', '/me/notices': '알림', '/me/inquiry': '문의', '/me/consent': '동의',
-  '/backup': '백업', '/terms': '약관', '/privacy': '처리방침', '/community/post': '모임 글' };
-// 간단한 막대 그림(인라인 SVG, 외부 라이브러리 없음). 막대에 올리면 날짜와 값이 뜬다
-function svgEl(tag, attrs, text) {
-  var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
-  if (text !== undefined) n.textContent = text;
-  return n;
-}
-// 눈금 맨 위 값을 읽기 쉬운 수로 올린다(1, 2, 4, 6, 8, 10의 배수)
-function nice(m) {
-  if (m <= 2) return 2;
-  var p = Math.pow(10, Math.floor(Math.log(m) / Math.LN10)), f = m / p;
-  var steps = [1, 2, 4, 6, 8, 10];
-  for (var i = 0; i < steps.length; i++) if (f <= steps[i]) return steps[i] * p;
-  return 10 * p;
-}
-// 날짜별 막대: 한 가지 색, 가는 막대, 옅은 눈금. 칸에 마우스를 올리면 날짜와 값이 뜬다
-// small이면 좁은 칸에 맞춰 작게 그린다(글자가 줄어들지 않게 그림의 기준 폭을 줄인다)
-function bars(rows, key, label, small) {
-  var W = small ? 340 : 720, H = small ? 150 : 190, L = 36, T = 10, B = 22, n = rows.length || 1;
-  var max = nice(Math.max.apply(null, rows.map(function (r) { return r[key] || 0; }).concat([1])));
-  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '날짜별 ' + label });
-  [0, 0.5, 1].forEach(function (g) {
-    var y = T + (H - T - B) * (1 - g);
-    svg.appendChild(svgEl('line', { 'class': 'gridline', x1: L, x2: W, y1: y, y2: y }));
-    svg.appendChild(svgEl('text', { 'class': 'axis', x: L - 6, y: y + 4, 'text-anchor': 'end' }, num(max * g)));
-  });
-  var bw = (W - L) / n, w = Math.max(2, Math.min(28, bw - 2)), base = H - B;
-  rows.forEach(function (r, i) {
-    var val = r[key] || 0, h = (H - T - B) * val / max, x = L + i * bw + (bw - w) / 2, y = base - h, rad = Math.min(4, w / 2, h);
-    if (h > 0) svg.appendChild(svgEl('path', { 'class': 'bar', d: 'M' + x + ',' + base + 'V' + (y + rad) + 'Q' + x + ',' + y + ' ' + (x + rad) + ',' + y + 'H' + (x + w - rad) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + rad) + 'V' + base + 'Z' }));
-    var hit = svgEl('rect', { 'class': 'hit', x: L + i * bw, y: T, width: bw, height: H - T - B });
-    tip(hit, r.date + '  ' + label + ' ' + num(val));
-    svg.appendChild(hit);
-  });
-  var marks = n >= 7 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
-  marks.forEach(function (i, k) {
-    if (!rows[i]) return;
-    svg.appendChild(svgEl('text', { 'class': 'axis', x: L + i * bw + bw / 2, y: H - 6, 'text-anchor': k === 0 ? 'start' : (k === marks.length - 1 ? 'end' : 'middle') }, rows[i].date.slice(5)));
-  });
-  return svg;
-}
-// 가로 막대 줄: 이름, 막대, 값. 순위 · 재방문 · 단계별 전환에 같이 쓴다
-function rank(rows) {
-  var max = Math.max.apply(null, rows.map(function (r) { return r.value || 0; }).concat([1]));
-  var box = el('div', { cls: 'rank' });
-  rows.forEach(function (r) {
-    var svg = svgEl('svg', { viewBox: '0 0 100 10', preserveAspectRatio: 'none', role: 'img', 'aria-label': r.name + ' ' + r.text });
-    svg.appendChild(svgEl('rect', { 'class': 'track', x: 0, y: 0, width: 100, height: 10 }));
-    svg.appendChild(svgEl('rect', { 'class': 'bar', x: 0, y: 0, width: (100 * (r.value || 0) / (r.max || max)).toFixed(2), height: 10 }));
-    var name = el('div', { cls: 'name', text: r.name });
-    if (r.title) tip(name, r.title);
-    box.appendChild(name);
-    box.appendChild(svg);
-    box.appendChild(el('div', { cls: 'val' }, [document.createTextNode(r.text), r.sub ? el('small', { text: ' ' + r.sub }) : null]));
-  });
-  return box;
-}
-function rate(part, whole) { return whole ? (part * 100 / whole).toFixed(1) + '%' : '표본 없음'; }
-
-// 앱 오류: 앱이 잡아 보낸 오류(client_errors)를 같은 오류끼리 묶어 본다. 겪은 사람이 많은 것부터
-var errorKinds = { flutter: '화면을 그리다', dart: '화면 밖 작업에서', platform: '기기 쪽에서' };
-function errors(days) {
-  clear();
-  days = days || 7;
-  var v = $('view');
-  v.appendChild(el('div', { cls: 'row' }, [1, 7, 30].map(function (n) {
-    return el('button', { text: n === 1 ? '최근 24시간' : '최근 ' + n + '일', cls: n === days ? 'on' : '', 'aria-pressed': n === days ? 'true' : 'false', click: function () { errors(n); } });
-  })));
-  api('GET', '/admin/errors?days=' + days).then(function (d) {
-    var groups = d.groups || [], fresh = groups.filter(function (g) { return g.new; }).length;
-    v.appendChild(el('div', { cls: 'tiles' }, [
-      tile('오류를 겪은 사람', num(d.users) + '명', d.activeUsers >= d.users && d.activeUsers ? '화면을 연 ' + num(d.activeUsers) + '명 중 ' + rate(d.users, d.activeUsers) : '같은 기간 화면을 연 사람 ' + num(d.activeUsers) + '명', d.users > 0 && d.users * 20 >= d.activeUsers),
-      tile('받은 오류', num(d.total) + '건', d.users ? '한 사람당 ' + (d.total / d.users).toFixed(1) + '건' : ''),
-      tile('오류 종류', num(groups.length) + '가지', groups.length >= 100 ? '많은 순 100가지만 보여요' : ''),
-      tile('새로 나타난 오류', num(fresh) + '가지', '이 기간에 처음 본 것', fresh > 0)
-    ]));
-    if (days > 1) v.appendChild(panel('날마다 받은 오류', '한국 날짜 기준. 새 버전을 낸 날 뒤로 늘었는지 봐요.', [bars(d.daily || [], 'count', '오류')]));
-    if (!groups.length) {
-      v.appendChild(panel('오류 목록', '', [el('p', { cls: 'meta', text: '이 기간에 받은 오류가 없어요. 앱이 켜지기도 전에 죽는 경우는 여기 오지 않아요. 그건 Play Console · App Store Connect의 비정상 종료 보고서에서 봐요.' })]));
-      return;
-    }
-    v.appendChild(el('p', { cls: 'meta', text: '겪은 사람이 많은 순이에요. 같은 오류는 오류 종류와 우리 코드의 맨 위 위치 3줄이 같은 것으로 묶어요. 메시지와 위치는 가장 최근 것이에요.' }));
-    groups.forEach(function (g) {
-      var where = (g.stack || '').split('\n').filter(function (l) { return l.indexOf('(package:chaekjang/') >= 0 || l.indexOf('(package:iap_kit/') >= 0; })[0] || (g.stack || '').split('\n')[0] || '';
-      where = where.replace(/^#\d+\s+/, '');
-      v.appendChild(el('div', { cls: 'card err' }, [
-        el('h4', {}, [document.createTextNode(g.type), g.new ? el('span', { cls: 'badge', text: '새로 나타남' }) : null]),
-        g.message ? el('div', { cls: 'body', text: g.message }) : null,
-        el('div', { cls: 'meta', text: [num(g.users) + '명', num(g.count) + '건', (errorKinds[g.kind] || g.kind) + ' 난 오류', '마지막 ' + when(g.last), '처음 ' + when(g.first)].join(' · ') }),
-        el('div', { cls: 'meta', text: [g.versions.length ? '버전 ' + g.versions.join(', ') : '', g.os.length ? g.os.join(', ') : '', g.screens.length ? '화면 ' + g.screens.map(function (s) { return screenNames[s] || s; }).join(', ') : ''].filter(Boolean).join(' · ') }),
-        where ? el('div', { cls: 'meta', text: '위치 ' + where }) : null,
-        g.stack ? fold('위치 전체 보기', el('div', { cls: 'stack', text: g.stack })) : null
-      ]));
-    });
-  }).catch(function (e) { failed(e); });
-}
-
-// 사용자 행동: events(앱이 연 화면 이름 · 시각)와 users를 센 집계. 한 사람씩의 목록은 없다
-function events(days) {
-  clear();
-  days = days || 14;
-  var v = $('view');
-  v.appendChild(el('div', { cls: 'row' }, [7, 14, 30, 90].map(function (n) {
-    return el('button', { text: '최근 ' + n + '일', cls: n === days ? 'on' : '', 'aria-pressed': n === days ? 'true' : 'false', click: function () { events(n); } });
-  })));
-  api('GET', '/admin/usage?days=' + days).then(function (d) {
-    var daily = d.daily || [], ret = d.retention || {}, pay = d.payment || {};
-    var avg = daily.length ? daily.reduce(function (a, r) { return a + r.users; }, 0) / daily.length : 0;
-    v.appendChild(el('div', { cls: 'tiles' }, [
-      tile('기록을 남긴 사람', num(d.users), '오늘 포함 ' + days + '일'),
-      tile('하루 평균 활성 사용자', avg.toFixed(1), d.users ? '기간 활성의 ' + (avg * 100 / d.users).toFixed(0) + '%가 하루에 들어와요' : ''),
-      tile('화면 열람', num(d.views), d.users ? '한 사람당 ' + (d.views / d.users).toFixed(1) + '번' : ''),
-      tile('가입 다음 날 재방문', ret.day1 && ret.day1.eligible ? rate(ret.day1.returned, ret.day1.eligible) : '표본 없음', ret.day1 && ret.day1.eligible ? ret.day1.eligible + '명 중 ' + ret.day1.returned + '명' : '다음 날이 끝난 가입자가 아직 없어요')
-    ]));
-    v.appendChild(panel('날마다 활성 사용자', '그날 앱에서 화면을 한 번이라도 연 사람이에요. 한국 날짜 기준.', [bars(daily, 'users', '활성 사용자')]));
-    v.appendChild(el('div', { cls: 'cols' }, [
-      panel('날마다 화면 열람', '', [bars(daily, 'views', '화면 열람', true)]),
-      panel('날마다 신규 가입', '', [bars(daily, 'signups', '신규 가입', true)])
-    ]));
-    var steps = ['day1', 'day7'].map(function (k) {
-      var b = ret[k] || {};
-      var ok = b.eligible > 0;
-      return { name: k === 'day1' ? '가입 다음 날' : '가입 7일 뒤', value: ok ? b.returned : 0, max: ok ? b.eligible : 1, text: ok ? rate(b.returned, b.eligible) : '표본 없음', sub: ok ? b.eligible + '명 중 ' + b.returned + '명' : '' };
-    });
-    v.appendChild(panel('재방문', '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + num(ret.activeOnSignupDay) + '명, 기간 가입자 ' + num(ret.signups) + '명) 가운데 그 날에 또 온 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요.', [rank(steps)]));
-    var screens = (d.screens || []).slice().sort(function (a, b) { return b.users - a.users; });
-    v.appendChild(panel('어느 화면을 많이 쓰나', '화면을 연 사람 수로 줄을 세웠어요(많은 순 12개). 이름에 마우스를 올리면 기록된 이름이 보여요.', [
-      rank(screens.slice(0, 12).map(function (r) {
-        return { name: screenNames[r.name] || r.name, title: r.name, value: r.users, text: num(r.users) + '명', sub: num(r.views) + '번 열람' };
-      })),
-      fold('모든 화면 표', table((d.screens || []).map(function (r) {
-        return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? Number(r.perUser.toFixed(1)) : 0 };
-      })))
-    ]));
-    v.appendChild(panel('결제까지', '요금제 · 구독 관리 · 결제 동의 화면을 연 사람과, 같은 기간에 산 사람(실결제만, 환불 포함) ' + num(pay.buyers) + '명 중 그 화면을 연 기록이 있는 사람이에요. 선반 구매는 화면이 아니라 시트라서 화면 기록에 없어요.', [
-      rank([
-        { name: '기록을 남긴 사람', value: d.users, max: d.users || 1, text: num(d.users) + '명' },
-        { name: '결제 화면을 연 사람', value: pay.users, max: d.users || 1, text: num(pay.users) + '명', sub: '앞 단계의 ' + rate(pay.users, d.users) },
-        { name: '화면을 보고 산 사람', value: pay.buyersViewed, max: d.users || 1, text: num(pay.buyersViewed) + '명', sub: '앞 단계의 ' + rate(pay.buyersViewed, pay.users) }
-      ]),
-      fold('결제 화면별 표', table((pay.screens || []).map(function (r) {
-        return { '화면': screenNames[r.name] || r.name, '이름': r.name, '열람 수': r.views, '사람 수': r.users, '사람당 평균': r.users ? Number(r.perUser.toFixed(1)) : 0 };
-      })))
-    ]));
-    v.appendChild(fold('날짜별 숫자 표', table(daily.slice().reverse().map(function (r) { return { '날짜': r.date, '활성 사용자': r.users, '화면 열람': r.views, '신규 가입': r.signups }; }))));
-    v.appendChild(el('p', { cls: 'meta', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요.' }));
-  }).catch(function (e) { failed(e); });
-}
-
-// 조작 기록: 운영자가 한 일(로그인 · 로그아웃 · 바꾸는 요청)을 최신순으로. 본문 · 토큰 · IP는 남기지 않는다(3년 보관)
-function audit(limit) {
-  clear();
-  limit = limit || 100;
-  $('view').appendChild(el('div', { cls: 'row' }, [100, 300, 500].map(function (n) {
-    return el('button', { text: '최근 ' + n + '건', cls: n === limit ? 'on' : '', click: function () { audit(n); } });
-  })));
-  $('view').appendChild(el('p', { cls: 'meta', text: '누가 · 언제 · 무엇을(방식 · 경로 · 상태 코드)만 남아요. 요청 내용, 토큰, 코드, 비밀번호, IP는 남기지 않고 3년 보관해요. 방식이 LOGIN인 줄은 로그인 시도예요.' }));
-  api('GET', '/admin/audit?limit=' + limit).then(function (d) {
-    $('view').appendChild(table((d.items || []).map(function (r) {
-      return { '시각': r.at, '누가': r.actor, '사용자 번호': r.userId || '', '방식': r.method, '경로': r.path, '상태': r.status, '설명': r.detail };
-    })));
-  }).catch(function (e) { failed(e); });
-}
-
-// 결제 문의 기록(#51): 청약철회 · 해지 · 환불 문의를 언제 받고 언제 회신했고 무엇을 했는지. 닫은 뒤 3년 보관
+// ───── 결제 문의 기록(#51): 청약철회 · 해지 · 환불 문의를 언제 받고 언제 회신했고 무엇을 했는지. 닫은 뒤 3년 보관 ─────
 var supportChannels = { app: '앱 문의', email: '이메일', store: '스토어', other: '그 밖' };
 var supportKinds = { withdrawal: '청약철회 · 해지', refund: '환불', no_entitlement: '결제했는데 권한 없음', double_charge: '이중 결제', sub_state: '구독 상태가 다름', other: '그 밖' };
-function pick(map) {
-  var s = el('select');
-  Object.keys(map).forEach(function (k) { var o = el('option', { text: map[k] }); o.value = k; s.appendChild(o); });
-  return s;
-}
+function options(map, first) { return (first ? [first] : []).concat(Object.keys(map).map(function (k) { return [k, map[k]]; })); }
 function support(status, find) {
   clear();
+  status = status || 'open';
   find = find || {};
   var v = $('view');
-  v.appendChild(el('div', { cls: 'row' }, [
-    el('button', { text: '처리 중', cls: status === 'open' ? 'on' : '', click: function () { support('open'); } }),
-    el('button', { text: '끝낸 것', cls: status === 'closed' ? 'on' : '', click: function () { support('closed'); } })
-  ]));
-  // 찾기: 사용자 번호나 종류로, 처리 중과 끝낸 것을 함께 본다(같은 사람이 전에 무엇을 물었는지)
-  var findUser = el('input'), findKind = el('select');
-  findUser.placeholder = '사용자 번호로 찾기'; findUser.inputMode = 'numeric'; findUser.value = find.userId || '';
-  var any = el('option', { text: '모든 종류' }); any.value = ''; findKind.appendChild(any);
-  Object.keys(supportKinds).forEach(function (k) { var o = el('option', { text: supportKinds[k] }); o.value = k; findKind.appendChild(o); });
-  findKind.value = find.kind || '';
-  v.appendChild(el('div', { cls: 'row' }, [findUser, findKind, el('button', { text: '찾기', cls: status === 'all' ? 'on' : '', click: function () {
+  var findUser = input({ label: '사용자 번호', placeholder: '사용자 번호', inputmode: 'numeric', size: 12, value: find.userId || '', enter: search });
+  var findKind = choose({ label: '종류', value: find.kind || '', options: options(supportKinds, ['', '모든 종류']) });
+  function search() {
     var u = findUser.value.trim();
-    if (u && !/^[1-9][0-9]*$/.test(u)) { say('사용자 번호는 숫자로 적어 주세요.', true); return; }
-    if (!u && !findKind.value) { say('사용자 번호나 종류를 골라 주세요.', true); return; }
+    if (u && !/^[1-9][0-9]*$/.test(u)) { say('사용자 번호는 숫자로 적어 주세요.'); return; }
+    if (!u && !findKind.value) { say('사용자 번호를 넣거나 종류를 골라 주세요.'); return; }
     support('all', { userId: u, kind: findKind.value });
-  } })]));
-  v.appendChild(el('p', { cls: 'meta', text: '적기만 하는 장부예요. 권한은 바뀌지 않아요. 이메일 · 전화번호 · 주문 번호는 적지 말고 사용자 번호로 이어 주세요. 끝낸 뒤 3년 보관해요.' }));
+  }
+  v.appendChild(el('div', { cls: 'bar' }, [
+    seg({ label: '상태', value: status === 'all' ? '' : status, change: function (s) { support(s); }, options: [['open', '처리 중'], ['closed', '끝낸 것']] }),
+    el('span', { cls: 'grow' }), field('사용자 번호로 찾기', findUser), field('종류', findKind), btn('찾기', search)
+  ]));
+  v.appendChild(el('p', { cls: 'note', text: '적기만 하는 장부예요. 여기서 권한은 바뀌지 않아요. 이메일, 전화번호, 주문 번호는 적지 말고 사용자 번호로 이어 주세요. 끝낸 뒤 3년 보관해요.' }));
   if (status === 'open') {
-    var channel = pick(supportChannels), kind = pick(supportKinds);
-    var userNo = el('input'), inquiryNo = el('input'), summary = el('textarea'), acked = el('input');
-    userNo.placeholder = '사용자 번호(모르면 비움)'; userNo.inputMode = 'numeric';
-    inquiryNo.placeholder = '앱 문의 번호(있으면)'; inquiryNo.inputMode = 'numeric';
-    summary.placeholder = '무슨 문의였는지 짧게'; summary.maxLength = 1000;
-    acked.type = 'checkbox';
-    var add = el('button', { text: '문의 적기', cls: 'on', click: function () {
+    var channel = choose({ label: '받은 곳', options: options(supportChannels) }), kind = choose({ label: '종류', options: options(supportKinds) });
+    var userNo = input({ label: '사용자 번호', placeholder: '모르면 비움', inputmode: 'numeric' }), inquiryNo = input({ label: '앱 문의 번호', placeholder: '있으면', inputmode: 'numeric' });
+    var summary = area({ label: '문의 내용', placeholder: '무슨 문의였는지 짧게', max: 1000 });
+    var acked = el('input', { type: 'checkbox' });
+    var add = btn('문의 적기', function () {
       var body = { channel: channel.value, kind: kind.value, summary: summary.value.trim(), acked: acked.checked };
-      if (!body.summary) { say('문의 내용을 적어 주세요.', true); return; }
+      if (!body.summary) { say('문의 내용을 적어 주세요.'); summary.focus(); return; }
       if (userNo.value.trim()) body.userId = Number(userNo.value.trim());
       if (inquiryNo.value.trim()) body.inquiryId = Number(inquiryNo.value.trim());
       add.disabled = true;
-      api('POST', '/admin/support', body)
-        .then(function (d) { support('open'); say('문의 기록 ' + d.id + '번을 적었어요.'); })
-        .catch(function (e) { add.disabled = false; failed(e); });
-    } });
-    v.appendChild(el('div', { cls: 'card' }, [
-      el('div', { cls: 'row' }, [channel, kind, userNo, inquiryNo]),
-      summary,
-      el('div', { cls: 'row' }, [el('label', {}, [acked, el('span', { text: ' 받았다고 이미 회신함' })]), add])
+      api('POST', '/admin/support', body).then(function (d) { toast('문의 기록 ' + d.id + '번을 적었어요.'); support('open'); }).catch(function (e) { add.disabled = false; failed(e); });
+    }, 'main');
+    v.appendChild(panel('새 문의 적기', '', [
+      el('div', { cls: 'formgrid' }, [field('받은 곳', channel), field('종류', kind), field('사용자 번호', userNo), field('앱 문의 번호', inquiryNo), el('div', { cls: 'wide' }, [field('문의 내용', summary, '1,000자까지')])]),
+      el('div', { cls: 'rowend' }, [el('label', { cls: 'check' }, [acked, '받았다고 이미 회신함']), el('span', { cls: 'grow' }), add])
     ]));
   }
+  var hold = loading();
+  v.appendChild(hold);
   var query = '/admin/support?status=' + status + (find.userId ? '&userId=' + encodeURIComponent(find.userId) : '') + (find.kind ? '&kind=' + encodeURIComponent(find.kind) : '');
   api('GET', query).then(function (d) {
-    if (!d.items.length) { v.appendChild(el('p', { cls: 'meta', text: status === 'all' ? '찾은 문의가 없어요.' : status === 'open' ? '처리 중인 문의가 없어요.' : '끝낸 문의가 없어요.' })); return; }
-    if (status === 'all') v.appendChild(el('p', { cls: 'meta', text: '찾은 문의 ' + d.items.length + '건(최근에 받은 순, 200건까지)' }));
-    d.items.forEach(function (c) {
+    hold.remove();
+    var items = d.items || [];
+    if (!items.length) { v.appendChild(el('div', { cls: 'panel' }, [status === 'all' ? empty('찾은 문의가 없어요', '사용자 번호나 종류를 바꿔 보세요.') : status === 'open' ? empty('처리 중인 문의가 없어요', '환불 · 해지 문의를 받으면 위에서 적어 주세요.') : empty('끝낸 문의가 없어요')])); return; }
+    if (status === 'all') v.appendChild(el('p', { cls: 'note', text: '찾은 문의 ' + items.length + '건(최근에 받은 순, 200건까지)' }));
+    items.forEach(function (c) {
       var days = Math.floor((Date.now() - new Date(c.receivedAt).getTime()) / 86400000);
-      var head = c.id + '번 · ' + (supportKinds[c.kind] || c.kind) + ' · ' + (supportChannels[c.channel] || c.channel) + ' · 받은 때 ' + when(c.receivedAt) +
-        (c.closedAt ? ' · 끝낸 때 ' + when(c.closedAt) : ' · ' + days + '일째');
-      var ack = c.ackedAt ? '회신함 ' + when(c.ackedAt) : '아직 회신하지 않음';
-      var action = el('textarea'); action.value = c.action || ''; action.placeholder = '무엇을 보고 무엇을 했는지'; action.maxLength = 2000;
-      function send(body, done) {
-        return function () {
-          api('POST', '/admin/support/' + c.id, body()).then(function () { support(status, find); say('문의 기록 ' + c.id + '번: ' + done); }).catch(function (e) { failed(e); });
-        };
-      }
-      var buttons = [el('button', { text: '한 일 저장', click: send(function () { return { action: action.value }; }, '저장했어요.') })];
-      if (!c.ackedAt) buttons.push(el('button', { text: '회신했어요', click: send(function () { return { acked: true }; }, '회신 시각을 남겼어요.') }));
-      buttons.push(c.closedAt
-        ? el('button', { text: '다시 열기', click: send(function () { return { closed: false }; }, '다시 열었어요.') })
-        : el('button', { text: '끝내기', cls: 'on', click: send(function () { return { action: action.value, closed: true }; }, '끝냈어요.') }));
-      if (c.userId) buttons.push(el('button', { text: '이 사용자의 결제 보기', click: function () { user(c.userId); } }));
+      var action = area({ label: '한 일', placeholder: '무엇을 보고 무엇을 했는지', max: 2000, value: c.action });
+      function send(body, done) { return function () { api('POST', '/admin/support/' + c.id, body()).then(function () { toast('문의 기록 ' + c.id + '번: ' + done); support(status, find); }).catch(function (e) { failed(e); }); }; }
+      var acts = [btn('한 일 저장', send(function () { return { action: action.value }; }, '저장했어요.'))];
+      if (!c.ackedAt) acts.push(btn('회신했어요', send(function () { return { acked: true }; }, '회신 시각을 남겼어요.')));
+      acts.push(c.closedAt ? btn('다시 열기', send(function () { return { closed: false }; }, '다시 열었어요.')) : btn('끝내기', send(function () { return { action: action.value, closed: true }; }, '끝냈어요.'), 'main'));
+      if (c.userId) acts.push(btn('이 사용자의 결제 보기', function () { go('user', c.userId); }, 'quiet'));
       v.appendChild(el('div', { cls: 'card' }, [
-        el('p', { cls: 'meta', text: head }),
-        el('p', { cls: !c.ackedAt && !c.closedAt ? 'msg err' : 'meta', text: ack + (c.userId ? ' · 사용자 ' + c.userId : '') + (c.inquiryId ? ' · 앱 문의 ' + c.inquiryId : '') + ' · 적은 사람 ' + c.createdBy }),
-        el('p', { text: c.summary }),
-        action,
-        el('div', { cls: 'row' }, buttons)
+        el('div', { cls: 'top' }, [
+          el('div', { cls: 'rowend' }, [el('b', { text: c.id + '번' }), tag('plain mute', label(supportKinds, c.kind)), tag('plain mute', label(supportChannels, c.channel)),
+            c.closedAt ? tag('good', '끝냄') : (c.ackedAt ? tag('info', '회신함') : tag('bad', '아직 회신 안 함')), !c.closedAt && days >= 3 ? tag('warn', days + '일째') : null]),
+          el('span', { cls: 'meta', text: '받은 때 ' + when(c.receivedAt) + (c.closedAt ? ', 끝낸 때 ' + when(c.closedAt) : '') })
+        ]),
+        el('p', { cls: 'meta', text: [c.userId ? '사용자 ' + c.userId + '번' : '사용자 모름', c.inquiryId ? '앱 문의 ' + c.inquiryId + '번' : '', c.ackedAt ? '회신 ' + when(c.ackedAt) : '', '적은 사람 ' + c.createdBy].filter(Boolean).join(', ') }),
+        el('div', { cls: 'body', text: c.summary }),
+        action, el('div', { cls: 'replyrow' }, [el('span'), el('div', { cls: 'rowend' }, acts)])
       ]));
     });
-  }).catch(function (e) { failed(e); });
+  }).catch(function (e) { hold.remove(); failed(e); });
 }
 
-var tabs = { errors: function () { errors(7); }, support: function () { support('open'); }, events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
-function open(name) {
+// ───── 문의: 왼쪽 목록에서 고르고 오른쪽에서 읽고 답한다. J · K로 다음 · 이전 문의 ─────
+var inquiryKinds = { bug: '앱 오류', idea: '기능 제안', account: '계정 · 동기화', other: '기타' };
+var REPLIES = 'covebook-admin-replies';
+var baseReplies = [
+  ['오류를 확인하고 있어요', '알려 주셔서 고맙습니다. 말씀하신 문제를 확인하고 있어요. 고치는 대로 새 버전에 담겠습니다.'],
+  ['다음 버전에서 고쳐요', '알려 주신 문제를 찾아 고쳤어요. 다음 버전에 들어가니, 업데이트가 나오면 받아 주세요.'],
+  ['제안 고맙습니다', '좋은 제안 고맙습니다. 바로 약속드리기는 어렵지만, 다음 개선을 정할 때 함께 살펴보겠습니다.'],
+  ['더 알려 주세요', '확인하려면 조금 더 알아야 해요. 어느 화면에서 무엇을 눌렀을 때 생겼는지, 같은 일이 다시 생기는지 알려 주시겠어요?']
+];
+function savedReplies() { try { return JSON.parse(localStorage.getItem(REPLIES) || '[]').filter(function (r) { return r && r[0] && r[1]; }); } catch (e) { return []; } }
+var inboxKeys = null;
+function inquiries(status, f) {
+  clear();
+  status = status || 'open';
+  f = f || { kind: '', q: '', id: 0 };
+  var v = $('view');
+  var q = input({ label: '찾기', placeholder: '내용이나 사용자 번호', size: 22, value: f.q, enter: function () { f.q = q.value.trim(); f.id = 0; inquiries(status, f); } });
+  v.appendChild(el('div', { cls: 'bar' }, [
+    seg({ label: '상태', value: status, change: function (s) { inquiries(s, { kind: f.kind, q: f.q, id: 0 }); }, options: [['open', '답할 문의'], ['answered', '답한 문의']] }),
+    field('분류', choose({ label: '분류', value: f.kind, change: function (k) { f.kind = k; f.id = 0; inquiries(status, f); }, options: options(inquiryKinds, ['', '모든 분류']) })),
+    field('찾기', q)
+  ]));
+  var hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/inquiries?status=' + status).then(function (d) {
+    hold.remove();
+    var all = d.items || [];
+    if (status === 'open') { $('nInquiries').textContent = all.length ? String(all.length) : ''; all.sort(function (a, b) { return a.createdAt < b.createdAt ? -1 : 1; }); }
+    var items = all.filter(function (x) {
+      if (f.kind && x.category !== f.kind) return false;
+      if (f.q && (x.body + ' ' + x.userId).toLowerCase().indexOf(f.q.toLowerCase()) < 0) return false;
+      return true;
+    });
+    if (!items.length) {
+      v.appendChild(el('div', { cls: 'panel' }, [all.length ? empty('조건에 맞는 문의가 없어요', '분류나 찾는 말을 바꿔 보세요.') : status === 'open' ? empty('답할 문의가 없어요', '새 문의가 오면 여기에 오래 기다린 순으로 보여요.') : empty('답한 문의가 없어요')]));
+      return;
+    }
+    var list = el('div', { cls: 'list', role: 'listbox', 'aria-label': '문의 목록' }), read = el('div', { cls: 'read' });
+    v.appendChild(el('p', { cls: 'note', text: num(items.length) + '건' + (status === 'open' ? ', 오래 기다린 순' : ', 최근 순(200건까지)') + '. J와 K로 다음 · 이전 문의로 옮겨요.' }));
+    v.appendChild(el('div', { cls: 'inbox' }, [list, read]));
+    var at = Math.max(0, items.map(function (x) { return x.id; }).indexOf(f.id));
+    var buttons = items.map(function (x, i) {
+      var waited = (Date.now() - new Date(x.createdAt).getTime()) / 3600000;
+      return el('button', { type: 'button', cls: 'item', role: 'option', click: function () { select(i); } }, [
+        el('div', { cls: 'top' }, [el('span', {}, [tag('plain mute', label(inquiryKinds, x.category)), ' ', el('span', { cls: 'meta', text: '사용자 ' + x.userId + '번' })]),
+          status === 'open' ? tag(waited >= 48 ? 'bad' : waited >= 24 ? 'warn' : 'mute', ago(x.createdAt)) : (x.replyReadAt ? tag('good', '읽음') : tag('mute', '안 읽음'))]),
+        el('div', { cls: 'pv', text: x.body })
+      ]);
+    });
+    list.replaceChildren.apply(list, buttons);
+    function select(i) {
+      at = i; f.id = items[i].id;
+      buttons.forEach(function (b, k) { if (k === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+      if (buttons[i].scrollIntoView) buttons[i].scrollIntoView({ block: 'nearest' });
+      detail(items[i]);
+    }
+    function detail(x) {
+      var box = area({ label: '답변', placeholder: '사용자 앱의 문의 화면에 새 답변으로 떠요', max: 2000, value: x.reply });
+      var left = el('span', { cls: 'meta num' });
+      function count() { left.textContent = box.value.length.toLocaleString('ko-KR') + ' / 2,000자'; }
+      box.addEventListener('input', count); count();
+      var replies = baseReplies.concat(savedReplies());
+      var canned = choose({ label: '저장해 둔 답변', value: '', options: [['', '저장해 둔 답변 넣기']].concat(replies.map(function (r, i) { return [String(i), r[0]]; })), change: function (i) {
+        if (i === '') return;
+        box.value = (box.value.trim() ? box.value.replace(/\s+$/, '') + '\n\n' : '') + replies[Number(i)][1];
+        canned.value = ''; count(); box.focus();
+      } });
+      var keep = btn('지금 글을 저장해 두기', function () {
+        var text = box.value.trim();
+        if (!text) { toast('저장할 글을 먼저 적어 주세요.', true); return; }
+        var mine = savedReplies();
+        mine.push([text.slice(0, 18) + (text.length > 18 ? '…' : ''), text]);
+        try { localStorage.setItem(REPLIES, JSON.stringify(mine.slice(-12))); toast('이 브라우저에 저장했어요. 다음부터 목록에 나와요.'); detail(x); } catch (e) { toast('저장하지 못했어요.', true); }
+      }, 'quiet small');
+      var send = btn(x.reply ? '답변 고쳐 보내기' : '답변 보내기', function () {
+        var text = box.value.trim();
+        if (!text) { say('답변을 적어 주세요.'); box.focus(); return; }
+        ask({ title: x.reply ? '고친 답변을 보낼까요?' : '답변을 보낼까요?', body: '사용자 앱에 새 답변으로 떠요.', facts: [['문의', x.id + '번'], ['받는 사람', '사용자 ' + x.userId + '번'], ['답변', text.length > 120 ? text.slice(0, 120) + '…' : text]], ok: '보내기' }).then(function (yes) {
+          if (!yes) return;
+          send.disabled = true;
+          api('POST', '/admin/inquiries/' + x.id + '/reply', { reply: text }).then(function () { toast('문의 ' + x.id + '번에 답했어요.'); inquiries(status, { kind: f.kind, q: f.q, id: 0 }); })
+            .catch(function (e) { send.disabled = false; failed(e); });
+        });
+      }, 'main');
+      var ctx = el('dl', { cls: 'ctx' });
+      [['보낸 때', when(x.createdAt)], ['앱 버전', x.appVersion || '-'], ['기기', [x.platform, x.osVersion].filter(Boolean).join(' ') || '-'],
+        ['답한 때', x.repliedAt ? when(x.repliedAt) : '아직'], ['사용자가 읽은 때', x.repliedAt ? (x.replyReadAt ? when(x.replyReadAt) : '아직 안 읽음') : '-']].forEach(function (p) {
+        ctx.appendChild(el('div', {}, [el('dt', { text: p[0] }), el('dd', { text: p[1] })]));
+      });
+      read.replaceChildren(
+        el('div', { cls: 'top rowend' }, [el('h3', { text: '문의 ' + x.id + '번' }), tag('plain mute', label(inquiryKinds, x.category)), el('span', { cls: 'grow' }),
+          btn('이 사용자의 결제 보기', function () { go('user', x.userId); }, 'quiet small')]),
+        el('p', { cls: 'meta', text: '사용자 ' + x.userId + '번, ' + ago(x.createdAt) }),
+        el('div', { cls: 'quote', text: x.body }), ctx,
+        field('답변', box), el('div', { cls: 'replyrow' }, [el('div', { cls: 'rowend' }, [canned, keep]), el('div', { cls: 'rowend' }, [left, send])])
+      );
+    }
+    // 글을 쓰는 중에는 단축키를 먹지 않는다
+    inboxKeys = function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.getAttribute('role') === 'combobox' || document.querySelector('dialog[open]')) return;
+      if (e.key === 'j' || e.key === 'J') { e.preventDefault(); select(Math.min(items.length - 1, at + 1)); }
+      else if (e.key === 'k' || e.key === 'K') { e.preventDefault(); select(Math.max(0, at - 1)); }
+    };
+    select(at);
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+document.addEventListener('keydown', function (e) { if (inboxKeys && current === 'inquiries') inboxKeys(e); });
+
+// ───── 신고: 숨기면 피드 · 상세 · 집계에서 빠진다 ─────
+function reports() {
+  clear();
+  var v = $('view');
+  v.appendChild(loading());
+  api('GET', '/admin/reports').then(function (d) {
+    v.replaceChildren();
+    var items = d.items || [];
+    if (!items.length) { v.appendChild(el('div', { cls: 'panel' }, [empty('처리할 신고가 없어요', '모임 글이나 댓글이 신고되면 여기에 보여요.')])); return; }
+    items.forEach(function (r) {
+      function act(action, name, body, danger) {
+        return btn(name, function () {
+          ask({ title: '신고 ' + r.id + '번: ' + name + ' 할까요?', body: body, facts: [['대상', r.kind + ' ' + r.targetId + '번'], ['신고한 사람', '사용자 ' + r.reporterId + '번'], ['사유', r.reason || '적지 않음']], ok: name, danger: danger }).then(function (yes) {
+            if (!yes) return;
+            api('POST', '/admin/reports/' + r.id + '/resolve', { action: action }).then(function () { toast('신고 ' + r.id + '번을 처리했어요.'); reports(); }).catch(function (e) { failed(e); });
+          });
+        }, danger ? 'danger' : '');
+      }
+      v.appendChild(el('div', { cls: 'card' }, [
+        el('div', { cls: 'top' }, [el('div', { cls: 'rowend' }, [el('b', { text: r.id + '번' }), tag('plain mute', r.kind + ' ' + r.targetId + '번')]), el('span', { cls: 'meta', text: '신고한 사람 ' + r.reporterId + '번, ' + when(r.createdAt) })]),
+        el('div', { cls: 'body', text: r.reason || '사유를 적지 않았어요.' }),
+        el('div', { cls: 'rowend' }, [act('hide', '대상 숨기기', '숨기면 피드, 상세, 집계에서 빠져요.', true), act('dismiss', '기각', '대상은 그대로 두고 신고만 닫아요.', false)])
+      ]));
+    });
+  }).catch(function (e) {
+    v.replaceChildren();
+    // 커뮤니티가 꺼진 서버에서는 신고 경로가 없다(404). 고장이 아니라서 붉은 글 대신 안내로 보여 준다
+    if (e.status === 404) v.appendChild(el('div', { cls: 'panel' }, [empty('커뮤니티 기능이 꺼져 있어 신고가 없어요', '이 화면이 계속 안 열리면 나갔다가 다시 로그인해 주세요.')]));
+    else failed(e);
+  });
+}
+
+// ───── 운영자: 등급이 admin인 계정 목록, 사용자 번호로 등급 주기 · 빼기 ─────
+function roles() {
+  clear();
+  var v = $('view');
+  var no = input({ label: '사용자 번호', placeholder: '사용자 번호', inputmode: 'numeric', size: 12 });
+  function target() { var n = parseInt(no.value, 10); if (!(n > 0)) { say('사용자 번호를 넣어 주세요.'); no.focus(); return 0; } say(''); return n; }
+  function set(role) {
+    var n = target();
+    if (!n) return;
+    var up = role === 'admin';
+    ask({ title: up ? '운영자로 올릴까요?' : '운영자 등급을 뺄까요?', body: up ? '이 화면의 모든 기능(결제 조회, 답변, 등급 바꾸기)을 쓸 수 있게 돼요.' : '이 사람은 더는 관리자 화면에 들어올 수 없어요.', facts: [['대상', '사용자 ' + n + '번']], ok: up ? '운영자로 올리기' : '등급 빼기', danger: !up }).then(function (yes) {
+      if (!yes) return;
+      api('POST', '/admin/users/' + n + '/role', { role: role }).then(function () { toast(up ? n + '번을 운영자로 올렸어요.' : n + '번의 운영자 등급을 뺐어요.'); roles(); })
+        .catch(function (e) { failed(e, '그 번호의 사용자가 없거나 로그인이 끝났어요. 다른 메뉴도 안 열리면 나갔다가 다시 로그인해 주세요.'); });
+    });
+  }
+  function reset(n) {
+    ask({ title: '2단계 인증을 초기화할까요?', body: '인증 앱 등록을 지워요. 그 사람은 다음 로그인 때 다시 등록해요.', facts: [['대상', '사용자 ' + n + '번']], ok: '초기화', danger: true }).then(function (yes) {
+      if (!yes) return;
+      api('POST', '/admin/users/' + n + '/totp/reset').then(function (d) { toast(d.reset ? n + '번의 인증 앱 등록을 지웠어요.' : n + '번은 등록한 인증 앱이 없어요.'); roles(); }).catch(function (e) { failed(e); });
+    });
+  }
+  v.appendChild(panel('등급 바꾸기', '운영자로 올릴 사람이 먼저 앱에서 구글이나 카카오로 로그인해 있어야 해요. 사용자 번호는 그 사람이 이 페이지에서 구글이나 카카오 로그인을 해 보면 안내에 나와요.', [
+    el('div', { cls: 'bar' }, [field('사용자 번호', no), btn('운영자로 올리기', function () { set('admin'); }, 'main'), btn('운영자 등급 빼기', function () { set('user'); }, 'danger'), btn('2단계 인증 초기화', function () { var n = target(); if (n) reset(n); })]),
+    el('p', { cls: 'meta', text: '2단계 인증 초기화는 인증 앱이 든 기기를 잃은 운영자를 위해 다른 운영자가 눌러 줘요.' })
+  ]));
+  var hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/roles').then(function (d) {
+    hold.remove();
+    v.appendChild(grid({ title: '운영자 계정', rows: d.items || [], sort: { k: 'userId', asc: true }, cols: [
+      { k: 'userId', name: '사용자 번호', num: true }, { k: 'nickname', name: '닉네임' },
+      { k: 'logins', name: '연결된 로그인', text: function (r) { return Array.isArray(r.logins) ? r.logins.join(', ') : r.logins; } },
+      { k: 'totp', name: '2단계 인증', node: function (r) { return r.totp ? tag('good', '등록됨') : tag('warn', '아직'); } },
+      { k: 'createdAt', name: '가입', desc: true, text: function (r) { return when(r.createdAt); } },
+      { k: 'act', name: '', sort: false, node: function (r) { return el('button', { type: 'button', cls: 'link', text: '번호 넣기', click: function () { no.value = r.userId; no.focus(); } }); } }
+    ] }));
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+
+// ───── 조작 기록: 누가 · 언제 · 무엇을. 경로를 사람이 읽는 말로 풀어 보여 준다 ─────
+var auditRules = [
+  [/^POST \/admin\/inquiries\/(\d+)\/reply$/, '문의 $1번에 답변'],
+  [/^POST \/admin\/users\/(\d+)\/role$/, '사용자 $1번의 등급 바꿈'],
+  [/^POST \/admin\/users\/(\d+)\/totp\/reset$/, '사용자 $1번의 2단계 인증 초기화'],
+  [/^POST \/admin\/iap\/purchases\/(\d+)\/resync$/, '거래 $1번을 스토어에 다시 물음'],
+  [/^GET \/admin\/iap\/users\/(\d+)$/, '사용자 $1번의 결제 조회'],
+  [/^GET \/admin\/iap\/lookup$/, '주문 번호로 사용자 찾기'],
+  [/^GET \/admin\/iap\/stats$/, '결제 현황 봄'], [/^GET \/admin\/iap\/monthly$/, '월별 결제 집계 봄'],
+  [/^POST \/admin\/support$/, '결제 문의 기록 적음'], [/^POST \/admin\/support\/(\d+)$/, '결제 문의 기록 $1번 고침'], [/^GET \/admin\/support$/, '결제 문의 기록 봄'],
+  [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
+  [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
+  [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
+  [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
+  [/^LOGIN \/admin\/login\/totp$/, '로그인(인증 코드)'], [/^LOGIN \/admin\/login\/google.*$/, '구글 로그인'], [/^LOGIN \/admin\/login\/kakao.*$/, '카카오 로그인'], [/^LOGIN \/admin\/login$/, '이름과 비밀번호로 로그인']
+];
+var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
+  [/^password$/, '비밀번호'], [/^google\+totp$/, '인증 코드 맞음'], [/^totp: wrong code$/, '인증 코드 틀림'], [/ok, waiting for code$/, '인증 코드를 기다림'], [/: not admin$/, '운영자 등급이 아님'], [/: no app account$/, '앱 계정이 없음'],
+];
+var auditWords = { action: '한 일 적음', acked: '회신 표시', closed: '끝냄', reopened: '다시 엶' };
+function auditWhat(r) {
+  var key = r.method + ' ' + r.path;
+  for (var i = 0; i < auditRules.length; i++) if (auditRules[i][0].test(key)) return key.replace(auditRules[i][0], auditRules[i][1]);
+  return key;
+}
+function auditNote(r) {
+  if (!r.detail) return '';
+  for (var i = 0; i < auditDetails.length; i++) if (auditDetails[i][0].test(r.detail)) return auditDetails[i][1];
+  var m = /^case=(\d+) kind=(\w+) channel=(\w+)$/.exec(r.detail);
+  if (m) return '기록 ' + m[1] + '번, ' + label(supportKinds, m[2]) + ', ' + label(supportChannels, m[3]);
+  if (/^[a-z]+(,[a-z]+)*$/.test(r.detail)) return r.detail.split(',').map(function (w) { return auditWords[w] || w; }).join(', ');
+  return r.detail;
+}
+function audit(limit, f) {
+  clear();
+  limit = limit || 100;
+  f = f || { who: '', kind: '', q: '' };
+  var v = $('view');
+  var hold = loading();
+  v.appendChild(el('p', { cls: 'note', text: '누가, 언제, 무엇을(방식, 경로, 상태 코드) 했는지만 남아요. 요청 내용, 토큰, 코드, 비밀번호, IP는 남기지 않고 3년 보관해요.' }));
+  v.appendChild(hold);
+  api('GET', '/admin/audit?limit=' + limit).then(function (d) {
+    hold.remove();
+    var all = d.items || [], who = {};
+    all.forEach(function (r) { who[r.actor] = (who[r.actor] || 0) + 1; });
+    var q = input({ label: '찾기', placeholder: '한 일이나 경로', size: 20, value: f.q, enter: function () { f.q = q.value.trim(); audit(limit, f); } });
+    v.insertBefore(el('div', { cls: 'bar' }, [
+      field('가져올 줄 수', seg({ label: '가져올 줄 수', value: limit, change: function (n) { audit(n, f); }, options: [[100, '100'], [300, '300'], [500, '500']] })),
+      field('누가', choose({ label: '누가', value: f.who, change: function (x) { f.who = x; audit(limit, f); }, options: [['', '모두']].concat(Object.keys(who).sort().map(function (k) { return [k, k, who[k]]; })) })),
+      field('무엇을', choose({ label: '무엇을', value: f.kind, change: function (x) { f.kind = x; audit(limit, f); }, options: [['', '모두'], ['change', '바꾼 것만'], ['login', '로그인만'], ['fail', '실패 · 거부만']] })),
+      field('찾기', q)
+    ]), v.firstChild);
+    var rows = all.filter(function (r) {
+      if (f.who && r.actor !== f.who) return false;
+      if (f.kind === 'change' && (r.method === 'GET' || r.method === 'LOGIN')) return false;
+      if (f.kind === 'login' && r.method !== 'LOGIN') return false;
+      if (f.kind === 'fail' && r.status < 400) return false;
+      if (f.q && (auditWhat(r) + ' ' + r.path + ' ' + r.detail).toLowerCase().indexOf(f.q.toLowerCase()) < 0) return false;
+      return true;
+    });
+    v.appendChild(grid({ title: '조작 기록', csv: '조작기록', rows: rows, sort: { k: 'at', asc: false }, empty: empty('조건에 맞는 기록이 없어요', '위의 조건을 바꾸거나 가져올 줄 수를 늘려 보세요.'), cols: [
+      { k: 'at', name: '시각', desc: true, text: function (r) { return when(r.at); } },
+      { k: 'actor', name: '누가', text: function (r) { return /^user:\d+$/.test(r.actor) ? '사용자 ' + r.actor.slice(5) + '번' : r.actor + (r.userId ? ' (' + r.userId + '번)' : ''); } },
+      { k: 'what', name: '한 일', val: auditWhat, wrap: true, node: function (r) { var n = auditNote(r); return el('div', {}, [auditWhat(r), n ? el('span', { cls: 'sub', text: n }) : null]); }, csv: function (r) { return auditWhat(r) + (r.detail ? ' / ' + auditNote(r) : ''); } },
+      { k: 'status', name: '결과', node: function (r) { return r.status < 400 ? tag('good', '됨') : r.status < 500 ? tag('warn', '거부 ' + r.status) : tag('bad', '오류 ' + r.status); }, csv: function (r) { return r.status; } },
+      { k: 'path', name: '방식과 경로', text: function (r) { return r.method + ' ' + r.path; } }
+    ] }));
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+
+// ───── 메뉴와 주소: 주소의 # 뒤(#/이름)로 화면을 가리킨다. 새로 고침해도 같은 화면이 열린다 ─────
+var tabs = {
+  overview: ['이용 현황', '지금 처리할 일과 지난 7일의 흐름이에요.', overview],
+  events: ['사용자 행동', '어느 화면을 쓰는지, 다시 오는지, 결제 화면까지 가는지 봐요.', function () { events(14); }],
+  errors: ['앱 오류', '앱이 보낸 오류를 같은 것끼리 묶었어요. 겪은 사람이 많은 것부터 고쳐요.', function () { errors(7); }],
+  stats: ['결제 현황', '밀린 것과 실패가 있는지 먼저 보고, 월별 집계로 정산과 맞춰요.', stats],
+  user: ['결제 사용자 조회', '한 사람의 거래, 구독, 스토어 알림, 보낸 고지를 봐요.', function (arg) { user(arg); }],
+  support: ['결제 문의 기록', '청약철회, 해지, 환불 문의를 언제 받고 무엇을 했는지 적는 장부예요.', function () { support('open'); }],
+  inquiries: ['문의', '앱에서 보낸 문의를 읽고 답해요.', function () { inquiries('open'); }],
+  reports: ['신고', '신고된 글을 숨기거나 기각해요.', reports],
+  roles: ['운영자', '이 화면에 들어올 수 있는 계정이에요.', roles],
+  audit: ['조작 기록', '이 화면에서 누가 무엇을 했는지 남은 기록이에요.', function () { audit(100); }]
+};
+var current = '';
+function go(name, arg) {
+  if (!tabs[name]) name = 'overview';
+  current = name;
+  inboxKeys = null;
   document.querySelectorAll('[data-tab]').forEach(function (b) {
     var on = b.getAttribute('data-tab') === name;
     b.className = on ? 'on' : '';
-    if (on) { b.setAttribute('aria-current', 'page'); $('title').textContent = b.textContent; } else b.removeAttribute('aria-current');
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  tabs[name]();
+  $('title').textContent = tabs[name][0];
+  $('lead').textContent = tabs[name][1];
+  $('asof').textContent = when(new Date()) + ' 기준';
+  var hash = '#/' + name + (arg ? '/' + arg : '');
+  if (location.hash !== hash) { try { history.pushState(null, '', hash); } catch (e) {} }
+  window.scrollTo(0, 0);
+  tabs[name][2](arg);
+}
+function route() {
+  var m = /^#\/([a-z]+)(?:\/(\d+))?$/.exec(location.hash);
+  go(m ? m[1] : 'overview', m && m[2] ? Number(m[2]) : undefined);
+}
+window.addEventListener('popstate', function () { if (token) route(); });
+// 메뉴 옆 숫자: 답할 문의 수. 들어올 때 한 번 받아 둔다
+function badges() {
+  api('GET', '/admin/overview').then(function (d) { var n = (d.totals || {}).openInquiries || 0; $('nInquiries').textContent = n ? String(n) : ''; }).catch(function () {});
+  api('GET', '/admin/errors?days=1').then(function (d) { var n = (d.groups || []).filter(function (g) { return g.new; }).length; $('nErrors').textContent = n ? String(n) : ''; }).catch(function () {});
 }
 function start() {
   $('login').className = 'hide';
   $('app').className = 'app';
-  open('overview');
+  badges();
+  route();
 }
 function leave() {
   if (token) api('POST', '/admin/logout').catch(function () {});
   token = '';
   try { sessionStorage.removeItem(KEY); } catch (e) {}
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
   $('view').replaceChildren();
   $('app').className = 'hide';
   $('login').className = 'gate';
 }
-document.querySelectorAll('[data-tab]').forEach(function (b) {
-  b.addEventListener('click', function () { open(b.getAttribute('data-tab')); });
-});
+document.querySelectorAll('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-tab')); }); });
 $('leave').addEventListener('click', leave);
+$('refresh').addEventListener('click', function () { if (current) { badges(); route(); } });
 function loginSay(text) { var m = $('loginMsg'); m.textContent = text || ''; m.className = text ? 'msg err' : 'msg'; }
 function enter() {
   var name = $('name').value.trim(), password = $('password').value;
@@ -846,7 +1460,8 @@ $('kakao').addEventListener('click', function () { location.href = '/admin/login
 // 구글·카카오 로그인에서 돌아왔다: 주소의 # 뒤에 결과가 있다. 읽은 뒤 바로 지운다(주소창 · 방문 기록에 남지 않게)
 (function () {
   var h = new URLSearchParams(location.hash.slice(1));
-  if (!location.hash) return;
+  // #/이름 은 화면 주소다. 로그인 결과가 아니니 그대로 둔다
+  if (!location.hash || location.hash.indexOf('#/') === 0) return;
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
   var err = h.get('error'), step = h.get('step');
   if (step && /^[0-9a-f]{64}$/.test(step)) { codeStep(step, h.get('enroll') === '1'); return; }

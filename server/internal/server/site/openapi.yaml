@@ -1673,6 +1673,45 @@ paths:
                         bookmarks: { type: integer, format: int64 }
                         essays: { type: integer, format: int64 }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/errors/{fingerprint}:
+    get:
+      tags: [관리자]
+      operationId: adminClientErrorDetail
+      summary: 앱 오류 하나를 자세히
+      description: |
+        묶인 오류 하나의 앱 버전 · OS · 화면별 건수와 사람 수, 처음 나타난 버전(보관 기간 안), 최근 발생 30건을 준다.
+        그 기간에 그 오류가 없으면 404.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: fingerprint, in: path, required: true, schema: { type: string, maxLength: 128 } }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 30, default: 7 } }
+      responses:
+        "200":
+          description: 오류 상세
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  firstVersion: { type: string }
+                  versions: { type: array, items: { $ref: "#/components/schemas/ClientErrorPart" } }
+                  os: { type: array, items: { $ref: "#/components/schemas/ClientErrorPart" } }
+                  screens: { type: array, items: { $ref: "#/components/schemas/ClientErrorPart" } }
+                  recent:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at: { type: string, format: date-time }
+                        appVersion: { type: string }
+                        os: { type: string }
+                        screen: { type: string }
+                        userId: { type: integer, format: int64 }
+                        message: { type: string }
+        "400": { description: days나 fingerprint 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 그 기간에 그 오류가 없음 }
   /admin/errors:
     get:
       tags: [관리자]
@@ -2951,6 +2990,12 @@ components:
                     createdAt: { type: string, format: date-time }
 
   schemas:
+    ClientErrorPart:
+      type: object
+      properties:
+        name: { type: string, description: 버전 · OS · 화면 이름(모르면 빈 글) }
+        count: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
     Error:
       type: object
       required: [code, message]

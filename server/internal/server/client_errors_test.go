@@ -165,6 +165,27 @@ func TestClientErrors(t *testing.T) {
 	if today["count"].(float64) != 4 || today["users"].(float64) != 2 {
 		t.Fatalf("today %v", today)
 	}
+	// 오류 하나를 자세히: 버전 · OS · 화면별 건수, 처음 나타난 버전, 최근 발생
+	fp := first["fingerprint"].(string)
+	if code, _ = call("GET", "/admin/errors/"+fp, "", false, nil); code != 404 {
+		t.Fatalf("detail without login %d", code)
+	}
+	if code, _ = call("GET", "/admin/errors/none", "", true, nil); code != 404 {
+		t.Fatalf("detail of unknown %d", code)
+	}
+	code, out = call("GET", "/admin/errors/"+fp+"?days=7", "", true, nil)
+	vers, _ := out["versions"].([]any)
+	recent, _ := out["recent"].([]any)
+	if code != 200 || out["firstVersion"] != "0.2.0+1" || len(vers) != 2 || len(recent) != 3 {
+		t.Fatalf("detail %d %v", code, out)
+	}
+	// b는 버전이 버려져 빈 이름으로 1건, a는 0.2.0+1로 2건(많은 것이 먼저)
+	if v := vers[0].(map[string]any); v["name"] != "0.2.0+1" || v["count"].(float64) != 2 || v["users"].(float64) != 1 {
+		t.Fatalf("detail versions %v", vers)
+	}
+	if h := recent[0].(map[string]any); h["userId"] == nil || h["at"] == nil {
+		t.Fatalf("detail recent %v", recent)
+	}
 	// 하루 상한: 남는 자리만큼만 들어간다
 	if _, err = db.Exec(ctx, "INSERT INTO client_errors(user_id,fingerprint,kind,type) SELECT $1,'x','dart','X' FROM generate_series(1,$2)", aID, clientErrorsPerDay-3-1); err != nil {
 		t.Fatal(err)
