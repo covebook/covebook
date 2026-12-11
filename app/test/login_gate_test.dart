@@ -25,6 +25,23 @@ void main() {
     expect(find.bySemanticsLabel('Google로 계속하기'), findsOneWidget);
   });
 
+  testWidgets('로그인 단추를 누르면 만 14세 이상인지 먼저 묻고, 아니라고 하면 로그인을 시작하지 않는다', (t) async {
+    s.providers = (kakao: true, google: true, apple: true, accountDeletion: true);
+    await t.pumpWidget(app(true));
+    await t.pump();
+    await t.tap(find.bySemanticsLabel('카카오로 계속하기'));
+    await t.pumpAndSettle();
+    expect(find.text('만 14세 이상인가요?'), findsOneWidget);
+    expect(find.text('책장한켠은 만 14세 이상만 가입할 수 있어요.'), findsOneWidget);
+    await t.tap(find.text('아니에요'));
+    await t.pumpAndSettle();
+    expect(find.text('만 14세 이상인가요?'), findsNothing);
+    // 로그인 중이 아니라 단추가 그대로 눌린다(다시 누르면 또 묻는다)
+    await t.tap(find.bySemanticsLabel('Google로 계속하기'));
+    await t.pumpAndSettle();
+    expect(find.text('만 14세 이상인가요?'), findsOneWidget);
+  });
+
   testWidgets('로그인 수단을 못 받으면 다시 시도', (t) async {
     await t.pumpWidget(app(true));
     await t.pump();

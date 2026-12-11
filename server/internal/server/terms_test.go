@@ -71,13 +71,13 @@ func TestTermsPage(t *testing.T) {
 
 	t.Setenv("IAP_ENABLED", "1")
 	paid := get()
-	for _, want := range []string{"제7조 (유료 서비스)", "제8조 (구독의 자동 갱신과 해지)", "제9조 (유료 서비스에 관한 알림)", "제12조 (서비스의 변경과 중단)", "제15조 (문의)", "결제 전에 따로 알리지 않습니다", "계정과 분리해 보관합니다"} {
+	for _, want := range []string{"제7조 (유료 서비스)", "제8조 (구독의 자동 갱신과 해지)", "제9조 (유료 서비스에 관한 알림)", "제11조 (서비스 중지와 장애 보상)", "제13조 (서비스의 변경과 중단)", "제16조 (문의)", "만 14세 이상만 회원이 될 수 있습니다", "결제 전에 따로 알리지 않습니다", "계정과 분리해 보관합니다"} {
 		if !strings.Contains(paid, want) {
 			t.Errorf("결제 켠 약관에 %q 없음", want)
 		}
 	}
 	// 앞 호출이 공용 글을 바꾸지 않았다(탈퇴 문단에 결제 문장이 두 번 붙지 않는다)
-	if strings.Count(paid, "계정과 분리해 보관합니다") != 1 || strings.Contains(termsBase[3].Paras[2], "분리") {
+	if strings.Count(paid, "계정과 분리해 보관합니다") != 1 || strings.Contains(termsBase[3].Paras[3], "분리") {
 		t.Error("탈퇴 문단의 결제 문장이 두 번 붙거나 원본이 바뀜")
 	}
 }
