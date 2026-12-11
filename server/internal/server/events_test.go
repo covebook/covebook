@@ -108,6 +108,10 @@ func TestEvents(t *testing.T) {
 	if code, out := call("POST", "/events", a, false, ev("/me", "/me", "/me", "/me", "/me")); code != 200 || out["saved"].(float64) != 2 {
 		t.Fatalf("daily cap %d %v", code, out)
 	}
+	// 시각을 24시간 전으로 말해도 상한을 피하지 못한다(상한은 서버가 받은 시각으로 센다, V32)
+	if code, out := call("POST", "/events", a, false, map[string]any{"events": []any{map[string]any{"name": "/me", "agoSec": eventsMaxAgo}}}); code != 200 || out["saved"].(float64) != 0 {
+		t.Fatalf("backdated past cap %d %v", code, out)
+	}
 	// 90일 지난 줄은 지운다
 	if _, err = db.Exec(ctx, "UPDATE events SET at = now() - interval '91 days' WHERE user_id=$1 AND name='/me'", aID); err != nil {
 		t.Fatal(err)

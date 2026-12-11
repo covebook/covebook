@@ -136,13 +136,25 @@ func (s *Server) clientErrors(w http.ResponseWriter, r *http.Request) error {
 	}
 	saved := int64(0)
 	if len(fps) > 0 {
-		// 하루 상한을 넘으면 남는 자리만큼만 넣는다
-		tag, err := s.DB.Exec(r.Context(), `INSERT INTO client_errors(user_id,at,fingerprint,kind,type,message,stack,app_version,os,screen)
+		// 하루 상한을 넘으면 남는 자리만큼만 넣는다. 상한은 서버가 받은 시각(received_at)으로 센다: 앱이 말한 시각(at)으로 세면
+		// agoSec을 하루보다 크게 보내 상한을 피할 수 있다. 세고 넣는 사이에 같은 사람의 다른 요청이 끼지 않게 사람마다 잠근다
+		tx, err := s.DB.Begin(r.Context())
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(r.Context())
+		if _, err = tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended('client_errors:' || ($1::bigint)::text, 0))", user); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(r.Context(), `INSERT INTO client_errors(user_id,at,fingerprint,kind,type,message,stack,app_version,os,screen)
 			SELECT $1, now() - make_interval(secs => a), f, k, t, m, st, $9, $10, sc
 			FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::bigint[]) WITH ORDINALITY AS x(f, k, t, m, st, sc, a, i)
-			WHERE i <= $11 - (SELECT count(*) FROM client_errors WHERE user_id=$1 AND at > now() - interval '1 day')`,
+			WHERE i <= $11 - (SELECT count(*) FROM client_errors WHERE user_id=$1 AND received_at > now() - interval '1 day')`,
 			user, fps, kinds, types, msgs, stacks, screens, agos, in.App, in.OS, clientErrorsPerDay)
 		if err != nil {
+			return err
+		}
+		if err = tx.Commit(r.Context()); err != nil {
 			return err
 		}
 		saved = tag.RowsAffected()
@@ -167,7 +179,7 @@ func (s *Server) clientErrorsCleanup(ctx context.Context) {
 	if !due || s.DB == nil {
 		return
 	}
-	_, _ = s.DB.Exec(ctx, "DELETE FROM client_errors WHERE at < now() - make_interval(days => $1)", clientErrorsKeepDays)
+	_, _ = s.DB.Exec(ctx, "DELETE FROM client_errors WHERE received_at < now() - make_interval(days => $1)", clientErrorsKeepDays)
 }
 
 // adminClientErrors는 같은 오류끼리 묶은 목록과 날짜별 수를 준다. GET /admin/errors?days=7 (1~30)

@@ -172,8 +172,33 @@ func TestClientErrors(t *testing.T) {
 	if code, out = send(a, "0.2.0+1", one("StateError", "x", testStack), one("StateError", "x", testStack), one("StateError", "x", testStack)); code != 200 || out["saved"].(float64) != 1 {
 		t.Fatalf("daily cap %d %v", code, out)
 	}
+	// 시각을 며칠 전으로 말해도 상한을 피하지 못한다(상한은 서버가 받은 시각으로 센다)
+	old3 := one("StateError", "x", testStack)
+	old3["agoSec"] = 3 * 24 * 3600
+	if code, out = send(a, "0.2.0+1", old3, old3); code != 200 || out["saved"].(float64) != 0 {
+		t.Fatalf("며칠 전 시각으로 상한을 넘김 %d %v", code, out)
+	}
+	// 상한이 찬 사람이 한꺼번에 보내도 넘지 않는다
+	b2, b2ID := account()
+	if _, err = db.Exec(ctx, "INSERT INTO client_errors(user_id,fingerprint,kind,type) SELECT $1,'y','dart','X' FROM generate_series(1,$2)", b2ID, clientErrorsPerDay-5); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{}, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			send(b2, "0.2.0+1", one("StateError", "x", testStack), one("StateError", "x", testStack), one("StateError", "x", testStack))
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		<-done
+	}
+	var rows int
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM client_errors WHERE user_id=$1", b2ID).Scan(&rows); err != nil || rows != clientErrorsPerDay {
+		t.Fatalf("동시에 보내 상한을 넘김: %d %v", rows, err)
+	}
 	// 30일 지난 줄은 지운다. 계정을 지우면 같이 지워진다(ON DELETE CASCADE)
-	if _, err = db.Exec(ctx, "UPDATE client_errors SET at = now() - interval '31 days' WHERE fingerprint='x'"); err != nil {
+	if _, err = db.Exec(ctx, "UPDATE client_errors SET received_at = now() - interval '31 days' WHERE fingerprint='x'"); err != nil {
 		t.Fatal(err)
 	}
 	clientErrorsCleaned.at = clientErrorsCleaned.at.AddDate(-1, 0, 0)
