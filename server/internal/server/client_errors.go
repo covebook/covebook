@@ -271,3 +271,89 @@ func (s *Server) adminClientErrors(w http.ResponseWriter, r *http.Request) error
 	writeJSON(w, 200, map[string]any{"days": days, "total": total, "users": users, "activeUsers": active, "kinds": len(groups), "daily": daily, "groups": groups})
 	return nil
 }
+
+// adminClientErrorDetail은 묶인 오류 하나를 자세히 준다. GET /admin/errors/{fingerprint}?days=N
+// 버전 · OS · 화면별 건수와 사람 수, 처음 나타난 버전, 최근 발생 30건(시각 · 버전 · OS · 화면 · 사용자 번호 · 메시지).
+func (s *Server) adminClientErrorDetail(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	fp := r.PathValue("fingerprint")
+	if fp == "" || len(fp) > 128 {
+		return bad
+	}
+	days := 7
+	if v := r.URL.Query().Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > clientErrorsKeepDays {
+			return bad
+		}
+		days = n
+	}
+	ctx := r.Context()
+	type part struct {
+		Name  string `json:"name"`
+		Count int64  `json:"count"`
+		Users int64  `json:"users"`
+	}
+	// 칸 이름은 아래 세 가지뿐이다(요청에서 받지 않는다)
+	split := func(col string) ([]part, error) {
+		rows, err := s.DB.Query(ctx, `SELECT `+col+`, count(*), count(DISTINCT user_id) FROM client_errors
+			WHERE fingerprint=$1 AND at > now() - make_interval(days => $2) GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 30`, fp, days)
+		if err != nil {
+			return nil, err
+		}
+		out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (part, error) {
+			var o part
+			err := row.Scan(&o.Name, &o.Count, &o.Users)
+			return o, err
+		})
+		if out == nil {
+			out = []part{}
+		}
+		return out, err
+	}
+	versions, err := split("app_version")
+	if err != nil {
+		return err
+	}
+	oses, err := split("os")
+	if err != nil {
+		return err
+	}
+	screens, err := split("screen")
+	if err != nil {
+		return err
+	}
+	type hit struct {
+		At      time.Time `json:"at"`
+		Version string    `json:"appVersion"`
+		OS      string    `json:"os"`
+		Screen  string    `json:"screen"`
+		User    int64     `json:"userId"`
+		Message string    `json:"message"`
+	}
+	rows, err := s.DB.Query(ctx, `SELECT at, app_version, os, screen, user_id, message FROM client_errors
+		WHERE fingerprint=$1 AND at > now() - make_interval(days => $2) ORDER BY at DESC, id DESC LIMIT 30`, fp, days)
+	if err != nil {
+		return err
+	}
+	recent, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (hit, error) {
+		var o hit
+		err := row.Scan(&o.At, &o.Version, &o.OS, &o.Screen, &o.User, &o.Message)
+		return o, err
+	})
+	if err != nil {
+		return err
+	}
+	if len(recent) == 0 {
+		return notFound
+	}
+	// 처음 나타난 버전: 보관 기간 안에서 가장 이른 줄의 버전
+	var first string
+	if err := s.DB.QueryRow(ctx, `SELECT app_version FROM client_errors WHERE fingerprint=$1 ORDER BY at, id LIMIT 1`, fp).Scan(&first); err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"days": days, "firstVersion": first, "versions": versions, "os": oses, "screens": screens, "recent": recent})
+	return nil
+}

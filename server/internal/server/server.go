@@ -256,6 +256,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /events", wrap(s.events))
 	m.HandleFunc("POST /errors", wrap(s.clientErrors))
 	m.HandleFunc("GET /admin/errors", wrap(s.adminClientErrors))
+	m.HandleFunc("GET /admin/errors/{fingerprint}", wrap(s.adminClientErrorDetail))
 	m.HandleFunc("POST /admin/login/totp", wrap(s.adminTOTPLogin))
 	m.HandleFunc("POST /admin/login/totp/setup", wrap(s.adminTOTPSetup))
 	m.HandleFunc("POST /admin/users/{id}/totp/reset", wrap(s.adminTOTPReset))
