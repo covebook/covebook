@@ -21,7 +21,9 @@ import '../domain/reading.dart' show FinishDraft, withJosa;
 import '../features/book/my_books_tab.dart' show MyBooksTab;
 import '../features/community/community_screens.dart' show watchCommunityOpen;
 import '../features/home/home_screen.dart';
+import '../features/reading/finish_screen.dart' show showReadSaved;
 import '../features/reading/read_list.dart';
+import '../features/reading/reading_screen.dart' show readingSceneRoute;
 import '../features/record/record_tab.dart' show RecordTab;
 import '../features/stats/stats_screen.dart';
 import '../features/stats/stats_widgets.dart' show bookTitle;
@@ -130,6 +132,12 @@ class _AppShellState extends State<AppShell> {
     // 홈 화면 '읽는 책' 위젯: 놓여 있으면 타이머를 실제 시계로 잰다(앱이 꺼져 있던 동안도)
     ReadingStore.wallClock = ReadingWidget.installed;
     Ambient.instance.onExternal = _soundToggledOutside;
+    // 재생 카드(휴대폰 알림 · 잠금 화면): 읽는 책 · 읽은 시간을 채우고, ■는 독서 끝, 카드를 누르면 읽기 장면
+    Ambient.instance.onEnd = _endFromCard;
+    _cardTaps = Ambient.cardTapped.where((t) => t).listen((_) => _openSceneFromCard());
+    ReadingStore.instance.addListener(_syncCard);
+    Ambient.instance.addListener(_syncCard);
+    LibraryModel.instance.addListener(_syncCard);
     if (_cover && shelfReady.value) _cover = false;
     if (_cover) {
       shelfReady.addListener(_shelfChanged);
@@ -248,6 +256,12 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _cardTaps?.cancel();
+    _cardTick?.cancel();
+    ReadingStore.instance.removeListener(_syncCard);
+    Ambient.instance.removeListener(_syncCard);
+    LibraryModel.instance.removeListener(_syncCard);
+    Ambient.instance.onEnd = null;
     IdleBars.instance.stop();
     AppNav.instance.removeListener(_nav);
     ReadingStore.instance.onInterrupted = null;
@@ -304,6 +318,57 @@ class _AppShellState extends State<AppShell> {
 
   /// 밖에서 소리를 멈춰 같이 멈춘 독서(그 독서만 밖에서 소리를 켜면 이어 간다)
   String? _soundPaused;
+
+  StreamSubscription<bool>? _cardTaps;
+  Timer? _cardTick;
+
+  /// 재생 카드 글을 지금 독서에 맞춘다(services/ambient.dart nowPlayingText): 소리가 날 때만 카드가 있다.
+  /// 재는 동안은 읽은 시간이 다음 분으로 넘어갈 때 다시 부른다(화면이 꺼져 있어도 소리 서비스가 앱을 살려 둔다)
+  void _syncCard() {
+    _cardTick?.cancel();
+    final a = Ambient.instance, scene = a.scene;
+    if (scene == null) return;
+    final rs = ReadingStore.instance, act = rs.active;
+    final t = nowPlayingText(
+      book: act == null ? null : bookTitle(LibraryModel.instance.lib, act.myBookId),
+      scene: sceneName(scene),
+      reading: act != null,
+      running: rs.running,
+      elapsedMs: rs.elapsed,
+    );
+    a.setCard(t.title, t.line, canEnd: act != null);
+    if (rs.running) _cardTick = Timer(Duration(milliseconds: 60000 - rs.elapsed.round() % 60000 + 200), _syncCard);
+  }
+
+  /// 재생 카드 ■ '독서 끝내기': 읽기 장면의 정지와 같다(2026-11-27 '정지 누르면 끝'). 끝내 소리를 멈추고, 묻지 않고 그 책에 거기까지 기록한다.
+  /// 읽기 장면이 열려 있으면 닫는다. '오늘 N분 읽었어요'(345)는 앱으로 돌아왔을 때 보인다(앱이 뒤에 있는 동안은 토스트 시간이 흐르지 않는다)
+  void _endFromCard() {
+    // 소리를 먼저 놓는다: 독서를 먼저 끝내면 카드가 사라지기 전에 잠깐 '창가의 빗소리 · 책장한켠'으로 바뀌었다
+    Ambient.instance.stop();
+    final rs = ReadingStore.instance;
+    final d = rs.active == null ? null : rs.finish();
+    if (d == null || !mounted) return;
+    final nav = Navigator.of(context, rootNavigator: true);
+    nav.popUntil((r) => r.isFirst || r.settings.name != '/reading/session');
+    saveDraftAsIs(d).then((saved) {
+      if (saved && nav.mounted) showReadSaved(nav, d);
+    }, onError: (Object e) {
+      if (mounted) appAlert(context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
+    });
+  }
+
+  /// 재생 카드를 눌러 앱이 열렸다: 재는 독서가 있으면 읽기 장면으로(이미 맨 위에 있으면 그대로)
+  void _openSceneFromCard() {
+    if (!mounted || ReadingStore.instance.active == null) return;
+    final nav = Navigator.of(context, rootNavigator: true);
+    var onTop = false;
+    // 맨 위 화면만 본다(바로 true를 돌려 아무것도 닫지 않는다)
+    nav.popUntil((r) {
+      onTop = r.settings.name == '/reading/session';
+      return true;
+    });
+    if (!onTop) nav.push(readingSceneRoute());
+  }
 
   @override
   Widget build(BuildContext context) {

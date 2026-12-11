@@ -14,7 +14,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-// 환경음 잠금 화면 표시(just_audio_background)가 이 활동의 Flutter 엔진을 함께 쓴다
+// 환경음 재생 카드(audio_service, 알림 · 잠금 화면)가 이 활동의 Flutter 엔진을 함께 쓴다
 class MainActivity : AudioServiceActivity() {
   private val recognizer by lazy { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) }
 

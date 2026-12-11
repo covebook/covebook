@@ -1,17 +1,20 @@
 // 환경음(ASMR) 재생(지금 앱 services/ambient.ts). 독서 타이머와 따로 움직인다(소리만 들어도 독서 시간은 쌓이지 않는다).
 // 음원은 반복용 WAV(assets/sounds/provenance.json): 빗소리는 사용자가 준 반복 음원(2026-12-08, George Papargyris CC BY 4.0, 처음과 끝을 4초 겹친 112.25초.
 // 출처는 [SceneInfo.credit] → 내 정보 › 앱 정보), 벽난로는 사용자가 준 반복 음원(2026-11-23)을 빗소리 크기에 맞춘 것. 실제 재생 여부는 플레이어 상태로만 표시한다.
-// 화면을 꺼도 이어 듣고 잠금 화면에 '빗소리 · 책장한켠'처럼 보인다(just_audio_background)
+// 화면을 꺼도 이어 듣고, 그동안 휴대폰 알림 · 잠금 화면에 재생 카드(미디어 알림)가 뜬다(audio_service). 카드 글은 앱 틀이 읽는 책 · 시간으로 채운다([Ambient.setCard]).
 library;
 
+import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:path_provider/path_provider.dart';
 
+import '../domain/library.dart' show formatDuration;
 import '../store/settings_store.dart';
 import 'error_text.dart';
 
@@ -19,25 +22,71 @@ const _app = MethodChannel('app.covebook/app');
 
 /// 배경 재생(잠금 화면·알림 조작) 준비: 앱을 켤 때 바로 시작해 두고(플레이어를 만들기 전에 끝나야 한다, 패키지 안내대로) 재생 때 기다린다.
 /// 2026-11-15 QA: 앱을 뒤로 보내고 화면을 끄면 1분쯤 뒤 소리가 멈췄고 알림이 없었다(화면 앞 서비스 0번, 알림 권한 없음).
-/// 첫 재생 때에야 준비하던 것을 켤 때로 옮기고 Android 13+ 알림 권한을 묻는다(실기기 확인 필요)
+/// 첫 재생 때에야 준비하던 것을 켤 때로 옮기고 Android 13+ 알림 권한을 묻는다(실기기 확인 필요).
+/// 2026-12-11 just_audio_background(소리 이름만 보냈다) 대신 audio_service를 바로 써서 카드에 책 · 읽은 시간 · 끝내기를 넣는다
 Future<void>? _bg;
 Future<void> initAmbientBackground() => _bg ??= _initBackground().catchError((Object e) {
       _bg = null; // 다음 재생 때 다시 해 본다
       throw e;
     });
 
+_CardHandler? _handler;
+
 Future<void> _initBackground() => () async {
-      await JustAudioBackground.init(
-        androidNotificationChannelId: 'app.covebook.ambient',
-        androidNotificationChannelName: '환경음',
-        androidNotificationOngoing: true,
-        // 알림 작은 아이콘: 책장 탭 모양 한 색(기본 앱 아이콘은 흰 동그라미로만 보였다)
-        androidNotificationIcon: 'drawable/ic_stat_shelf',
+      _handler = await AudioService.init(
+        builder: _CardHandler.new,
+        config: const AudioServiceConfig(
+          // 채널 id는 그대로(알림 설정을 이어 간다), 이름은 휴대폰 설정 › 알림에 보이는 글
+          androidNotificationChannelId: 'app.covebook.ambient',
+          androidNotificationChannelName: '읽는 중 · 환경음',
+          androidNotificationChannelDescription: '소리를 켜고 읽는 동안 읽는 책 · 읽은 시간 · 멈춤 단추를 보여 줘요',
+          // 재생 중에는 밀어서 지우지 못하고, 멈추면 지울 수 있다
+          androidNotificationOngoing: true,
+          // 알림 작은 아이콘: 책장 탭 모양 한 색(기본 앱 아이콘은 흰 동그라미로만 보였다)
+          androidNotificationIcon: 'drawable/ic_stat_shelf',
+        ),
       );
       // 통화·다른 앱 소리에 멈췄다 이어지게(음악 재생 세션)
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
     }();
+
+/// 알림 · 잠금 화면 · 이어폰 단추가 부르는 곳. 재생 · 멈춤은 플레이어에 바로 걸어 앱이 부르지 않은 재생 바뀜([Ambient.onExternal])으로 앱 틀이 타이머를 맞춘다
+class _CardHandler extends BaseAudioHandler {
+  @override
+  Future<void> play() async => Ambient.instance._player?.play();
+
+  @override
+  Future<void> pause() async => Ambient.instance._player?.pause();
+
+  /// 카드 ■ '독서 끝내기'(Android 13+ 카드 단추. 12 이하 알림에는 재생 · 멈춤만)
+  @override
+  Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
+    if (name == _endAction) Ambient.instance.onEnd?.call();
+  }
+
+  /// 멈춘 카드를 밀어 지우면(Android 13+는 이것이 stop으로 온다) 소리만 놓는다: 독서는 멈춘 그대로, 이어 읽으면 소리도 다시 난다
+  @override
+  Future<void> stop() => Ambient.instance.stop(keepWanted: true);
+}
+
+const _endAction = 'end';
+const _pauseControl = MediaControl(androidIcon: 'drawable/audio_service_pause', label: '일시정지', action: MediaAction.pause);
+const _playControl = MediaControl(androidIcon: 'drawable/audio_service_play_arrow', label: '재생', action: MediaAction.play);
+final _endControl = MediaControl.custom(androidIcon: 'drawable/ic_card_end', label: '독서 끝내기', name: _endAction);
+
+/// 카드 그림: 장면 영상 한 프레임을 1:1로 자른 것(assets/scenes/posters.provenance.json). 카드 바탕에도 깔려 장면 빛이 번진다
+const _cardArt = {'rain': 'assets/scenes/rain-window-card.jpg', 'fire': 'assets/scenes/fireplace-card.jpg'};
+
+/// 재생 카드(휴대폰 알림 · 잠금 화면) 글(2026-12-11 사용자 시안 '시간이랑 책 제목이랑 시작정지'):
+/// 큰 글자는 읽는 책 제목, 작은 글자는 읽은 시간 · 장면('23분째 읽는 중 · 창가의 빗소리'). 책 없이 읽으면 큰 글자가 장면 이름, 읽지 않고 소리만 나면 장면 이름 · '책장한켠'.
+/// 시간은 분까지: 카드는 1분마다 고친다(초까지 매초 고치면 휴대폰이 알림을 계속 다시 그린다). 1분이 안 되면 '방금 읽기 시작'
+({String title, String line}) nowPlayingText({String? book, required String scene, required bool reading, required bool running, required num elapsedMs}) {
+  if (!reading) return (title: scene, line: '책장한켠');
+  final t = elapsedMs < 60000 ? null : formatDuration(elapsedMs);
+  final state = running ? (t == null ? '방금 읽기 시작' : '$t째 읽는 중') : (t == null ? '읽기 멈춤' : '$t 읽고 멈춤');
+  return book == null ? (title: scene, line: state) : (title: book, line: '$state · $scene');
+}
 
 class SceneInfo {
   const SceneInfo(this.id, this.name, this.sound, this.asset, {this.credit});
@@ -72,6 +121,78 @@ class Ambient extends ChangeNotifier {
   /// 앱이 스스로 켜거나 멈추지 않은 재생 바뀜(알림 · 잠금 화면 · 이어폰 단추): true 켬, false 멈춤. 앱 틀이 독서 타이머를 같이 맞춘다
   /// (2026-11-21 사용자 '읽기 멈췄는데 왜 다른 화면에서 타이머는 돌아가?': 알림에서 멈추면 소리만 멈췄다)
   void Function(bool playing)? onExternal;
+
+  /// 재생 카드의 ■ '독서 끝내기'(앱 틀이 그 자리에서 독서를 끝내 기록한다)
+  VoidCallback? onEnd;
+
+  /// 재생 카드를 눌러 앱이 열리면 true(앱 틀이 읽기 장면을 연다)
+  static Stream<bool> get cardTapped => AudioService.notificationClicked;
+
+  /// 재생 카드 글([nowPlayingText])과 ■ 단추를 둘지(진행 중 독서가 있을 때만)
+  String _title = '', _line = '';
+  bool _canEnd = false;
+
+  /// 카드 글을 바꾼다: 앱 틀이 읽는 책 · 재기 · 멈춤 · 장면이 바뀔 때와 1분마다 부른다. 같으면 휴대폰에 다시 보내지 않는다
+  void setCard(String title, String line, {required bool canEnd}) {
+    if (title == _title && line == _line && canEnd == _canEnd) return;
+    final controls = canEnd != _canEnd;
+    _title = title;
+    _line = line;
+    _canEnd = canEnd;
+    _publishItem();
+    if (controls) _publishState();
+  }
+
+  /// 카드 그림 파일(애셋을 앱 자리에 한 번 풀어 둔다: 휴대폰은 파일 주소로 그림을 읽는다)
+  final _artFiles = <String, Uri>{};
+  Future<void> _loadArt(String id) async {
+    final asset = _cardArt[id];
+    if (_artFiles.containsKey(id) || asset == null || kIsWeb) return;
+    try {
+      final dir = Directory('${(await getApplicationSupportDirectory()).path}/now_playing');
+      await dir.create(recursive: true);
+      final f = File('${dir.path}/$id.jpg');
+      final data = await rootBundle.load(asset);
+      await f.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      _artFiles[id] = f.uri;
+    } catch (_) {
+      // 그림이 없어도 카드는 뜬다
+    }
+  }
+
+  void _publishItem() {
+    final h = _handler, id = scene;
+    if (h == null || id == null || _player == null) return;
+    h.mediaItem.add(MediaItem(
+      id: id,
+      title: _title.isEmpty ? sceneName(id) : _title,
+      artist: _line.isEmpty ? '책장한켠' : _line,
+      artUri: _artFiles[id],
+    ));
+  }
+
+  /// 카드 단추와 재생 상태. 재생 중이면 ❚❚, 멈췄으면 ▶, 진행 중 독서가 있으면 ■(Android 13+). 플레이어가 없으면 빈 상태 → 휴대폰이 카드를 거둔다.
+  /// 위치 · 길이는 보내지 않는다(반복 음원의 112초 막대가 독서 시간처럼 보였다). 끌어 옮기기도 없다
+  void _publishState() {
+    final h = _handler;
+    if (h == null) return;
+    final p = _player;
+    final on = p != null && p.playing;
+    h.playbackState.add(PlaybackState(
+      controls: [on ? _pauseControl : _playControl, if (_canEnd) _endControl],
+      androidCompactActionIndices: const [0],
+      processingState: p == null
+          ? AudioProcessingState.idle
+          : switch (p.processingState) {
+              // 새 플레이어가 막 만들어진 때도 '준비 중'(빈 상태를 보내면 장면을 넘길 때 카드가 사라졌다 다시 뜬다)
+              ProcessingState.idle || ProcessingState.loading => AudioProcessingState.loading,
+              ProcessingState.buffering => AudioProcessingState.buffering,
+              ProcessingState.ready => AudioProcessingState.ready,
+              ProcessingState.completed => AudioProcessingState.completed,
+            },
+      playing: on,
+    ));
+  }
 
   /// 이 시각까지 오는 재생 바뀜은 앱이 부른 것(play · pause · hold)
   DateTime _selfUntil = DateTime(0);
@@ -124,10 +245,15 @@ class Ambient extends ChangeNotifier {
           notifyListeners();
           if (DateTime.now().isAfter(_selfUntil)) onExternal?.call(v);
         });
-        await p.setAudioSource(AudioSource.asset(info.asset, tag: MediaItem(id: info.id, title: info.sound, artist: '책장한켠')));
+        p.playerStateStream.listen((_) {
+          if (identical(_player, p)) _publishState();
+        }, onError: (Object _) {});
+        await p.setAudioSource(AudioSource.asset(info.asset));
         await p.setLoopMode(LoopMode.one);
+        await _loadArt(id);
         scene = id;
-        notifyListeners();
+        notifyListeners(); // 앱 틀이 이 장면 이름으로 카드 글을 고친다
+        _publishItem(); // 글이 같아도 그림은 이 장면으로
       }
       _applyVolume();
       _self();
@@ -158,13 +284,15 @@ class Ambient extends ChangeNotifier {
   /// 소리 크기 막대를 끄는 동안: 저장하지 않고 지금 나는 소리에만 바로 반영(손을 떼면 설정에 저장 → _applyVolume)
   void preview(double volume) => _player?.setVolume(outputVolume(volume, false));
 
-  /// 소리 끄고 나가기: 플레이어를 놓아 잠금 화면 표시도 거둔다
-  Future<void> stop() async {
-    _want(false);
+  /// 소리 끄고 나가기: 플레이어를 놓아 재생 카드(알림 · 잠금 화면)도 거둔다.
+  /// keepWanted: 켜 둔 소리 설정은 그대로(멈춘 카드를 밀어 지울 때. 이어 읽으면 소리도 다시 난다)
+  Future<void> stop({bool keepWanted = false}) async {
+    if (!keepWanted) _want(false);
     final p = _player;
     _player = null;
     scene = null;
     playing = false;
+    _publishState();
     notifyListeners();
     await p?.stop();
     await p?.dispose();

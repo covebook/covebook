@@ -7,6 +7,8 @@ environment:
   sdk: ^3.13.5
 
 dependencies:
+  # 환경음 재생 카드(휴대폰 알림 · 잠금 화면): 책 제목 · 읽은 시간 · 멈춤 · 끝내기(services/ambient.dart)
+  audio_service: ^0.18.19
   audio_session: ^0.2.4
   # 갈피 '페이지 찍기' 화면(2026-12-01 시안: 흰 머리 · 갈색 셔터 · 앨범). 소리는 쓰지 않는다(enableAudio: false)
   camera: ^0.12.2
@@ -32,7 +34,6 @@ dependencies:
   in_app_purchase_android: ^0.5.5
   in_app_purchase_storekit: ^0.4.17
   just_audio: ^0.10.6
-  just_audio_background: ^0.0.1-beta.17
   kakao_flutter_sdk_user: ^2.1.0
   mobile_scanner: ^7.5.0
   package_info_plus: ^10.2.2

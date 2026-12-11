@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
-    <!-- 환경음: 화면을 꺼도 이어 듣고 잠금 화면에 표시(지금 앱 expo-audio setActiveForLockScreen과 같은 몫, just_audio_background) -->
+    <!-- 환경음: 화면을 꺼도 이어 듣고 잠금 화면에 표시(지금 앱 expo-audio setActiveForLockScreen과 같은 몫, audio_service, 재생 카드에 책 · 읽은 시간 · 멈춤 · 끝내기) -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
