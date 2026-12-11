@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 
 import 'services/usage_log.dart';
+import 'services/error_log.dart';
 import 'services/frame_log.dart';
 
 import 'scene_config/spine_look.dart';
@@ -49,6 +50,8 @@ Future<void> main() async {
   final snap = await usableSnapshot(homeSnapshotFile);
   startedWithSnapshot = snap != null;
   startFrameLog();
+  // 앱 오류 기록(services/error_log.dart): 잡히지 않은 오류를 모아 서버에 보낸다(서버 있는 출시 빌드만)
+  ErrorLog.instance.start();
   runApp(StartApp(snapshot: snap));
   // 환경음 배경 재생(잠금 화면·알림): 플레이어를 만들기 전에 준비해 둔다(기다리지 않는다)
   initAmbientBackground().catchError((Object e) {
