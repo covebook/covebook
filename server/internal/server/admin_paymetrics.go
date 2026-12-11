@@ -11,7 +11,8 @@ import (
 
 // 결제 지표(운영자 화면 '결제 현황'의 지표 칸): MRR과 그 변화, 해지율, 유료 전환, 구독 유지, 사용자당 매출.
 // 결제 테이블(iap_*)은 읽기만 한다. 운영(production) 거래만 센다. 정의는 research-ops.md 4절(ChartMogul, RevenueCat)을 따른다.
-//   - 구독 한 회차의 서비스 기간: 산 때부터 같은 구독의 다음 거래까지. 마지막 회차는 구독 줄의 만료 시각(스토어가 준 값, 유예는 뺀다)까지.
+//   - 구독 한 회차의 서비스 기간: 산 때부터 같은 구독의 다음 거래까지. 다만 다음 거래가 주기 끝 + 3일(lapseSlack)보다 늦으면
+//     주기 끝에서 끊는다(결제 재시도 끝 복구, 같은 원 거래 번호로 다시 구독). 마지막 회차는 구독 줄의 만료 시각(스토어가 준 값, 유예는 뺀다)까지.
 //     둘 다 없으면 요금제 주기로 더하되 말일을 넘기지 않는다(1월 31일 + 한 달 = 2월 28일 또는 29일, addMonthsClamp). 환불되면 환불 시각에서 끝난다
 //   - 해지는 서비스 기간이 끝날 때 센다(스토어 구독은 해지해도 기간 끝까지 쓴다)
 //   - MRR은 회차 금액 ÷ 주기의 달 수(월 1, 연 12)다. 달의 날 수(28 · 30 · 31일)는 MRR에 들어가지 않는다.
@@ -24,7 +25,8 @@ import (
 // addMonthsClamp는 한국 날짜로 n달 뒤의 같은 날을 준다. 그 달에 그 날이 없으면 말일이다(1/31 + 1 = 2/28, 윤년 2/29).
 // Go의 AddDate(0, n, 0)은 1월 31일을 3월 3일로 넘기므로 쓰지 않는다.
 // 스토어의 실제 갱신일은 스토어가 정하고(구독 줄의 만료 시각, 다음 거래의 시각) 이 함수는 그 값이 없을 때만 쓴다.
-// 두 스토어는 말일 뒤가 다르다: 애플은 1/30 → 2/28 → 3/30처럼 원래 날로 돌아가고, 구글은 31일 → 2/28 뒤로 계속 28일이다.
+// 두 스토어는 말일 뒤가 다르다: 애플은 1/30 → 2/28 → 3/30처럼 원래 날로 돌아가고(App Store Connect 도움말 'Auto-renewable
+// subscription information'), 구글은 31일 → 2/28 뒤로 계속 28일이다(Play Billing 'Subscription lifecycle').
 // 회차마다 그 회차의 시작에서 더하는 쪽(만료 시각이 없을 때)은 구글 규칙과 같고, 애플은 1~3일 일찍 끝난 것으로 볼 수 있다
 func addMonthsClamp(t time.Time, n int) time.Time {
 	k := t.In(kstZone)
@@ -167,6 +169,13 @@ func (s *Server) loadPayBook(ctx context.Context) (*payBook, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.link(plans)
+	return b, nil
+}
+
+// link는 구독마다 회차를 산 순서로 놓고 회차의 주기와 서비스 기간의 끝을 정한 뒤, 돈을 낸 회차를 고객별로 묶는다.
+// plans: route\x00product\x00plan → 주기의 달 수
+func (b *payBook) link(plans map[string]int) {
 	for k, list := range b.byKey {
 		sort.Slice(list, func(i, j int) bool { return list[i].at.Before(list[j].at) })
 		sub := b.subs[k]
@@ -179,6 +188,14 @@ func (s *Server) loadPayBook(ctx context.Context) (*payBook, error) {
 			switch {
 			case i+1 < len(list):
 				t.end = list[i+1].at
+				// 다음 거래가 주기보다 한참 늦게 왔으면 그 사이는 끊긴 것이다(결제 재시도 끝에 복구, 같은 원 거래 번호로 다시 구독).
+				// 그 사이를 이용 중으로 세면 해지와 복귀가 사라지고 MRR이 부푼다. 말일 차이(애플은 1/31 → 2/28 → 3/31처럼
+				// 원래 날로 돌아가 최대 3일 늦다)와 스토어 처리 지연을 넘는 몫(lapseSlack)만 끊김으로 본다. 주기를 모르면 자르지 않는다
+				if t.months > 0 {
+					if due := addMonthsClamp(t.at, t.months); t.end.After(due.Add(lapseSlack)) {
+						t.end = due
+					}
+				}
 			case sub != nil && sub.expires.After(t.at):
 				t.end = sub.expires
 			case t.months > 0:
@@ -195,7 +212,6 @@ func (s *Server) loadPayBook(ctx context.Context) (*payBook, error) {
 			}
 		}
 	}
-	return b, nil
 }
 
 // state는 고객의 t 시각 상태다: 돈을 낸 회차가 덮고 있나, 통화별 MRR, 금액을 모르는 회차가 있나
@@ -443,6 +459,11 @@ type payCohort struct {
 // renewalGrace는 갱신일이 지나고 이만큼 기다린 뒤에 분모에 넣는다(스토어의 갱신 처리와 알림이 늦게 오는 몫)
 const renewalGrace = 3 * 24 * time.Hour
 
+// lapseSlack는 회차의 끝(시작 + 주기, 말일에서 멈춤)과 다음 거래 사이가 이보다 길면 끊긴 것으로 보는 여유다.
+// 애플은 말일 뒤 원래 날로 돌아가 다음 거래가 우리 계산보다 최대 3일 늦을 수 있다(1/31 → 2/28 → 3/31).
+// 스토어의 결제 유예(grace, 이용은 됨)가 3일보다 길게 켜져 있으면 유예 끝에 복구된 회차도 끊김으로 셀 수 있다(서비스 기간에서 유예를 빼는 원칙과 같다)
+const lapseSlack = renewalGrace
+
 // retention은 첫 결제 달별로 구독이 n번째 갱신까지 남았는지 센다(RevenueCat 구독 유지 차트). period: 1(월) 또는 12(연)
 func (b *payBook) retention(period, cells int, from time.Time) []payCohort {
 	byMonth := map[string]*payCohort{}
@@ -472,8 +493,13 @@ func (b *payBook) retention(period, cells int, from time.Time) []payCohort {
 		if first.revoked != nil {
 			c.Refunded++
 		}
+		// 첫 결제부터 끊김 없이 이어진 회차만 센다. 끊긴 뒤 같은 원 거래 번호로 다시 산 것은 갱신이 아니라 다시 구독이다
+		// (RevenueCat: 재구독은 새 구독). 환불된 회차는 그 자리에서 끝나므로(end = 환불 시각) 그 뒤 회차도 끊긴 것이 된다
 		kept := 0
-		for _, x := range paid {
+		for i, x := range paid {
+			if i > 0 && x.at.After(paid[i-1].end) {
+				break
+			}
 			if x.paid {
 				kept++
 			}

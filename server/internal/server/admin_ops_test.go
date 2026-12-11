@@ -781,3 +781,114 @@ func TestAdminPayMetrics(t *testing.T) {
 		t.Fatalf("지금 %v", nw)
 	}
 }
+
+// 말일과 끊김(DB 없이): 애플은 1/31 → 2/28 → 3/31로 원래 날로 돌아가고 구글은 2/28 뒤로 계속 28일이다. 둘 다 끊김이 아니다.
+// 같은 원 거래 번호로 석 달 쉬고 다시 산 구독은 쉬는 동안 고객이 아니다(해지 뒤 복귀). 첫 갱신으로 세지 않는다
+func TestPayBookMonthEnds(t *testing.T) {
+	at := func(m time.Month, d int) time.Time { return time.Date(2027, m, d, 10, 0, 0, 0, kstZone) }
+	price := int64(3000 * 1000)
+	uA, uG, uL := int64(1), int64(2), int64(3)
+	mk := func(route, orig string, user *int64, times ...time.Time) []*payTx {
+		var out []*payTx
+		for i, x := range times {
+			p := price
+			out = append(out, &payTx{route: route, orig: orig, txID: orig + string(rune('0'+i)), user: user, product: "m", at: x, paid: true, currency: "KRW", price: &p})
+		}
+		return out
+	}
+	b := &payBook{now: at(7, 1), cust: map[string][]*payTx{},
+		subs: map[string]*paySub{
+			subKey("apple", "A"):  {product: "m", state: "paid", expires: at(4, 30), autoRenew: true},
+			subKey("google", "G"): {product: "m", state: "paid", expires: at(5, 28), autoRenew: true},
+			subKey("apple", "L"):  {product: "m", state: "paid", expires: at(6, 10), autoRenew: false},
+		},
+		byKey: map[string][]*payTx{
+			subKey("apple", "A"):  mk("apple", "A", &uA, at(1, 31), at(2, 28), at(3, 31)),
+			subKey("google", "G"): mk("google", "G", &uG, at(1, 31), at(2, 28), at(3, 28), at(4, 28)),
+			subKey("apple", "L"):  mk("apple", "L", &uL, at(1, 10), at(5, 10)),
+		}}
+	b.link(map[string]int{"apple\x00m\x00": 1, "google\x00m\x00": 1})
+	wantEnds := map[string][]time.Time{
+		"A": {at(2, 28), at(3, 31), at(4, 30)},
+		"G": {at(2, 28), at(3, 28), at(4, 28), at(5, 28)},
+		"L": {at(2, 10), at(6, 10)}, // 1월 10일 회차는 2월 10일에 끝난다(다음 거래 5월 10일까지 이어 보지 않는다)
+	}
+	for orig, want := range wantEnds {
+		route := "apple"
+		if orig == "G" {
+			route = "google"
+		}
+		for i, x := range b.byKey[subKey(route, orig)] {
+			if !x.end.Equal(want[i]) {
+				t.Fatalf("%s %d회차 끝 %s, 원함 %s", orig, i+1, x.end, want[i])
+			}
+		}
+	}
+	var starts []time.Time
+	for m := time.February; m <= time.June; m++ {
+		starts = append(starts, time.Date(2027, m, 1, 0, 0, 0, 0, kstZone))
+	}
+	ms := b.months(starts)
+	// 2월: A, G, L 시작, L이 2월 10일에 끝나 해지. 3월: A, G. 4월: A가 4월 30일에 끝나 해지.
+	// 5월: L이 다시 사서 복귀, G가 5월 28일에 끝나 해지. 6월: L이 6월 10일에 끝나 해지
+	type want struct{ start, churn, react, end int64 }
+	for i, w := range []want{{3, 1, 0, 2}, {2, 0, 0, 2}, {2, 1, 0, 1}, {1, 1, 1, 1}, {1, 1, 0, 0}} {
+		m := ms[i]
+		if m.StartCustomers != w.start || m.Churned != w.churn || m.Reactivated != w.react || m.EndCustomers != w.end {
+			t.Fatalf("%s: 시작 %d 해지 %d 복귀 %d 끝 %d, 원함 %+v", m.Month, m.StartCustomers, m.Churned, m.Reactivated, m.EndCustomers, w)
+		}
+	}
+	// 3월(31일)과 4월(30일)의 시작 MRR은 같다(날 수와 상관없다)
+	if ms[1].MRR[0].Start != ms[2].MRR[0].Start || ms[1].MRR[0].Start != 2*3000*1000 {
+		t.Fatalf("MRR %+v %+v", ms[1].MRR, ms[2].MRR)
+	}
+	// 구독 유지: 1월 코호트 셋. 첫 갱신 A, G는 함, L은 끊긴 뒤 다시 샀으니 갱신이 아니다. 셋째 갱신은 G만
+	ret := b.retention(1, 3, time.Date(2027, 1, 1, 0, 0, 0, 0, kstZone))
+	if len(ret) != 1 || ret[0].Size != 3 || ret[0].Cells[0].Eligible != 3 || ret[0].Cells[0].Retained != 2 || ret[0].Cells[2].Retained != 1 { // 셋째 갱신은 G만(A는 4월 30일에 끝남)
+		t.Fatalf("유지 %+v", ret)
+	}
+}
+
+// 같은 원 거래 번호로 쉬었다가 다시 산 구독(DB와 경로로). 쉬는 달에는 고객이 아니고, 끊긴 달에 해지, 다시 산 달에 복귀다
+func TestAdminPayMetricsLapse(t *testing.T) {
+	e := newOpsEnv(t)
+	for _, q := range []string{"DELETE FROM iap_purchases", "DELETE FROM iap_withdrawn_purchases", "DELETE FROM iap_subscriptions", "DELETE FROM iap_withdrawn_subscriptions"} {
+		e.exec(q)
+	}
+	e.exec(`INSERT INTO iap_products(route, product_id, kind, entitlement) VALUES('apple','test.m','subscription','plus') ON CONFLICT DO NOTHING`)
+	e.exec(`INSERT INTO iap_plans(route, product_id, plan_id, period) VALUES('apple','test.m','','month') ON CONFLICT DO NOTHING`)
+	t.Cleanup(func() {
+		for _, q := range []string{"DELETE FROM iap_purchases", "DELETE FROM iap_subscriptions",
+			"DELETE FROM iap_plans WHERE product_id = 'test.m'", "DELETE FROM iap_products WHERE product_id = 'test.m'"} {
+			_, _ = e.db.Exec(e.ctx, q)
+		}
+	})
+	k := time.Now().In(kstZone)
+	ms := func(n int) time.Time { return time.Date(k.Year(), k.Month()+time.Month(n), 1, 0, 0, 0, 0, kstZone) }
+	d := 24 * time.Hour
+	u := e.user(ms(-5))
+	for i, at := range []time.Time{ms(-4).Add(d), ms(-1).Add(d)} {
+		e.exec(`INSERT INTO iap_purchases(route,transaction_id,original_id,product_id,kind,env,state,purchased_at,currency,price_milli,user_id)
+			VALUES('apple',$1,'L','test.m','subscription','production','paid',$2,'KRW',3000,$3)`, "L"+string(rune('1'+i)), at, u)
+	}
+	e.exec(`INSERT INTO iap_subscriptions(route,original_id,user_id,product_id,env,state,expires_at,auto_renew,billing_retry) VALUES('apple','L',$1,'test.m','production','paid',$2,true,false)`, u, time.Now().Add(10*d))
+	out := e.get("/admin/paymetrics?months=5")
+	months := out["monthly"].([]any)
+	m3, m2, m1 := months[1].(map[string]any), months[2].(map[string]any), months[3].(map[string]any)
+	if m3["startCustomers"].(float64) != 1 || m3["churned"].(float64) != 1 || m3["endCustomers"].(float64) != 0 {
+		t.Fatalf("석 달 전(끊긴 달) %v", m3)
+	}
+	if m2["startCustomers"].(float64) != 0 || m2["endCustomers"].(float64) != 0 || len(m2["mrr"].([]any)) != 0 {
+		t.Fatalf("두 달 전(쉰 달) %v", m2)
+	}
+	if m1["reactivated"].(float64) != 1 || m1["new"].(float64) != 0 {
+		t.Fatalf("지난달(다시 산 달) %v", m1)
+	}
+	co := out["retention"].(map[string]any)["month"].([]any)
+	if len(co) != 1 {
+		t.Fatalf("유지 %v", co)
+	}
+	if c := co[0].(map[string]any)["cells"].([]any)[0].(map[string]any); c["eligible"].(float64) != 1 || c["retained"].(float64) != 0 {
+		t.Fatalf("첫 갱신 %v", c)
+	}
+}

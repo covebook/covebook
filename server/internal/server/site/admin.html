@@ -89,7 +89,7 @@ textarea.in{height:auto;min-height:96px;padding:8px 10px;width:100%;display:bloc
 .head h2{font-size:20px;line-height:28px;letter-spacing:-.01em}
 .head p{max-width:72ch}
 .head .acts{display:flex;align-items:center;gap:8px;flex:none}
-@media (max-width:900px){.app{grid-template-columns:1fr}.nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:10px}.navgroup,.brand small{display:none}.brand{padding:6px 10px;width:100%}.nav .leave{margin:0}.page{padding:16px}}
+@media (max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:10px}.navgroup,.brand small{display:none}.brand{padding:6px 10px;width:100%}.nav .leave{margin:0}.page{padding:16px}}
 .msg{color:var(--bad);background:var(--badbg);border-radius:6px;padding:8px 12px;margin:0 0 16px}
 .msg:empty{display:none}
 .note{color:var(--sub);font-size:13px;line-height:20px;margin:0 0 12px;max-width:80ch}
@@ -606,6 +606,14 @@ function kv(pairs) {
 function empty(title, text) { return el('div', { cls: 'empty' }, [el('b', { text: title }), text ? el('span', { text: text }) : null]); }
 function loading() { return el('div', { cls: 'panel', 'aria-busy': 'true', 'aria-label': '불러오는 중' }, [el('div', { cls: 'skel w40' }), el('div', { cls: 'skel w80' }), el('div', { cls: 'skel w60' })]); }
 
+// CSV 칸: 쉼표 · 따옴표 · 줄바꿈은 따옴표로 싸고, = + - @ 탭으로 시작하는 글(숫자가 아닌 것)은 앞에 '를 붙인다.
+// 화면 이름과 오류 메시지는 앱이 보낸 글이라 표 계산 프로그램이 수식으로 실행하지 않게 한다(CSV 수식 주입).
+// 빈 값 표시 '-'와 '-3.5%p' 같은 숫자 글은 그대로 둔다
+function csvCell(v) {
+  var t = typeof v === 'number' ? String(v) : String(v === null || v === undefined ? '' : v);
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t) && !/^(-|[-+]?[\d.,]+(%p?)?)$/.test(t)) t = "'" + t;
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
 // 표: 머리글을 눌러 정렬(숫자는 큰 것부터), 50줄씩 나눠 보기, CSV로 받기. 줄을 누르면 상세가 열린다
 // cols: { k 값 이름, name 머리글, num 숫자 칸, text(row) 보일 글, node(row) 보일 조각, wrap 줄바꿈 칸, sort false면 정렬 안 함 }
 function grid(o) {
@@ -614,7 +622,7 @@ function grid(o) {
   function val(c, r) { return c.val ? c.val(r) : r[c.k]; }
   function cellText(c, r) { var v = c.text ? c.text(r) : val(c, r); return c.num && typeof v === 'number' ? num(v) : (v === null || v === undefined || v === '' ? '-' : String(v)); }
   function csv() {
-    var q = function (v) { v = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var q = csvCell;
     var lines = [cols.map(function (c) { return q(c.name); }).join(',')].concat(rows.map(function (r) { return cols.map(function (c) { return q(c.csv ? c.csv(r) : (c.text ? c.text(r) : val(c, r))); }).join(','); }));
     var a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' })), download: (o.csv || 'export') + '.csv' });
     document.body.appendChild(a); a.click(); a.remove();
@@ -713,13 +721,29 @@ function pct(v, d) { return v === null || v === undefined || isNaN(v) ? '-' : (v
 // 비율은 늘 분자/분모와 같이 적는다(사람이 적으면 비율이 크게 흔들린다. 그것을 감추지 않는다)
 function ofText(n, of) { return of ? pct(n / of) + ' (' + num(n) + '/' + num(of) + ')' : '표본 없음'; }
 // 숫자의 뜻: 물음표에 마우스를 올리면 정의가 뜬다. 화면 낭독기는 aria-label로 읽는다
-function help(text) { var n = el('span', { cls: 'help', tabindex: '0', role: 'img', 'aria-label': text, text: '?' }); tip(n, text); return n; }
+function help(text) {
+  var n = el('span', { cls: 'help', tabindex: '0', role: 'img', 'aria-label': text, text: '?' });
+  tip(n, text);
+  // 키보드(Tab)로 와도 뜻이 보이게: 초점을 받으면 물음표 아래에 띄우고, 초점이 떠나면 숨긴다
+  n.addEventListener('focus', function () {
+    if (!tipEl) { tipEl = el('div', { id: 'tip', role: 'tooltip' }); document.body.appendChild(tipEl); }
+    tipEl.textContent = text;
+    tipEl.className = '';
+    var r = n.getBoundingClientRect();
+    tipEl.style.left = Math.max(8, Math.min(r.left, window.innerWidth - tipEl.offsetWidth - 8)) + 'px';
+    tipEl.style.top = (r.bottom + 6) + 'px';
+  });
+  n.addEventListener('blur', function () { if (tipEl) tipEl.className = 'hide'; });
+  return n;
+}
 function download(name, header, rows) {
-  var q = function (v) { v = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var q = csvCell;
   var text = [header.map(q).join(',')].concat(rows.map(function (r) { return r.map(q).join(','); })).join('\n');
   var a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' })), download: name + '.csv' });
   document.body.appendChild(a); a.click(); a.remove();
 }
+// 왼쪽 눈금 글자 자리: 가장 긴 글자에 맞춰 넓힌다(글자 하나 약 7px, 최소 44)
+function axisRoom(labels) { return Math.max(44, 12 + 7 * Math.max.apply(null, labels.map(function (t) { return String(t).length; }))); }
 function legend(series) { return el('div', { cls: 'legend' }, series.map(function (s, i) { return el('span', {}, [el('i', { cls: 'c' + (s.c || i + 1) }), s.name]); })); }
 function axisMarks(svg, rows, x, H, o) {
   var n = rows.length, marks = n >= 7 ? [0, Math.floor((n - 1) / 2), n - 1] : n > 1 ? [0, n - 1] : [0];
@@ -737,6 +761,7 @@ function lines(rows, series, o) {
   rows.forEach(function (r) { series.forEach(function (s) { if (typeof r[s.k] === 'number') vals.push(r[s.k]); }); });
   var top = Math.max.apply(null, vals.concat([0]));
   var max = o.pct ? Math.min(1, Math.max(0.1, Math.ceil(top * 10) / 10)) : nice(Math.max(top, 1));
+  L = axisRoom([o.pct ? pct(max, 0) : num(max)]); // 큰 금액(400,000)도 왼쪽 눈금 글자가 잘리지 않게
   var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.label || series.map(function (s) { return s.name; }).join(', ') });
   var x = function (i) { return n > 1 ? L + (W - L - R) * i / (n - 1) : L + (W - L - R) / 2; };
   var y = function (v) { return T + (H - T - B) * (1 - Math.min(v, max) / max); };
@@ -775,6 +800,7 @@ function stack(rows, pos, neg, o) {
   var up = nice(Math.max.apply(null, rows.map(function (r) { return sum(r, pos); }).concat([1])));
   var downMax = Math.max.apply(null, rows.map(function (r) { return sum(r, neg); }).concat([0]));
   var down = downMax > 0 ? nice(downMax) : 0, span2 = up + down;
+  L = axisRoom([num(up), '-' + num(down)]);
   var zero = T + (H - T - B) * up / span2, unit = (H - T - B) / span2;
   var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.label || pos.concat(neg).map(function (s) { return s.name; }).join(', ') });
   [[up, T], [0, zero]].concat(down ? [[-down, H - B]] : []).forEach(function (g) {
@@ -878,7 +904,9 @@ function activeBox(v, days) {
   load(days || 28);
 }
 function activeView(d, load) {
-  var p = d.period || {}, pv = d.prev || {}, l = d.latest || {}, ia = d.inactive30 || {}, daily = d.daily || [];
+  var p = d.period || {}, pv = d.prev || {}, l = d.latest || {}, ia = d.inactive30 || {};
+  // 오늘은 아직 안 끝나 DAU가 낮게 보인다. 흐린 띠로 표시하고 마우스를 올리면 그렇다고 적는다
+  var daily = (d.daily || []).map(function (r) { return r.date === d.today ? Object.assign({}, r, { partial: true, note: '(오늘, 아직 안 끝남)' }) : r; });
   var dl = '앞 ' + d.days + '일' + (d.prevPartial ? '(보관 기간에 걸쳐 일부)' : '');
   var life = (d.lifecycle || []).map(function (r) { return { label: r.week, date: r.week, 'new': r['new'], returning: r.returning, resurrecting: r.resurrecting, dormant: r.dormant, partial: r.inProgress || r.unsure }; });
   var nodes = [];
@@ -892,9 +920,9 @@ function activeView(d, load) {
     tile({ label: '기간 가입', value: num(p.signups), delta: [p.signups, pv.signups], deltaLabel: dl, spark: daily.map(function (r) { return r.signups; }) }),
     tile({ label: '30일 넘게 안 온 사람', value: num(ia.users), note: '가입자 ' + num(ia.total) + '명 중 ' + rate(ia.users, ia.total), help: '로그인 토큰을 마지막으로 쓴 때(없으면 가입한 때)가 30일 넘은 사람이에요. 지금 한 장면이라 앞 기간과 견주지 않아요.' })
   ]));
-  nodes.push(panel('날마다 DAU · WAU · MAU', '옅은 띠가 있는 날은 7일 · 28일 창의 앞부분이 보관 기간(90일) 밖이라 WAU · MAU가 실제보다 작아요. 선에 마우스를 올리면 그날 숫자가 보여요.', [
-    lines(daily, [{ k: 'dau', name: 'DAU' }, { k: 'wau', name: 'WAU(7일)' }, { k: 'mau', name: 'MAU(28일)' }], { partial: '창 앞부분이 보관 기간 밖' }),
-    fold('날짜별 숫자 표', grid({ csv: '활성사용자-날짜별', rows: daily, sort: { k: 'date', asc: false }, cols: [{ k: 'date', name: '날짜', desc: true }, { k: 'dau', name: 'DAU', num: true }, { k: 'wau', name: 'WAU', num: true }, { k: 'mau', name: 'MAU', num: true },
+  nodes.push(panel('날마다 DAU · WAU · MAU', '옅은 띠가 있는 날은 7일 · 28일 창의 앞부분이 보관 기간(90일) 밖이라 WAU · MAU가 실제보다 작거나, 아직 안 끝난 오늘이에요. 선에 마우스를 올리면 그날 숫자가 보여요.', [
+    lines(daily, [{ k: 'dau', name: 'DAU' }, { k: 'wau', name: 'WAU(7일)' }, { k: 'mau', name: 'MAU(28일)' }], { partial: '흐린 띠' }),
+    fold('날짜별 숫자 표', grid({ csv: '활성사용자-날짜별', rows: d.daily || [], sort: { k: 'date', asc: false }, cols: [{ k: 'date', name: '날짜', desc: true }, { k: 'dau', name: 'DAU', num: true }, { k: 'wau', name: 'WAU', num: true }, { k: 'mau', name: 'MAU', num: true },
       { k: 'stick', name: '끈끈함', num: true, val: function (r) { return r.mau ? r.dau / r.mau : null; }, text: function (r) { return r.mau ? pct(r.dau / r.mau) : '-'; } }, { k: 'signups', name: '가입', num: true },
       { k: 'partial', name: '창이 보관 밖', text: function (r) { return r.partial ? '예' : ''; } }] }))
   ]));
@@ -1192,7 +1220,7 @@ function errors(days, f) {
         var why = s.regressed ? s.resolvedVersion + '에서 해결함으로 뒀는데 ' + s.regressedVersion + '에서 다시 났어요' : g.new ? '이 기간에 처음 나타났어요' : '최근 24시간에 겪은 사람이 많아요';
         return el('div', {}, [errorTag(s), el('div', {}, [el('b', { text: g.type + ': ' + (g.message || '메시지 없음').slice(0, 80) }), el('small', { text: why + '. 24시간 ' + num(g.users24h) + '명 · ' + num(g.count24h) + '건, 기간 ' + num(g.users) + '명' })]), btn('열기', function () { errorDetail(g, days, again); }, 'small')]);
       }));
-      v.appendChild(panel('지금 볼 오류', '다시 나타난 것, 새로 나타난 것, 최근 24시간에 3명 넘게 겪은 미해결 오류예요. 많아도 5가지만 보여요.', [todo]));
+      v.appendChild(panel('지금 볼 오류', '다시 나타난 것, 새로 나타난 것, 최근 24시간에 3명 이상 겪은 미해결 오류예요. 많아도 5가지만 보여요.', [todo]));
     }
     if (days > 1) {
       var ratio = (d.daily || []).map(function (r) { return { date: r.date, rate: r.activeUsers ? r.users / r.activeUsers : null, note: '(' + num(r.users) + '/' + num(r.activeUsers) + '명)' }; });
@@ -1347,7 +1375,7 @@ function payView(d, st, load) {
     list.length > 1 ? field('통화', choose({ label: '통화', value: cur, change: function (x) { st.cur = x; load(); }, options: list.map(function (c) { return [c, c]; }) })) : null,
     field('달 수', seg({ label: '달 수', value: st.months, change: function (x) { st.months = x; load(); }, options: [[6, '6달'], [12, '12달'], [24, '24달']] }))
   ]));
-  nodes.push(el('p', { cls: 'note', text: '운영 환경 거래만 세고 탈퇴한 계정의 거래도 더해요. 금액은 소비자가(부가세 포함, 스토어 수수료 전)이고 달은 한국 시간이에요. MRR은 회차 금액을 주기의 달 수(월 1, 연 12)로 나눈 값이라 달의 날 수(28~31일)와 상관없어요. 한 달 뒤 갱신일은 같은 날이고, 그 날이 없으면 말일이에요(1월 31일 → 2월 28일).' }));
+  nodes.push(el('p', { cls: 'note', text: '운영 환경 거래만 세고 탈퇴한 계정의 거래도 더해요. 금액은 소비자가(부가세 포함, 스토어 수수료 전)이고 달은 한국 시간이에요. MRR은 회차 금액을 주기의 달 수(월 1, 연 12)로 나눈 값이라 달의 날 수(28~31일)와 상관없어요. 갱신일은 스토어가 정한 값(다음 결제 시각, 만료 시각)을 그대로 써요. 1월 31일에 산 월 구독은 두 스토어 모두 2월 말일에 갱신하고, 그다음은 애플이 3월 31일, 구글이 3월 28일이에요. 다음 결제가 한 달 + 3일보다 늦게 오면 그 사이는 끊긴 것(해지 뒤 복귀)으로 세요.' }));
   nodes.push(el('div', { cls: 'tiles' }, [
     tile({ label: '지금 유료 고객', value: num(now.customers), note: '이용 중인 구독 ' + num(now.activeSubscriptions) + '개' + (now.unknownPrice ? ', 금액 모름 ' + num(now.unknownPrice) + '명' : ''), help: '지금 돈을 낸 회차가 이어지는 사람이에요(무료 체험만 쓰는 사람은 빼요). 한 사람이 구독 둘이면 한 명이에요.' }),
     tile({ label: '지금 MRR', value: nowMrr.mrr !== undefined ? money(w(nowMrr.mrr)) : '-', note: '월 구독은 그대로, 연 구독은 12로 나눠 더한 값' }),
@@ -2282,6 +2310,8 @@ function go(name, arg) {
   if (!tabs[name]) name = 'overview';
   current = name;
   inboxKeys = null;
+  // 뒤로 가기로 화면을 옮겨도 앞 화면의 상세 창이 남지 않게 닫는다
+  document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
   document.querySelectorAll('[data-tab]').forEach(function (b) {
     var on = b.getAttribute('data-tab') === (name === 'member' ? 'members' : name);
     b.className = on ? 'on' : '';
