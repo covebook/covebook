@@ -172,6 +172,8 @@ tbody tr.go:hover,tbody tr.go:focus-visible{background:var(--hover)}
 details{margin:12px 0 0}
 summary{cursor:pointer;color:var(--sub);font-size:13px}
 details .gridbox{margin-top:8px}
+.steps{margin:8px 0 0;padding:0 0 0 22px;max-width:86ch;font-size:13px;line-height:22px}
+.steps li{margin:0 0 4px}
 /* 문의함 */
 .inbox{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:520px}
 .inbox .list{border-right:1px solid var(--line);overflow:auto;max-height:calc(100vh - 220px)}
@@ -306,6 +308,14 @@ td.q5 small,td.q4 small{color:var(--ink)}
     <button data-tab="notifs"><span>스토어 알림</span></button>
     <button data-tab="user"><span>결제 사용자 조회</span></button>
     <button data-tab="support"><span>결제 문의 기록</span></button>
+    <p class="navgroup">재무</p>
+    <button data-tab="ledger"><span>장부 요약</span><span class="count" id="nLedger"></span></button>
+    <button data-tab="journal"><span>분개</span></button>
+    <button data-tab="trial"><span>시산표</span></button>
+    <button data-tab="deferred"><span>이연수익</span></button>
+    <button data-tab="closing"><span>월 마감</span></button>
+    <button data-tab="recon"><span>정산 대사</span></button>
+    <button data-tab="adjust"><span>조정 분개</span></button>
     <p class="navgroup">응대</p>
     <button data-tab="inquiries"><span>문의</span><span class="count" id="nInquiries"></span></button>
     <button data-tab="reports"><span>신고</span></button>
@@ -822,20 +832,21 @@ function stack(rows, pos, neg, o) {
 }
 // 색 칸 표(코호트): 줄마다 한 코호트, 칸마다 비율과 분자/분모. 진할수록 높다. 아직 안 끝난 칸은 빗금, 분모가 30명보다 적은 칸은 글자를 흐리게.
 // o: { title, csv, first 첫 칸 이름, cols 칸 머리글, rows [{ label, size, cells [{ n, of, done } 또는 null] }], avg [{ n, of }], empty }
+// 금액 칸(이연수익): o.fmt(값)으로 적고, o.csvNum(값)으로 CSV에 옮기고, o.openTip은 안 끝난 칸의 설명이다
 function cohortTable(o) {
   function cell(c) {
     if (!c) return el('td', { cls: 'none' });
     var r = c.of ? c.n / c.of : null;
-    var t = el('td', { cls: 'q' + (r === null ? 0 : Math.max(r > 0 ? 1 : 0, Math.min(5, Math.ceil(r * 5)))) + (c.done === false ? ' open' : '') + (c.of < 30 ? ' few' : '') }, [el('b', { text: r === null ? '-' : pct(r, 0) }), el('small', { text: num(c.n) + '/' + num(c.of) })]);
-    tip(t, num(c.n) + ' / ' + num(c.of) + (c.done === false ? ' (아직 안 끝난 칸이라 늘 수 있어요)' : ''));
+    var t = el('td', { cls: 'q' + (r === null ? 0 : Math.max(r > 0 ? 1 : 0, Math.min(5, Math.ceil(r * 5)))) + (c.done === false ? ' open' : '') + (c.of < 30 && !o.fmt ? ' few' : '') }, [el('b', { text: r === null ? '-' : pct(r, 0) }), el('small', { text: o.fmt ? o.fmt(c.n) : num(c.n) + '/' + num(c.of) })]);
+    tip(t, o.fmt ? o.fmt(c.n) + ' / ' + o.fmt(c.of) + (c.done === false ? ' (' + (o.openTip || '아직 안 끝난 칸') + ')' : '') : num(c.n) + ' / ' + num(c.of) + (c.done === false ? ' (아직 안 끝난 칸이라 늘 수 있어요)' : ''));
     return t;
   }
   var head = el('tr', {}, [el('th', { scope: 'col', text: o.first }), el('th', { scope: 'col', cls: 'num', text: '크기' })].concat(o.cols.map(function (c) { return el('th', { scope: 'col', cls: 'num', text: c }); })));
-  var body = o.rows.map(function (r) { return el('tr', {}, [el('th', { scope: 'row', text: r.label }), el('td', { cls: 'num', text: num(r.size) })].concat(o.cols.map(function (c, k) { return cell(r.cells[k]); }))); });
+  var body = o.rows.map(function (r) { return el('tr', {}, [el('th', { scope: 'row', text: r.label }), el('td', { cls: 'num', text: o.fmt ? o.fmt(r.size) : num(r.size) })].concat(o.cols.map(function (c, k) { return cell(r.cells[k]); }))); });
   if (o.avg) body.push(el('tr', { cls: 'avg' }, [el('th', { scope: 'row', text: o.avgName || '평균(끝난 칸, 크기로 가중)' }), el('td')].concat(o.cols.map(function (c, k) { var a = o.avg[k]; return a && a.of ? cell({ n: a.n, of: a.of, done: true }) : el('td', { cls: 'none' }); }))));
   var csv = btn('CSV로 받기', function () {
     download(o.csv, [o.first, '크기'].concat(o.cols.reduce(function (a, c) { return a.concat([c + ' 수', c + ' 분모', c + ' 끝남']); }, [])),
-      o.rows.map(function (r) { return [r.label, r.size].concat(o.cols.reduce(function (a, c, k) { var x = r.cells[k]; return a.concat(x ? [x.n, x.of, x.done === false ? '아니오' : '예'] : ['', '', '']); }, [])); }));
+      o.rows.map(function (r) { var q = o.csvNum || function (x) { return x; }; return [r.label, q(r.size)].concat(o.cols.reduce(function (a, c, k) { var x = r.cells[k]; return a.concat(x ? [q(x.n), q(x.of), x.done === false ? '아니오' : '예'] : ['', '', '']); }, [])); }));
   }, 'quiet small');
   var top = el('div', { cls: 'gridtop' }, [el('span', { cls: 'meta', text: o.title + ' ' + num(o.rows.length) + '줄' }), o.rows.length ? csv : null]);
   if (!o.rows.length) return el('div', { cls: 'gridbox' }, [top, o.empty || empty('없어요')]);
@@ -1020,9 +1031,10 @@ function overview(span) {
       if (e.users > 0) need(fresh ? 'bad' : 'warn', '앱 오류', '최근 24시간에 ' + num(e.users) + '명이 오류를 겪었어요', num(e.total) + '건, ' + num((e.groups || []).length) + '가지' + (fresh ? ' (새로 나타난 것 ' + fresh + '가지)' : ''), 'errors');
     }).catch(function () {});
     api('GET', '/admin/iap/stats').then(function (p) {
-      var n = payProblems(p);
+      var lbad = p.ledger && p.ledger.ok === false, n = payProblems(p) - (lbad ? 1 : 0);
       if (p.salesPaused) need('warn', '결제', '새 판매를 막아 두었어요', '앱에서 새로 살 수 없어요. 이미 산 것, 갱신, 환불 처리는 그대로예요', 'stats');
       if (n > 0) need('bad', '결제', '결제에서 사람이 봐야 할 일 ' + n + '가지', '밀린 알림, 확인 못 한 구매, 환불 실패 같은 것이에요', 'stats');
+      if (lbad) need('bad', '장부', '회계 장부에서 확인할 것이 있어요', ledgerLine(p.ledger), 'ledger');
     }).catch(function () {});
     v.appendChild(el('div', { cls: 'tiles' }, [
       tile({ label: '가입자', value: num(s.users), note: '오늘 ' + num(s.newToday) + '명, 최근 30일 ' + num(s.new30d) + '명' }),
@@ -1456,6 +1468,7 @@ function hasAny(val) { return val && (Array.isArray(val) ? val.length : Object.k
 function payProblems(d) {
   var n = statsWatch.filter(function (w) { return d[w[0]] > 0; }).length;
   Object.keys(statsLists).forEach(function (k) { if (hasAny(d[k])) n++; });
+  if (d.ledger && d.ledger.ok === false) n++; // 회계 장부(키트 v0.7.0)
   return n;
 }
 var routes = { apple: '애플', google: '구글' };
@@ -1493,12 +1506,15 @@ function stats() {
     var used = {}, problems = payProblems(d);
     statsKnown.forEach(function (k) { used[k] = 1; });
     statsAges.forEach(function (a) { used[a[0]] = 1; });
+    used.ledger = 1;
     $('nStats').textContent = problems ? String(problems) : '';
+    if (d.ledger) $('nLedger').textContent = d.ledger.ok === false ? '!' : '';
     var rows = statsWatch.filter(function (w) { return d[w[0]] !== undefined; }).map(function (w) { used[w[0]] = 1; return { what: w[1], n: d[w[0]], hint: w[2], bad: d[w[0]] > 0 }; });
     Object.keys(statsLists).forEach(function (k) {
       used[k] = 1;
       if (hasAny(d[k])) rows.push({ what: statsLists[k], n: Array.isArray(d[k]) ? d[k].length : Object.keys(d[k]).length, hint: Array.isArray(d[k]) ? d[k].join(', ') : JSON.stringify(d[k]), bad: true });
     });
+    if (d.ledger) rows.push({ what: '회계 장부에서 확인할 것', n: ledgerIssues(d.ledger).filter(function (x) { return x.bad; }).length, hint: (ledgerLine(d.ledger) || '') + ' (재무 > 장부 요약)', bad: d.ledger.ok === false });
     // 새 판매를 막아 둔 동안(서버 IAP_SALES_PAUSED)에는 잊지 않게 맨 위에 알린다
     if (d.salesPaused) v.appendChild(el('div', { cls: 'tiles' }, [tile({ label: '새 판매', value: '막아 둠', note: '앱에서 새로 살 수 없어요. 이미 산 것, 갱신, 환불 처리는 그대로예요. 풀려면 서버의 IAP_SALES_PAUSED를 비우고 다시 띄워요', bad: true })]));
     v.appendChild(el('div', { cls: 'tiles' }, [
@@ -1898,6 +1914,12 @@ var auditRules = [
   [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'],
   [/^GET \/admin\/iap\/purchases$/, '거래 장부 봄'], [/^GET \/admin\/iap\/daily$/, '날짜별 매출 봄'], [/^GET \/admin\/iap\/subscriptions$/, '구독 현황 봄'], [/^GET \/admin\/iap\/notifications$/, '스토어 알림 봄'], [/^POST \/admin\/iap\/extend$/, '구독 기간 연장'],
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
+  [/^GET \/admin\/iap\/ledger\/health$/, '장부 건강 봄'], [/^GET \/admin\/iap\/ledger\/journal$/, '분개 목록 봄'], [/^GET \/admin\/iap\/ledger\/journal\/(\d+)$/, '분개 $1번 봄'],
+  [/^GET \/admin\/iap\/ledger\/trial-balance$/, '시산표 봄'], [/^GET \/admin\/iap\/ledger\/summary$/, '장부 달마다 요약 봄'], [/^GET \/admin\/iap\/ledger\/deferred$/, '이연수익 봄'], [/^GET \/admin\/iap\/ledger\/periods$/, '월 마감 봄'],
+  [/^POST \/admin\/iap\/ledger\/periods\/(\d{4}-\d{2})\/close$/, '$1 장부 마감'], [/^POST \/admin\/iap\/ledger\/periods\/(\d{4}-\d{2})\/reopen$/, '$1 장부 다시 엶'], [/^POST \/admin\/iap\/ledger\/periods\/(\d{4}-\d{2})\/review$/, '$1 장부 검토'],
+  [/^GET \/admin\/iap\/ledger\/export$/, '장부 CSV 내려받음'], [/^POST \/admin\/iap\/ledger\/adjustments$/, '조정 분개 적음'],
+  [/^POST \/admin\/iap\/recon\/reports$/, '정산 보고서 올림'], [/^GET \/admin\/iap\/recon\/reports$/, '정산 보고서 목록 봄'], [/^GET \/admin\/iap\/recon\/reports\/(\d+)$/, '정산 보고서 $1번 봄'], [/^GET \/admin\/iap\/recon\/reports\/(\d+)\/raw$/, '정산 보고서 $1번 원문 내려받음'],
+  [/^POST \/admin\/iap\/recon\/reconcile$/, '정산 대사 다시 맞춤'], [/^POST \/admin\/iap\/recon\/items\/(\d+)\/resolve$/, '대사 결과 $1번 처리'], [/^GET \/admin\/iap\/recon\/confirm$/, '수수료 차액 봄'], [/^POST \/admin\/iap\/recon\/confirm$/, '수수료 차액 확정'],
   [/^LOGIN \/admin\/login\/totp$/, '로그인(인증 코드)'], [/^LOGIN \/admin\/login\/google.*$/, '구글 로그인'], [/^LOGIN \/admin\/login\/kakao.*$/, '카카오 로그인'], [/^LOGIN \/admin\/login$/, '이름과 비밀번호로 로그인']
 ];
 var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
@@ -1912,6 +1934,8 @@ function auditWhat(r) {
 function auditNote(r) {
   if (!r.detail) return '';
   for (var i = 0; i < auditDetails.length; i++) if (auditDetails[i][0].test(r.detail)) return auditDetails[i][1];
+  var k = /^kind=([a-z_]+) period=(\d{4}-\d{2})$/.exec(r.detail); // 정산 보고서 올리기: 종류와 달만 남는다(파일 이름 · 내용은 남기지 않는다)
+  if (k) return label(reconKinds, k[1]) + ', ' + k[2];
   var m = /^case=(\d+) kind=(\w+) channel=(\w+)$/.exec(r.detail);
   if (m) return '기록 ' + m[1] + '번, ' + label(supportKinds, m[2]) + ', ' + label(supportChannels, m[3]);
   if (/^(status=(open|resolved|ignored))?(,?note)?$/.test(r.detail)) return r.detail.split(',').map(function (w) { return w === 'note' ? '메모' : '상태를 ' + label({ open: '미해결', resolved: '해결함', ignored: '무시' }, w.slice(7)) + '(으)로'; }).join(', ');
@@ -2013,9 +2037,11 @@ var offerKinds = { free_trial: '무료 체험', intro_price: '첫 구독 할인'
 var issues = { unconfirmed: '스토어 확인을 못 마친 것', over_cap: '상한을 넘게 산 것', refund_wait: '환불을 아직 못 보낸 것', no_price: '금액이 없는 것' };
 
 // ───── 매출과 장부: 기간의 구매 · 환불 흐름과 모든 거래 ─────
+var salesPreset = null;
 function sales(f) {
   clear();
-  f = f || { days: 30, env: 'production', route: '', state: '', kind: '', issue: '', archived: false };
+  f = f || salesPreset || { days: 30, env: 'production', route: '', state: '', kind: '', issue: '', archived: false };
+  salesPreset = null;
   var v = $('view');
   function again(k) { return function (x) { f[k] = x; sales(f); }; }
   var arch = el('input', { type: 'checkbox' }); arch.checked = f.archived;
@@ -2027,11 +2053,12 @@ function sales(f) {
     field('상태', choose({ label: '상태', value: f.state, change: again('state'), options: [['', '모든 상태'], ['paid', '유효'], ['revoked', '환불 · 회수']] })),
     field('종류', choose({ label: '종류', value: f.kind, change: again('kind'), options: [['', '구독과 한 번 구매'], ['subscription', '구독'], ['product', '한 번 구매']] })),
     field('확인할 것', choose({ label: '확인할 것', value: f.issue, change: again('issue'), options: options(issues, ['', '모든 거래']) })),
-    el('label', { cls: 'check' }, [arch, '탈퇴한 계정 것도'])
+    el('label', { cls: 'check' }, [arch, '탈퇴한 계정 것도']),
+    f.from ? el('span', { cls: 'rowend' }, [tag('info', '분개 ' + (f.purchase ? '(거래 ' + f.purchase + '번)' : '') + '에서 옴: ' + (f.product || '') + ' ' + when(f.from)), btn('풀기', function () { f.from = f.to = f.product = ''; f.purchase = 0; f.days = 30; sales(f); }, 'small quiet')]) : null
   ]));
   var top = el('div'), chart = el('div');
   v.appendChild(top); v.appendChild(chart);
-  var query = 'env=' + f.env + since(f.days) + (f.route ? '&route=' + f.route : '') + (f.state ? '&state=' + f.state : '') + (f.kind ? '&kind=' + f.kind : '') + (f.issue ? '&issue=' + f.issue : '') + (f.archived ? '&archived=1' : '');
+  var query = 'env=' + f.env + (f.from ? '&from=' + encodeURIComponent(f.from) + '&to=' + encodeURIComponent(f.to) : since(f.days)) + (f.product ? '&product=' + encodeURIComponent(f.product) : '') + (f.route ? '&route=' + f.route : '') + (f.state ? '&state=' + f.state : '') + (f.kind ? '&kind=' + f.kind : '') + (f.issue ? '&issue=' + f.issue : '') + (f.archived ? '&archived=1' : '');
   var total = 0;
   api('GET', '/admin/iap/daily?tz=Asia/Seoul&env=' + f.env + since(f.days)).then(function (d) {
     var by = {};
@@ -2069,7 +2096,8 @@ function sales(f) {
       { k: 'priceMilli', name: '금액', num: true, text: function (p) { return p.priceMilli ? won(p.priceMilli, p.currency) : '-'; } },
       { k: 'country', name: '나라' },
       { k: 'confirmedAt', name: '스토어 확인', desc: true, node: function (p) { return p.confirmedAt ? when(p.confirmedAt) : tag('warn', '아직'); }, csv: function (p) { return when(p.confirmedAt); } },
-      { k: 'revokedAt', name: '환불 · 회수', desc: true, text: function (p) { return when(p.revokedAt); } }
+      { k: 'revokedAt', name: '환불 · 회수', desc: true, text: function (p) { return when(p.revokedAt); } },
+      { k: 'journal', name: '분개', sort: false, node: function (p) { return p.env === 'sandbox' ? '-' : el('button', { type: 'button', cls: 'link', text: '보기', click: function () { go('journal', p.id); } }); }, csv: function () { return ''; } }
     ] }));
   v.appendChild(el('p', { cls: 'note', text: '금액은 부가세가 든 소비자 가격이에요. 스토어 수수료를 빼기 전이라 정산 금액과 같지 않아요. 정산과는 건수로 맞춰요. 거래 기록은 5년 보관해요.' }));
 }
@@ -2286,6 +2314,696 @@ function system() {
   }).catch(function (e) { v.replaceChildren(); failed(e); });
 }
 
+// ───── 재무: 결제 키트 장부(분개 · 시산표 · 이연수익 · 월 마감 · 조정 · 정산 대사) ─────
+// 금액은 서버가 1/1000 단위 정수로 준다. 통화끼리 더하지 않고 늘 통화마다 따로 보인다(환산하지 않는다)
+var acctNames = { store_receivable: '스토어 미수금', deferred_revenue: '선수수익', vat_payable: '부가세 예수금', revenue: '매출', refunds: '환불(매출 차감)', store_fee: '스토어 수수료', cash: '현금(입금)', fx_difference: '환차손익', adjustment: '조정' };
+var jKinds = { purchase: '결제', fee: '수수료', recognition: '매출 인식', refund: '환불', settlement: '정산 입금', adjustment: '조정', reversal: '반대 분개' };
+var bases = { estimated: ['warn', '추정'], confirmed: ['good', '확정'] };
+var reconKinds = { google_earnings: '구글 수익 보고서(Earnings)', google_sales: '구글 판매 추정(Estimated sales)', apple_financial: '애플 재무 보고서', apple_financial_detail: '애플 상세 재무 보고서' };
+var reconStates = { matched: ['good', '맞음'], mismatch: ['bad', '다름'], only_store: ['warn', '보고서에만'], only_ledger: ['warn', '원장에만'], pending: ['mute', '보고서 대기'] };
+var reconReasons = { amount: '금액', currency: '통화', refund: '환불 여부', product: '상품', quantity: '수량', partial_refund: '부분 환불' };
+var periodActs = { close: '닫음', reopen: '다시 엶', review: '검토함' };
+// 통화의 소수 자리(키트 journal.go와 같은 표): 0자리, 3자리, 나머지 2자리
+function curDigits(c) { return /^(BIF|CLP|DJF|GNF|ISK|JPY|KMF|KRW|PYG|RWF|UGX|UYI|VND|VUV|XAF|XOF|XPF)$/.test(c) ? 0 : /^(BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(c) ? 3 : 2; }
+function amt(milli, cur) {
+  if (typeof milli !== 'number') return '-';
+  var d = curDigits(cur);
+  return (milli / 1000).toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: 3 }) + (cur ? ' ' + cur : '');
+}
+function amtN(milli, cur) { return typeof milli === 'number' ? (milli / 1000).toLocaleString('ko-KR', { minimumFractionDigits: curDigits(cur), maximumFractionDigits: 3 }) : '-'; }
+// replaceChildren은 null을 "null" 글자로 넣는다. 빈 조각을 빼고 채운다
+function fill(box, kids) { box.replaceChildren.apply(box, kids.filter(Boolean)); }
+// 통화 단위 글("4900", "2.99")을 1/1000 정수로. 소수 셋째 자리까지, 부동소수 계산 없이 글자로 바꾼다
+function toMilli(t) {
+  var m = /^(\d{1,12})(?:\.(\d{1,3}))?$/.exec(String(t).replace(/,/g, '').trim());
+  if (!m) return null;
+  return Number(m[1]) * 1000 + Number(((m[2] || '') + '000').slice(0, 3));
+}
+function ym(offset) { var d = new Date(Date.now() + 9 * 3600 * 1000); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + (offset || 0)); return d.toISOString().slice(0, 7); }
+function monthInput(value, label, change) {
+  var n = el('input', { cls: 'in', type: 'month', value: value || '', 'aria-label': label });
+  if (change) n.addEventListener('change', function () { change(n.value); });
+  return n;
+}
+function curSeg(list, value, change) {
+  return list.length > 1 ? field('통화', seg({ label: '통화', value: value, change: change, options: list.map(function (c) { return [c, c]; }) })) : null;
+}
+function uniq(list) { var o = []; list.forEach(function (x) { if (x && o.indexOf(x) < 0) o.push(x); }); return o.sort(); }
+// 결제가 꺼진 서버에는 /admin/iap/* 경로가 없다(404). 로그인이 끝난 것과 구분하려고 /healthz의 iap 값을 본다
+function finFailed(box, e) {
+  if (e.status !== 404) { box.replaceChildren(); say(e.message || '불러오지 못했어요.'); return; }
+  fetch('/healthz', { credentials: 'omit', cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (h) {
+    if (h && h.iap === false) box.replaceChildren(empty('결제가 꺼져 있어요', '이 서버는 결제(IAP_ENABLED)가 꺼져 있어 장부가 없어요. 결제를 켜면 지난 거래부터 분개가 채워져요.'));
+    else { box.replaceChildren(); failed(e); }
+  }).catch(function () { box.replaceChildren(); failed(e); });
+}
+// 파일로 받는 경로(장부 CSV, 보고서 원문): 세션 헤더가 필요해서 주소를 여는 대신 fetch로 받아 저장한다
+function fetchFile(path, fallback) {
+  return fetch(path, { headers: { 'X-Admin-Session': token }, credentials: 'omit', cache: 'no-store' }).then(function (res) {
+    if (!res.ok) return res.json().catch(function () { return {}; }).then(function (d) { var e = new Error((d.error && d.error.message) || ('오류 ' + res.status)); e.status = res.status; throw e; });
+    var m = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') || '');
+    return res.blob().then(function (b) {
+      var a = el('a', { href: URL.createObjectURL(b), download: m ? m[1] : fallback });
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  });
+}
+function ledgerExport(period, kind) {
+  fetchFile('/admin/iap/ledger/export?period=' + period + '&kind=' + kind, 'iap-ledger-' + period + '-' + kind + '.csv')
+    .then(function () { toast(period + ' ' + (kind === 'lines' ? '분개 줄' : '계정 합계') + ' CSV를 받았어요.'); })
+    .catch(function (e) { toast(e.message || '받지 못했어요.', true); });
+}
+function exportBtns(period) {
+  return el('div', { cls: 'rowend' }, [btn('계정 합계 CSV', function () { ledgerExport(period, 'totals'); }, 'small'), btn('분개 줄 CSV', function () { ledgerExport(period, 'lines'); }, 'small')]);
+}
+// 월 마감 하는 법: 재무 화면마다 접어 둔다(따로 문서를 두지 않는다)
+function finGuide() {
+  var steps = [
+    ['달이 끝나요', '한국 시간 기준이에요. 거래는 1분마다, 매출 인식은 10분마다 서버가 분개로 옮겨요. 따로 할 일은 없어요.'],
+    ['스토어 보고서가 나와요', 'Play Console의 수익 보고서(Earnings), App Store Connect의 재무 보고서를 받아요. 회계의 기준은 이 보고서예요. 서버 장부의 금액은 앱이 받은 가격으로 적은 추정이에요.'],
+    ['정산 대사에 올려요', '종류와 달을 고르고 받은 파일을 그대로 올려요. 올리면 바로 원장과 맞춰요. 구글은 주문마다, 애플은 상품 · 나라 · 통화 묶음의 합계로 맞춰요.'],
+    ['불일치를 처리해요', '다름 · 보고서에만 · 원장에만인 줄을 열어 원인을 보고 사유를 적어요. 원장에 늦게 들어온 거래 때문이면 다시 맞추기를 눌러요.'],
+    ['수수료를 확정해요', '처리 안 한 줄이 없으면 보고서의 수수료와 장부의 추정 수수료 차액을 확정 분개로 적어요.'],
+    ['점검해요', '월 마감 화면의 점검표에서 빠진 분개, 차변과 대변, 대사 처리를 봐요.'],
+    ['닫아요', '닫은 달에는 분개가 더 들어가지 않고 그때의 시산표가 남아요. 늦게 온 일은 다음 열린 달에 원래 달과 함께 적혀요.'],
+    ['다른 사람이 검토해요', '닫은 사람이 아닌 운영자가 검토를 눌러요. 이름 없는 토큰(ADMIN_TOKEN)으로 들어오면 같은 사람인지 알 수 없어요.'],
+    ['CSV로 내보내요', '계정 합계와 분개 줄 CSV를 받아 회계 프로그램이나 세무사에게 넘겨요.']
+  ];
+  return fold('월 마감 하는 법(달마다 이 순서로)', el('ol', { cls: 'steps' }, steps.map(function (s) { return el('li', {}, [el('b', { text: s[0] }), ' ', el('span', { cls: 'meta', text: s[1] })]); })));
+}
+// 장부 건강의 문제 줄: 경보가 되는 것(bad)과 알아 두면 되는 것
+function ledgerIssues(h) {
+  var out = [], c = h.config || {};
+  function add(bad, n, text) { if (n) out.push({ bad: bad, what: text, n: n }); }
+  add(true, h.missingPurchasesStale, '1시간 넘게 분개가 안 된 구매');
+  add(true, h.missingRefundsStale, '1시간 넘게 분개가 안 된 환불');
+  add(true, h.missingReversals, '환불이 되돌려졌는데 반대 분개가 없는 거래');
+  add(true, h.unbalanced, '차변 합과 대변 합이 다른 분개');
+  add(true, h.recognitionDueStale, '1시간 넘게 밀린 매출 인식');
+  (h.totals || []).forEach(function (t) { if (t.debitMilli !== t.creditMilli) out.push({ bad: true, what: t.currency + ' 전체 차변 ' + amtN(t.debitMilli, t.currency) + ' ≠ 대변 ' + amtN(t.creditMilli, t.currency), n: 1 }); });
+  if (h.lastError) out.push({ bad: true, what: '마지막 장부 처리 오류: ' + h.lastError, n: 1 });
+  if (c.problem) out.push({ bad: true, what: '회계 설정 문제: ' + c.problem, n: 1 });
+  add(false, h.missingPurchases - (h.missingPurchasesStale || 0), '방금 생겨 아직 옮기지 않은 구매(1분마다 옮겨요)');
+  add(false, h.missingRefunds - (h.missingRefundsStale || 0), '방금 생겨 아직 옮기지 않은 환불');
+  add(false, h.recognitionDue - (h.recognitionDueStale || 0), '끝난 달의 매출 인식 대기(10분마다 적어요)');
+  add(false, h.recognitionUnknown, '서비스 기간의 끝을 몰라 인식을 기다리는 구독');
+  add(false, h.skippedNoPrice, '가격이나 통화를 몰라 적지 않은 거래(가격이 채워지면 적혀요)');
+  add(false, h.noCountry, '나라를 몰라 부가세 줄 없이 적힌 구매');
+  add(false, h.skippedFree, '가격이 0이라 적지 않은 거래(무료 체험 등)');
+  return out;
+}
+function ledgerLine(h) {
+  var bad = ledgerIssues(h).filter(function (x) { return x.bad; });
+  return bad.length ? bad.map(function (x) { return x.what + (x.n > 1 ? ' ' + num(x.n) + '건' : ''); }).join(', ') : '';
+}
+function healthPanel(h) {
+  var c = h.config || {}, issues = ledgerIssues(h), bad = issues.filter(function (x) { return x.bad; }).length;
+  var missing = (h.missingPurchases || 0) + (h.missingRefunds || 0) + (h.missingReversals || 0);
+  var vat = Object.keys(c.vatRates || {}).map(function (k) { return k + ' ' + (c.vatRates[k] / 100) + '%'; }).join(', ');
+  return el('div', {}, [
+    el('div', { cls: 'tiles' }, [
+      tile({ label: '장부 상태', value: h.ok ? '정상' : '확인 필요', note: h.ok ? '빠진 분개 · 합이 안 맞는 분개 · 처리 오류가 없어요' : '아래 확인 필요인 줄을 봐 주세요', bad: !h.ok, help: '1시간 넘게 빠진 분개, 차변과 대변이 다른 분개, 마지막 처리 오류, 설정 문제가 하나라도 있으면 확인 필요예요.' }),
+      tile({ label: '분개', value: num(h.journals), note: h.lastRunAt ? '마지막 처리 ' + ago(h.lastRunAt) + ', 그때 ' + num(h.lastPosted) + '건 적음' : '이 서버가 아직 장부 단계를 돌리지 않았어요' }),
+      tile({ label: '빠진 분개', value: num(missing), note: '구매 ' + num(h.missingPurchases) + ', 환불 ' + num(h.missingRefunds) + ', 반대 분개 ' + num(h.missingReversals), bad: (h.missingPurchasesStale || 0) + (h.missingRefundsStale || 0) + (h.missingReversals || 0) > 0 }),
+      tile({ label: '밀린 매출 인식', value: num(h.recognitionDue), note: '1시간 넘은 것 ' + num(h.recognitionDueStale) + ', 기간 모름 ' + num(h.recognitionUnknown), bad: h.recognitionDueStale > 0 })
+    ]),
+    issues.length ? grid({ title: '점검', rows: issues, sort: { k: 'bad', asc: false }, cols: [
+      { k: 'bad', name: '상태', desc: true, node: function (r) { return r.bad ? tag('bad', '확인 필요') : tag('info', '알아 둠'); }, csv: function (r) { return r.bad ? '확인 필요' : '알아 둠'; } },
+      { k: 'what', name: '무엇', wrap: true }, { k: 'n', name: '건수', num: true }] }) : null,
+    panel('회계 설정', '서버 환경 변수에서 읽어요(IAP_VAT_RATES, IAP_FEE_RATES, IAP_JOURNAL_KEEP_YEARS). 바꾸면 그 뒤에 적는 분개부터 쓰여요. 이미 적은 분개는 바뀌지 않아요.', [kv([
+      ['시간대', c.timezone || '-'], ['부가세', vat || '없음(부가세 줄을 적지 않아요)'], ['수수료', c.fee ? '추정 수수료를 적어요' + (c.feeOnNet ? '(부가세 뺀 금액에)' : '(소비자가에)') : '없음(수수료 분개를 적지 않아요)'],
+      ['한 번 구매', c.productRecognition === 'deferred' ? '나눠 인식' : '산 달에 바로 인식'], ['보관', c.keepYears > 0 ? c.keepYears + '년' : '지우지 않음'],
+      ['차변 · 대변 합', (h.totals || []).map(function (t) { return t.currency + ' ' + amtN(t.debitMilli, t.currency) + ' / ' + amtN(t.creditMilli, t.currency); }).join(', ') || '아직 분개 없음'], ['문제', bad ? bad + '가지' : '없음']
+    ])])
+  ]);
+}
+function ledger(f) {
+  clear();
+  f = f || { from: ym(-11), to: ym(0), cur: '', mode: 'gross' };
+  var v = $('view');
+  var top = el('div', {}, [loading()]), sum = el('div');
+  v.appendChild(finGuide());
+  v.appendChild(top); v.appendChild(sum);
+  api('GET', '/admin/iap/ledger/health').then(function (h) { top.replaceChildren(healthPanel(h)); }).catch(function (e) { finFailed(top, e); sum.replaceChildren(); });
+  function again(k) { return function (x) { f[k] = x; ledger(f); }; }
+  api('GET', '/admin/iap/ledger/summary?from=' + f.from + '&to=' + f.to).then(function (d) {
+    var items = d.items || [], curs = uniq(items.map(function (r) { return r.currency; }));
+    var cur = curs.indexOf(f.cur) >= 0 ? f.cur : curs[0];
+    var now = ym(0);
+    var rows = items.filter(function (r) { return r.currency === cur; }).sort(function (a, b) { return a.period < b.period ? -1 : 1; }).map(function (r) {
+      var g = r.gross || {};
+      return { label: r.period, partial: r.period >= now, r: r, billings: (r.billingsMilli || 0) / 1000, revenue: ((f.mode === 'net' ? (r.net || {}).revenueMilli : g.revenueMilli) || 0) / 1000, fee: (g.feeMilli || 0) / 1000, result: (g.resultMilli || 0) / 1000, deferred: (r.deferredEndMilli || 0) / 1000 };
+    });
+    var series = f.mode === 'net'
+      ? [{ k: 'billings', name: '결제 총액', c: 3, dash: true }, { k: 'revenue', name: '순매출(수수료 뺌)', c: 1 }, { k: 'deferred', name: '달 끝 선수수익', c: 2 }]
+      : [{ k: 'billings', name: '결제 총액', c: 3, dash: true }, { k: 'revenue', name: '매출', c: 1 }, { k: 'fee', name: '수수료', c: 4 }, { k: 'result', name: '매출 − 수수료', c: 2 }];
+    var bar = el('div', { cls: 'bar' }, [
+      field('부터', monthInput(f.from, '부터', again('from'))), field('까지', monthInput(f.to, '까지', again('to'))),
+      field('보기', seg({ label: '보기', value: f.mode, change: again('mode'), options: [['gross', '총액(매출과 수수료 따로)'], ['net', '순액(수수료 뺀 매출)']] })),
+      curSeg(curs, cur, again('cur'))
+    ]);
+    sum.replaceChildren(panel('달마다', '분개가 적힌 달(' + (d.timezone || '') + ') 기준이에요. 매출은 서비스 기간에 맞춰 인식한 금액이고 결제 총액과 달라요. 어느 방식으로 신고할지는 세무사와 정해요. 이 요약은 추정(서버가 받은 가격)과 확정(정산 보고서로 확인)을 합친 값이에요.', [
+      bar,
+      rows.length ? lines(rows, series, { fmt: function (x) { return amt(Math.round(x * 1000), cur); }, slice: 0, partial: '아직 안 끝난 달', label: '달마다 매출' }) : empty('이 기간에 분개가 없어요', '결제를 켠 뒤 거래가 생기면 1분 안에 분개가 적혀요.'),
+      rows.length ? grid({ title: cur + ' 달마다', csv: '장부-달마다-' + cur, rows: rows.slice().reverse(), sort: null, cols: [
+        { k: 'label', name: '달' }, { k: 'p', name: '결제', num: true, val: function (x) { return x.r.purchases; } }, { k: 'rf', name: '환불', num: true, val: function (x) { return x.r.refunds; } },
+        { k: 'billings', name: '결제 총액', num: true, text: function (x) { return amtN(x.r.billingsMilli, cur); }, csv: function (x) { return x.billings; } },
+        { k: 'vat', name: '부가세', num: true, val: function (x) { return x.r.vatMilli / 1000; }, text: function (x) { return amtN(x.r.vatMilli, cur); } },
+        { k: 'rv', name: '매출', num: true, val: function (x) { return (x.r.gross || {}).revenueMilli / 1000; }, text: function (x) { return amtN((x.r.gross || {}).revenueMilli, cur); } },
+        { k: 'rfm', name: '환불 차감', num: true, val: function (x) { return x.r.refundsMilli / 1000; }, text: function (x) { return amtN(x.r.refundsMilli, cur); } },
+        { k: 'fee', name: '수수료', num: true, text: function (x) { return amtN((x.r.gross || {}).feeMilli, cur); } },
+        { k: 'result', name: '매출 − 수수료', num: true, text: function (x) { return amtN((x.r.gross || {}).resultMilli, cur); } },
+        { k: 'net', name: '순매출', num: true, val: function (x) { return (x.r.net || {}).revenueMilli / 1000; }, text: function (x) { return amtN((x.r.net || {}).revenueMilli, cur); } },
+        { k: 'deferred', name: '달 끝 선수수익', num: true, text: function (x) { return amtN(x.r.deferredEndMilli, cur); } },
+        { k: 'rec', name: '달 끝 미수금', num: true, val: function (x) { return x.r.receivableEndMilli / 1000; }, text: function (x) { return amtN(x.r.receivableEndMilli, cur); } }
+      ] }) : null,
+      el('div', { cls: 'rowend' }, [btn('확정 분개만 보기', function () { journalPreset = { basis: 'confirmed' }; go('journal'); }, 'small quiet'), btn('추정 분개만 보기', function () { journalPreset = { basis: 'estimated' }; go('journal'); }, 'small quiet')])
+    ]));
+  }).catch(function (e) { if (e.status !== 404) sum.replaceChildren(el('p', { cls: 'msg', text: e.message || '요약을 불러오지 못했어요.' })); });
+}
+
+// 시산표: 한 달의 계정별 시작 · 차변 · 대변 · 끝 잔액. 마감한 달은 그때 남긴 값도 볼 수 있다
+var trialPreset = null;
+function trial(f) {
+  clear();
+  f = f || trialPreset || { period: ym(-1), snapshot: '' };
+  trialPreset = null;
+  var v = $('view'), out = el('div', {}, [loading()]);
+  function again(k) { return function (x) { f[k] = x; trial(f); }; }
+  v.appendChild(el('div', { cls: 'bar' }, [field('달', monthInput(f.period, '달', again('period'))),
+    field('값', seg({ label: '값', value: f.snapshot, change: again('snapshot'), options: [['', '지금 장부'], ['1', '마감 때 남긴 값']] })), exportBtns(f.period)]));
+  v.appendChild(out);
+  api('GET', '/admin/iap/ledger/trial-balance?period=' + f.period + (f.snapshot ? '&snapshot=1' : '')).then(function (d) {
+    var curs = uniq((d.rows || []).map(function (r) { return r.currency; }).concat((d.totals || []).map(function (t) { return t.currency; })));
+    var kids = [el('div', { cls: 'tiles' }, [
+      tile({ label: '차변 = 대변', value: d.balanced ? '맞음' : '안 맞음', note: '통화마다 차변 합과 대변 합이 같고 잔액의 합이 0인지', bad: !d.balanced }),
+      tile({ label: '그 달의 분개', value: num(d.journals), note: f.snapshot ? '닫을 때 남긴 값이에요' : '지금 장부 값이에요' })
+    ])];
+    if (!curs.length) kids.push(empty('이 달에는 잔액도 분개도 없어요'));
+    curs.forEach(function (c) {
+      var t = (d.totals || []).filter(function (x) { return x.currency === c; })[0] || {};
+      kids.push(grid({ title: c + (t.balanced === false ? ' (안 맞음)' : ''), csv: '시산표-' + f.period + '-' + c, size: 20, rows: (d.rows || []).filter(function (r) { return r.currency === c; }), sort: null, cols: [
+        { k: 'account', name: '계정', text: function (r) { return label(acctNames, r.account); } },
+        { k: 'openingMilli', name: '시작 잔액', num: true, text: function (r) { return amtN(r.openingMilli, c); }, csv: function (r) { return r.openingMilli / 1000; } },
+        { k: 'debitMilli', name: '차변', num: true, text: function (r) { return amtN(r.debitMilli, c); }, csv: function (r) { return r.debitMilli / 1000; } },
+        { k: 'creditMilli', name: '대변', num: true, text: function (r) { return amtN(r.creditMilli, c); }, csv: function (r) { return r.creditMilli / 1000; } },
+        { k: 'closingMilli', name: '끝 잔액', num: true, text: function (r) { return amtN(r.closingMilli, c); }, csv: function (r) { return r.closingMilli / 1000; } }
+      ], tools: el('span', { cls: 'meta', text: '합계 차변 ' + amt(t.debitMilli, c) + ' · 대변 ' + amt(t.creditMilli, c) }) }));
+    });
+    kids.push(el('p', { cls: 'note', text: '잔액은 차변 − 대변이에요. 자산 · 비용(미수금, 수수료, 환불)은 양수, 부채 · 수익(선수수익, 부가세 예수금, 매출)은 음수로 보여요.' }));
+    out.replaceChildren.apply(out, kids);
+  }).catch(function (e) {
+    if (e.status === 404 && f.snapshot) { out.replaceChildren(empty('남긴 시산표가 없어요', '닫지 않은 달이거나 다시 연 달이에요. 지금 장부 값을 보세요.')); return; }
+    finFailed(out, e);
+  });
+}
+
+// 분개: 조건으로 거르고 쪽으로 넘긴다. arg가 있으면 그 거래(원장 줄 번호)의 분개만
+var journalPreset = null;
+function journal(arg, f) {
+  clear();
+  f = f || journalPreset || {};
+  journalPreset = null;
+  if (arg) f.purchase = arg;
+  var v = $('view');
+  function again(k) { return function (x) { f[k] = x; journal(f.purchase, f); }; }
+  var prod = input({ label: '상품', placeholder: '상품 ID', size: 16, value: f.product || '', enter: function () { f.product = prod.value.trim(); journal(f.purchase, f); } });
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('달', monthInput(f.period || '', '달', again('period'))),
+    field('종류', choose({ label: '종류', value: f.kind || '', change: again('kind'), options: options(jKinds, ['', '모든 종류']) })),
+    field('계정', choose({ label: '계정', value: f.account || '', change: again('account'), options: options(acctNames, ['', '모든 계정']) })),
+    field('스토어', choose({ label: '스토어', value: f.route || '', change: again('route'), options: options(routes, ['', '모든 스토어']) })),
+    field('기준', choose({ label: '기준', value: f.basis || '', change: again('basis'), options: [['', '추정과 확정'], ['estimated', '추정'], ['confirmed', '확정']] })),
+    field('상품', prod),
+    f.purchase ? el('span', { cls: 'rowend' }, [tag('info', '거래 ' + f.purchase + '번의 분개만'), btn('풀기', function () { f.purchase = 0; go('journal'); }, 'small quiet')]) : null
+  ]));
+  var q = (f.period ? '&period=' + f.period : '') + (f.kind ? '&kind=' + f.kind : '') + (f.account ? '&account=' + f.account : '') + (f.route ? '&route=' + f.route : '') +
+    (f.basis ? '&basis=' + f.basis : '') + (f.product ? '&product=' + encodeURIComponent(f.product) : '') + (f.purchase ? '&purchase=' + f.purchase : '');
+  var box = el('div');
+  v.appendChild(box);
+  box.appendChild(paged({ title: '분개', csv: '분개', off: payOff, sort: null, open: function (j) { journalDetail(j.id); },
+    fetch: function (next) { return api('GET', '/admin/iap/ledger/journal?limit=100' + q + (next ? '&before=' + next : '')).catch(function (e) { if (e.status === 404) { finFailed(box, e); return { items: [] }; } throw e; }); },
+    empty: empty('조건에 맞는 분개가 없어요', '조건을 풀거나 다른 달을 골라 보세요.'),
+    cols: [
+      { k: 'id', name: '번호', num: true },
+      { k: 'occurredAt', name: '일어난 때', text: function (j) { return when(j.occurredAt); } },
+      { k: 'period', name: '적힌 달', node: function (j) { return el('span', {}, [j.period, j.originPeriod ? el('span', {}, [' ', tag('warn', '원래 ' + j.originPeriod)]) : null]); }, csv: function (j) { return j.period + (j.originPeriod ? ' (원래 ' + j.originPeriod + ')' : ''); } },
+      { k: 'kind', name: '종류', node: function (j) { return el('span', {}, [label(jKinds, j.kind), j.reversedBy ? el('span', {}, [' ', tag('mute', '뒤집힘')]) : null]); }, csv: function (j) { return label(jKinds, j.kind); } },
+      { k: 'route', name: '스토어', text: function (j) { return j.route ? label(routes, j.route) : '-'; } }, { k: 'productId', name: '상품' },
+      { k: 'debitMilli', name: '금액', num: true, text: function (j) { return amt(j.debitMilli, j.currency); }, csv: function (j) { return j.debitMilli / 1000; } },
+      { k: 'currency', name: '통화' },
+      { k: 'basis', name: '기준', node: function (j) { return stateTag(bases, j.basis); }, csv: function (j) { return (bases[j.basis] || ['', j.basis])[1]; } },
+      { k: 'purchaseId', name: '거래', num: true, node: function (j) { return j.purchaseId ? el('button', { type: 'button', cls: 'link', text: String(j.purchaseId), click: function () { go('journal', j.purchaseId); } }) : '-'; }, csv: function (j) { return j.purchaseId || ''; } }
+    ] }));
+  v.appendChild(el('p', { cls: 'note', text: '분개는 지우거나 고치지 않아요. 틀린 분개는 반대 분개로 뒤집어요. 금액은 차변 합(= 대변 합)이에요. 거래 ID와 구매 토큰은 보이지 않고 원장 줄 번호로 가리켜요.' }));
+}
+function journalDetail(id) {
+  var dr = drawer('분개 ' + id + '번', '');
+  dr.body.appendChild(loading());
+  api('GET', '/admin/iap/ledger/journal/' + id).then(function (j) {
+    dr.body.replaceChildren();
+    var dsum = 0, csum = 0;
+    (j.lines || []).forEach(function (l) { dsum += l.debitMilli || 0; csum += l.creditMilli || 0; });
+    dr.body.appendChild(kv([
+      ['종류', label(jKinds, j.kind)], ['기준', stateTag(bases, j.basis)], ['적힌 달', j.period], ['원래 달', j.originPeriod ? j.originPeriod + '(닫힌 달이라 이 달에 적었어요)' : ''],
+      ['일어난 때', when(j.occurredAt)], ['적은 때', when(j.postedAt)], ['스토어', j.route ? label(routes, j.route) : ''], ['상품', j.productId], ['상품 종류', j.purchaseKind === 'subscription' ? '구독' : j.purchaseKind ? '한 번 구매' : ''],
+      ['나라', j.country], ['통화', j.currency], ['메모', j.memo], ['적은 사람', j.actor || (j.kind === 'adjustment' ? '' : '서버(자동)')]
+    ]));
+    dr.body.appendChild(grid({ title: '줄', rows: j.lines || [], sort: null, size: 50, cols: [
+      { k: 'account', name: '계정', text: function (l) { return label(acctNames, l.account); } },
+      { k: 'debitMilli', name: '차변', num: true, text: function (l) { return l.debitMilli ? amt(l.debitMilli, j.currency) : ''; } },
+      { k: 'creditMilli', name: '대변', num: true, text: function (l) { return l.creditMilli ? amt(l.creditMilli, j.currency) : ''; } }
+    ], tools: dsum === csum ? tag('good', '차변 = 대변') : tag('bad', '차변 ≠ 대변') }));
+    var links = [];
+    if (j.reversesId) links.push(btn('뒤집은 분개 ' + j.reversesId + '번', function () { dr.close(); journalDetail(j.reversesId); }, 'small'));
+    if (j.reversedBy) links.push(btn('이 분개를 뒤집은 ' + j.reversedBy + '번', function () { dr.close(); journalDetail(j.reversedBy); }, 'small'));
+    if (j.purchaseId) {
+      links.push(btn('이 거래의 분개만', function () { dr.close(); go('journal', j.purchaseId); }, 'small'));
+      links.push(btn('매출과 장부에서 거래 보기', function () { dr.close(); salesFor(j); }, 'small'));
+    }
+    if (links.length) dr.body.appendChild(el('div', { cls: 'rowend' }, links));
+    if ((j.related || []).length) {
+      dr.body.appendChild(el('h4', { text: '같은 거래의 다른 분개' }));
+      dr.body.appendChild(grid({ rows: j.related, sort: null, size: 20, open: function (r) { dr.close(); journalDetail(r.id); }, cols: [
+        { k: 'id', name: '번호', num: true }, { k: 'kind', name: '종류', text: function (r) { return label(jKinds, r.kind); } },
+        { k: 'period', name: '적힌 달', text: function (r) { return r.period + (r.originPeriod ? ' (원래 ' + r.originPeriod + ')' : ''); } },
+        { k: 'occurredAt', name: '일어난 때', text: function (r) { return when(r.occurredAt); } },
+        { k: 'debitMilli', name: '금액', num: true, text: function (r) { return amt(r.debitMilli, j.currency); } }] }));
+    }
+  }).catch(function (e) { dr.body.replaceChildren(el('p', { cls: 'msg', text: e.message || '불러오지 못했어요.' })); });
+}
+// 분개에서 매출과 장부로: 구매 분개의 일어난 때는 산 때와 같다. 앞뒤 1초와 상품으로 그 거래만 남긴다
+function salesFor(j) {
+  var related = [j].concat(j.related || []), p = related.filter(function (r) { return r.kind === 'purchase'; })[0];
+  var at = new Date((p || j).occurredAt).getTime();
+  salesPreset = { days: 0, env: 'all', route: j.route || '', state: '', kind: '', issue: '', archived: true, product: j.productId || '',
+    from: new Date(at - 1000).toISOString(), to: new Date(at + 1000).toISOString(), purchase: j.purchaseId };
+  go('sales');
+}
+
+// 이연수익: 결제한 달(줄) × 인식하는 달(칸). 이미 적은 인식과 앞으로의 일정
+function deferred(f) {
+  clear();
+  f = f || { cur: '' };
+  var v = $('view'), out = el('div', {}, [loading()]);
+  v.appendChild(out);
+  api('GET', '/admin/iap/ledger/deferred').then(function (d) {
+    var all = (d.booked || []).concat(d.schedule || []), curs = uniq(all.map(function (x) { return x.currency; }).concat((d.remaining || []).map(function (x) { return x.currency; })));
+    var cur = curs.indexOf(f.cur) >= 0 ? f.cur : curs[0];
+    if (!cur) { out.replaceChildren(empty('선수수익이 없어요', '구독 결제가 생기면 서비스 기간에 맞춰 달마다 매출로 옮겨요.')); return; }
+    var rem = (d.remaining || []).filter(function (x) { return x.currency === cur; })[0] || {};
+    var by = {}, months = [], due = 0;
+    function put(x, booked) {
+      if (x.currency !== cur) return;
+      var row = by[x.purchasePeriod] || (by[x.purchasePeriod] = { label: x.purchasePeriod, size: 0, m: {} });
+      var c = row.m[x.month] || (row.m[x.month] = { n: 0, open: false, due: false });
+      c.n += x.amountMilli; row.size += x.amountMilli;
+      if (!booked) { c.open = true; if (x.due) { c.due = true; due++; } }
+      if (months.indexOf(x.month) < 0) months.push(x.month);
+    }
+    (d.booked || []).forEach(function (x) { put(x, true); });
+    (d.schedule || []).forEach(function (x) { put(x, false); });
+    months.sort();
+    var rows = Object.keys(by).sort().reverse().map(function (k) {
+      var r = by[k];
+      return { label: r.label, size: r.size, cells: months.map(function (m) { var c = r.m[m]; return c ? { n: c.n, of: r.size, done: !c.open, due: c.due } : null; }) };
+    });
+    fill(out, [
+      curs.length > 1 ? el('div', { cls: 'bar' }, [curSeg(curs, cur, function (x) { f.cur = x; deferred(f); })]) : null,
+      el('div', { cls: 'tiles' }, [
+        tile({ label: '선수수익 잔액', value: amt(rem.balanceMilli, cur), note: d.asOf ? when(d.asOf) + ' 기준' : '' }),
+        tile({ label: '일정이 있는 것', value: amt(rem.scheduledMilli, cur), note: '서비스 기간으로 앞으로 인식할 금액' }),
+        tile({ label: '일정을 모르는 것', value: amt(rem.unscheduledMilli, cur), note: '기간의 끝을 모르는 거래 ' + num(rem.unknownCount) + '건', bad: rem.unknownCount > 0 }),
+        tile({ label: '그 밖', value: amt(rem.otherMilli, cur), note: '조정 분개 등 거래에 묶이지 않은 잔액', help: '잔액 = 일정이 있는 것 + 일정을 모르는 것 + 그 밖. 조정 분개로 선수수익을 바꾸면 여기에 들어가요.' })
+      ]),
+      due ? el('p', { cls: 'msg', text: '끝난 달인데 아직 안 적힌 인식이 ' + due + '칸 있어요. 서버가 10분마다 적어요. 오래 남으면 장부 요약의 점검을 봐 주세요.' }) : null,
+      cohortTable({ title: cur + ' 결제한 달별', csv: '이연수익-' + cur, first: '결제한 달', cols: months, rows: rows, empty: empty('없어요'),
+        fmt: function (m) { return amtN(m, cur); }, csvNum: function (m) { return m / 1000; }, openTip: '아직 적지 않은 일정이에요(지금 서비스 기간으로 계산)' }),
+      el('p', { cls: 'note', text: '진한 칸일수록 그 달 결제액에서 큰 몫이에요. 빗금 칸은 아직 적지 않은 앞으로의 인식이에요(해지 · 환불이 생기면 바뀌어요). 크기는 결제한 달의 인식 대상 합계예요. ' + (d.timezone || '') + ' 기준.' })
+    ]);
+  }).catch(function (e) { finFailed(out, e); });
+}
+
+// 월 마감: 가장 이른 열린 달을 점검하고 닫는다. 닫은 달은 다른 사람이 검토한다. 다시 열기는 사유를 남긴다
+function closing() {
+  clear();
+  var v = $('view'), out = el('div', {}, [loading()]);
+  v.appendChild(finGuide());
+  v.appendChild(out);
+  api('GET', '/admin/iap/ledger/periods').then(function (d) {
+    var items = d.items || [], target = d.firstOpen;
+    var kids = [el('div', { cls: 'tiles' }, [
+      tile({ label: '지금 달', value: d.current || '-', note: (d.timezone || '') + ' 기준' }),
+      tile({ label: '닫을 차례', value: target || '없음', note: target ? (target < d.current ? '끝난 달이라 닫을 수 있어요' : '아직 안 끝난 달이에요') : '' }),
+      tile({ label: '검토 기다림', value: num(items.filter(function (p) { return p.state === 'closed' && !p.reviewedAt; }).length) + '달', note: '닫았지만 다른 사람이 아직 안 본 달' })
+    ])];
+    if (target && target < d.current) { var box = el('div', {}, [loading()]); kids.push(box); closeCheck(box, target); }
+    kids.push(grid({ title: '달', csv: '월마감-달', rows: items, sort: null, size: 24, open: function (p) { periodDetail(p); }, empty: empty('아직 분개가 있는 달이 없어요'), cols: [
+      { k: 'period', name: '달' },
+      { k: 'state', name: '상태', node: function (p) { return p.state === 'open' ? tag('mute', '열림') : p.reviewedAt ? tag('good', '닫힘 · 검토함') : tag('warn', '닫힘 · 검토 전'); }, csv: function (p) { return p.state === 'open' ? '열림' : p.reviewedAt ? '닫힘 · 검토함' : '닫힘 · 검토 전'; } },
+      { k: 'journals', name: '분개', num: true },
+      { k: 'closedBy', name: '닫은 사람', text: function (p) { return p.closedBy ? p.closedBy + ' · ' + when(p.closedAt) : ''; } },
+      { k: 'reviewedBy', name: '검토한 사람', text: function (p) { return p.reviewedBy ? p.reviewedBy + ' · ' + when(p.reviewedAt) : ''; } },
+      { k: 'hasSnapshot', name: '마감 시산표', text: function (p) { return p.hasSnapshot ? '있음' : ''; } }
+    ] }));
+    kids.push(grid({ title: '마감 기록(최근 200건)', csv: '월마감-기록', rows: d.log || [], sort: null, size: 20, empty: empty('아직 기록이 없어요'), cols: [
+      { k: 'at', name: '시각', text: function (l) { return when(l.at); } }, { k: 'period', name: '달' },
+      { k: 'action', name: '한 일', text: function (l) { return label(periodActs, l.action); } }, { k: 'actor', name: '누가' }, { k: 'reason', name: '사유 · 메모', wrap: true }] }));
+    out.replaceChildren.apply(out, kids);
+  }).catch(function (e) { finFailed(out, e); });
+}
+// 닫기 전 점검표: 서버도 닫을 때 빠진 분개를 다시 보지만, 대사 처리와 수수료 확정은 사람이 보고 판단한다
+function closeCheck(box, period) {
+  var reason = area({ label: '메모', placeholder: '선택. 무엇을 확인했는지', max: 500 });
+  Promise.all([
+    api('GET', '/admin/iap/ledger/health'),
+    api('GET', '/admin/iap/ledger/trial-balance?period=' + period),
+    api('GET', '/admin/iap/recon/reports?period=' + period + '&limit=100').catch(function () { return { items: [] }; })
+  ]).then(function (r) {
+    var h = r[0], tb = r[1], reps = (r[2].items || []).filter(function (x) { return !x.supersededBy; });
+    var missing = (h.missingPurchases || 0) + (h.missingRefunds || 0) + (h.missingReversals || 0);
+    var unresolved = reps.reduce(function (a, x) { return a + ((x.counts || {}).unresolved || 0); }, 0);
+    var checks = [
+      { ok: missing === 0 && !h.recognitionDue, what: '빠진 분개 없음', note: missing || h.recognitionDue ? '전체 장부에서 구매 ' + num(h.missingPurchases) + ', 환불 ' + num(h.missingRefunds) + ', 반대 분개 ' + num(h.missingReversals) + ', 밀린 인식 ' + num(h.recognitionDue) + '. 이 달까지의 것이 남아 있으면 서버가 닫기를 거절해요. 몇 분 뒤 다시 봐요' : '' },
+      { ok: !h.unbalanced, what: '차변과 대변이 다른 분개 없음', note: h.unbalanced ? num(h.unbalanced) + '건' : '', must: true },
+      { ok: !!tb.balanced, what: period + ' 시산표 차변 = 대변', note: tb.balanced ? '' : '통화별 합을 시산표에서 봐요', must: true },
+      { ok: reps.length > 0, what: '정산 보고서를 올림', note: reps.length ? reps.map(function (x) { return label(reconKinds, x.kind); }).join(', ') : '아직 없어요. 보고서가 나오기 전에 닫아도 되지만, 늦은 대사는 다음 달에 적혀요' },
+      { ok: reps.length > 0 && unresolved === 0, what: '대사 결과를 모두 처리함', note: unresolved ? '처리 안 한 줄 ' + num(unresolved) : '' },
+      { ok: null, what: '수수료 확정', note: '정산 대사의 보고서 상세에서 통화마다 확정했는지 봐요(서버가 따로 막지 않아요)' }
+    ];
+    var blocked = checks.some(function (c) { return c.must && !c.ok; });
+    var closeBtn = btn(period + ' 닫기', function () {
+      ask({ title: period + ' 닫기', body: '닫으면 이 달에는 분개가 더 들어가지 않고 지금 시산표가 남아요. 늦게 온 거래는 다음 열린 달에 원래 달과 함께 적혀요. 다시 열 수 있지만 사유와 기록이 남아요.',
+        facts: [['달', period], ['메모', reason.value.trim() || '없음'], ['점검', checks.filter(function (c) { return c.ok === false; }).length ? '확인 안 된 것이 있어요' : '모두 확인']], ok: '닫기' }).then(function (yes) {
+        if (!yes) return;
+        closeBtn.disabled = true;
+        api('POST', '/admin/iap/ledger/periods/' + period + '/close', reason.value.trim() ? { reason: reason.value.trim() } : {}).then(function (x) {
+          toast(period + '을(를) 닫았어요. 다른 운영자에게 검토를 부탁해 주세요.');
+          closing();
+        }).catch(function (e) { closeBtn.disabled = false; toast(e.message || '닫지 못했어요.', true); });
+      });
+    }, 'main');
+    if (blocked) closeBtn.disabled = true;
+    box.replaceChildren(panel(period + ' 닫기 전 점검', '굵은 줄은 맞아야 닫기 단추가 켜져요. 빠진 분개는 서버가 닫을 때 다시 봐요. 대사와 수수료 확정은 사람이 판단해요.', [
+      grid({ rows: checks, sort: null, cols: [
+        { k: 'ok', name: '상태', sort: false, node: function (c) { return c.ok === null ? tag('info', '직접 확인') : c.ok ? tag('good', '됨') : tag(c.must ? 'bad' : 'warn', '아직'); }, csv: function (c) { return c.ok === null ? '직접 확인' : c.ok ? '됨' : '아직'; } },
+        { k: 'what', name: '무엇', sort: false, wrap: true, node: function (c) { return el('div', {}, [c.must ? el('b', { text: c.what }) : c.what, c.note ? el('div', { cls: 'meta', text: c.note }) : null]); }, csv: function (c) { return c.what + (c.note ? ' / ' + c.note : ''); } }
+      ] }),
+      field('메모', reason, '500자까지. 마감 기록에 남아요.'),
+      el('div', { cls: 'rowend' }, [btn('시산표 보기', function () { trialPreset = { period: period, snapshot: '' }; go('trial'); }, 'quiet'), btn('정산 대사 보기', function () { reconPreset = { kind: '', period: period }; go('recon'); }, 'quiet'), closeBtn])
+    ]));
+  }).catch(function (e) { box.replaceChildren(el('p', { cls: 'msg', text: e.message || '점검표를 불러오지 못했어요.' })); });
+}
+function periodDetail(p) {
+  var dr = drawer(p.period, p.state === 'open' ? '열린 달' : '닫힌 달');
+  dr.body.appendChild(kv([['상태', p.state === 'open' ? '열림' : '닫힘'], ['분개', num(p.journals) + '건'], ['닫은 사람', p.closedBy ? p.closedBy + ' · ' + when(p.closedAt) : ''], ['검토한 사람', p.reviewedBy ? p.reviewedBy + ' · ' + when(p.reviewedAt) : '']]));
+  dr.body.appendChild(el('div', { cls: 'rowend' }, [
+    btn('시산표', function () { dr.close(); trialPreset = { period: p.period, snapshot: '' }; go('trial'); }, 'small'),
+    p.hasSnapshot ? btn('마감 때 시산표', function () { dr.close(); trialPreset = { period: p.period, snapshot: '1' }; go('trial'); }, 'small') : null,
+    btn('이 달의 분개', function () { dr.close(); journalPreset = { period: p.period }; go('journal'); }, 'small')
+  ]));
+  dr.body.appendChild(el('h4', { text: 'CSV 내보내기' }));
+  dr.body.appendChild(exportBtns(p.period));
+  if (p.state !== 'closed') return;
+  if (!p.reviewedAt) {
+    var memo = area({ label: '검토 메모', placeholder: '선택. 무엇을 봤는지', max: 500 });
+    var rv = btn('검토함으로 표시', function () {
+      ask({ title: p.period + ' 검토', body: '닫은 사람(' + (p.closedBy || '-') + ')과 다른 운영자만 검토할 수 있어요. 시산표와 대사 결과를 봤다는 표시로 남아요.', facts: [['달', p.period], ['메모', memo.value.trim() || '없음']], ok: '검토함' }).then(function (yes) {
+        if (!yes) return;
+        rv.disabled = true;
+        api('POST', '/admin/iap/ledger/periods/' + p.period + '/review', memo.value.trim() ? { reason: memo.value.trim() } : {}).then(function (x) {
+          toast(x.separationChecked ? p.period + ' 검토를 남겼어요.' : p.period + ' 검토를 남겼어요. 다만 운영자 이름을 몰라(이름 없는 토큰) 닫은 사람과 다른지 확인하지 못했어요.', !x.separationChecked);
+          dr.close(); closing();
+        }).catch(function (e) { rv.disabled = false; toast(e.message || '검토를 남기지 못했어요.', true); });
+      });
+    }, 'main');
+    dr.body.appendChild(el('h4', { text: '검토' }));
+    dr.body.appendChild(field('메모', memo, '500자까지. 마감 기록에 남아요.'));
+    dr.body.appendChild(el('div', { cls: 'rowend' }, [rv]));
+  }
+  var why = area({ label: '다시 여는 사유', placeholder: '필수. 왜 다시 여는지', max: 500 });
+  var ro = btn('다시 열기', function () {
+    if (!why.value.trim()) { toast('다시 여는 사유를 적어 주세요.', true); why.focus(); return; }
+    ask({ title: p.period + ' 다시 열기', danger: true, body: '이 달과 그 뒤의 닫힌 달이 모두 함께 열려요. 마감 때 시산표와 검토 표시가 지워지고, 다시 닫고 다시 검토해야 해요. 기록은 남아요.', facts: [['달', p.period + '부터'], ['사유', why.value.trim()]], ok: '다시 열기' }).then(function (yes) {
+      if (!yes) return;
+      ro.disabled = true;
+      api('POST', '/admin/iap/ledger/periods/' + p.period + '/reopen', { reason: why.value.trim() }).then(function (x) {
+        toast((x.reopened || [p.period]).join(', ') + '을(를) 다시 열었어요.');
+        dr.close(); closing();
+      }).catch(function (e) { ro.disabled = false; toast(e.message || '다시 열지 못했어요.', true); });
+    });
+  }, 'danger');
+  dr.body.appendChild(el('h4', { text: '다시 열기' }));
+  dr.body.appendChild(field('사유', why, '필수, 500자까지.'));
+  dr.body.appendChild(el('div', { cls: 'rowend' }, [ro]));
+}
+
+// 조정 분개: 사람이 적는 분개. 합이 0인지(차변 합 = 대변 합) 화면에서 먼저 보고, 적은 뒤에는 고칠 수 없다
+function newRequestId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'adj-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10); }
+function adjust() {
+  clear();
+  var v = $('view');
+  var st = { period: ym(0), cur: 'KRW', basis: 'estimated', lines: [{ account: 'adjustment', side: 'd', amount: '' }, { account: 'cash', side: 'c', amount: '' }], rid: newRequestId() };
+  var form = el('div'), recent = el('div');
+  var reason = area({ label: '사유', placeholder: '필수. 왜 적는지(분개의 메모로 남아요)', max: 500 });
+  var cur = input({ label: '통화', placeholder: 'KRW', max: 3, size: 4, value: st.cur });
+  cur.addEventListener('input', function () { st.cur = cur.value.trim().toUpperCase(); paint(); });
+  var month = monthInput(st.period, '달', function (x) { st.period = x; });
+  var total = el('div', { cls: 'rowend' });
+  var save = btn('조정 분개 적기', submit, 'danger');
+  function sums() {
+    var d = 0, c = 0, bad = false;
+    st.lines.forEach(function (l) { var m = toMilli(l.amount); if (m === null || m <= 0) { bad = true; return; } if (l.side === 'd') d += m; else c += m; });
+    return { d: d, c: c, bad: bad };
+  }
+  function paint() {
+    var s = sums(), ok = !s.bad && s.d === s.c && st.lines.length >= 2 && /^[A-Z]{3}$/.test(st.cur);
+    total.replaceChildren(el('span', { cls: 'meta', text: '차변 합 ' + amt(s.d, st.cur) + ' · 대변 합 ' + amt(s.c, st.cur) }),
+      s.bad ? tag('warn', '금액을 모두 넣어 주세요') : s.d === s.c ? tag('good', '합이 0이에요') : tag('bad', '차이 ' + amt(Math.abs(s.d - s.c), st.cur)));
+    save.disabled = !ok;
+  }
+  function draw() {
+    var rows = st.lines.map(function (l, i) {
+      var a = input({ label: (i + 1) + '번째 줄 금액', placeholder: '금액(통화 단위)', inputmode: 'decimal', size: 12, value: l.amount });
+      a.addEventListener('input', function () { l.amount = a.value; paint(); });
+      return el('div', { cls: 'bar' }, [
+        field((i + 1) + '. 계정', choose({ label: (i + 1) + '번째 줄 계정', value: l.account, change: function (x) { l.account = x; }, options: options(acctNames) })),
+        field('쪽', seg({ label: (i + 1) + '번째 줄 쪽', value: l.side, change: function (x) { l.side = x; draw(); }, options: [['d', '차변'], ['c', '대변']] })),
+        field('금액', a),
+        st.lines.length > 2 ? btn('줄 빼기', function () { st.lines.splice(i, 1); draw(); }, 'small quiet') : null
+      ]);
+    });
+    form.replaceChildren(panel('새 조정 분개', '열린 달에만 적어요(닫힌 달이면 거절돼요). 거래에 묶이지 않고, 적은 사람과 사유가 남아요. 금액은 통화 단위로 넣어요(4900원은 4900, 2.99달러는 2.99).', [
+      el('div', { cls: 'bar' }, [field('달', month), field('통화', cur), field('기준', seg({ label: '기준', value: st.basis, change: function (x) { st.basis = x; draw(); }, options: [['estimated', '추정'], ['confirmed', '확정(보고서로 확인)']] }))]),
+      el('div', {}, rows),
+      el('div', { cls: 'rowend' }, [st.lines.length < 50 ? btn('줄 더하기', function () { st.lines.push({ account: 'adjustment', side: 'd', amount: '' }); draw(); }, 'small') : null]),
+      field('사유', reason, '필수, 500자까지.'),
+      total,
+      el('p', { cls: 'note', text: '적은 분개는 고치거나 지울 수 없어요. 틀렸으면 같은 줄을 차변 · 대변을 바꿔 새로 적어 상쇄해요.' }),
+      el('div', { cls: 'rowend' }, [save])
+    ]));
+    paint();
+  }
+  function submit() {
+    var s = sums();
+    if (s.bad || s.d !== s.c) { toast('차변 합과 대변 합이 같아야 해요.', true); return; }
+    if (!reason.value.trim()) { toast('사유를 적어 주세요.', true); reason.focus(); return; }
+    var body = { period: st.period, currency: st.cur, basis: st.basis, reason: reason.value.trim(), requestId: st.rid,
+      lines: st.lines.map(function (l) { var m = toMilli(l.amount); return l.side === 'd' ? { account: l.account, debitMilli: m } : { account: l.account, creditMilli: m }; }) };
+    ask({ title: '조정 분개 적기', danger: true, body: '되돌릴 수 없어요. 적은 뒤에는 반대 분개로만 바로잡아요.', ok: '적기',
+      facts: [['달', st.period], ['기준', (bases[st.basis] || [])[1]], ['사유', body.reason]].concat(st.lines.map(function (l) { return [label(acctNames, l.account), (l.side === 'd' ? '차변 ' : '대변 ') + amt(toMilli(l.amount), st.cur)]; })) }).then(function (yes) {
+      if (!yes) return;
+      save.disabled = true;
+      api('POST', '/admin/iap/ledger/adjustments', body).then(function (x) {
+        toast(x.posted ? '분개 ' + x.id + '번을 ' + x.period + '에 적었어요.' : '이미 적은 분개예요(' + x.id + '번). 새로 적지 않았어요.');
+        st.rid = newRequestId(); reason.value = ''; st.lines.forEach(function (l) { l.amount = ''; });
+        draw(); list();
+      }).catch(function (e) { toast(e.message || '적지 못했어요.', true); paint(); });
+    });
+  }
+  function list() {
+    recent.replaceChildren(paged({ title: '적은 조정 분개', csv: '조정분개', off: payOff, sort: null, open: function (j) { journalDetail(j.id); },
+      fetch: function (next) { return api('GET', '/admin/iap/ledger/journal?kind=adjustment&limit=50' + (next ? '&before=' + next : '')); },
+      empty: empty('아직 조정 분개가 없어요'),
+      cols: [{ k: 'id', name: '번호', num: true }, { k: 'postedAt', name: '적은 때', text: function (j) { return when(j.postedAt); } }, { k: 'period', name: '달' },
+        { k: 'actor', name: '적은 사람' }, { k: 'memo', name: '사유', wrap: true },
+        { k: 'debitMilli', name: '금액', num: true, text: function (j) { return amt(j.debitMilli, j.currency); } },
+        { k: 'basis', name: '기준', node: function (j) { return stateTag(bases, j.basis); }, csv: function (j) { return j.basis; } }] }));
+  }
+  v.appendChild(form); v.appendChild(recent);
+  api('GET', '/admin/iap/ledger/periods').then(function (d) {
+    if (d.firstOpen && st.period < d.firstOpen) { st.period = d.firstOpen; month.value = d.firstOpen; }
+    draw(); list();
+  }).catch(function (e) { finFailed(form, e); });
+}
+
+// 정산 대사: 스토어 보고서를 올려 원장과 맞추고, 다른 줄을 처리하고, 수수료 차액을 확정한다
+var reconPreset = null;
+var reconZones = { google_earnings: 'America/Los_Angeles', google_sales: 'UTC', apple_financial: 'America/Los_Angeles', apple_financial_detail: 'America/Los_Angeles' };
+function countsText(c) {
+  if (!c) return '';
+  return ['matched', 'mismatch', 'only_store', 'only_ledger', 'pending'].filter(function (k) { return c[k]; }).map(function (k) { return reconStates[k][1] + ' ' + num(c[k]); }).join(', ') || '결과 없음';
+}
+function recon(f) {
+  clear();
+  f = f || reconPreset || { kind: '', period: '' };
+  reconPreset = null;
+  var v = $('view');
+  v.appendChild(finGuide());
+  var kind = 'google_earnings', period = f.period || ym(-1);
+  var file = el('input', { type: 'file', 'aria-label': '보고서 파일', accept: '.zip,.csv,.gz,.txt' });
+  var tz = input({ label: '시간대', placeholder: reconZones[kind], size: 20, max: 64 });
+  var up = btn('올리고 맞추기', upload, 'main');
+  var result = el('div');
+  var month = monthInput(period, '보고서 달', function (x) { period = x; });
+  v.appendChild(panel('보고서 올리기', '스토어에서 받은 파일을 그대로 올려요(구글 zip · csv, 애플 gz · txt, 32 MiB까지). 같은 달의 새 파일은 앞 파일을 대체해요. 구글 보고서의 구매자 위치 · 기기 칸은 지우고 보관해요.', [
+    el('div', { cls: 'bar' }, [
+      field('종류', choose({ label: '종류', value: kind, change: function (x) { kind = x; tz.placeholder = reconZones[x]; }, options: options(reconKinds) })),
+      field('달', month), field('파일', file), field('시간대', tz, '비우면 보고서 기본값'), up
+    ]),
+    result,
+    el('p', { cls: 'note', text: '회계의 기준은 스토어 보고서예요. 서버 장부는 앱이 받은 가격으로 적은 추정이라, 대사로 다른 점을 찾고 수수료 차액을 확정 분개로 적어요. 구글은 주문마다 맞추고, 애플은 건마다가 아니라 상품 · 나라 · 통화 묶음의 수량과 금액 합계로 맞춰요.' })
+  ]));
+  function upload() {
+    var fl = file.files && file.files[0];
+    if (!fl) { toast('파일을 골라 주세요.', true); return; }
+    if (fl.size > 32 * 1024 * 1024) { toast('32 MiB보다 큰 파일은 올릴 수 없어요.', true); return; }
+    ask({ title: '보고서 올리기', body: '올리면 바로 원장과 맞춰요. 조작 기록에는 종류와 달만 남고 파일 내용과 이름은 남지 않아요.', ok: '올리기',
+      facts: [['종류', reconKinds[kind]], ['달', period], ['파일', fl.name + ' (' + bytes(fl.size) + ')'], ['시간대', tz.value.trim() || reconZones[kind] + '(기본)']] }).then(function (yes) {
+      if (!yes) return;
+      up.disabled = true;
+      result.replaceChildren(el('div', { cls: 'skel w60' }));
+      var path = '/admin/iap/recon/reports?kind=' + kind + '&period=' + period + '&name=' + encodeURIComponent(fl.name) + (tz.value.trim() ? '&timezone=' + encodeURIComponent(tz.value.trim()) : '');
+      fetch(path, { method: 'POST', headers: { 'X-Admin-Session': token, 'Content-Type': 'application/octet-stream' }, body: fl, credentials: 'omit', cache: 'no-store' }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (d) {
+          if (!res.ok) { var e = new Error((d.error && d.error.message) || ('오류 ' + res.status)); e.status = res.status; throw e; }
+          var r = d.report || {};
+          result.replaceChildren(el('div', { cls: 'card' }, [el('div', { cls: 'top' }, [el('b', { text: d.duplicate ? '이미 올린 파일이에요(' + r.id + '번)' : '올렸어요(' + r.id + '번)' }), tag(d.counts && d.counts.unresolved ? 'warn' : 'good', d.counts && d.counts.unresolved ? '처리할 줄 ' + num(d.counts.unresolved) : '처리할 줄 없음')]),
+            el('p', { cls: 'meta', text: num(r.lines) + '줄 읽음' + (r.skipped ? ', 건너뜀 ' + num(r.skipped) : '') + '. ' + countsText(d.counts) + ((d.superseded || []).length ? '. 앞 보고서 ' + d.superseded.join(', ') + '번을 대체했어요' : '') }),
+            el('div', { cls: 'rowend' }, [btn('결과 보기', function () { reconReport(r.id); }, 'small')])]));
+          file.value = '';
+          drawList();
+        });
+      }).catch(function (e) { result.replaceChildren(el('p', { cls: 'msg', text: e.status === 404 ? '결제가 꺼져 있거나 로그인이 끝났어요.' : (e.message || '올리지 못했어요.') })); }).then(function () { up.disabled = false; });
+    });
+  }
+  var listBox = el('div');
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('보고서 종류', choose({ label: '보고서 종류', value: f.kind, change: function (x) { f.kind = x; drawList(); }, options: options(reconKinds, ['', '모든 종류']) })),
+    field('보고서 달', monthInput(f.period, '보고서 달로 거르기', function (x) { f.period = x; drawList(); }))
+  ]));
+  v.appendChild(listBox);
+  function drawList() {
+    listBox.replaceChildren(paged({ title: '올린 보고서', csv: '정산보고서', off: payOff, sort: null, open: function (r) { reconReport(r.id); },
+      fetch: function (next) { return api('GET', '/admin/iap/recon/reports?limit=50' + (f.kind ? '&kind=' + f.kind : '') + (f.period ? '&period=' + f.period : '') + (next ? '&before=' + next : '')).catch(function (e) { if (e.status === 404) { finFailed(listBox, e); return { items: [] }; } throw e; }); },
+      empty: empty('올린 보고서가 없어요', '위에서 스토어 보고서를 올리면 원장과 맞춘 결과가 여기 보여요.'),
+      cols: [
+        { k: 'id', name: '번호', num: true }, { k: 'period', name: '달' }, { k: 'kind', name: '종류', text: function (r) { return label(reconKinds, r.kind); } },
+        { k: 'fileName', name: '파일', wrap: true },
+        { k: 'state', name: '상태', sort: false, node: function (r) { return r.supersededBy ? tag('mute', r.supersededBy + '번으로 대체됨') : r.counts && r.counts.unresolved ? tag('warn', '처리할 줄 ' + num(r.counts.unresolved)) : tag('good', '처리 끝'); }, csv: function (r) { return r.supersededBy ? '대체됨' : r.counts ? '처리할 줄 ' + r.counts.unresolved : ''; } },
+        { k: 'counts', name: '결과', sort: false, text: function (r) { return countsText(r.counts); } },
+        { k: 'uploadedAt', name: '올린 때', text: function (r) { return when(r.uploadedAt) + ' · ' + r.uploadedBy; } }
+      ] }));
+  }
+  drawList();
+}
+function reconReport(id, status) {
+  status = status === undefined ? 'open' : status;
+  var dr = drawer('정산 보고서 ' + id + '번', '');
+  function reload(s) { dr.close(); reconReport(id, s === undefined ? status : s); }
+  var head = el('div', {}, [loading()]), items = el('div'), fee = el('div');
+  dr.body.appendChild(head); dr.body.appendChild(items); dr.body.appendChild(fee);
+  var opened = false;
+  items.appendChild(paged({ title: '대사 결과', csv: '대사-' + id, sort: null, open: function (x) { reconItem(x, function () { reload(); }); },
+    fetch: function (next) { return api('GET', '/admin/iap/recon/reports/' + id + '?limit=100' + (status ? '&status=' + status : '') + (next ? '&before=' + next : '')); },
+    got: function (d) {
+      if (opened) return;
+      opened = true;
+      var r = d.report || {}, c = d.counts || {};
+      fill(head, [
+        kv([['종류', label(reconKinds, r.kind)], ['달', r.period], ['파일', r.fileName + ' (' + bytes(r.sizeBytes || 0) + ')'], ['읽은 줄', num(r.lines) + (r.skipped ? ', 건너뜀 ' + num(r.skipped) : '')],
+          ['보고서가 다룬 기간', r.rangeStart ? when(r.rangeStart) + ' ~ ' + when(r.rangeEnd) : ''], ['시간대', r.timezone], ['보관할 때 지운 칸', r.rawNote], ['대체됨', r.supersededBy ? r.supersededBy + '번 보고서로' : ''],
+          ['올린 사람', r.uploadedBy + ' · ' + when(r.uploadedAt)], ['결과', countsText(c)], ['처리 안 한 줄', num(c.unresolved)]]),
+        el('div', { cls: 'bar' }, [field('보일 줄', seg({ label: '보일 줄', value: status, change: function (x) { reload(x); }, options: [['open', '처리할 것', c.unresolved], ['', '모두']].concat(['mismatch', 'only_store', 'only_ledger', 'pending', 'matched'].map(function (k) { return [k, reconStates[k][1], c[k] || 0]; })) }))]),
+        el('div', { cls: 'rowend' }, [
+          btn('다시 맞추기', function () {
+            ask({ title: '다시 맞추기', body: '원장에 늦게 들어온 거래 · 환불을 반영해 이 달을 다시 맞춰요. 결과가 바뀐 줄은 처리 표시가 지워져요.', facts: [['종류', label(reconKinds, r.kind)], ['달', r.period]], ok: '다시 맞추기' }).then(function (yes) {
+              if (!yes) return;
+              api('POST', '/admin/iap/recon/reconcile', { kind: r.kind, period: r.period }).then(function (x) { toast('다시 맞췄어요. ' + countsText(x.counts)); reload(); }).catch(function (e) { toast(e.message || '다시 맞추지 못했어요.', true); });
+            });
+          }, 'small'),
+          btn('원문 내려받기', function () { fetchFile('/admin/iap/recon/reports/' + id + '/raw', 'recon-' + id + '.gz').catch(function (e) { toast(e.message || '받지 못했어요.', true); }); }, 'small quiet')
+        ]),
+        r.kind === 'apple_financial' || r.kind === 'apple_financial_detail' ? el('p', { cls: 'note', text: '애플 보고서는 거래마다 줄이 없어서 상품 · 나라 · 통화 묶음의 수량과 금액 합계로 맞춰요. 묶음이 다르면 그 묶음의 거래를 분개 화면에서 상품으로 걸러 봐요.' }) : null
+      ]);
+      if (r.kind !== 'google_sales' && !r.supersededBy) feePanel(fee, r, c);
+      else if (r.kind === 'google_sales') fee.replaceChildren(el('p', { cls: 'note', text: '판매 추정 보고서에는 수수료가 없어 수수료 확정을 하지 않아요. 수익 보고서(Earnings)로 확정해요.' }));
+    },
+    empty: empty(status === 'open' ? '처리할 줄이 없어요' : '줄이 없어요'),
+    cols: [
+      { k: 'status', name: '상태', node: function (x) { return el('span', {}, [stateTag(reconStates, x.status), x.resolvedAt ? el('span', {}, [' ', tag('mute', '처리함')]) : null]); }, csv: function (x) { return (reconStates[x.status] || ['', x.status])[1] + (x.resolvedAt ? ' 처리함' : ''); } },
+      { k: 'reasons', name: '다른 점', text: function (x) { return (x.reasons || []).map(function (k) { return label(reconReasons, k); }).join(', '); } },
+      { k: 'key', name: '열쇠', wrap: true }, { k: 'productId', name: '상품' }, { k: 'country', name: '나라' },
+      { k: 'storeAmountMilli', name: '보고서 금액', num: true, text: function (x) { return amt(x.storeAmountMilli, x.currency); } },
+      { k: 'ledgerAmountMilli', name: '원장 금액', num: true, text: function (x) { return amt(x.ledgerAmountMilli, x.currency); } },
+      { k: 'storeQuantity', name: '수량(보고서/원장)', text: function (x) { return (x.storeQuantity === null || x.storeQuantity === undefined ? '-' : x.storeQuantity) + ' / ' + (x.ledgerQuantity === null || x.ledgerQuantity === undefined ? '-' : x.ledgerQuantity); } },
+      { k: 'purchaseId', name: '거래', num: true, node: function (x) { return x.purchaseId ? el('button', { type: 'button', cls: 'link', text: String(x.purchaseId), click: function () { dr.close(); go('journal', x.purchaseId); } }) : '-'; }, csv: function (x) { return x.purchaseId || ''; } }
+    ] }));
+}
+function reconItem(x, after) {
+  var dr = drawer('대사 결과 ' + x.id + '번', label(reconKinds, x.kind) + ' ' + x.period);
+  dr.body.appendChild(kv([['상태', stateTag(reconStates, x.status)], ['다른 점', (x.reasons || []).map(function (k) { return label(reconReasons, k); }).join(', ')], ['열쇠', x.key], ['상품', x.productId], ['나라', x.country], ['통화', x.currency],
+    ['보고서 수량', x.storeQuantity], ['보고서 금액', x.storeAmountMilli === null || x.storeAmountMilli === undefined ? '' : amt(x.storeAmountMilli, x.currency)], ['보고서 환불', x.storeRefunded === true ? '예' : x.storeRefunded === false ? '아니오' : ''],
+    ['보고서 수수료', x.storeFeeMilli === null || x.storeFeeMilli === undefined ? '' : amt(x.storeFeeMilli, x.storeNetCurrency || x.currency)], ['보고서 정산액', x.storeNetMilli === null || x.storeNetMilli === undefined ? '' : amt(x.storeNetMilli, x.storeNetCurrency || x.currency)],
+    ['원장 수량', x.ledgerQuantity], ['원장 금액', x.ledgerAmountMilli === null || x.ledgerAmountMilli === undefined ? '' : amt(x.ledgerAmountMilli, x.currency)], ['원장 환불', x.ledgerRefunded === true ? '예' : x.ledgerRefunded === false ? '아니오' : ''],
+    ['맞춘 때', when(x.checkedAt)], ['처리', x.resolvedAt ? x.resolvedBy + ' · ' + when(x.resolvedAt) : ''], ['처리 사유', x.resolution]]));
+  if (x.purchaseId) dr.body.appendChild(el('div', { cls: 'rowend' }, [btn('이 거래의 분개', function () { dr.close(); document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); }); go('journal', x.purchaseId); }, 'small')]));
+  if (x.status === 'matched' || x.resolvedAt) return;
+  var why = area({ label: '처리 사유', placeholder: '필수. 원인과 한 일(예: 보고서 다음 달에 들어옴, 스토어에서 환불 확인)', max: 500 });
+  var ok = btn('처리함으로 표시', function () {
+    if (!why.value.trim()) { toast('처리 사유를 적어 주세요.', true); why.focus(); return; }
+    ask({ title: '대사 결과 처리', body: '이 줄을 처리함으로 남겨요. 장부는 바뀌지 않아요. 금액을 바로잡을 일이면 조정 분개를 따로 적어요.', facts: [['열쇠', x.key], ['사유', why.value.trim()]], ok: '처리함' }).then(function (yes) {
+      if (!yes) return;
+      ok.disabled = true;
+      api('POST', '/admin/iap/recon/items/' + x.id + '/resolve', { reason: why.value.trim() }).then(function () { toast('처리했어요.'); dr.close(); if (after) after(); })
+        .catch(function (e) { ok.disabled = false; toast(e.message || '처리하지 못했어요.', true); });
+    });
+  }, 'main');
+  dr.body.appendChild(el('h4', { text: '처리' }));
+  dr.body.appendChild(field('사유', why, '필수, 500자까지. 조작 기록에는 사유 글이 남지 않고 대사 결과에만 남아요.'));
+  dr.body.appendChild(el('div', { cls: 'rowend' }, [ok]));
+}
+function feePanel(box, r, c) {
+  box.replaceChildren(el('div', { cls: 'skel w60' }));
+  api('GET', '/admin/iap/recon/confirm?kind=' + r.kind + '&period=' + r.period).then(function (d) {
+    var cross = ((d.skipped || {}).crossCurrency || []);
+    fill(box, [el('h4', { text: '수수료 확정' }),
+      el('p', { cls: 'meta', text: '차액 = 보고서 수수료 − 장부의 추정 수수료 − 앞서 확정한 것. 확정하면 확정(confirmed) 조정 분개로 ' + r.period + '에 적어요(닫혀 있으면 다음 열린 달). ' + ((d.counts || c).unresolved ? '처리 안 한 대사 결과가 ' + num((d.counts || c).unresolved) + '줄 있어 지금은 확정할 수 없어요.' : '') }),
+      grid({ rows: d.currencies || [], sort: null, empty: empty('맞춘 거래가 없어요'), cols: [
+        { k: 'currency', name: '통화' }, { k: 'items', name: '거래', num: true },
+        { k: 'reportFeeMilli', name: '보고서 수수료', num: true, text: function (x) { return amt(x.reportFeeMilli, x.currency); } },
+        { k: 'ledgerFeeMilli', name: '장부 추정', num: true, text: function (x) { return amt(x.ledgerFeeMilli, x.currency); } },
+        { k: 'confirmedMilli', name: '앞서 확정', num: true, text: function (x) { return amt(x.confirmedMilli, x.currency); } },
+        { k: 'diffMilli', name: '차액', num: true, text: function (x) { return amt(x.diffMilli, x.currency); } },
+        { k: 'go', name: '', sort: false, node: function (x) {
+          if (!x.diffMilli) return tag('good', '맞음');
+          return btn('확정', function () {
+            ask({ title: x.currency + ' 수수료 확정', danger: true, body: '확정 조정 분개를 적어요. 되돌릴 수 없어요(반대 분개로만 바로잡아요).', ok: '확정',
+              facts: [['보고서', label(reconKinds, r.kind) + ' ' + r.period], ['차액', amt(x.diffMilli, x.currency)], ['보고서 수수료', amt(x.reportFeeMilli, x.currency)], ['장부 추정', amt(x.ledgerFeeMilli, x.currency)]] }).then(function (yes) {
+              if (!yes) return;
+              api('POST', '/admin/iap/recon/confirm', { kind: r.kind, period: r.period, currency: x.currency }).then(function (y) {
+                toast(y.posted ? '분개 ' + y.id + '번(' + y.period + ')에 차액 ' + amt(y.diffMilli, x.currency) + '을 확정했어요.' : '차액이 없어 적지 않았어요.');
+                feePanel(box, r, c);
+              }).catch(function (e) { toast(e.message || '확정하지 못했어요.', true); });
+            });
+          }, 'small');
+        }, csv: function () { return ''; } }
+      ] }),
+      cross.length ? el('p', { cls: 'note', text: '정산 통화가 구매 통화와 달라 환산이 필요한 것은 확정하지 않았어요: ' + cross.map(function (x) { return x.currency + '→' + x.netCurrency + ' ' + num(x.items) + '건'; }).join(', ') + '. 세무사와 정한 뒤 조정 분개로 적어요.' }) : null,
+      r.kind.indexOf('apple') === 0 ? el('p', { cls: 'note', text: '애플의 보고서 수수료는 소비자가 합계 − 받을 금액(Extended Partner Share) 합계라 애플이 걷은 세금이 섞여 있을 수 있어요.' }) : null]);
+  }).catch(function (e) { box.replaceChildren(el('p', { cls: 'msg', text: e.message || '수수료 차액을 불러오지 못했어요.' })); });
+}
+
 // ───── 메뉴와 주소: 주소의 # 뒤(#/이름)로 화면을 가리킨다. 새로 고침해도 같은 화면이 열린다 ─────
 var tabs = {
   overview: ['이용 현황', '지금 처리할 일, 활성 사용자와 끈끈함, 가입 주차별 재방문이에요. 앞 기간과 견줘요.', function () { overview(); }],
@@ -2303,7 +3021,14 @@ var tabs = {
   sales: ['매출과 장부', '기간의 구매와 환불 흐름, 그리고 모든 거래예요.', function () { sales(); }],
   subs: ['구독', '지금 구독 상태와 달마다의 시작과 끝이에요.', function () { subs(); }],
   notifs: ['스토어 알림', '애플과 구글이 보낸 알림이 제대로 처리됐는지 봐요.', function () { notifs(); }],
-  system: ['서버 상태', '배포된 코드, DB, 켜진 기능이에요.', system]
+  system: ['서버 상태', '배포된 코드, DB, 켜진 기능이에요.', system],
+  ledger: ['장부 요약', '회계 장부가 빠짐없이 적히는지와 달마다의 결제 · 매출 · 수수료 · 선수수익이에요.', function () { ledger(); }],
+  journal: ['분개', '거래마다 적힌 분개를 조건으로 찾고, 반대 분개와 같은 거래의 분개를 따라가요.', function (arg) { journal(arg); }],
+  trial: ['시산표', '한 달의 계정별 시작 잔액, 차변, 대변, 끝 잔액이에요. CSV로 내보내요.', function () { trial(); }],
+  deferred: ['이연수익', '받았지만 아직 매출로 옮기지 않은 금액을 결제한 달과 인식하는 달로 나눠 봐요.', function () { deferred(); }],
+  closing: ['월 마감', '끝난 달을 점검하고 닫아요. 닫은 달은 다른 운영자가 검토해요.', closing],
+  recon: ['정산 대사', '스토어 정산 보고서를 올려 원장과 맞추고, 다른 줄을 처리하고, 수수료를 확정해요.', function () { recon(); }],
+  adjust: ['조정 분개', '사람이 적는 분개예요. 합이 0이어야 하고 적은 뒤에는 고칠 수 없어요.', adjust]
 };
 var current = '';
 function go(name, arg) {

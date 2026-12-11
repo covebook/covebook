@@ -316,7 +316,9 @@ func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1)}
 	s.alerts = newAlerterFromEnv()
-	s.IAP = s.newIAPKit()
+	kit, accErr := s.newIAPKit()
+	s.IAP = kit
+	s.ConfigError = errors.Join(s.ConfigError, accErr) // 회계 설정이 틀리면 켜지 않는다(iap.go accountingFromEnv)
 	if db != nil {
 		// 등급으로 들어온 운영자 세션이 등급을 다시 확인하는 길(admin_login.go)
 		adminRoleOK = func(user int64) (bool, error) {

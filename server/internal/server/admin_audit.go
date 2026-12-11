@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,9 +120,32 @@ func (s *Server) adminAudit(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), auditNoteKey{}, note))
 		rec := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if note.detail == "" {
+			note.detail = auditKitDetail(r)
+		}
 		log.Printf("admin action: who=%q method=%s path=%q status=%d", who, r.Method, r.URL.Path, rec.status)
 		s.auditWrite(auditEntry{Actor: who, User: user, Method: r.Method, Path: r.URL.Path, Status: rec.status, Detail: note.detail})
 	})
+}
+
+var (
+	auditReconKind   = regexp.MustCompile(`^[a-z_]{1,32}$`)
+	auditReconPeriod = regexp.MustCompile(`^\d{4}-\d{2}$`)
+)
+
+// auditKitDetail은 결제 키트 경로의 설명을 만든다. 키트 핸들러는 auditDetail을 부를 수 없어 여기서 쿼리를 본다.
+// 정산 보고서 올리기(POST /admin/iap/recon/reports)만: 종류와 달. 정해진 모양의 값만 옮기고 파일 이름과 파일 본문은 넣지 않는다
+// (본문은 원래 읽지 않는다. 올린 파일은 키트가 따로 보관한다)
+func auditKitDetail(r *http.Request) string {
+	if r.Method != http.MethodPost || r.URL.Path != "/admin/iap/recon/reports" {
+		return ""
+	}
+	q := r.URL.Query()
+	kind, period := q.Get("kind"), q.Get("period")
+	if !auditReconKind.MatchString(kind) || !auditReconPeriod.MatchString(period) {
+		return ""
+	}
+	return "kind=" + kind + " period=" + period
 }
 
 var auditCleaned struct {
