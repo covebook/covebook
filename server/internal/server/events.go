@@ -55,11 +55,23 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	saved := int64(0)
 	if len(names) > 0 {
-		// 하루 상한을 넘으면 남는 자리만큼만 넣는다
-		tag, err := s.DB.Exec(r.Context(), `INSERT INTO events(user_id,name,at)
-			SELECT $1, n, now() - make_interval(secs => a) FROM unnest($2::text[], $3::bigint[]) WITH ORDINALITY AS t(n, a, i)
-			WHERE i <= $4 - (SELECT count(*) FROM events WHERE user_id=$1 AND at > now() - interval '1 day')`, user, names, agos, eventsPerDay)
+		// 하루 상한을 넘으면 남는 자리만큼만 넣는다. 상한은 서버가 받은 시각(V32 received_at)으로 센다: 앱이 말한 시각(at)으로 세면
+		// agoSec을 24시간으로 보내 상한을 피할 수 있었다. 세고 넣는 사이에 같은 사람의 다른 요청이 끼지 않게 사람마다 잠근다
+		tx, err := s.DB.Begin(r.Context())
 		if err != nil {
+			return err
+		}
+		defer tx.Rollback(r.Context())
+		if _, err = tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended('events:' || ($1::bigint)::text, 0))", user); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(r.Context(), `INSERT INTO events(user_id,name,at)
+			SELECT $1, n, now() - make_interval(secs => a) FROM unnest($2::text[], $3::bigint[]) WITH ORDINALITY AS t(n, a, i)
+			WHERE i <= $4 - (SELECT count(*) FROM events WHERE user_id=$1 AND received_at > now() - interval '1 day')`, user, names, agos, eventsPerDay)
+		if err != nil {
+			return err
+		}
+		if err = tx.Commit(r.Context()); err != nil {
 			return err
 		}
 		saved = tag.RowsAffected()

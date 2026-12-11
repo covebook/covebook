@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../db/kv_store.dart';
+import 'error_log.dart';
 import 'sync.dart';
 
 final _screenName = RegExp(r'^(/[a-z]{1,16}){1,4}$|^tab/[a-z]{1,16}$');
@@ -74,12 +75,24 @@ class UsageLog with WidgetsBindingObserver {
 class UsageObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is PageRoute) UsageLog.instance.screen(route.settings.name);
+    if (route is PageRoute) {
+      UsageLog.instance.screen(route.settings.name);
+      ErrorLog.instance.screen = route.settings.name ?? '';
+    }
+  }
+
+  // 화면을 닫으면 그 아래 화면이 지금 화면이다(오류가 어느 화면에서 났는지 보려고 둔다. 이용 기록에는 세지 않는다)
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute && previousRoute is PageRoute) ErrorLog.instance.screen = previousRoute.settings.name ?? '';
   }
 
   // pushReplacement로 연 화면(책 추가 · 갈피 저장 · 감상 저장 직후의 화면)은 didPush가 아니라 여기로 온다
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (newRoute is PageRoute) UsageLog.instance.screen(newRoute.settings.name);
+    if (newRoute is PageRoute) {
+      UsageLog.instance.screen(newRoute.settings.name);
+      ErrorLog.instance.screen = newRoute.settings.name ?? '';
+    }
   }
 }

@@ -11,7 +11,7 @@ info:
     - 오류 응답은 모두 `{"error":{"code":"...","message":"..."}}` 모양이다(`components.schemas.Error`).
       `message`는 사용자에게 그대로 보여도 되는 한국어 문장이다. 앱은 `code`로 분기한다.
     - 예외 둘: `409 missing_files`는 `error.files`(없는 사진 id 목록)가 더 붙고, `409 iap_target_busy`는 최상위에 `retryAfter`(초)가 더 붙는다.
-    - 요청 본문은 JSON(`Content-Type: application/json`)이다. 기본 상한은 16MiB(`decode`), 결제 경로는 1MiB, 관리자 로그인 계열은 1~4KiB, `/events`는 16KiB.
+    - 요청 본문은 JSON(`Content-Type: application/json`)이다. 기본 상한은 16MiB(`decode`), 결제 경로는 1MiB, 관리자 로그인 계열은 1~4KiB, `/events`는 16KiB, `/errors`는 64KiB.
       상한을 넘거나 JSON이 깨지면 `400 bad_request`다. 본문 크기 때문에 413을 주는 곳은 사진 올리기뿐이다.
     - 서버 DB 줄은 `deleted_at`으로 지운 표시만 한다. 시각은 RFC 3339(UTC 또는 +09:00)다.
     - 없는 경로·허용하지 않는 메서드는 Go 표준 `ServeMux`의 평문 404·405이고 위 JSON 모양이 아니다(확인 필요: 앞단 프록시가 바꾸는지).
@@ -846,7 +846,7 @@ paths:
         앱이 모아 둔 화면 기록을 보낸다. 담는 것은 사용자 번호, 화면 이름, 시각뿐이다.
         - 본문 16KiB, 한 요청 50개까지(넘으면 400).
         - 이름은 정규식 `^(/[a-z]{1,16}){1,4}$|^tab/[a-z]{1,16}$` 모양만 받고, 모양이 틀리거나 `agoSec`이 범위(0~86400)를 벗어난 항목은 조용히 버린다.
-        - 한 사람이 24시간에 2000줄까지, 넘는 분은 저장하지 않는다. 90일 지난 줄은 지운다.
+        - 한 사람이 24시간에 2000줄까지, 넘는 분은 저장하지 않는다(서버가 받은 시각으로 센다. `agoSec`으로 피할 수 없다). 90일 지난 줄은 지운다.
       requestBody:
         required: true
         content:
@@ -877,6 +877,51 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /errors:
+    post:
+      tags: [이용 기록]
+      operationId: postClientErrors
+      summary: 앱이 잡은 오류 보내기
+      description: |
+        앱이 모아 둔 오류를 보낸다. 담는 것은 사용자 번호, 오류 종류, 메시지, 스택(코드 위치 줄만), 앱 버전, OS, 화면 이름, 시각이다.
+        - 본문 64KiB, 한 요청 10개까지(넘으면 400).
+        - `kind`·`type`·`agoSec`(0~604800) 모양이 틀린 항목은 조용히 버린다. 메시지는 300바이트로 자르고, 스택은 `#n 이름 (package:…)` 모양의 줄만 20줄까지 남긴다.
+        - `app`, `os`, `screen`은 모양이 맞을 때만 남긴다(`screen`은 `/events`의 이름과 같은 모양).
+        - 한 사람이 24시간에 100줄까지, 넘는 분은 저장하지 않는다(서버가 받은 시각으로 센다. `agoSec`으로 피할 수 없다). 받은 지 30일 지난 줄은 지운다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                app: { type: string, example: "0.2.0+1" }
+                os: { type: string, example: "android 14" }
+                errors:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: object
+                    required: [kind, type, agoSec]
+                    properties:
+                      kind: { type: string, enum: [flutter, dart, platform], description: "flutter: 화면을 그리다 난 오류, dart: 잡히지 않은 비동기 오류, platform: 네이티브 쪽에서 온 오류" }
+                      type: { type: string, example: StateError }
+                      message: { type: string }
+                      stack: { type: string }
+                      screen: { type: string, example: /book }
+                      agoSec: { type: integer, format: int64, minimum: 0, maximum: 604800 }
+      responses:
+        "200":
+          description: 저장한 줄 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  saved: { type: integer, format: int64 }
+              example: { saved: 1 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   # ---------------------------------------------------------------- 문의
   /inquiries/today:
     get:
@@ -1627,6 +1672,59 @@ paths:
                         readers: { type: integer, format: int64 }
                         bookmarks: { type: integer, format: int64 }
                         essays: { type: integer, format: int64 }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/errors:
+    get:
+      tags: [관리자]
+      operationId: adminClientErrors
+      summary: 앱 오류 묶음과 날짜별 수
+      description: |
+        앱이 보낸 오류를 같은 오류끼리(종류 + 우리 코드의 맨 위 스택 3줄) 묶어 준다. 겪은 사람이 많은 순, 상위 100.
+        `activeUsers`는 같은 기간에 화면을 연 사람 수다(오류를 겪은 사람의 비율을 보는 분모). 날짜는 한국 시간으로 끊는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 30, default: 7 } }
+      responses:
+        "200":
+          description: 오류 묶음
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  total: { type: integer, format: int64 }
+                  users: { type: integer, format: int64 }
+                  activeUsers: { type: integer, format: int64 }
+                  kinds: { type: integer }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, example: "2026-12-11" }
+                        count: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        fingerprint: { type: string }
+                        kind: { type: string, enum: [flutter, dart, platform] }
+                        type: { type: string }
+                        message: { type: string, description: 가장 최근 것 }
+                        stack: { type: string, description: 가장 최근 것 }
+                        count: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
+                        first: { type: string, format: date-time, description: 보관 기간(30일) 안에서 처음 본 때 }
+                        last: { type: string, format: date-time }
+                        versions: { type: array, items: { type: string } }
+                        os: { type: array, items: { type: string } }
+                        screens: { type: array, items: { type: string } }
+                        new: { type: boolean, description: 조회 기간 안에 처음 나타났다 }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/events:
     get:

@@ -93,6 +93,10 @@ tbody tr:hover{background:var(--soft)}
 #tip{position:fixed;z-index:10;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap}
 details{margin:10px 0 0}
 summary{cursor:pointer;color:var(--sub);font-size:13px}
+.stack{white-space:pre;overflow-x:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);border-radius:8px;padding:10px 12px;margin:8px 0 0}
+.badge{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--warn);color:var(--warn);border-radius:999px;padding:0 8px;margin-left:8px;vertical-align:2px}
+.err h4{font-size:15px;margin:0 0 2px;overflow-wrap:anywhere}
+.err .body{margin:2px 0 6px}
 </style>
 </head>
 <body>
@@ -133,6 +137,7 @@ summary{cursor:pointer;color:var(--sub);font-size:13px}
     <p class="navgroup">살펴보기</p>
     <button data-tab="overview">이용 현황</button>
     <button data-tab="events">사용자 행동</button>
+    <button data-tab="errors">앱 오류</button>
     <p class="navgroup">결제</p>
     <button data-tab="stats">결제 현황</button>
     <button data-tab="user">결제 사용자 조회</button>
@@ -305,12 +310,17 @@ function overview() {
   api('GET', '/admin/overview').then(function (d) {
     var v = $('view'), s = d.totals || {};
     var days = (d.days || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    v.appendChild(el('div', { cls: 'tiles' }, [
+    var top = el('div', { cls: 'tiles' }, [
       tile('가입자', num(s.users), '오늘 ' + num(s.newToday) + '명, 최근 7일 ' + num(s.new7d) + '명'),
       tile('최근 7일 활성 사용자', num(s.active7d), '24시간 ' + num(s.active1d) + '명, 30일 ' + num(s.active30d) + '명'),
       tile('최근 7일 독서 시간', minutes(s.readMinutes7d), '독서를 기록한 사람 ' + num(s.usersReading7d) + '명'),
       tile('답하지 않은 문의', num(s.openInquiries), s.openInquiries ? '문의에서 답해 주세요' : '모두 답했어요', s.openInquiries > 0)
-    ]));
+    ]);
+    v.appendChild(top);
+    // 첫 화면에서 바로 보이게: 최근 24시간에 앱 오류를 겪은 사람. 못 받아도 이 화면은 그대로 둔다
+    api('GET', '/admin/errors?days=1').then(function (e) {
+      top.appendChild(tile('최근 24시간 앱 오류', num(e.users) + '명', e.total ? num(e.total) + '건 · ' + num((e.groups || []).length) + '가지. 앱 오류에서 봐요' : '받은 오류가 없어요', e.users > 0));
+    }).catch(function () {});
     v.appendChild(panel('최근 14일', '한국 날짜 기준이에요. 막대에 마우스를 올리면 그날 숫자가 보여요.', [
       el('div', { cls: 'cols' }, [
         el('div', {}, [el('div', { cls: 'meta', text: '가입' }), bars(days, 'signups', '가입', true)]),
@@ -592,6 +602,44 @@ function rank(rows) {
 }
 function rate(part, whole) { return whole ? (part * 100 / whole).toFixed(1) + '%' : '표본 없음'; }
 
+// 앱 오류: 앱이 잡아 보낸 오류(client_errors)를 같은 오류끼리 묶어 본다. 겪은 사람이 많은 것부터
+var errorKinds = { flutter: '화면을 그리다', dart: '화면 밖 작업에서', platform: '기기 쪽에서' };
+function errors(days) {
+  clear();
+  days = days || 7;
+  var v = $('view');
+  v.appendChild(el('div', { cls: 'row' }, [1, 7, 30].map(function (n) {
+    return el('button', { text: n === 1 ? '최근 24시간' : '최근 ' + n + '일', cls: n === days ? 'on' : '', 'aria-pressed': n === days ? 'true' : 'false', click: function () { errors(n); } });
+  })));
+  api('GET', '/admin/errors?days=' + days).then(function (d) {
+    var groups = d.groups || [], fresh = groups.filter(function (g) { return g.new; }).length;
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile('오류를 겪은 사람', num(d.users) + '명', d.activeUsers >= d.users && d.activeUsers ? '화면을 연 ' + num(d.activeUsers) + '명 중 ' + rate(d.users, d.activeUsers) : '같은 기간 화면을 연 사람 ' + num(d.activeUsers) + '명', d.users > 0 && d.users * 20 >= d.activeUsers),
+      tile('받은 오류', num(d.total) + '건', d.users ? '한 사람당 ' + (d.total / d.users).toFixed(1) + '건' : ''),
+      tile('오류 종류', num(groups.length) + '가지', groups.length >= 100 ? '많은 순 100가지만 보여요' : ''),
+      tile('새로 나타난 오류', num(fresh) + '가지', '이 기간에 처음 본 것', fresh > 0)
+    ]));
+    if (days > 1) v.appendChild(panel('날마다 받은 오류', '한국 날짜 기준. 새 버전을 낸 날 뒤로 늘었는지 봐요.', [bars(d.daily || [], 'count', '오류')]));
+    if (!groups.length) {
+      v.appendChild(panel('오류 목록', '', [el('p', { cls: 'meta', text: '이 기간에 받은 오류가 없어요. 앱이 켜지기도 전에 죽는 경우는 여기 오지 않아요. 그건 Play Console · App Store Connect의 비정상 종료 보고서에서 봐요.' })]));
+      return;
+    }
+    v.appendChild(el('p', { cls: 'meta', text: '겪은 사람이 많은 순이에요. 같은 오류는 오류 종류와 우리 코드의 맨 위 위치 3줄이 같은 것으로 묶어요. 메시지와 위치는 가장 최근 것이에요.' }));
+    groups.forEach(function (g) {
+      var where = (g.stack || '').split('\n').filter(function (l) { return l.indexOf('(package:chaekjang/') >= 0 || l.indexOf('(package:iap_kit/') >= 0; })[0] || (g.stack || '').split('\n')[0] || '';
+      where = where.replace(/^#\d+\s+/, '');
+      v.appendChild(el('div', { cls: 'card err' }, [
+        el('h4', {}, [document.createTextNode(g.type), g.new ? el('span', { cls: 'badge', text: '새로 나타남' }) : null]),
+        g.message ? el('div', { cls: 'body', text: g.message }) : null,
+        el('div', { cls: 'meta', text: [num(g.users) + '명', num(g.count) + '건', (errorKinds[g.kind] || g.kind) + ' 난 오류', '마지막 ' + when(g.last), '처음 ' + when(g.first)].join(' · ') }),
+        el('div', { cls: 'meta', text: [g.versions.length ? '버전 ' + g.versions.join(', ') : '', g.os.length ? g.os.join(', ') : '', g.screens.length ? '화면 ' + g.screens.map(function (s) { return screenNames[s] || s; }).join(', ') : ''].filter(Boolean).join(' · ') }),
+        where ? el('div', { cls: 'meta', text: '위치 ' + where }) : null,
+        g.stack ? fold('위치 전체 보기', el('div', { cls: 'stack', text: g.stack })) : null
+      ]));
+    });
+  }).catch(function (e) { failed(e); });
+}
+
 // 사용자 행동: events(앱이 연 화면 이름 · 시각)와 users를 센 집계. 한 사람씩의 목록은 없다
 function events(days) {
   clear();
@@ -743,7 +791,7 @@ function support(status, find) {
   }).catch(function (e) { failed(e); });
 }
 
-var tabs = { support: function () { support('open'); }, events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
+var tabs = { errors: function () { errors(7); }, support: function () { support('open'); }, events: function () { events(14); }, audit: function () { audit(100); }, roles: roles, overview: overview, inquiries: function () { inquiries('open'); }, reports: reports, stats: stats, user: function () { user(); } };
 function open(name) {
   document.querySelectorAll('[data-tab]').forEach(function (b) {
     var on = b.getAttribute('data-tab') === name;
