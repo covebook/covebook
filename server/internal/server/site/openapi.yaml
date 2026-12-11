@@ -1796,6 +1796,7 @@ paths:
                         screen: { type: string }
                         userId: { type: integer, format: int64 }
                         message: { type: string }
+                  state: { $ref: "#/components/schemas/ClientErrorState" }
         "400": { description: days나 fingerprint 모양이 틀림 }
         "404": { description: 로그인하지 않았거나 그 기간에 그 오류가 없음 }
   /admin/errors:
@@ -1805,7 +1806,11 @@ paths:
       summary: 앱 오류 묶음과 날짜별 수
       description: |
         앱이 보낸 오류를 같은 오류끼리(종류 + 우리 코드의 맨 위 스택 3줄) 묶어 준다. 겪은 사람이 많은 순, 상위 100.
-        `activeUsers`는 같은 기간에 화면을 연 사람 수다(오류를 겪은 사람의 비율을 보는 분모). 날짜는 한국 시간으로 끊는다.
+        `activeUsers`는 같은 기간에 앱을 쓴 사람 수다(화면 기록이나 오류 기록이 있는 사람. 오류 없는 사용자 비율의 분모). 날짜는 한국 시간으로 끊는다.
+        오류 없는 사용자 비율(`period.errorFree`)은 앱이 잡은 오류 기준이다(앱이 죽은 것만이 아니다. 치명 여부 칸이 없다).
+        앞 기간(`prev`)은 바로 앞의 같은 길이 기간이고, 30일 보관 밖에 걸치면 `prevPartial`이 true다.
+        묶음마다 운영자가 적은 상태(`state`)가 붙는다. 해결함으로 둔 뒤 그때 본 가장 새 판보다 새 판에서 다시 나오면 `state.regressed`가 true다.
+        앱 판별(`versions`)은 오류를 겪은 사람 수만 준다(화면 기록에 앱 판이 없어 판별 분모를 모른다).
       security:
         - adminSession: []
       parameters:
@@ -1823,6 +1828,27 @@ paths:
                   users: { type: integer, format: int64 }
                   activeUsers: { type: integer, format: int64 }
                   kinds: { type: integer }
+                  period: { $ref: "#/components/schemas/ClientErrorWindow" }
+                  prev: { $ref: "#/components/schemas/ClientErrorWindow" }
+                  prevPartial: { type: boolean }
+                  retentionDays: { type: integer, example: 30 }
+                  counts:
+                    type: object
+                    properties:
+                      regressed: { type: integer, format: int64 }
+                      resolved: { type: integer, format: int64 }
+                      ignored: { type: integer, format: int64 }
+                  versions:
+                    type: array
+                    description: 앱 판별(새 판부터)
+                    items:
+                      type: object
+                      properties:
+                        version: { type: string }
+                        count: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
+                        groups: { type: integer, format: int64 }
+                        newGroups: { type: integer, format: int64, description: 이 기간에 처음 나타났고 첫 기록이 이 판인 묶음 }
                   daily:
                     type: array
                     items:
@@ -1831,6 +1857,7 @@ paths:
                         date: { type: string, example: "2026-12-11" }
                         count: { type: integer, format: int64 }
                         users: { type: integer, format: int64 }
+                        activeUsers: { type: integer, format: int64, description: 그날 앱을 쓴 사람(화면 기록이나 오류 기록) }
                   groups:
                     type: array
                     items:
@@ -1843,12 +1870,49 @@ paths:
                         stack: { type: string, description: 가장 최근 것 }
                         count: { type: integer, format: int64 }
                         users: { type: integer, format: int64 }
+                        count24h: { type: integer, format: int64 }
+                        users24h: { type: integer, format: int64 }
                         first: { type: string, format: date-time, description: 보관 기간(30일) 안에서 처음 본 때 }
                         last: { type: string, format: date-time }
                         versions: { type: array, items: { type: string } }
                         os: { type: array, items: { type: string } }
                         screens: { type: array, items: { type: string } }
                         new: { type: boolean, description: 조회 기간 안에 처음 나타났다 }
+                        state: { $ref: "#/components/schemas/ClientErrorState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/errors/{fingerprint}/status:
+    post:
+      tags: [관리자]
+      operationId: adminClientErrorStatus
+      summary: 앱 오류 묶음의 상태와 메모 바꾸기
+      description: |
+        상태(open 미해결, resolved 해결함, ignored 무시)나 메모를 바꾼다. 둘 중 하나는 있어야 한다.
+        해결함으로 두면 그 묶음에서 지금까지 본 가장 새 앱 판을 서버가 적는다(`resolvedVersion`). 그보다 새 판에서 다시 나오면 '다시 나타남'이다.
+        오류 기록이 남아 있지 않고(30일 지남) 상태도 없는 묶음은 404. 조작 기록에 남는다(메모 글은 남기지 않는다).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: fingerprint, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{1,128}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, resolved, ignored] }
+                note: { type: string, maxLength: 1000, description: 운영자 메모. 사용자를 알아볼 수 있는 값은 적지 않는다 }
+      responses:
+        "200":
+          description: 바꾼 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fingerprint: { type: string }
+                  state: { $ref: "#/components/schemas/ClientErrorState" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/events:
@@ -1889,10 +1953,15 @@ paths:
         화면 기록(`events`)과 가입(`users`), 결제 거래(`iap_purchases`, 읽기만)를 센 집계다. 한 사람씩 무엇을 봤는지는 주지 않는다.
         날짜는 한국 날짜이고 기간은 오늘을 포함한 `days`일이다. 재방문은 가입한 날 화면 기록이 있는 신규 가입자 기준으로 1일차·7일차에 다시 기록이 있는지 본다
         (그 날이 아직 끝나지 않은 사람은 비율에서 뺀다. 0명이면 `rate`는 null).
+        세션은 같은 사람의 앞 화면과 `gap`분 넘게 떨어지면 새로 센다(마지막 화면에 머문 시간을 몰라 세션 길이는 실제보다 짧다).
+        화면 흐름(`flows`)은 한 세션 안에서 화면 A 다음 B를 연 횟수다(사람 수가 아니다. 같은 화면을 다시 연 것은 뺀다). `minUsers`명보다 적게 지나간 흐름은 숨긴다.
+        기능 쓰는 비율의 분모는 기간에 화면 기록이 있거나 그 기능을 쓴 사람이다. 앞 기간(`prev`)은 바로 앞의 같은 길이 기간이다.
       security:
         - adminSession: []
       parameters:
         - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 14 } }
+        - { name: gap, in: query, description: 세션을 자르는 무활동 분, schema: { type: integer, minimum: 5, maximum: 120, default: 30 } }
+        - { name: minUsers, in: query, description: 화면 흐름에 보일 최소 사람 수, schema: { type: integer, minimum: 1, maximum: 50, default: 2 } }
       responses:
         "200":
           description: 집계
@@ -1902,6 +1971,57 @@ paths:
                 type: object
                 properties:
                   days: { type: integer }
+                  gapMinutes: { type: integer }
+                  minUsers: { type: integer }
+                  prev:
+                    type: object
+                    properties:
+                      from: { type: string, format: date-time }
+                      users: { type: integer, format: int64 }
+                      views: { type: integer, format: int64 }
+                      signups: { type: integer, format: int64 }
+                  prevPartial: { type: boolean, description: 앞 기간이 화면 기록 보관(90일) 밖에 걸친다 }
+                  sessions:
+                    type: object
+                    properties:
+                      count: { type: integer, format: int64 }
+                      users: { type: integer, format: int64 }
+                      perUser: { type: [number, "null"] }
+                      screensPerSession: { type: [number, "null"] }
+                      medianSeconds: { type: [number, "null"], description: 첫 화면 ~ 마지막 화면(실제보다 짧다) }
+                  flows: { type: array, description: 상위 50, items: { $ref: "#/components/schemas/UsageFlow" } }
+                  entries: { type: array, description: 세션 첫 화면 상위 12(to가 화면), items: { $ref: "#/components/schemas/UsageFlow" } }
+                  exits: { type: array, description: 세션 마지막 화면 상위 12(from이 화면), items: { $ref: "#/components/schemas/UsageFlow" } }
+                  features:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, enum: [book, bookmark, essay, session, post, payscreen] }
+                        users: { type: integer, format: int64 }
+                        count: { type: integer, format: int64 }
+                        perUser: { type: number }
+                        once: { type: integer, format: int64 }
+                        few: { type: integer, format: int64, description: 2~4번 }
+                        many: { type: integer, format: int64, description: 5번 넘게 }
+                        base: { type: integer, format: int64 }
+                        rate: { type: number }
+                        source: { type: string }
+                        deleted: { type: boolean, description: 지운 기록도 셌다 }
+                  featureBase:
+                    type: object
+                    properties:
+                      users: { type: integer, format: int64 }
+                      withScreens: { type: integer, format: int64 }
+                  heatmap:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        dow: { type: integer, minimum: 1, maximum: 7, description: 1=월 }
+                        hour: { type: integer, minimum: 0, maximum: 23 }
+                        views: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
                   from: { type: string, format: date-time, description: 기간 시작(한국 날짜 0시) }
                   users: { type: integer, format: int64, description: 기간 안에 화면 기록을 남긴 사람 수 }
                   views: { type: integer, format: int64 }
@@ -1935,6 +2055,262 @@ paths:
                       users: { type: integer, format: int64 }
                       buyers: { type: integer, format: int64 }
                       buyersViewed: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/active:
+    get:
+      tags: [관리자]
+      operationId: adminActive
+      summary: 이용 현황(활성 사용자, 끈끈함, 신규 · 유지 · 복귀 · 이탈)
+      description: |
+        화면 기록(90일 보관)과 가입 시각을 센 집계다. 활동 = 그날 화면 기록 1건 이상. 날과 주는 한국 시간, 주는 월요일 시작.
+        기간(오늘 포함 `days`일)과 바로 앞의 같은 길이 기간을 견준다. 평균은 끝난 날만 쓴다(오늘은 뺀다).
+        끈끈함은 DAU ÷ 그날까지 28일 활성 사용자이고, 28일 창이 보관 기간 안에 다 든 날만 평균에 넣는다.
+        `inactive30`은 로그인 토큰을 마지막으로 쓴 시각(없으면 가입 시각)이 30일 넘은 사람이다(지금 한 장면).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 7, maximum: 90, default: 28 } }
+      responses:
+        "200":
+          description: 이용 현황
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  from: { type: string, format: date-time }
+                  today: { type: string, format: date }
+                  retentionDays: { type: integer, example: 90 }
+                  period: { $ref: "#/components/schemas/ActivePeriod" }
+                  prev: { $ref: "#/components/schemas/ActivePeriod" }
+                  prevPartial: { type: boolean }
+                  latest:
+                    type: object
+                    description: 어제(끝난 마지막 날)
+                    properties:
+                      date: { type: string, format: date }
+                      dau: { type: integer, format: int64 }
+                      wau: { type: integer, format: int64 }
+                      mau: { type: integer, format: int64 }
+                      stickiness: { type: [number, "null"] }
+                      partial: { type: boolean }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        dau: { type: integer, format: int64 }
+                        wau: { type: integer, format: int64 }
+                        mau: { type: integer, format: int64 }
+                        signups: { type: integer, format: int64 }
+                        partial: { type: boolean, description: 28일 창의 앞부분이 보관 기간 밖 }
+                  lifecycle:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        week: { type: string, format: date, description: 그 주 월요일 }
+                        new: { type: integer, format: int64 }
+                        returning: { type: integer, format: int64 }
+                        resurrecting: { type: integer, format: int64 }
+                        dormant: { type: integer, format: int64 }
+                        inProgress: { type: boolean }
+                        unsure: { type: boolean, description: 앞 주가 보관 기간 밖에 걸친다 }
+                  activeDays:
+                    type: array
+                    description: 최근 7일(오늘 포함) 중 며칠 왔나
+                    items:
+                      type: object
+                      properties:
+                        days: { type: integer }
+                        users: { type: integer, format: int64 }
+                  inactive30:
+                    type: object
+                    properties:
+                      users: { type: integer, format: int64 }
+                      total: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/retention:
+    get:
+      tags: [관리자]
+      operationId: adminRetention
+      summary: 가입 주차별 재방문표, N일차 재방문, 활성화 후보
+      description: |
+        가입한 주(한국 시간, 월요일 시작)별로 0주차부터 `weeks`주차까지 다시 온 사람을 센다. 보관 기간(90일) 안에서 시작한 주만 낸다.
+        `mode=on`은 정확히 그 주, `mode=after`(기본)는 그 주나 그 뒤에 한 번이라도. 아직 안 끝난 주의 칸은 `done`이 false이고 평균(`average`, 코호트 크기로 가중)에서 빠진다.
+        `curve`는 1~28일차 재방문(그 날이 끝난 가입자만 분모). `activation`은 가입 뒤 7일 안에 그 일을 한 사람과 안 한 사람이 7~13일차에 다시 왔는지 견준다(14일 지난 가입자만).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: weeks, in: query, schema: { type: integer, minimum: 1, maximum: 12, default: 8 } }
+        - { name: mode, in: query, schema: { type: string, enum: [after, on], default: after } }
+      responses:
+        "200":
+          description: 재방문
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  weeks: { type: integer }
+                  mode: { type: string }
+                  today: { type: string, format: date }
+                  retentionDays: { type: integer }
+                  cohorts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        week: { type: string, format: date }
+                        size: { type: integer, format: int64 }
+                        cells:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              active: { type: integer, format: int64 }
+                              size: { type: integer, format: int64 }
+                              done: { type: boolean }
+                  average:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        week: { type: integer }
+                        active: { type: integer, format: int64 }
+                        size: { type: integer, format: int64 }
+                        rate: { type: [number, "null"] }
+                  curve:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: { type: integer }
+                        eligible: { type: integer, format: int64 }
+                        "on": { type: integer, format: int64 }
+                        after: { type: integer, format: int64 }
+                  activation:
+                    type: object
+                    properties:
+                      cohort: { type: integer }
+                      candidates:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key: { type: string, enum: [book, bookmark, essay, session, any] }
+                            did: { type: integer, format: int64 }
+                            didReturned: { type: integer, format: int64 }
+                            not: { type: integer, format: int64 }
+                            notReturned: { type: integer, format: int64 }
+                            returnWindow: { type: string, example: "7-13" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/funnel:
+    get:
+      tags: [관리자]
+      operationId: adminFunnel
+      summary: 가입 → 첫 책 → 첫 갈피나 감상 → 결제 화면 → 결제 깔때기
+      description: |
+        기간(오늘 포함 `days`일)에 가입한 사람이 가입 뒤 `window`일 안에 단계를 차례로 거쳤는지 센다. 단계마다 앞 단계를 지난 뒤의 첫 기록을 본다.
+        지운 기록도 센다. 결제는 운영 환경에서 환불되지 않은 거래만. `medianSeconds`는 앞 단계에서 그 단계까지 걸린 시간의 중앙값(넘어온 사람만).
+        바로 앞의 같은 길이 기간에 가입한 사람과 견준다. 결제 화면은 화면 기록(90일)이라 앞 기간이 보관 밖에 걸치면 `prevPartial`이 true다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+        - { name: window, in: query, schema: { type: integer, minimum: 1, maximum: 30, default: 7 } }
+      responses:
+        "200":
+          description: 깔때기
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  window: { type: integer }
+                  from: { type: string, format: date-time }
+                  cohort: { type: integer, format: int64 }
+                  openWindow: { type: integer, format: int64, description: 창이 아직 다 지나지 않은 가입자 }
+                  steps: { type: array, items: { $ref: "#/components/schemas/FunnelStep" } }
+                  prev:
+                    type: object
+                    properties:
+                      from: { type: string, format: date-time }
+                      cohort: { type: integer, format: int64 }
+                      steps: { type: array, items: { $ref: "#/components/schemas/FunnelStep" } }
+                  prevPartial: { type: boolean }
+                  retentionDays: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/paymetrics:
+    get:
+      tags: [관리자]
+      operationId: adminPayMetrics
+      summary: 결제 지표(MRR, 해지율, 유료 전환, 구독 유지, 사용자당 매출)
+      description: |
+        결제 테이블(iap_*)을 읽기만 한다. 운영 거래만, 탈퇴한 계정의 옮겨진 거래도 더한다. 달은 한국 시간.
+        구독 한 회차의 서비스 기간은 산 때부터 같은 구독의 다음 거래까지, 마지막 회차는 구독 줄의 만료 시각까지(없으면 요금제 주기, 말일을 넘기지 않음). 환불되면 환불 시각에 끝난다.
+        MRR은 회차 금액 ÷ 주기의 달 수(월 1, 연 12)이고 통화별이라 달의 날 수(28~31일)와 상관없다.
+        진행 중인 달의 해지율 추정(`churnRateProjected`)은 갱신일이 지난 시작 고객의 해지 비율을 갱신일이 남은 고객에게 적용한다:
+        (해지 + `renewalsLeft` × 해지 ÷ `renewalsDone`) ÷ 시작 고객. 월 구독은 해지가 갱신일에 몰려 지난 날 수로 늘리면 틀리기 때문이다.
+        금액은 소비자가(부가세 포함, 수수료 전)다. 해지 까닭(`churnReasons`)은 지금 구독 줄로 본 어림이다.
+        구독 유지는 첫 결제 달별로 n번째 갱신까지 남은 구독이고, 갱신일이 `graceDays`일 넘게 지난 구독만 분모에 넣는다.
+        결제 테이블이 없는 서버는 `available: false`만 준다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: months, in: query, schema: { type: integer, minimum: 1, maximum: 24, default: 12 } }
+      responses:
+        "200":
+          description: 결제 지표
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: { type: boolean }
+                  months: { type: integer }
+                  from: { type: string, format: date-time }
+                  retentionDays: { type: integer }
+                  now:
+                    type: object
+                    properties:
+                      customers: { type: integer, format: int64 }
+                      unknownPrice: { type: integer, format: int64 }
+                      activeSubscriptions: { type: integer, format: int64 }
+                      inGrace: { type: integer, format: int64 }
+                      billingRetry: { type: integer, format: int64 }
+                      autoRenewOff: { type: integer, format: int64 }
+                      mrr:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            currency: { type: string }
+                            mrr: { type: integer, format: int64, description: 1/1000 단위 }
+                  monthly: { type: array, items: { $ref: "#/components/schemas/PayMonth" } }
+                  conversion:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        month: { type: string, example: "2026-11" }
+                        signups: { type: integer, format: int64 }
+                        within30: { type: integer, format: int64 }
+                        toDate: { type: integer, format: int64 }
+                        complete30: { type: boolean }
+                  retention:
+                    type: object
+                    properties:
+                      month: { type: array, items: { $ref: "#/components/schemas/PayCohort" } }
+                      year: { type: array, items: { $ref: "#/components/schemas/PayCohort" } }
+                      graceDays: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/audit:
@@ -3274,6 +3650,110 @@ components:
         views: { type: integer, format: int64 }
         users: { type: integer, format: int64 }
         perUser: { type: number }
+    UsageFlow:
+      type: object
+      properties:
+        from: { type: string }
+        to: { type: string }
+        count: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
+    FunnelStep:
+      type: object
+      properties:
+        key: { type: string, enum: [signup, book, record, payscreen, purchase] }
+        users: { type: integer, format: int64 }
+        medianSeconds: { type: [number, "null"] }
+    ActivePeriod:
+      type: object
+      properties:
+        active: { type: integer, format: int64 }
+        avgDau: { type: [number, "null"] }
+        stickiness: { type: [number, "null"] }
+        signups: { type: integer, format: int64 }
+        days: { type: integer, description: 평균에 쓴 날 수 }
+    ClientErrorWindow:
+      type: object
+      properties:
+        total: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
+        activeUsers: { type: integer, format: int64 }
+        screenUsers: { type: integer, format: int64 }
+        errorFree: { type: [number, "null"] }
+    ClientErrorState:
+      type: object
+      properties:
+        status: { type: string, enum: [open, resolved, ignored] }
+        note: { type: string }
+        resolvedAt: { type: [string, "null"], format: date-time }
+        resolvedVersion: { type: string }
+        updatedAt: { type: [string, "null"], format: date-time }
+        updatedBy: { type: string }
+        regressed: { type: boolean }
+        regressedVersion: { type: string }
+        regressedAt: { type: [string, "null"], format: date-time }
+        oldVersionHits: { type: integer, format: int64 }
+    PayMonth:
+      type: object
+      properties:
+        month: { type: string, example: "2026-11" }
+        partial: { type: boolean }
+        daysInMonth: { type: integer, description: 그 달의 날 수(28~31) }
+        daysElapsed: { type: number }
+        startCustomers: { type: integer, format: int64 }
+        endCustomers: { type: integer, format: int64 }
+        new: { type: integer, format: int64 }
+        reactivated: { type: integer, format: int64 }
+        churned: { type: integer, format: int64 }
+        churnRate: { type: [number, "null"] }
+        churnRateProjected: { type: [number, "null"], description: 진행 중인 달만 }
+        renewalsDone: { type: integer, format: int64, description: 진행 중인 달에서 갱신일이 지난 시작 고객(해지 포함) }
+        renewalsLeft: { type: integer, format: int64, description: 진행 중인 달에서 갱신일이 아직 남은 시작 고객 }
+        churnReasons: { type: object, additionalProperties: { type: integer } }
+        unknownPrice: { type: integer, format: int64 }
+        mrr:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              start: { type: integer, format: int64 }
+              end: { type: integer, format: int64 }
+              new: { type: integer, format: int64 }
+              expansion: { type: integer, format: int64 }
+              contraction: { type: integer, format: int64 }
+              churn: { type: integer, format: int64 }
+              reactivation: { type: integer, format: int64 }
+              grossChurnRate: { type: [number, "null"] }
+              grossChurnProjected: { type: [number, "null"] }
+        revenue:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              subscriptions: { type: integer, format: int64 }
+              products: { type: integer, format: int64 }
+              refunds: { type: integer, format: int64 }
+              net: { type: integer, format: int64 }
+              arpu: { type: [number, "null"] }
+              arppu: { type: [number, "null"] }
+        payingUsers: { type: integer, format: int64 }
+        mau: { type: [integer, "null"], format: int64 }
+    PayCohort:
+      type: object
+      properties:
+        month: { type: string }
+        size: { type: integer, format: int64 }
+        firstRefunded: { type: integer, format: int64 }
+        cells:
+          type: array
+          items:
+            type: object
+            properties:
+              n: { type: integer }
+              eligible: { type: integer, format: int64 }
+              retained: { type: integer, format: int64 }
+              complete: { type: boolean }
     UsageRetention:
       type: object
       properties:

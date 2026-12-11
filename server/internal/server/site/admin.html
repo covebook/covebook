@@ -222,6 +222,39 @@ dialog.drawer h4{font-size:13px;line-height:20px;color:var(--sub);margin:20px 0 
 .qr svg{width:200px;height:200px;display:block;margin:8px 0;border-radius:8px}
 .qr:empty{display:none}
 code{font:13px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--hover);padding:1px 6px;border-radius:4px}
+/* 지표 그림: 꺾은선 · 쌓은 막대 · 색 칸 표 · 깔때기 · 요일 × 시간 */
+:root{--c1:#2a6fc9;--c2:#8f5bd1;--c3:#c2410c;--c4:#0f8a7e;--c5:#b45309;--heat:42,111,201}
+@media (prefers-color-scheme:dark){:root{--c1:#5aa2f0;--c2:#b691ee;--c3:#f08a5d;--c4:#3cc4b4;--c5:#e0a24a;--heat:90,162,240}}
+.ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.ln.dash{stroke-dasharray:5 4}
+.ln.c1,.dot.c1{stroke:var(--c1)}.ln.c2,.dot.c2{stroke:var(--c2)}.ln.c3,.dot.c3{stroke:var(--c3)}.ln.c4,.dot.c4{stroke:var(--c4)}.ln.c5,.dot.c5{stroke:var(--c5)}
+.dot{fill:var(--surface);stroke-width:2}
+.fillc.c1{fill:var(--c1)}.fillc.c2{fill:var(--c2)}.fillc.c3{fill:var(--c3)}.fillc.c4{fill:var(--c4)}.fillc.c5{fill:var(--c5)}
+.fillc.faded{opacity:.45}
+.part{fill:var(--mutebg);opacity:.6;pointer-events:none}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0 0;font-size:12px;color:var(--sub)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:4px;border-radius:2px;display:inline-block}
+.legend i.c1{background:var(--c1)}.legend i.c2{background:var(--c2)}.legend i.c3{background:var(--c3)}.legend i.c4{background:var(--c4)}.legend i.c5{background:var(--c5)}
+.legend i.markkey{width:2px;height:12px;background:var(--ink)}
+.mark{stroke:var(--ink);stroke-width:2}
+.lab{fill:var(--ink);font-size:13px}.lab.strong{font-weight:600}
+.help{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--edge);color:var(--sub);font-size:11px;line-height:1;font-weight:700;cursor:help;margin-left:6px;vertical-align:1px;flex:none}
+.bar .help{align-self:center}
+.tile .k .help{margin-left:4px}
+table.cohort td,table.cohort th{height:auto;padding-top:6px;padding-bottom:6px}
+table.cohort td{text-align:center;min-width:64px}
+table.cohort td b{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+table.cohort td small{display:block;font-size:11px;line-height:14px;color:var(--sub);font-variant-numeric:tabular-nums}
+table.cohort td.none{background:none}
+table.cohort td.few b{opacity:.6}
+table.cohort td.open{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(127,127,127,.18) 6px 8px)}
+table.cohort tr.avg th,table.cohort tr.avg td{border-top:2px solid var(--edge)}
+td.q0{background:var(--surface)}td.q1{background:rgba(var(--heat),.10)}td.q2{background:rgba(var(--heat),.22)}td.q3{background:rgba(var(--heat),.36)}td.q4{background:rgba(var(--heat),.52)}td.q5{background:rgba(var(--heat),.70)}
+td.q5 small,td.q4 small{color:var(--ink)}
+.heat rect.q0{fill:var(--mutebg)}.heat rect.q1{fill:rgba(var(--heat),.18)}.heat rect.q2{fill:rgba(var(--heat),.34)}.heat rect.q3{fill:rgba(var(--heat),.52)}.heat rect.q4{fill:rgba(var(--heat),.72)}.heat rect.q5{fill:rgba(var(--heat),.92)}
+.bar h3{font-size:16px;line-height:32px}
+.bar .meta.grow{align-self:center}
 </style>
 </head>
 <body>
@@ -538,13 +571,14 @@ function tag(tone, text) { return el('span', { cls: 'tag ' + tone, text: text })
 
 // 화면 조각
 function tile(o) {
-  var kids = [el('div', { cls: 'k', text: o.label }), el('div', { cls: 'v', text: o.value })];
+  var kids = [el('div', { cls: 'k' }, [o.label, o.help ? help(o.help) : null]), el('div', { cls: 'v', text: o.value })];
+  var dl = o.deltaLabel || '앞 7일';
   kids.push(o.spark && o.spark.length > 1 ? spark(o.spark) : el('span'));
   var note = el('div', { cls: 'n' });
   if (o.delta) {
     var now = o.delta[0], prev = o.delta[1];
-    if (prev > 0) { var p = (now - prev) * 100 / prev; note.appendChild(el('span', { cls: 'd ' + (p > 0 ? 'up' : p < 0 ? 'down' : ''), text: (p > 0 ? '▲ ' : p < 0 ? '▼ ' : '') + Math.abs(p).toFixed(0) + '%' })); note.appendChild(document.createTextNode('앞 7일 ' + num(prev) + ' 대비')); }
-    else note.appendChild(document.createTextNode(now > 0 ? '앞 7일에는 없었어요' : '앞 7일과 같아요'));
+    if (prev > 0) { var p = (now - prev) * 100 / prev; note.appendChild(el('span', { cls: 'd ' + (p > 0 ? (o.invert ? 'down' : 'up') : p < 0 ? (o.invert ? 'up' : 'down') : ''), text: (p > 0 ? '▲ ' : p < 0 ? '▼ ' : '') + Math.abs(p).toFixed(0) + '%' })); note.appendChild(document.createTextNode(dl + ' ' + (typeof prev === 'number' && prev % 1 ? prev.toFixed(1) : num(prev)) + ' 대비')); }
+    else note.appendChild(document.createTextNode(now > 0 ? dl + '에는 없었어요' : dl + '과 같아요'));
   } else if (o.note) note.textContent = o.note;
   kids.push(note);
   var n = el(o.go ? 'button' : 'div', { cls: 'tile' + (o.bad ? ' bad' : ''), type: o.go ? 'button' : null }, kids);
@@ -674,6 +708,254 @@ function rank(rows) {
   return box;
 }
 
+// ───── 지표 화면 공용 부품: 비율, 도움말, CSV, 꺾은선, 쌓은 막대, 색 칸 표, 깔때기, 요일 × 시간 ─────
+function pct(v, d) { return v === null || v === undefined || isNaN(v) ? '-' : (v * 100).toFixed(d === undefined ? 1 : d) + '%'; }
+// 비율은 늘 분자/분모와 같이 적는다(사람이 적으면 비율이 크게 흔들린다. 그것을 감추지 않는다)
+function ofText(n, of) { return of ? pct(n / of) + ' (' + num(n) + '/' + num(of) + ')' : '표본 없음'; }
+// 숫자의 뜻: 물음표에 마우스를 올리면 정의가 뜬다. 화면 낭독기는 aria-label로 읽는다
+function help(text) { var n = el('span', { cls: 'help', tabindex: '0', role: 'img', 'aria-label': text, text: '?' }); tip(n, text); return n; }
+function download(name, header, rows) {
+  var q = function (v) { v = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var text = [header.map(q).join(',')].concat(rows.map(function (r) { return r.map(q).join(','); })).join('\n');
+  var a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' })), download: name + '.csv' });
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function legend(series) { return el('div', { cls: 'legend' }, series.map(function (s, i) { return el('span', {}, [el('i', { cls: 'c' + (s.c || i + 1) }), s.name]); })); }
+function axisMarks(svg, rows, x, H, o) {
+  var n = rows.length, marks = n >= 7 ? [0, Math.floor((n - 1) / 2), n - 1] : n > 1 ? [0, n - 1] : [0];
+  marks.forEach(function (i, k) {
+    var t = String(rows[i].label || rows[i].date || '');
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: x(i), y: H - 6, 'text-anchor': marks.length === 1 ? 'middle' : k === 0 ? 'start' : (k === marks.length - 1 ? 'end' : 'middle') }, o.slice === undefined ? t.slice(5) : t.slice(o.slice)));
+  });
+}
+// 꺾은선: 줄마다(날 · 주 · 달) 여러 값. 칸에 마우스를 올리면 그 줄의 값이 모두 뜬다.
+// series: [{ k 값 이름, name 이름, c 색 번호, dash 점선 }], o: { pct 비율(0~1), fmt 값 적는 법, partial 흐리게 보일 줄의 설명, slice 아래 글자 자르기 }
+function lines(rows, series, o) {
+  o = o || {};
+  var W = 720, H = o.h || 200, L = 44, T = 10, B = 22, R = 8, n = rows.length, fmt = o.fmt || (o.pct ? function (v) { return pct(v); } : num);
+  var vals = [];
+  rows.forEach(function (r) { series.forEach(function (s) { if (typeof r[s.k] === 'number') vals.push(r[s.k]); }); });
+  var top = Math.max.apply(null, vals.concat([0]));
+  var max = o.pct ? Math.min(1, Math.max(0.1, Math.ceil(top * 10) / 10)) : nice(Math.max(top, 1));
+  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.label || series.map(function (s) { return s.name; }).join(', ') });
+  var x = function (i) { return n > 1 ? L + (W - L - R) * i / (n - 1) : L + (W - L - R) / 2; };
+  var y = function (v) { return T + (H - T - B) * (1 - Math.min(v, max) / max); };
+  [0, 0.5, 1].forEach(function (g) {
+    svg.appendChild(svgEl('line', { 'class': 'gridline', x1: L, x2: W - R, y1: y(max * g), y2: y(max * g) }));
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: L - 6, y: y(max * g) + 4, 'text-anchor': 'end' }, o.pct ? pct(max * g, 0) : num(max * g)));
+  });
+  series.forEach(function (s, si) {
+    var parts = [], cur = [];
+    rows.forEach(function (r, i) {
+      if (typeof r[s.k] !== 'number') { if (cur.length) parts.push(cur); cur = []; return; }
+      cur.push([x(i), y(r[s.k])]);
+    });
+    if (cur.length) parts.push(cur);
+    var cls = 'c' + (s.c || si + 1);
+    parts.forEach(function (p) {
+      if (p.length === 1) svg.appendChild(svgEl('circle', { 'class': 'dot ' + cls, cx: p[0][0].toFixed(1), cy: p[0][1].toFixed(1), r: 3 }));
+      else svg.appendChild(svgEl('polyline', { 'class': 'ln ' + cls + (s.dash ? ' dash' : ''), points: p.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ') }));
+    });
+  });
+  var bw = n > 1 ? (W - L - R) / (n - 1) : W - L - R;
+  rows.forEach(function (r, i) {
+    if (r.partial && o.partial) svg.appendChild(svgEl('rect', { 'class': 'part', x: Math.max(L, x(i) - bw / 2), y: T, width: bw, height: H - T - B }));
+    var hit = svgEl('rect', { 'class': 'hit', x: Math.max(L, x(i) - bw / 2), y: T, width: bw, height: H - T - B });
+    tip(hit, (r.label || r.date) + '  ' + series.map(function (s) { return s.name + ' ' + (typeof r[s.k] === 'number' ? fmt(r[s.k]) : '-'); }).join(', ') + (r.partial && o.partial ? ' (' + o.partial + ')' : '') + (r.note ? ' ' + r.note : ''));
+    svg.appendChild(hit);
+  });
+  if (n) axisMarks(svg, rows, x, H, o);
+  return el('div', {}, [svg, legend(series)]);
+}
+// 쌓은 막대: 위로 쌓는 값(pos)과 0선 아래로 쌓는 값(neg, 이탈 · 해지 같은 것). 막대에 마우스를 올리면 값이 모두 뜬다
+function stack(rows, pos, neg, o) {
+  o = o || {};
+  var W = 720, H = o.h || 220, L = 44, T = 10, B = 22, n = rows.length || 1, fmt = o.fmt || num;
+  function sum(r, list) { return list.reduce(function (a, s) { return a + Math.max(0, r[s.k] || 0); }, 0); }
+  var up = nice(Math.max.apply(null, rows.map(function (r) { return sum(r, pos); }).concat([1])));
+  var downMax = Math.max.apply(null, rows.map(function (r) { return sum(r, neg); }).concat([0]));
+  var down = downMax > 0 ? nice(downMax) : 0, span2 = up + down;
+  var zero = T + (H - T - B) * up / span2, unit = (H - T - B) / span2;
+  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.label || pos.concat(neg).map(function (s) { return s.name; }).join(', ') });
+  [[up, T], [0, zero]].concat(down ? [[-down, H - B]] : []).forEach(function (g) {
+    svg.appendChild(svgEl('line', { 'class': 'gridline', x1: L, x2: W, y1: g[1], y2: g[1] }));
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: L - 6, y: g[1] + 4, 'text-anchor': 'end' }, (g[0] < 0 ? '-' : '') + num(Math.abs(g[0]))));
+  });
+  var bw = (W - L) / n, w = Math.max(3, Math.min(32, bw - 4));
+  rows.forEach(function (r, i) {
+    var x0 = L + i * bw + (bw - w) / 2, yy = zero;
+    pos.forEach(function (s, k) { var h = Math.max(0, r[s.k] || 0) * unit; if (h > 0) { yy -= h; svg.appendChild(svgEl('rect', { 'class': 'fillc c' + (s.c || k + 1) + (r.partial ? ' faded' : ''), x: x0, y: yy, width: w, height: h })); } });
+    yy = zero;
+    neg.forEach(function (s, k) { var h = Math.max(0, r[s.k] || 0) * unit; if (h > 0) { svg.appendChild(svgEl('rect', { 'class': 'fillc c' + (s.c || pos.length + k + 1) + (r.partial ? ' faded' : ''), x: x0, y: yy, width: w, height: h })); yy += h; } });
+    var hit = svgEl('rect', { 'class': 'hit', x: L + i * bw, y: T, width: bw, height: H - T - B });
+    tip(hit, (r.label || r.date) + '  ' + pos.concat(neg).map(function (s, k) { return s.name + ' ' + (k >= pos.length ? '-' : '') + fmt(r[s.k] || 0); }).join(', ') + (r.partial && o.partial ? ' (' + o.partial + ')' : ''));
+    svg.appendChild(hit);
+  });
+  axisMarks(svg, rows, function (i) { return L + i * bw + bw / 2; }, H, o);
+  return el('div', {}, [svg, legend(pos.concat(neg).map(function (s, k) { return { name: s.name, c: s.c || k + 1 }; }))]);
+}
+// 색 칸 표(코호트): 줄마다 한 코호트, 칸마다 비율과 분자/분모. 진할수록 높다. 아직 안 끝난 칸은 빗금, 분모가 30명보다 적은 칸은 글자를 흐리게.
+// o: { title, csv, first 첫 칸 이름, cols 칸 머리글, rows [{ label, size, cells [{ n, of, done } 또는 null] }], avg [{ n, of }], empty }
+function cohortTable(o) {
+  function cell(c) {
+    if (!c) return el('td', { cls: 'none' });
+    var r = c.of ? c.n / c.of : null;
+    var t = el('td', { cls: 'q' + (r === null ? 0 : Math.max(r > 0 ? 1 : 0, Math.min(5, Math.ceil(r * 5)))) + (c.done === false ? ' open' : '') + (c.of < 30 ? ' few' : '') }, [el('b', { text: r === null ? '-' : pct(r, 0) }), el('small', { text: num(c.n) + '/' + num(c.of) })]);
+    tip(t, num(c.n) + ' / ' + num(c.of) + (c.done === false ? ' (아직 안 끝난 칸이라 늘 수 있어요)' : ''));
+    return t;
+  }
+  var head = el('tr', {}, [el('th', { scope: 'col', text: o.first }), el('th', { scope: 'col', cls: 'num', text: '크기' })].concat(o.cols.map(function (c) { return el('th', { scope: 'col', cls: 'num', text: c }); })));
+  var body = o.rows.map(function (r) { return el('tr', {}, [el('th', { scope: 'row', text: r.label }), el('td', { cls: 'num', text: num(r.size) })].concat(o.cols.map(function (c, k) { return cell(r.cells[k]); }))); });
+  if (o.avg) body.push(el('tr', { cls: 'avg' }, [el('th', { scope: 'row', text: o.avgName || '평균(끝난 칸, 크기로 가중)' }), el('td')].concat(o.cols.map(function (c, k) { var a = o.avg[k]; return a && a.of ? cell({ n: a.n, of: a.of, done: true }) : el('td', { cls: 'none' }); }))));
+  var csv = btn('CSV로 받기', function () {
+    download(o.csv, [o.first, '크기'].concat(o.cols.reduce(function (a, c) { return a.concat([c + ' 수', c + ' 분모', c + ' 끝남']); }, [])),
+      o.rows.map(function (r) { return [r.label, r.size].concat(o.cols.reduce(function (a, c, k) { var x = r.cells[k]; return a.concat(x ? [x.n, x.of, x.done === false ? '아니오' : '예'] : ['', '', '']); }, [])); }));
+  }, 'quiet small');
+  var top = el('div', { cls: 'gridtop' }, [el('span', { cls: 'meta', text: o.title + ' ' + num(o.rows.length) + '줄' }), o.rows.length ? csv : null]);
+  if (!o.rows.length) return el('div', { cls: 'gridbox' }, [top, o.empty || empty('없어요')]);
+  return el('div', { cls: 'gridbox' }, [top, el('div', { cls: 'scroll' }, [el('table', { cls: 'cohort' }, [el('thead', {}, [head]), el('tbody', {}, body)])])]);
+}
+// 깔때기: 단계마다 첫 단계 대비 막대, 앞 단계에서 넘어온 비율(분자/분모), 걸린 시간 중앙값. 앞 기간의 첫 단계 대비 비율은 세로 선으로
+function funnel(steps, names, prev) {
+  var W = 720, row = 50, L = 140, R = 250, H = steps.length * row + 4, first = (steps[0] || {}).users || 0, pf = prev && prev[0] ? prev[0].users : 0;
+  var svg = svgEl('svg', { 'class': 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '깔때기 ' + steps.map(function (s) { return (names[s.key] || s.key) + ' ' + s.users + '명'; }).join(', ') });
+  steps.forEach(function (s, i) {
+    var y = 4 + i * row, bw = W - L - R, w = first ? bw * s.users / first : 0, before = i ? steps[i - 1].users : 0;
+    svg.appendChild(svgEl('text', { 'class': 'lab', x: 0, y: y + 20 }, names[s.key] || s.key));
+    svg.appendChild(svgEl('rect', { 'class': 'track', x: L, y: y + 6, width: bw, height: 20, rx: 3 }));
+    if (w > 0) svg.appendChild(svgEl('rect', { 'class': 'fillc c1', x: L, y: y + 6, width: Math.max(2, w), height: 20, rx: 3 }));
+    if (pf && prev[i]) {
+      var px = L + bw * prev[i].users / pf;
+      svg.appendChild(svgEl('line', { 'class': 'mark', x1: px, x2: px, y1: y + 2, y2: y + 30 }));
+    }
+    svg.appendChild(svgEl('text', { 'class': 'lab strong', x: W - R + 10, y: y + 15 }, num(s.users) + '명 · 처음의 ' + (first ? pct(s.users / first) : '-')));
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: W - R + 10, y: y + 31 }, i ? '앞 단계의 ' + ofText(s.users, before) + (s.medianSeconds !== null && s.medianSeconds !== undefined ? ', 중앙값 ' + (s.medianSeconds ? span(s.medianSeconds) : '0초') : '') : '대상'));
+    var hit = svgEl('rect', { 'class': 'hit', x: 0, y: y, width: W, height: row - 2 });
+    tip(hit, (names[s.key] || s.key) + ': ' + num(s.users) + '명' + (i ? ', 앞 단계의 ' + ofText(s.users, before) : '') + (pf && prev[i] ? ' / 앞 기간 처음의 ' + ofText(prev[i].users, pf) : ''));
+    svg.appendChild(hit);
+  });
+  return el('div', {}, [svg, prev ? el('div', { cls: 'legend' }, [el('span', {}, [el('i', { cls: 'c1' }), '이번 기간']), el('span', {}, [el('i', { cls: 'markkey' }), '앞 기간(처음 대비)'])]) : null]);
+}
+// 요일 × 시간(한국 시간) 색 칸. 진할수록 많이 열었다
+var dows = ['월', '화', '수', '목', '금', '토', '일'];
+function heat(cells) {
+  var W = 720, L = 26, T = 4, cw = (W - L) / 24, ch = 22, H = T + 7 * ch + 18, by = {}, max = 1;
+  cells.forEach(function (c) { by[c.dow + ':' + c.hour] = c; max = Math.max(max, c.views); });
+  var svg = svgEl('svg', { 'class': 'chart heat', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '요일과 시간대별 화면 열람' });
+  for (var d = 1; d <= 7; d++) {
+    svg.appendChild(svgEl('text', { 'class': 'axis', x: 0, y: T + (d - 1) * ch + 15 }, dows[d - 1]));
+    for (var h = 0; h < 24; h++) {
+      var c = by[d + ':' + h] || { views: 0, users: 0 };
+      var r = svgEl('rect', { 'class': 'q' + (c.views ? Math.max(1, Math.ceil(5 * c.views / max)) : 0), x: L + h * cw + 1, y: T + (d - 1) * ch + 1, width: cw - 2, height: ch - 2, rx: 2 });
+      tip(r, dows[d - 1] + '요일 ' + h + '시: 열람 ' + num(c.views) + '번, ' + num(c.users) + '명');
+      svg.appendChild(r);
+    }
+  }
+  [0, 6, 12, 18, 23].forEach(function (h) { svg.appendChild(svgEl('text', { 'class': 'axis', x: L + h * cw + cw / 2, y: H - 3, 'text-anchor': 'middle' }, h + '시')); });
+  return svg;
+}
+
+// 비율 두 개를 견줄 때: 앞 기간 값과 %p 차이
+function ppNote(now, prev, name) {
+  if (now === null || now === undefined) return '표본 없음';
+  if (prev === null || prev === undefined) return name + ' 표본 없음';
+  var d = (now - prev) * 100;
+  return name + ' ' + pct(prev) + ' (' + (d >= 0 ? '+' : '') + d.toFixed(1) + '%p)';
+}
+function fixed(v, d) { return typeof v === 'number' ? v.toFixed(d === undefined ? 1 : d) : '-'; }
+
+// 활성 사용자: DAU · WAU · MAU, 끈끈함, 앞 기간, 신규 · 유지 · 복귀 · 이탈, 며칠 왔나
+var lifeNames = { 'new': '신규', returning: '유지', resurrecting: '복귀', dormant: '이탈' };
+function activeBox(v, days) {
+  var box = el('div');
+  v.appendChild(box);
+  function load(n) {
+    days = n;
+    box.replaceChildren(loading());
+    api('GET', '/admin/active?days=' + n).then(function (d) { box.replaceChildren.apply(box, activeView(d, load)); })
+      .catch(function (e) { box.replaceChildren(); failed(e); });
+  }
+  load(days || 28);
+}
+function activeView(d, load) {
+  var p = d.period || {}, pv = d.prev || {}, l = d.latest || {}, ia = d.inactive30 || {}, daily = d.daily || [];
+  var dl = '앞 ' + d.days + '일' + (d.prevPartial ? '(보관 기간에 걸쳐 일부)' : '');
+  var life = (d.lifecycle || []).map(function (r) { return { label: r.week, date: r.week, 'new': r['new'], returning: r.returning, resurrecting: r.resurrecting, dormant: r.dormant, partial: r.inProgress || r.unsure }; });
+  var nodes = [];
+  nodes.push(el('div', { cls: 'bar' }, [field('활성 사용자 기간', seg({ label: '활성 사용자 기간', value: d.days, change: load, options: [[7, '7일'], [28, '28일'], [90, '90일']] })),
+    el('p', { cls: 'meta grow', text: '활동은 그날 화면을 한 번이라도 연 것이에요(한국 날짜). 평균은 끝난 날만 써요(오늘은 빼요). 화면 기록은 90일만 보관해요.' })]));
+  nodes.push(el('div', { cls: 'tiles' }, [
+    tile({ label: '어제 활성 사용자(DAU)', value: num(l.dau), note: 'WAU(7일) ' + num(l.wau) + '명, MAU(28일) ' + num(l.mau) + '명', help: 'DAU는 그날 화면을 연 사람, WAU는 그날까지 7일, MAU는 그날까지 28일 동안 한 번이라도 연 사람이에요.' }),
+    tile({ label: '기간 평균 끈끈함(DAU ÷ MAU)', value: pct(p.stickiness), note: ppNote(p.stickiness, pv.stickiness, dl), help: '날마다 DAU를 그날까지 28일 활성 사용자로 나눈 값의 평균이에요. 한 달에 온 사람이 평균 며칠 오는지(× 28일)를 봐요. 28일 창이 보관 기간 안에 다 든 날만 넣어요.' }),
+    tile({ label: '기간 활성 사용자', value: num(p.active), delta: [p.active, pv.active], deltaLabel: dl, spark: daily.map(function (r) { return r.dau; }) }),
+    tile({ label: '하루 평균 활성 사용자', value: fixed(p.avgDau), delta: [p.avgDau || 0, pv.avgDau || 0], deltaLabel: dl, help: '끝난 날의 DAU 평균이에요. 평균에 쓴 날 ' + num(p.days) + '일.' }),
+    tile({ label: '기간 가입', value: num(p.signups), delta: [p.signups, pv.signups], deltaLabel: dl, spark: daily.map(function (r) { return r.signups; }) }),
+    tile({ label: '30일 넘게 안 온 사람', value: num(ia.users), note: '가입자 ' + num(ia.total) + '명 중 ' + rate(ia.users, ia.total), help: '로그인 토큰을 마지막으로 쓴 때(없으면 가입한 때)가 30일 넘은 사람이에요. 지금 한 장면이라 앞 기간과 견주지 않아요.' })
+  ]));
+  nodes.push(panel('날마다 DAU · WAU · MAU', '옅은 띠가 있는 날은 7일 · 28일 창의 앞부분이 보관 기간(90일) 밖이라 WAU · MAU가 실제보다 작아요. 선에 마우스를 올리면 그날 숫자가 보여요.', [
+    lines(daily, [{ k: 'dau', name: 'DAU' }, { k: 'wau', name: 'WAU(7일)' }, { k: 'mau', name: 'MAU(28일)' }], { partial: '창 앞부분이 보관 기간 밖' }),
+    fold('날짜별 숫자 표', grid({ csv: '활성사용자-날짜별', rows: daily, sort: { k: 'date', asc: false }, cols: [{ k: 'date', name: '날짜', desc: true }, { k: 'dau', name: 'DAU', num: true }, { k: 'wau', name: 'WAU', num: true }, { k: 'mau', name: 'MAU', num: true },
+      { k: 'stick', name: '끈끈함', num: true, val: function (r) { return r.mau ? r.dau / r.mau : null; }, text: function (r) { return r.mau ? pct(r.dau / r.mau) : '-'; } }, { k: 'signups', name: '가입', num: true },
+      { k: 'partial', name: '창이 보관 밖', text: function (r) { return r.partial ? '예' : ''; } }] }))
+  ]));
+  nodes.push(el('div', { cls: 'cols' }, [
+    panel('주마다 신규 · 유지 · 복귀 · 이탈', '그 주(월요일 시작)에 온 사람을 가입한 주면 신규, 앞 주에도 왔으면 유지, 앞 주에 안 왔으면 복귀로 나눠요. 이탈은 앞 주에 왔는데 이 주에 안 온 사람이에요(아래로). 흐린 막대는 진행 중인 주이거나 앞 주가 보관 기간 밖이라 복귀 · 유지가 덜 정확한 주예요.', [
+      life.length ? stack(life, [{ k: 'new', name: '신규' }, { k: 'returning', name: '유지' }, { k: 'resurrecting', name: '복귀' }], [{ k: 'dormant', name: '이탈' }], { partial: '진행 중이거나 앞 주가 보관 밖' }) : empty('아직 기록이 없어요'),
+      fold('주별 숫자 표', grid({ csv: '신규유지복귀이탈-주별', rows: d.lifecycle || [], sort: { k: 'week', asc: false }, cols: [{ k: 'week', name: '주(월요일)', desc: true }].concat(Object.keys(lifeNames).map(function (k) { return { k: k, name: lifeNames[k], num: true }; }))
+        .concat([{ k: 'inProgress', name: '진행 중', text: function (r) { return r.inProgress ? '예' : ''; } }, { k: 'unsure', name: '앞 주가 보관 밖', text: function (r) { return r.unsure ? '예' : ''; } }]) }))
+    ]),
+    panel('최근 7일 중 며칠 왔나', '오늘을 포함한 7일 동안 온 날 수별 사람 수예요. 오른쪽으로 갈수록 자주 쓰는 사람이에요.', [
+      rank((d.activeDays || []).map(function (r) { var all = (d.activeDays || []).reduce(function (a, x) { return a + x.users; }, 0); return { name: r.days + '일', value: r.users, text: num(r.users) + '명', sub: share(r.users, all) }; }))
+    ])
+  ]));
+  return nodes;
+}
+
+// 재방문: 가입 주차별 표, N일차 곡선, 활성화 후보
+var activationNames = { book: '책을 넣음', bookmark: '갈피를 씀', essay: '감상을 씀', session: '독서 기록을 남김', any: '넷 중 하나라도 함' };
+function retentionBox(v) {
+  var box = el('div'), st = { weeks: 8, mode: 'after' };
+  v.appendChild(box);
+  function load() {
+    box.replaceChildren(loading());
+    api('GET', '/admin/retention?weeks=' + st.weeks + '&mode=' + st.mode).then(function (d) { box.replaceChildren.apply(box, retentionView(d, st, load)); })
+      .catch(function (e) { box.replaceChildren(); failed(e); });
+  }
+  load();
+}
+function retentionView(d, st, load) {
+  var cols = [], k;
+  for (k = 0; k <= d.weeks; k++) cols.push(k + '주차');
+  var rows = (d.cohorts || []).map(function (c) { return { label: c.week + ' 주', size: c.size, cells: c.cells.map(function (x) { return { n: x.active, of: x.size, done: x.done }; }) }; });
+  var avg = (d.average || []).map(function (a) { return { n: a.active, of: a.size }; });
+  var curve = (d.curve || []).map(function (p) { return { label: p.day + '일차', on: p.eligible ? p.on / p.eligible : null, after: p.eligible ? p.after / p.eligible : null, note: '(분모 ' + num(p.eligible) + '명)' }; });
+  var act = d.activation || {};
+  var modeText = d.mode === 'on' ? '정확히 그 주에 온 사람' : '그 주나 그 뒤에 한 번이라도 온 사람';
+  return [panel('가입 주차별 재방문', '가입한 주(월요일 시작, 한국 시간)별로 0주차(가입한 주)부터 ' + d.weeks + '주차까지 ' + modeText + '의 비율이에요. 진할수록 높아요. 빗금 칸은 아직 안 끝난 주라 늘 수 있고, 평균 줄에서 빠져요. 분모가 30명보다 적은 칸은 흐리게 보여요(몇 명만 바뀌어도 크게 흔들려요). 화면 기록이 90일만 있어 그 안에서 시작한 주만 보여요.', [
+    el('div', { cls: 'bar' }, [
+      field('세는 법', seg({ label: '세는 법', value: st.mode, change: function (x) { st.mode = x; load(); }, options: [['after', '그 주나 그 뒤'], ['on', '정확히 그 주']] })),
+      field('주 수', seg({ label: '주 수', value: st.weeks, change: function (x) { st.weeks = x; load(); }, options: [[4, '4주'], [8, '8주'], [12, '12주']] })),
+      help('정확히 그 주: 그 주에 화면을 연 사람(Mixpanel의 On). 그 주나 그 뒤: 그 주나 그 뒤 어느 주에라도 온 사람(Unbounded). 뒤의 것은 주차가 갈수록 줄기만 해요.')
+    ]),
+    cohortTable({ title: '가입 주', csv: '재방문-주차별-' + d.mode, first: '가입 주', cols: cols, rows: rows, avg: avg, empty: empty('보관 기간 안에 가입한 사람이 없어요') })
+  ]),
+  el('div', { cls: 'cols' }, [
+    panel('N일차 재방문', '가입한 날을 0일로 두고 N일째에 정확히 온 사람(실선)과 N일째나 그 뒤에 온 사람(점선)의 비율이에요. 그 날이 끝난 가입자만 분모에 넣어요(보관 기간 안 가입자).', [
+      curve.length ? lines(curve, [{ k: 'on', name: '그날 온 사람' }, { k: 'after', name: '그날이나 그 뒤', dash: true, c: 2 }], { pct: true, slice: 0 }) : empty('표본이 없어요'),
+      fold('N일차 표', grid({ csv: '재방문-N일차', rows: d.curve || [], cols: [{ k: 'day', name: 'N일차', num: true }, { k: 'eligible', name: '분모', num: true },
+        { k: 'on', name: '그날 온 사람', num: true, text: function (r) { return ofText(r.on, r.eligible); } }, { k: 'after', name: '그날이나 그 뒤', num: true, text: function (r) { return ofText(r.after, r.eligible); } }] }))
+    ]),
+    panel('처음 7일에 한 일과 다음 주 재방문', '가입한 지 14일 넘은 ' + num(act.cohort) + '명을 처음 7일(0~6일차)에 그 일을 한 사람과 안 한 사람으로 나눠, 7~13일차에 다시 온 비율을 견줘요. 차이가 크면 활성화 후보예요. 같이 일어난 것이지 그 일 때문이라는 뜻은 아니에요. 지운 기록도 셌어요.', [
+      grid({ csv: '활성화-후보', rows: act.candidates || [], sort: { k: 'gap', asc: false }, empty: empty('14일 넘은 가입자가 없어요'), cols: [
+        { k: 'key', name: '처음 7일에', text: function (r) { return label(activationNames, r.key); } },
+        { k: 'did', name: '한 사람', num: true }, { k: 'didRate', name: '그중 재방문', num: true, val: function (r) { return r.did ? r.didReturned / r.did : -1; }, text: function (r) { return ofText(r.didReturned, r.did); } },
+        { k: 'not', name: '안 한 사람', num: true }, { k: 'notRate', name: '그중 재방문', num: true, val: function (r) { return r.not ? r.notReturned / r.not : -1; }, text: function (r) { return ofText(r.notReturned, r.not); } },
+        { k: 'gap', name: '차이', num: true, val: function (r) { return r.did && r.not ? r.didReturned / r.did - r.notReturned / r.not : -9; }, text: function (r) { return r.did && r.not ? ((r.didReturned / r.did - r.notReturned / r.not) * 100).toFixed(1) + '%p' : '-'; } }
+      ] })
+    ])
+  ])];
+}
+
 // ───── 이용 현황: 지금 처리할 일을 먼저, 그다음 지난 7일을 앞 7일과 견준다 ─────
 var overviewCols = { date: '날짜', signups: '가입', books: '책 추가', sessions: '독서 기록', readers: '독서한 사람', bookmarks: '갈피', essays: '감상' };
 function overview(span) {
@@ -722,6 +1004,8 @@ function overview(span) {
       tile({ label: '최근 7일 책 추가', value: num(sum(late, 'books')), delta: [sum(late, 'books'), sum(early, 'books')], spark: series('books') }),
       tile({ label: '최근 7일 독서 시간', value: minutes(s.readMinutes7d), note: '독서를 기록한 사람 ' + num(s.usersReading7d) + '명' })
     ]));
+    activeBox(v);
+    retentionBox(v);
     v.appendChild(panel('흐름', '한국 날짜 기준이에요. 막대에 마우스를 올리면 숫자가 보여요.' + (b.unit !== '날' ? ' 기간이 길어 ' + b.unit + '마다 묶었어요.' : ''), [
       el('div', { cls: 'bar' }, [seg({ label: '기간', value: span, change: overview, options: [[14, '14일'], [30, '30일'], [90, '90일'], [365, '1년'], [0, '전체']] })]),
       el('div', { cls: 'cols3' }, [
@@ -750,33 +1034,73 @@ function screenCols() {
   return [{ k: 'name', name: '화면', text: function (r) { return screenNames[r.name] || r.name; } }, { k: 'raw', name: '기록된 이름', val: function (r) { return r.name; } },
     { k: 'users', name: '사람 수', num: true }, { k: 'views', name: '열람 수', num: true }, { k: 'perUser', name: '사람당 평균', num: true, text: function (r) { return r.users ? r.perUser.toFixed(1) : '-'; } }];
 }
-function events(days) {
+var featureNames = { book: '책 넣기', bookmark: '갈피 쓰기', essay: '감상 쓰기', session: '독서 기록', post: '모임 글 쓰기', payscreen: '결제 화면 열기' };
+var funnelNames = { signup: '가입', book: '첫 책 넣기', record: '첫 갈피나 감상', payscreen: '결제 화면 열기', purchase: '결제' };
+function events(days, o) {
   clear();
   days = days || 14;
+  o = o || { gap: 30, min: 2, win: 7 };
   var v = $('view');
-  v.appendChild(el('div', { cls: 'bar' }, [seg({ label: '기간', value: days, change: events, options: [[7, '7일'], [14, '14일'], [30, '30일'], [90, '90일']] })]));
+  function again(k, x) { var n = { gap: o.gap, min: o.min, win: o.win }; n[k] = x; events(days, n); }
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('기간', seg({ label: '기간', value: days, change: function (n) { events(n, o); }, options: [[7, '7일'], [14, '14일'], [30, '30일'], [90, '90일']] })),
+    field('세션을 자르는 쉼', choose({ label: '세션을 자르는 쉼', value: o.gap, change: function (x) { again('gap', x); }, options: [[15, '15분'], [30, '30분'], [60, '60분'], [120, '120분']] })),
+    field('흐름에 보일 최소 인원', choose({ label: '흐름에 보일 최소 인원', value: o.min, change: function (x) { again('min', x); }, options: [[1, '1명'], [2, '2명'], [5, '5명'], [10, '10명']] }))
+  ]));
   var hold = loading();
   v.appendChild(hold);
-  api('GET', '/admin/usage?days=' + days).then(function (d) {
+  api('GET', '/admin/usage?days=' + days + '&gap=' + o.gap + '&minUsers=' + o.min).then(function (d) {
     hold.remove();
-    var daily = d.daily || [], ret = d.retention || {}, pay = d.payment || {};
+    var daily = d.daily || [], ret = d.retention || {}, pay = d.payment || {}, pv = d.prev || {}, ss = d.sessions || {};
     var avg = daily.length ? daily.reduce(function (a, r) { return a + r.users; }, 0) / daily.length : 0;
+    var signups = daily.reduce(function (a, r) { return a + (r.signups || 0); }, 0);
+    var dl = '앞 ' + days + '일' + (d.prevPartial ? '(보관 기간에 걸쳐 일부)' : '');
+    var nm = function (x) { return screenNames[x] || x; };
     v.appendChild(el('div', { cls: 'tiles' }, [
-      tile({ label: '기록을 남긴 사람', value: num(d.users), note: '오늘 포함 ' + days + '일', spark: daily.map(function (r) { return r.users; }) }),
+      tile({ label: '기록을 남긴 사람', value: num(d.users), delta: [d.users, pv.users], deltaLabel: dl, spark: daily.map(function (r) { return r.users; }) }),
       tile({ label: '하루 평균 활성 사용자', value: avg.toFixed(1), note: d.users ? '기간 활성의 ' + (avg * 100 / d.users).toFixed(0) + '%가 하루에 들어와요' : '' }),
-      tile({ label: '화면 열람', value: num(d.views), note: d.users ? '한 사람당 ' + (d.views / d.users).toFixed(1) + '번' : '', spark: daily.map(function (r) { return r.views; }) }),
+      tile({ label: '화면 열람', value: num(d.views), delta: [d.views, pv.views], deltaLabel: dl, spark: daily.map(function (r) { return r.views; }) }),
+      tile({ label: '세션', value: num(ss.count), note: ss.count ? '한 사람당 ' + fixed(ss.perUser) + '번, 세션당 화면 ' + fixed(ss.screensPerSession) + '개, 길이 중앙값 ' + (ss.medianSeconds ? span(ss.medianSeconds) : '0초') : '세션이 없어요',
+        help: '같은 사람이 앞 화면에서 ' + d.gapMinutes + '분 넘게 쉬면 새 세션으로 세요. 길이는 첫 화면부터 마지막 화면을 연 때까지라 마지막 화면에 머문 시간만큼 실제보다 짧아요.' }),
+      tile({ label: '신규 가입', value: num(signups), delta: [signups, pv.signups], deltaLabel: dl }),
       tile({ label: '가입 다음 날 재방문', value: ret.day1 && ret.day1.eligible ? rate(ret.day1.returned, ret.day1.eligible) : '표본 없음', note: ret.day1 && ret.day1.eligible ? ret.day1.eligible + '명 중 ' + ret.day1.returned + '명' : '다음 날이 끝난 가입자가 아직 없어요' })
     ]));
+    var fbox = el('div');
+    v.appendChild(fbox);
+    var onWin = function (x) { o.win = x; funnelPanel(fbox, days, x, onWin); };
+    funnelPanel(fbox, days, o.win, onWin);
     v.appendChild(panel('날마다 활성 사용자', '그날 앱에서 화면을 한 번이라도 연 사람이에요. 한국 날짜 기준.', [bars(daily, 'users', '활성 사용자')]));
     v.appendChild(el('div', { cls: 'cols' }, [
       panel('날마다 화면 열람', '', [bars(daily, 'views', '화면 열람', true)]),
       panel('날마다 신규 가입', '', [bars(daily, 'signups', '신규 가입', true)])
     ]));
+    var flows = d.flows || [];
+    v.appendChild(panel('이 화면 다음에 연 화면', '한 세션 안에서 화면을 연 바로 다음에 연 화면이에요. 횟수(사람 수가 아니에요)가 많은 순이고, ' + num(d.minUsers) + '명보다 적게 지나간 흐름은 숨겼어요. 같은 화면을 다시 연 것은 뺐어요.', [
+      flows.length ? rank(flows.slice(0, 15).map(function (f) { return { name: nm(f.from) + ' → ' + nm(f.to), title: f.from + ' → ' + f.to, value: f.count, text: num(f.count) + '번', sub: num(f.users) + '명' }; })) : empty('보일 흐름이 없어요', '최소 인원을 낮추거나 기간을 늘려 보세요.'),
+      fold('흐름 표(상위 50)', grid({ csv: '화면흐름-' + days + '일', rows: flows, sort: { k: 'count', asc: false }, cols: [
+        { k: 'from', name: '앞 화면', text: function (r) { return nm(r.from); }, csv: function (r) { return r.from; } }, { k: 'to', name: '다음 화면', text: function (r) { return nm(r.to); }, csv: function (r) { return r.to; } },
+        { k: 'count', name: '횟수', num: true }, { k: 'users', name: '사람 수', num: true }] }))
+    ]));
+    function ends(rows, key, unit) { return rows.length ? rank(rows.map(function (r) { return { name: nm(r[key]), title: r[key], value: r.count, text: num(r.count) + unit, sub: num(r.users) + '명' }; })) : empty('없어요'); }
+    v.appendChild(el('div', { cls: 'cols' }, [
+      panel('세션을 시작한 화면', '세션의 첫 화면이에요. 앱을 켜면 처음 보는 화면과 알림으로 들어온 화면이 여기 보여요.', [ends(d.entries || [], 'to', '번')]),
+      panel('세션을 끝낸 화면', '세션의 마지막 화면이에요. 여기서 앱을 닫거나 오래 쉬었어요.', [ends(d.exits || [], 'from', '번')])
+    ]));
+    var fb = d.featureBase || {};
+    v.appendChild(panel('기능을 쓰는 사람', '기간에 앱을 쓴 ' + num(fb.users) + '명(화면 기록이 있는 ' + num(fb.withScreens) + '명과 기능만 쓴 사람) 가운데 그 기능을 쓴 사람이에요. 한 번 · 2~4번 · 5번 넘게로 나눠 깊이를 봐요. 지운 기록도 셌어요.', [
+      grid({ csv: '기능사용-' + days + '일', rows: d.features || [], sort: { k: 'users', asc: false }, cols: [
+        { k: 'key', name: '기능', text: function (r) { return label(featureNames, r.key); } },
+        { k: 'users', name: '쓴 사람', num: true }, { k: 'rate', name: '쓴 비율', num: true, text: function (r) { return ofText(r.users, r.base); } },
+        { k: 'count', name: '횟수', num: true }, { k: 'perUser', name: '쓴 사람당', num: true, text: function (r) { return r.users ? fixed(r.perUser) : '-'; } },
+        { k: 'once', name: '한 번', num: true }, { k: 'few', name: '2~4번', num: true }, { k: 'many', name: '5번 넘게', num: true },
+        { k: 'source', name: '어디서 셌나', text: function (r) { return r.source + (r.deleted ? ' (지운 것 포함)' : ''); } }] })
+    ]));
+    v.appendChild(panel('요일과 시간대', '한국 시간으로 언제 화면을 많이 여는지예요. 진할수록 많이 열었어요. 알림 시각이나 점검 시각을 정할 때 봐요.', [heat(d.heatmap || [])]));
     var steps = ['day1', 'day7'].map(function (k) {
       var b = ret[k] || {}, ok = b.eligible > 0;
       return { name: k === 'day1' ? '가입 다음 날' : '가입 7일 뒤', value: ok ? b.returned : 0, max: ok ? b.eligible : 1, text: ok ? rate(b.returned, b.eligible) : '표본 없음', sub: ok ? b.eligible + '명 중 ' + b.returned + '명' : '' };
     });
-    v.appendChild(panel('재방문', '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + num(ret.activeOnSignupDay) + '명, 기간 가입자 ' + num(ret.signups) + '명) 가운데 그 날에 또 온 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요.', [rank(steps)]));
+    v.appendChild(panel('재방문', '이 기간에 가입하고 가입한 날 화면 기록이 있는 사람(' + num(ret.activeOnSignupDay) + '명, 기간 가입자 ' + num(ret.signups) + '명) 가운데 그 날에 또 온 사람의 비율이에요. 그 날이 아직 끝나지 않은 사람은 뺐어요. 가입 주차별 표는 이용 현황에 있어요.', [rank(steps)]));
     var screens = (d.screens || []).slice().sort(function (a, b) { return b.users - a.users; });
     v.appendChild(panel('어느 화면을 많이 쓰나', '화면을 연 사람 수가 많은 순으로 12개예요. 이름에 마우스를 올리면 기록된 이름이 보여요.', [
       rank(screens.slice(0, 12).map(function (r) { return { name: screenNames[r.name] || r.name, title: r.name, value: r.users, text: num(r.users) + '명', sub: num(r.views) + '번 열람' }; })),
@@ -792,43 +1116,100 @@ function events(days) {
     ]));
     v.appendChild(fold('날짜별 숫자 표', grid({ csv: '사용자행동-날짜별', rows: daily, sort: { k: 'date', asc: false },
       cols: [{ k: 'date', name: '날짜', desc: true }, { k: 'users', name: '활성 사용자', num: true }, { k: 'views', name: '화면 열람', num: true }, { k: 'signups', name: '신규 가입', num: true }] })));
-    v.appendChild(el('p', { cls: 'note', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요.' }));
+    v.appendChild(el('p', { cls: 'note', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요. 화면 안에서 누른 버튼, 앱을 켜고 끈 것은 기록하지 않아요.' }));
   }).catch(function (e) { hold.remove(); failed(e); });
+}
+// 깔때기: 가입 → 첫 책 → 첫 갈피나 감상 → 결제 화면 → 결제
+function funnelPanel(box, days, win, change) {
+  box.replaceChildren(loading());
+  api('GET', '/admin/funnel?days=' + days + '&window=' + win).then(function (f) {
+    var pf = f.prev || {}, steps = f.steps || [];
+    box.replaceChildren(panel('가입에서 결제까지', '이 기간(' + days + '일)에 가입한 ' + num(f.cohort) + '명이 가입 뒤 ' + win + '일 안에 단계를 차례로 거쳤는지 봐요. 단계마다 앞 단계를 지난 뒤의 첫 기록만 세요. 세로 선은 앞 기간에 가입한 ' + num(pf.cohort) + '명의 같은 단계(처음 대비)예요.' +
+      (f.openWindow ? ' 아직 ' + win + '일이 다 지나지 않은 가입자 ' + num(f.openWindow) + '명이 들어 있어 뒤 단계는 늘 수 있어요.' : '') + (f.prevPartial ? ' 앞 기간은 화면 기록 보관(90일) 밖에 걸쳐 결제 화면 단계가 덜 셌을 수 있어요.' : ''), [
+      el('div', { cls: 'bar' }, [field('가입 뒤 며칠 안에', choose({ label: '가입 뒤 며칠 안에', value: win, change: change, options: [[1, '1일'], [3, '3일'], [7, '7일'], [14, '14일'], [30, '30일']] })),
+        help('결제는 운영 환경에서 환불되지 않은 거래만, 무료 체험은 빼요. 결제 화면은 요금제 · 구독 관리 · 결제 동의 화면이에요. 걸린 시간은 앞 단계에서 그 단계까지의 중앙값이에요.')]),
+      f.cohort ? funnel(steps, funnelNames, pf.cohort ? pf.steps : null) : empty('이 기간에 가입한 사람이 없어요'),
+      fold('단계별 숫자 표', grid({ csv: '깔때기-' + days + '일-' + win + '일창', rows: steps.map(function (s, i) { var p = (pf.steps || [])[i] || {}; return { i: i, key: s.key, users: s.users, before: i ? steps[i - 1].users : null, med: s.medianSeconds, prev: p.users, prevBefore: i && pf.steps ? pf.steps[i - 1].users : null }; }),
+        cols: [
+          { k: 'key', name: '단계', sort: false, text: function (r) { return label(funnelNames, r.key); } }, { k: 'users', name: '사람', num: true, sort: false },
+          { k: 'step', name: '앞 단계에서', sort: false, text: function (r) { return r.before === null ? '-' : ofText(r.users, r.before); } },
+          { k: 'first', name: '처음에서', sort: false, text: function (r) { return ofText(r.users, steps[0].users); } },
+          { k: 'med', name: '걸린 시간 중앙값', sort: false, text: function (r) { return r.med === null || r.med === undefined ? '-' : r.med ? span(r.med) : '0초'; } },
+          { k: 'prev', name: '앞 기간 사람', num: true, sort: false },
+          { k: 'pstep', name: '앞 기간 앞 단계에서', sort: false, text: function (r) { return r.prevBefore === null || r.prevBefore === undefined ? '-' : ofText(r.prev, r.prevBefore); } }] }))
+    ]));
+  }).catch(function (e) { box.replaceChildren(); failed(e); });
 }
 
 // ───── 앱 오류: 같은 오류끼리 묶은 목록. 줄을 누르면 버전 · OS · 화면별 건수와 최근 발생이 열린다 ─────
 var errorKinds = { flutter: '화면을 그리다', dart: '화면 밖 작업', platform: '기기 쪽' };
 function mine(line) { return line.indexOf('(package:chaekjang/') >= 0 || line.indexOf('(package:iap_kit/') >= 0; }
+var errorStatus = { open: ['warn', '미해결'], resolved: ['good', '해결함'], ignored: ['mute', '무시'] };
+var errorViews = [['todo', '처리할 것'], ['open', '미해결'], ['regressed', '다시 나타남'], ['resolved', '해결함'], ['ignored', '무시'], ['', '모두']];
+function errorShow(g) { var s = g.state || {}; return s.regressed ? 'regressed' : (s.status || 'open'); }
+function errorTag(s) { s = s || {}; if (s.regressed) return tag('bad', '다시 나타남'); var t = errorStatus[s.status] || errorStatus.open; return tag(t[0], t[1]); }
 function errors(days, f) {
   clear();
   days = days || 7;
-  f = f || { kind: '', version: '', q: '', fresh: false };
+  f = f || { kind: '', version: '', q: '', fresh: false, status: 'todo' };
   var v = $('view');
   var hold = loading();
   v.appendChild(hold);
+  function again() { errors(days, f); }
   api('GET', '/admin/errors?days=' + days).then(function (d) {
     hold.remove();
-    var groups = d.groups || [], fresh = groups.filter(function (g) { return g.new; }).length;
+    var groups = d.groups || [], fresh = groups.filter(function (g) { return g.new; }).length, per = d.period || {}, pv = d.prev || {}, cnt = d.counts || {};
+    var dl = (days === 1 ? '앞 24시간' : '앞 ' + days + '일') + (d.prevPartial ? '(보관 기간에 걸쳐 일부)' : '');
     var versions = {};
     groups.forEach(function (g) { (g.versions || []).forEach(function (x) { versions[x] = 1; }); });
-    var q = input({ label: '찾기', placeholder: '오류 이름이나 메시지', value: f.q, size: 24, enter: function () { f.q = q.value.trim(); errors(days, f); } });
+    var q = input({ label: '찾기', placeholder: '오류 이름이나 메시지', value: f.q, size: 24, enter: function () { f.q = q.value.trim(); again(); } });
     var onlyNew = el('input', { type: 'checkbox' }); onlyNew.checked = f.fresh;
-    onlyNew.addEventListener('change', function () { f.fresh = onlyNew.checked; errors(days, f); });
+    onlyNew.addEventListener('change', function () { f.fresh = onlyNew.checked; again(); });
+    var shows = {};
+    groups.forEach(function (g) { var s = errorShow(g); shows[s] = (shows[s] || 0) + 1; if (s === 'open' || s === 'regressed') shows.todo = (shows.todo || 0) + 1; });
     v.appendChild(el('div', { cls: 'bar' }, [
       field('기간', seg({ label: '기간', value: days, change: function (n) { errors(n, f); }, options: [[1, '24시간'], [7, '7일'], [30, '30일']] })),
-      field('어디서 난 오류', choose({ label: '어디서 난 오류', value: f.kind, change: function (x) { f.kind = x; errors(days, f); }, options: [['', '모두']].concat(Object.keys(errorKinds).map(function (k) { return [k, errorKinds[k]]; })) })),
-      field('앱 버전', choose({ label: '앱 버전', value: f.version, change: function (x) { f.version = x; errors(days, f); }, options: [['', '모든 버전']].concat(Object.keys(versions).sort().reverse().map(function (x) { return [x, x]; })) })),
+      field('상태', choose({ label: '상태', value: f.status, change: function (x) { f.status = x; again(); }, options: errorViews.map(function (p) { return [p[0], p[1], p[0] ? (shows[p[0]] || 0) : groups.length]; }) })),
+      field('어디서 난 오류', choose({ label: '어디서 난 오류', value: f.kind, change: function (x) { f.kind = x; again(); }, options: [['', '모두']].concat(Object.keys(errorKinds).map(function (k) { return [k, errorKinds[k]]; })) })),
+      field('앱 버전', choose({ label: '앱 버전', value: f.version, change: function (x) { f.version = x; again(); }, options: [['', '모든 버전']].concat(Object.keys(versions).sort(function (a, b) { return verCmp(b, a); }).map(function (x) { return [x, x]; })) })),
       field('찾기', q),
       el('label', { cls: 'check' }, [onlyNew, '새로 나타난 것만'])
     ]));
     v.appendChild(el('div', { cls: 'tiles' }, [
-      tile({ label: '오류를 겪은 사람', value: num(d.users) + '명', note: d.activeUsers >= d.users && d.activeUsers ? '화면을 연 ' + num(d.activeUsers) + '명 중 ' + rate(d.users, d.activeUsers) : '같은 기간 화면을 연 사람 ' + num(d.activeUsers) + '명', bad: d.users > 0 && d.users * 20 >= d.activeUsers }),
-      tile({ label: '받은 오류', value: num(d.total) + '건', note: d.users ? '한 사람당 ' + (d.total / d.users).toFixed(1) + '건' : '', spark: (d.daily || []).map(function (r) { return r.count; }) }),
-      tile({ label: '오류 종류', value: num(groups.length) + '가지', note: groups.length >= 100 ? '많은 순 100가지만 보여요' : '' }),
-      tile({ label: '새로 나타난 오류', value: num(fresh) + '가지', note: '이 기간에 처음 본 것', bad: fresh > 0 })
+      tile({ label: '오류 없는 사용자', value: pct(per.errorFree), note: per.activeUsers ? '앱을 쓴 ' + num(per.activeUsers) + '명 중 ' + num(per.activeUsers - per.users) + '명, ' + ppNote(per.errorFree, pv.errorFree, dl) : '앱을 쓴 사람이 없어요', bad: per.errorFree !== null && per.errorFree !== undefined && per.errorFree < 0.95,
+        help: '기간에 앱을 쓴 사람(화면 기록이나 오류 기록이 있는 사람) 중 오류를 한 번도 보내지 않은 사람의 비율이에요. 앱이 잡은 오류 기준이라 앱이 죽은 것만 센 Crashlytics의 crash-free와 달라요.' }),
+      tile({ label: '오류를 겪은 사람', value: num(d.users) + '명', delta: [per.users || 0, pv.users || 0], deltaLabel: dl, invert: true, bad: d.users > 0 && d.users * 20 >= d.activeUsers }),
+      tile({ label: '받은 오류', value: num(d.total) + '건', delta: [per.total || 0, pv.total || 0], deltaLabel: dl, invert: true, spark: (d.daily || []).map(function (r) { return r.count; }) }),
+      tile({ label: '다시 나타난 오류', value: num(cnt.regressed) + '가지', note: '해결함으로 둔 뒤 더 새 판에서 다시 난 것. 해결함 ' + num(cnt.resolved) + ', 무시 ' + num(cnt.ignored), bad: cnt.regressed > 0, go: cnt.regressed ? function () { f.status = 'regressed'; again(); } : null }),
+      tile({ label: '새로 나타난 오류', value: num(fresh) + '가지', note: '이 기간에 처음 본 것. 오류 종류 모두 ' + num(groups.length) + '가지' + (groups.length >= 100 ? '(많은 순 100가지만)' : ''), bad: fresh > 0 })
     ]));
-    if (days > 1) v.appendChild(panel('날마다 받은 오류', '한국 날짜 기준. 새 버전을 낸 날 뒤로 늘었는지 봐요.', [bars(d.daily || [], 'count', '오류')]));
+    // 지금 볼 오류: 다시 나타난 것, 새로 나타나 최근 24시간에도 난 것, 최근 24시간에 겪은 사람이 많은 미해결
+    var alerts = groups.filter(function (g) { var s = errorShow(g); return s === 'regressed' || (s === 'open' && (g.new || g.users24h >= 3)); })
+      .sort(function (a, b) { return (errorShow(b) === 'regressed') - (errorShow(a) === 'regressed') || b.users24h - a.users24h || b.users - a.users; }).slice(0, 5);
+    if (alerts.length) {
+      var todo = el('div', { cls: 'todo' }, alerts.map(function (g) {
+        var s = g.state || {};
+        var why = s.regressed ? s.resolvedVersion + '에서 해결함으로 뒀는데 ' + s.regressedVersion + '에서 다시 났어요' : g.new ? '이 기간에 처음 나타났어요' : '최근 24시간에 겪은 사람이 많아요';
+        return el('div', {}, [errorTag(s), el('div', {}, [el('b', { text: g.type + ': ' + (g.message || '메시지 없음').slice(0, 80) }), el('small', { text: why + '. 24시간 ' + num(g.users24h) + '명 · ' + num(g.count24h) + '건, 기간 ' + num(g.users) + '명' })]), btn('열기', function () { errorDetail(g, days, again); }, 'small')]);
+      }));
+      v.appendChild(panel('지금 볼 오류', '다시 나타난 것, 새로 나타난 것, 최근 24시간에 3명 넘게 겪은 미해결 오류예요. 많아도 5가지만 보여요.', [todo]));
+    }
+    if (days > 1) {
+      var ratio = (d.daily || []).map(function (r) { return { date: r.date, rate: r.activeUsers ? r.users / r.activeUsers : null, note: '(' + num(r.users) + '/' + num(r.activeUsers) + '명)' }; });
+      v.appendChild(el('div', { cls: 'cols' }, [
+        panel('날마다 받은 오류', '한국 날짜 기준. 새 버전을 낸 날 뒤로 늘었는지 봐요.', [bars(d.daily || [], 'count', '오류', true)]),
+        panel('날마다 오류를 겪은 사람의 비율', '그날 앱을 쓴 사람 중 오류를 보낸 사람이에요. 쓴 사람이 적은 날은 크게 흔들려요.', [lines(ratio, [{ k: 'rate', name: '오류를 겪은 비율', c: 3 }], { pct: true, h: 160 })])
+      ]));
+    }
+    var vs = d.versions || [];
+    if (vs.length) v.appendChild(panel('앱 판별', '판마다 오류를 겪은 사람과 처음 나타난 오류예요. 화면 기록에 앱 판이 없어 판별 사용자 수(분모)를 몰라, 판별 오류 없는 비율은 아직 못 내요.', [
+      grid({ csv: '앱오류-판별-' + days + '일', rows: vs, cols: [{ k: 'version', name: '앱 판', sort: false }, { k: 'users', name: '겪은 사람', num: true }, { k: 'count', name: '건수', num: true },
+        { k: 'groups', name: '오류 종류', num: true }, { k: 'newGroups', name: '이 판에서 처음 나타남', num: true }] })
+    ]));
     var rows = groups.filter(function (g) {
+      var s = errorShow(g);
+      if (f.status === 'todo' && s !== 'open' && s !== 'regressed') return false;
+      if (f.status && f.status !== 'todo' && s !== f.status) return false;
       if (f.kind && g.kind !== f.kind) return false;
       if (f.version && (g.versions || []).indexOf(f.version) < 0) return false;
       if (f.fresh && !g.new) return false;
@@ -836,26 +1217,74 @@ function errors(days, f) {
       return true;
     });
     v.appendChild(grid({ title: '오류', csv: '앱오류-' + days + '일', rows: rows, sort: { k: 'users', asc: false },
-      open: function (g) { errorDetail(g, days); },
-      empty: groups.length ? empty('조건에 맞는 오류가 없어요', '위의 조건을 바꿔 보세요.') : empty('이 기간에 받은 오류가 없어요', '앱이 켜지기도 전에 죽는 경우는 여기 오지 않아요. 그건 Play Console과 App Store Connect의 비정상 종료 보고서에서 봐요.'),
+      open: function (g) { errorDetail(g, days, again); },
+      empty: groups.length ? empty('조건에 맞는 오류가 없어요', f.status === 'todo' ? '처리할 오류가 없어요. 해결함이나 무시로 둔 것은 상태를 바꿔 보면 보여요.' : '위의 조건을 바꿔 보세요.') : empty('이 기간에 받은 오류가 없어요', '앱이 켜지기도 전에 죽는 경우는 여기 오지 않아요. 그건 Play Console과 App Store Connect의 비정상 종료 보고서에서 봐요.'),
       cols: [
-        { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [el('button', { type: 'button', cls: 'link', text: g.type, click: function () { errorDetail(g, days); } }), g.new ? el('span', {}, [' ', tag('bad', '새로 나타남')]) : null, el('span', { cls: 'sub', text: g.message || '메시지 없음' })]); }, csv: function (g) { return g.type + ': ' + g.message; } },
-        { k: 'users', name: '겪은 사람', num: true }, { k: 'count', name: '건수', num: true },
+        { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [el('button', { type: 'button', cls: 'link', text: g.type, click: function () { errorDetail(g, days, again); } }), g.new ? el('span', {}, [' ', tag('bad', '새로 나타남')]) : null, g.state && g.state.note ? el('span', {}, [' ', tag('info plain', '메모')]) : null, el('span', { cls: 'sub', text: g.message || '메시지 없음' })]); }, csv: function (g) { return g.type + ': ' + g.message; } },
+        { k: 'show', name: '상태', val: errorShow, node: function (g) { return errorTag(g.state); }, csv: function (g) { return label({ open: '미해결', regressed: '다시 나타남', resolved: '해결함', ignored: '무시' }, errorShow(g)); } },
+        { k: 'users', name: '겪은 사람', num: true }, { k: 'count', name: '건수', num: true }, { k: 'users24h', name: '24시간 사람', num: true },
         { k: 'last', name: '마지막', desc: true, node: function (g) { return agoEl(g.last); }, csv: function (g) { return when(g.last); } },
         { k: 'first', name: '처음', desc: true, node: function (g) { return agoEl(g.first); }, csv: function (g) { return when(g.first); } },
-        { k: 'versions', name: '앱 버전', sort: false, text: function (g) { var x = g.versions || []; return x.length ? x[x.length - 1] + (x.length > 1 ? ' 외 ' + (x.length - 1) : '') : '-'; }, csv: function (g) { return (g.versions || []).join(' '); } },
+        { k: 'versions', name: '앱 버전', sort: false, text: function (g) { var x = (g.versions || []).slice().sort(verCmp); return x.length ? x[x.length - 1] + (x.length > 1 ? ' 외 ' + (x.length - 1) : '') : '-'; }, csv: function (g) { return (g.versions || []).join(' '); } },
         { k: 'kind', name: '어디서', text: function (g) { return label(errorKinds, g.kind); } }
       ] }));
-    v.appendChild(el('p', { cls: 'note', text: '같은 오류는 오류 종류와 우리 코드의 맨 위 위치 3줄이 같은 것으로 묶어요. 메시지는 가장 최근 것이에요. 30일 보관해요.' }));
+    v.appendChild(el('p', { cls: 'note', text: '같은 오류는 오류 종류와 우리 코드의 맨 위 위치 3줄이 같은 것으로 묶어요. 메시지는 가장 최근 것이에요. 오류 기록은 30일만 보관해요(처음 본 때도 30일 안에서예요). 상태와 메모는 오류 기록이 지워져도 남아요.' }));
   }).catch(function (e) { hold.remove(); failed(e); });
 }
-function errorDetail(g, days) {
+// 앱 판 비교: 숫자 마디로(0.10.0이 0.9.0보다 새 판). 서버의 compareVersion과 같은 규칙
+function verCmp(a, b) {
+  var x = String(a || '').split(/[.+\-]/), y = String(b || '').split(/[.+\-]/);
+  if (!a || !b) return a === b ? 0 : a ? 1 : -1;
+  for (var i = 0; i < Math.max(x.length, y.length); i++) {
+    if (i >= x.length) return -1;
+    if (i >= y.length) return 1;
+    var p = parseInt(x[i], 10), q = parseInt(y[i], 10);
+    if (!isNaN(p) && !isNaN(q) && p !== q) return p < q ? -1 : 1;
+    if (isNaN(p) || isNaN(q)) { if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; }
+  }
+  return 0;
+}
+// 상태와 메모: 미해결 · 해결함 · 무시. 해결함으로 두면 서버가 그때 본 가장 새 판을 적는다
+function errorState(g, after) {
+  var s = g.state || { status: 'open', note: '' }, pick = s.status || 'open';
+  var box = el('div', { cls: 'card' });
+  var memo = area({ label: '메모', placeholder: '원인, 고친 판, 이슈 번호 같은 것. 사용자를 알아볼 수 있는 값은 적지 않아요', value: s.note, max: 1000 });
+  var save = btn('저장', function () {
+    var body = {};
+    if (pick !== (s.status || 'open')) body.status = pick;
+    if (memo.value.trim() !== (s.note || '')) body.note = memo.value;
+    if (!Object.keys(body).length) { toast('바뀐 것이 없어요.'); return; }
+    save.disabled = true;
+    api('POST', '/admin/errors/' + encodeURIComponent(g.fingerprint) + '/status', body).then(function (r) {
+      s = r.state; g.state = s; pick = s.status; memo.value = s.note;
+      toast('저장했어요.');
+      draw();
+      if (after) after();
+    }).catch(function (e) { toast(e.message || '저장하지 못했어요.', true); }).then(function () { save.disabled = false; });
+  }, 'main');
+  function draw() {
+    var info = [];
+    if (s.regressed) info.push('해결함으로 둔 뒤(' + (s.resolvedVersion || '그때 판 모름') + '까지 봄) 더 새 판 ' + s.regressedVersion + '에서 다시 났어요. 마지막 ' + when(s.regressedAt) + '.');
+    else if (s.status === 'resolved') info.push((s.resolvedVersion || '판 모름') + '까지 본 뒤 ' + when(s.resolvedAt) + '에 해결함으로 뒀어요. 이보다 새 판에서 나면 다시 나타남으로 바뀌어요.');
+    if (s.oldVersionHits) info.push('해결함으로 둔 뒤 같은 판이나 옛 판에서 ' + num(s.oldVersionHits) + '건 더 났어요(아직 업데이트하지 않은 사람이에요).');
+    if (s.updatedBy) info.push(when(s.updatedAt) + ' ' + s.updatedBy + '이(가) 마지막으로 바꿨어요.');
+    if (pick === 'resolved' && s.status !== 'resolved') info.push('저장하면 지금까지 본 가장 새 판을 해결한 판으로 적어요.');
+    box.replaceChildren.apply(box, [el('div', { cls: 'top' }, [el('b', { text: '상태' }), errorTag(s)]),
+      seg({ label: '상태', value: pick, change: function (x) { pick = x; draw(); }, options: [['open', '미해결'], ['resolved', '해결함'], ['ignored', '무시']] })]
+      .concat(info.map(function (t) { return el('p', { cls: 'meta', text: t }); }))
+      .concat([field('메모', memo, '1,000자까지. 조작 기록에는 바꿨다는 것만 남고 메모 글은 남지 않아요.'), el('div', { cls: 'rowend' }, [save])]));
+  }
+  draw();
+  return box;
+}
+function errorDetail(g, days, after) {
   var dr = drawer(g.type, g.message || '');
-  var lines = (g.stack || '').split('\n').filter(Boolean);
-  var where = (lines.filter(mine)[0] || lines[0] || '').replace(/^#\d+\s+/, '');
+  var lines2 = (g.stack || '').split('\n').filter(Boolean);
+  var where = (lines2.filter(mine)[0] || lines2[0] || '').replace(/^#\d+\s+/, '');
+  dr.body.appendChild(errorState(g, after));
   dr.body.appendChild(kv([
-    ['겪은 사람', num(g.users) + '명'], ['건수', num(g.count) + '건'], ['어디서 난 오류', label(errorKinds, g.kind)],
-    ['마지막', when(g.last) + ' (' + ago(g.last) + ')'], ['처음 본 때', when(g.first)], ['우리 코드 위치', where]
+    ['겪은 사람', num(g.users) + '명'], ['건수', num(g.count) + '건'], ['최근 24시간', num(g.users24h) + '명 · ' + num(g.count24h) + '건'], ['어디서 난 오류', label(errorKinds, g.kind)],
+    ['마지막', when(g.last) + ' (' + ago(g.last) + ')'], ['처음 본 때', when(g.first) + ' (30일 보관 안에서)'], ['우리 코드 위치', where]
   ]));
   var more = el('div', {}, [el('div', { cls: 'skel w60' }), el('div', { cls: 'skel w80' })]);
   dr.body.appendChild(more);
@@ -873,15 +1302,112 @@ function errorDetail(g, days) {
       { k: 'userId', name: '사용자', num: true, node: function (r) { return el('button', { type: 'button', cls: 'link', text: String(r.userId), click: function () { dr.close(); go('member', r.userId); } }); } }
     ] }));
     more.replaceChildren.apply(more, kids);
-  }).catch(function () { more.replaceChildren(el('p', { cls: 'meta', text: '버전별 건수를 불러오지 못했어요.' })); });
-  if (lines.length) {
+  }).catch(function () { more.replaceChildren(el('p', { cls: 'meta', text: '버전별 건수를 불러오지 못했어요. 그 기간에 이 오류가 없을 수 있어요.' })); });
+  if (lines2.length) {
     dr.body.appendChild(el('h4', { text: '코드 위치(굵은 줄이 우리 코드)' }));
-    dr.body.appendChild(el('div', { cls: 'stack' }, lines.map(function (l) { return el('span', { cls: mine(l) ? 'mine' : '', text: l }); })));
+    dr.body.appendChild(el('div', { cls: 'stack' }, lines2.map(function (l) { return el('span', { cls: mine(l) ? 'mine' : '', text: l }); })));
     dr.body.appendChild(el('div', { cls: 'rowend' }, [btn('위치 복사', function () { navigator.clipboard.writeText(g.type + ': ' + g.message + '\n' + g.stack).then(function () { toast('복사했어요.'); }, function () { toast('복사하지 못했어요.', true); }); }, 'small quiet')]));
   }
 }
 
-// ───── 결제 현황: 0이어야 하는 것(사람이 봐야 하는 일)을 먼저, 그 밖의 숫자와 월별 집계를 아래에 ─────
+// 구독 지표: 고객 · MRR의 달별 움직임, 해지율, 유료 전환, 구독 유지, 사용자당 매출. 결제 테이블은 읽기만 한다
+var churnNames = { voluntary: '자동 갱신을 끔', billing: '결제 실패', refund: '환불', unknown: '알 수 없음' };
+function payMetrics(v) {
+  var box = el('div'), st = { months: 12, cur: '' };
+  v.appendChild(box);
+  function load() {
+    box.replaceChildren(loading());
+    api('GET', '/admin/paymetrics?months=' + st.months).then(function (d) { box.replaceChildren.apply(box, payView(d, st, load)); })
+      .catch(function (e) { box.replaceChildren(); failed(e); });
+  }
+  load();
+}
+function payView(d, st, load) {
+  if (!d.available) return [panel('구독 지표', '이 서버에는 결제 테이블이 없어요.', [])];
+  var ms = d.monthly || [], now = d.now || {}, curs = {};
+  (now.mrr || []).forEach(function (x) { curs[x.currency] = 1; });
+  ms.forEach(function (m) { (m.mrr || []).forEach(function (x) { curs[x.currency] = 1; }); (m.revenue || []).forEach(function (x) { curs[x.currency] = 1; }); });
+  var list = Object.keys(curs).sort();
+  if (!st.cur || !curs[st.cur]) st.cur = list.indexOf('KRW') >= 0 ? 'KRW' : (list[0] || 'KRW');
+  var cur = st.cur;
+  function of(arr) { return (arr || []).filter(function (x) { return x.currency === cur; })[0] || {}; }
+  function w(milli) { return typeof milli === 'number' ? milli / 1000 : null; }
+  var money = function (x) { return num(Math.round(x)) + ' ' + cur; };
+  var rows = ms.map(function (m) {
+    var x = of(m.mrr), r = of(m.revenue);
+    return { label: m.month, month: m.month, partial: m.partial, 'new': w(x['new']) || 0, reactivation: w(x.reactivation) || 0, expansion: w(x.expansion) || 0, churn: w(x.churn) || 0, contraction: w(x.contraction) || 0,
+      mrrEnd: w(x.end), net: w(r.net), arpu: w(r.arpu), arppu: w(r.arppu), churnRate: m.churnRate, churnProjected: m.churnRateProjected, gross: x.grossChurnRate, grossProjected: x.grossChurnProjected,
+      note: m.partial ? '(진행 중, ' + fixed(m.daysElapsed) + '일 / ' + m.daysInMonth + '일, 갱신일 지난 고객 ' + num(m.renewalsDone) + '명 · 남은 고객 ' + num(m.renewalsLeft) + '명)' : '(' + m.daysInMonth + '일)' };
+  });
+  var done = ms.filter(function (m) { return !m.partial; }), last = done[done.length - 1] || {};
+  var nowMrr = of(now.mrr);
+  var nodes = [];
+  nodes.push(el('div', { cls: 'bar' }, [
+    el('h3', { cls: 'grow', text: '구독 지표' }),
+    list.length > 1 ? field('통화', choose({ label: '통화', value: cur, change: function (x) { st.cur = x; load(); }, options: list.map(function (c) { return [c, c]; }) })) : null,
+    field('달 수', seg({ label: '달 수', value: st.months, change: function (x) { st.months = x; load(); }, options: [[6, '6달'], [12, '12달'], [24, '24달']] }))
+  ]));
+  nodes.push(el('p', { cls: 'note', text: '운영 환경 거래만 세고 탈퇴한 계정의 거래도 더해요. 금액은 소비자가(부가세 포함, 스토어 수수료 전)이고 달은 한국 시간이에요. MRR은 회차 금액을 주기의 달 수(월 1, 연 12)로 나눈 값이라 달의 날 수(28~31일)와 상관없어요. 한 달 뒤 갱신일은 같은 날이고, 그 날이 없으면 말일이에요(1월 31일 → 2월 28일).' }));
+  nodes.push(el('div', { cls: 'tiles' }, [
+    tile({ label: '지금 유료 고객', value: num(now.customers), note: '이용 중인 구독 ' + num(now.activeSubscriptions) + '개' + (now.unknownPrice ? ', 금액 모름 ' + num(now.unknownPrice) + '명' : ''), help: '지금 돈을 낸 회차가 이어지는 사람이에요(무료 체험만 쓰는 사람은 빼요). 한 사람이 구독 둘이면 한 명이에요.' }),
+    tile({ label: '지금 MRR', value: nowMrr.mrr !== undefined ? money(w(nowMrr.mrr)) : '-', note: '월 구독은 그대로, 연 구독은 12로 나눠 더한 값' }),
+    tile({ label: '지난달 고객 해지율', value: pct(last.churnRate), note: last.month ? last.month + ': 시작 고객 ' + num(last.startCustomers) + '명 중 ' + num(last.churned) + '명 해지' : '끝난 달이 없어요', help: '그 달 시작에 고객이었는데 끝에 고객이 아닌 사람 ÷ 그 달 시작 고객이에요(ChartMogul 방식). 그 달에 들어와 그 달에 나간 사람은 넣지 않아요.' }),
+    tile({ label: '결제 재시도 · 해지 예약', value: num(now.billingRetry) + ' · ' + num(now.autoRenewOff), note: '유예 중 ' + num(now.inGrace) + '개. 해지 예약은 이용 중 구독의 ' + rate(now.autoRenewOff, now.activeSubscriptions) })
+  ]));
+  nodes.push(panel('달마다 MRR의 움직임', '위로는 신규 · 복귀 · 증액, 아래로는 해지 · 감액이에요(' + cur + '). 흐린 막대는 진행 중인 달이에요. 같은 사람이 전에 돈을 낸 적이 있으면 신규가 아니라 복귀예요.', [
+    stack(rows, [{ k: 'new', name: '신규' }, { k: 'reactivation', name: '복귀' }, { k: 'expansion', name: '증액' }], [{ k: 'churn', name: '해지' }, { k: 'contraction', name: '감액' }], { fmt: money, partial: '진행 중', slice: 2 }),
+    lines(rows, [{ k: 'mrrEnd', name: '달 끝 MRR' }], { fmt: money, slice: 2, h: 150 })
+  ]));
+  nodes.push(el('div', { cls: 'cols' }, [
+    panel('해지율', '고객 해지율(사람)과 MRR 총해지율(금액 = 해지 + 감액 ÷ 달 시작 MRR)이에요. 진행 중인 달은 갱신일이 지난 고객의 해지 비율을 갱신일이 남은 고객에게도 적용한 추정(점선)을 보여요. 월 구독은 해지가 갱신일에 몰려서 지난 날 수로 늘리지 않아요.', [
+      lines(rows, [{ k: 'churnRate', name: '고객 해지율' }, { k: 'gross', name: 'MRR 총해지율', c: 3 }, { k: 'churnProjected', name: '이번 달 추정', dash: true, c: 1 }], { pct: true, slice: 2 })
+    ]),
+    panel('해지한 까닭(지난달)', '해지한 구독의 지금 상태로 어림한 까닭이에요(그때와 다를 수 있어요).', [
+      last.churned ? rank(Object.keys(churnNames).map(function (k) { var n = (last.churnReasons || {})[k] || 0; return { name: churnNames[k], value: n, max: last.churned, text: num(n) + '명', sub: share(n, last.churned) }; })) : empty('지난달 해지한 고객이 없어요')
+    ])
+  ]));
+  nodes.push(panel('달별 표', '달 끝 고객 = 시작 + 신규 + 복귀 - 해지예요. 사용자당 매출(ARPU)의 분모는 그 달 화면 기록이 있는 사람인데, 화면 기록이 90일만 있어 그보다 옛 달은 비워요. 유료 사용자당 매출(ARPPU)의 분모는 그 달 돈을 낸 사람(환불 뺌)이에요.', [
+    grid({ csv: '구독지표-달별-' + cur, rows: ms, sort: { k: 'month', asc: false }, cols: [
+      { k: 'month', name: '달', desc: true, text: function (m) { return m.month + (m.partial ? ' (진행 중)' : ''); } },
+      { k: 'daysInMonth', name: '날 수', num: true },
+      { k: 'startCustomers', name: '시작 고객', num: true }, { k: 'new', name: '신규', num: true }, { k: 'reactivated', name: '복귀', num: true }, { k: 'churned', name: '해지', num: true }, { k: 'endCustomers', name: '끝 고객', num: true },
+      { k: 'churnRate', name: '고객 해지율', num: true, text: function (m) { return pct(m.churnRate) + (m.churnRateProjected !== null && m.churnRateProjected !== undefined ? ' (추정 ' + pct(m.churnRateProjected) + ')' : ''); } },
+      { k: 'mrrStart', name: 'MRR 시작', num: true, val: function (m) { return of(m.mrr).start || 0; }, text: function (m) { return money(w(of(m.mrr).start || 0)); } },
+      { k: 'mrrEnd', name: 'MRR 끝', num: true, val: function (m) { return of(m.mrr).end || 0; }, text: function (m) { return money(w(of(m.mrr).end || 0)); } },
+      { k: 'netRev', name: '순매출', num: true, val: function (m) { return of(m.revenue).net || 0; }, text: function (m) { var r = of(m.revenue); return money(w(r.net || 0)) + (r.refunds ? ' (환불 ' + money(w(r.refunds)) + ')' : ''); } },
+      { k: 'paying', name: '돈을 낸 사람', num: true, val: function (m) { return m.payingUsers; } },
+      { k: 'mau', name: '화면 기록이 있는 사람', num: true, text: function (m) { return m.mau === null || m.mau === undefined ? '보관 밖' : num(m.mau); } },
+      { k: 'arpu', name: 'ARPU', num: true, val: function (m) { return of(m.revenue).arpu; }, text: function (m) { var a = of(m.revenue).arpu; return typeof a === 'number' ? money(w(a)) : '-'; } },
+      { k: 'arppu', name: 'ARPPU', num: true, val: function (m) { return of(m.revenue).arppu; }, text: function (m) { var a = of(m.revenue).arppu; return typeof a === 'number' ? money(w(a)) : '-'; } },
+      { k: 'unknownPrice', name: '금액 모름', num: true }
+    ] })
+  ]));
+  var conv = d.conversion || [];
+  nodes.push(panel('가입에서 유료로', '그 달 가입한 사람 가운데 가입 뒤 30일 안에 처음 돈을 낸 사람(무료 체험 빼고)과 지금까지 낸 사람이에요. 30일이 다 지나지 않은 가입자가 있는 달은 늘 수 있어요.', [
+    grid({ csv: '유료전환-달별', rows: conv, sort: { k: 'month', asc: false }, cols: [
+      { k: 'month', name: '가입한 달', desc: true }, { k: 'signups', name: '가입', num: true },
+      { k: 'within30', name: '30일 안에 유료', num: true, text: function (c) { return ofText(c.within30, c.signups); } },
+      { k: 'complete30', name: '30일 다 지남', text: function (c) { return c.complete30 ? '예' : '아직'; } },
+      { k: 'toDate', name: '지금까지 유료', num: true, text: function (c) { return ofText(c.toDate, c.signups); } }] })
+  ]));
+  var ret = d.retention || {};
+  function cohortRows(list) { return (list || []).map(function (c) { return { label: c.month + (c.firstRefunded ? ' (첫 결제 환불 ' + c.firstRefunded + ')' : ''), size: c.size, cells: c.cells.map(function (x) { return x.eligible ? { n: x.retained, of: x.eligible, done: x.complete } : null; }) }; }); }
+  function cohortAvg(list, n) {
+    var out = [];
+    for (var i = 0; i < n; i++) { var a = 0, b = 0; (list || []).forEach(function (c) { var x = c.cells[i]; if (x && x.complete) { a += x.retained; b += x.eligible; } }); out.push({ n: a, of: b }); }
+    return out;
+  }
+  var mc = [], yc = [], i;
+  for (i = 1; i <= 12; i++) mc.push(i + '회 갱신');
+  for (i = 1; i <= 3; i++) yc.push(i + '회 갱신');
+  nodes.push(panel('구독 유지', '첫 결제 달별로 n번째 갱신까지 남은 구독의 비율이에요(RevenueCat 방식). 갱신일이 ' + ret.graceDays + '일 넘게 지난 구독만 분모에 넣어요(결제 재시도로 늦게 갱신되는 것을 기다려요). 빗금 칸은 아직 기회가 다 오지 않은 칸이에요. 첫 결제가 환불된 구독도 분모에 있어요.', [
+    cohortTable({ title: '월 구독', csv: '구독유지-월', first: '첫 결제 달', cols: mc, rows: cohortRows(ret.month), avg: cohortAvg(ret.month, 12), empty: empty('월 구독 첫 결제가 없어요') }),
+    cohortTable({ title: '연 구독', csv: '구독유지-연', first: '첫 결제 달', cols: yc, rows: cohortRows(ret.year), avg: cohortAvg(ret.year, 3), empty: empty('연 구독 첫 결제가 없어요') })
+  ]));
+  return nodes;
+}
+
+// ───── 결제 현황: 0이어야 하는 것(사람이 봐야 하는 일)을 먼저, 구독 지표, 그 밖의 숫자와 월별 집계를 아래에 ─────
 // 숫자의 뜻은 iapkit 저장소 history.go의 iapBacklog에 있다
 var statsWatch = [
   ['pendingNotifications', '처리를 기다리는 스토어 알림', '받았지만 아직 처리하지 않은 알림'],
@@ -957,6 +1483,7 @@ function stats() {
       { k: 'bad', name: '상태', desc: true, node: function (r) { return r.bad ? tag('bad', '확인 필요') : tag('good', '정상'); } },
       { k: 'what', name: '무엇', wrap: true, node: function (r) { return el('div', {}, [r.what, r.bad ? el('span', { cls: 'sub', text: r.hint }) : null]); } },
       { k: 'n', name: '건수', num: true }] }));
+    payMetrics(v);
     v.appendChild(panel('그 밖의 숫자', '운영 환경 기준이에요.', [facts(statsAges.map(function (a) { return [a[1], span(d[a[0]])]; }).concat([
       ['샌드박스 거래(30일)', num(d.sandboxPurchases30Days), '갑자기 늘면 확인'],
       ['넘게 사서 환불 요청한 구글 거래', num(d.overCapRefunded)],
@@ -978,7 +1505,7 @@ function stats() {
         .catch(function (e) { toast(e.message || '보내지 못했어요.', true); }).then(function () { test.disabled = false; });
     });
     v.appendChild(panel('경보', '서버가 남기는 경보(알림 끊김, 확인 지연, 환불 실패 같은 것)는 디스코드로도 가요. 같은 경보는 6시간에 한 번이에요.', [test]));
-  }).catch(function (e) { v.replaceChildren(); failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); });
+  }).catch(function (e) { v.replaceChildren(); failed(e, '찾을 수 없어요. 로그인이 끝났거나(나가기 뒤 다시 로그인) 결제가 꺼져 있어요.'); payMetrics(v); });
 }
 
 // ───── 결제 사용자 조회: 사용자 번호나 주문 번호로 찾아 거래 · 구독 · 알림 · 고지를 본다 ─────
@@ -1338,7 +1865,8 @@ var auditRules = [
   [/^POST \/admin\/support$/, '결제 문의 기록 적음'], [/^POST \/admin\/support\/(\d+)$/, '결제 문의 기록 $1번 고침'], [/^GET \/admin\/support$/, '결제 문의 기록 봄'],
   [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
-  [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
+  [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^POST \/admin\/errors\/([0-9a-f]+)\/status$/, '앱 오류 묶음의 상태 · 메모 바꿈'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
+  [/^GET \/admin\/active$/, '활성 사용자 봄'], [/^GET \/admin\/retention$/, '재방문표 봄'], [/^GET \/admin\/funnel$/, '깔때기 봄'], [/^GET \/admin\/paymetrics$/, '구독 지표 봄'],
   [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'],
   [/^GET \/admin\/iap\/purchases$/, '거래 장부 봄'], [/^GET \/admin\/iap\/daily$/, '날짜별 매출 봄'], [/^GET \/admin\/iap\/subscriptions$/, '구독 현황 봄'], [/^GET \/admin\/iap\/notifications$/, '스토어 알림 봄'], [/^POST \/admin\/iap\/extend$/, '구독 기간 연장'],
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
@@ -1358,6 +1886,7 @@ function auditNote(r) {
   for (var i = 0; i < auditDetails.length; i++) if (auditDetails[i][0].test(r.detail)) return auditDetails[i][1];
   var m = /^case=(\d+) kind=(\w+) channel=(\w+)$/.exec(r.detail);
   if (m) return '기록 ' + m[1] + '번, ' + label(supportKinds, m[2]) + ', ' + label(supportChannels, m[3]);
+  if (/^(status=(open|resolved|ignored))?(,?note)?$/.test(r.detail)) return r.detail.split(',').map(function (w) { return w === 'note' ? '메모' : '상태를 ' + label({ open: '미해결', resolved: '해결함', ignored: '무시' }, w.slice(7)) + '(으)로'; }).join(', ');
   if (/^[a-z]+(,[a-z]+)*$/.test(r.detail)) return r.detail.split(',').map(function (w) { return auditWords[w] || w; }).join(', ');
   return r.detail;
 }
@@ -1731,10 +2260,10 @@ function system() {
 
 // ───── 메뉴와 주소: 주소의 # 뒤(#/이름)로 화면을 가리킨다. 새로 고침해도 같은 화면이 열린다 ─────
 var tabs = {
-  overview: ['이용 현황', '지금 처리할 일과 지난 7일의 흐름이에요.', function () { overview(); }],
-  events: ['사용자 행동', '어느 화면을 쓰는지, 다시 오는지, 결제 화면까지 가는지 봐요.', function () { events(14); }],
-  errors: ['앱 오류', '앱이 보낸 오류를 같은 것끼리 묶었어요. 겪은 사람이 많은 것부터 고쳐요.', function () { errors(7); }],
-  stats: ['결제 현황', '밀린 것과 실패가 있는지 먼저 보고, 월별 집계로 정산과 맞춰요.', stats],
+  overview: ['이용 현황', '지금 처리할 일, 활성 사용자와 끈끈함, 가입 주차별 재방문이에요. 앞 기간과 견줘요.', function () { overview(); }],
+  events: ['사용자 행동', '가입에서 결제까지, 화면 흐름, 기능을 쓰는 사람, 세션, 요일과 시간대를 봐요.', function () { events(14); }],
+  errors: ['앱 오류', '같은 오류끼리 묶었어요. 상태와 메모를 남기고, 해결한 뒤 새 판에서 다시 나면 알려요.', function () { errors(7); }],
+  stats: ['결제 현황', '밀린 것과 실패를 먼저 보고, 구독 지표(MRR · 해지율 · 유지)와 월별 집계를 봐요.', stats],
   user: ['결제 사용자 조회', '한 사람의 거래, 구독, 스토어 알림, 보낸 고지를 봐요.', function (arg) { user(arg); }],
   support: ['결제 문의 기록', '청약철회, 해지, 환불 문의를 언제 받고 무엇을 했는지 적는 장부예요.', function () { support('open'); }],
   inquiries: ['문의', '앱에서 보낸 문의를 읽고 답해요.', function () { inquiries('open'); }],

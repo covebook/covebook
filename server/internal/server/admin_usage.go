@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -32,18 +31,23 @@ func scanUsageScreen(row pgx.CollectableRow) (usageScreen, error) {
 	return o, err
 }
 
-// adminUsage는 기간 안의 사용 집계를 준다. GET /admin/usage?days=14 (1~90)
+// adminUsage는 기간 안의 사용 집계를 준다. GET /admin/usage?days=14 (1~90)&gap=30 (세션을 자르는 분, 5~120)&minUsers=2 (흐름에 보일 최소 사람 수, 1~50)
+// 세션 · 화면 흐름 · 기능 쓰는 비율 · 요일과 시간대 · 앞 기간은 admin_behavior.go의 usageExtra가 만든다
 func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
 		return notFound
 	}
-	days := 14
-	if v := r.URL.Query().Get("days"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > eventsKeepDays {
-			return bad
-		}
-		days = n
+	days, err := intParam(r, "days", 14, 1, eventsKeepDays)
+	if err != nil {
+		return err
+	}
+	gap, err := intParam(r, "gap", 30, 5, 120)
+	if err != nil {
+		return err
+	}
+	minUsers, err := intParam(r, "minUsers", 2, 1, 50)
+	if err != nil {
+		return err
 	}
 	ctx := r.Context()
 	var start time.Time
@@ -155,21 +159,24 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 		screens = []usageScreen{}
 	}
 
-	writeJSON(w, 200, map[string]any{
-		"days":    days,
-		"from":    start,
-		"users":   users,
-		"views":   views,
-		"daily":   daily,
-		"screens": screens,
-		"retention": map[string]any{
-			"signups": signups, "activeOnSignupDay": day0,
-			"day1": back{e1, r1, rate(r1, e1)}, "day7": back{e7, r7, rate(r7, e7)},
-		},
-		"payment": map[string]any{
-			"screens": payRows, "users": payUsers,
-			"buyers": buyers, "buyersViewed": buyersViewed,
-		},
-	})
+	out, err := s.usageExtra(ctx, start, days, gap, minUsers)
+	if err != nil {
+		return err
+	}
+	out["days"] = days
+	out["from"] = start
+	out["users"] = users
+	out["views"] = views
+	out["daily"] = daily
+	out["screens"] = screens
+	out["retention"] = map[string]any{
+		"signups": signups, "activeOnSignupDay": day0,
+		"day1": back{e1, r1, rate(r1, e1)}, "day7": back{e7, r7, rate(r7, e7)},
+	}
+	out["payment"] = map[string]any{
+		"screens": payRows, "users": payUsers,
+		"buyers": buyers, "buyersViewed": buyersViewed,
+	}
+	writeJSON(w, 200, out)
 	return nil
 }

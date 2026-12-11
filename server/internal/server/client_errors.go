@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -183,17 +184,17 @@ func (s *Server) clientErrorsCleanup(ctx context.Context) {
 }
 
 // adminClientErrors는 같은 오류끼리 묶은 목록과 날짜별 수를 준다. GET /admin/errors?days=7 (1~30)
+// 묶음마다 운영자가 적은 상태(미해결 · 해결함 · 무시)와 메모, 해결 뒤 더 새 판에서 다시 나타났는지(admin_errors.go)를 붙인다.
+// 오류 없는 사용자 비율: 기간에 앱을 쓴 사람(화면 기록이나 오류 기록이 있는 사람) 가운데 오류 기록이 없는 사람의 비율.
+// 앱이 잡은 오류는 앱이 죽은 것만이 아니라서(치명 여부 칸이 없다) Crashlytics의 crash-free users보다 낮게 나온다.
+// 앱 판별로는 오류를 겪은 사람 수만 준다. 화면 기록에 앱 판이 없어 판별 분모(그 판을 쓴 사람)를 모른다.
 func (s *Server) adminClientErrors(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
 		return notFound
 	}
-	days := 7
-	if v := r.URL.Query().Get("days"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > clientErrorsKeepDays {
-			return bad
-		}
-		days = n
+	days, err := intParam(r, "days", 7, 1, clientErrorsKeepDays)
+	if err != nil {
+		return err
 	}
 	ctx := r.Context()
 	type group struct {
@@ -204,21 +205,25 @@ func (s *Server) adminClientErrors(w http.ResponseWriter, r *http.Request) error
 		Stack       string    `json:"stack"`   // 가장 최근 것
 		Count       int64     `json:"count"`
 		Users       int64     `json:"users"`
+		Count24h    int64     `json:"count24h"`
+		Users24h    int64     `json:"users24h"`
 		First       time.Time `json:"first"` // 보관 기간(30일) 안에서 처음 본 때. 조회 기간보다 앞일 수 있다
 		Last        time.Time `json:"last"`
 		Versions    []string  `json:"versions"`
 		OS          []string  `json:"os"`
 		Screens     []string  `json:"screens"`
 		New         bool      `json:"new"` // 조회 기간 안에 처음 나타났다
+		State       errState  `json:"state"`
 	}
 	rows, err := s.DB.Query(ctx, `
 		WITH w AS (SELECT * FROM client_errors WHERE at > now() - make_interval(days => $1)),
 		g AS (SELECT fingerprint, count(*) AS n, count(DISTINCT user_id) AS users, max(at) AS last,
+				count(*) FILTER (WHERE at > now() - interval '24 hours') AS n24, count(DISTINCT user_id) FILTER (WHERE at > now() - interval '24 hours') AS u24,
 				coalesce(array_agg(DISTINCT app_version) FILTER (WHERE app_version <> ''), '{}') AS versions,
 				coalesce(array_agg(DISTINCT os) FILTER (WHERE os <> ''), '{}') AS oses,
 				coalesce(array_agg(DISTINCT screen) FILTER (WHERE screen <> ''), '{}') AS screens
 			FROM w GROUP BY fingerprint)
-		SELECT g.fingerprint, l.kind, l.type, l.message, l.stack, g.n, g.users, f.first, g.last, g.versions, g.oses, g.screens,
+		SELECT g.fingerprint, l.kind, l.type, l.message, l.stack, g.n, g.users, g.n24, g.u24, f.first, g.last, g.versions, g.oses, g.screens,
 			f.first > now() - make_interval(days => $1)
 		FROM g
 		JOIN LATERAL (SELECT kind, type, message, stack FROM w WHERE w.fingerprint = g.fingerprint ORDER BY at DESC, id DESC LIMIT 1) l ON true
@@ -229,7 +234,7 @@ func (s *Server) adminClientErrors(w http.ResponseWriter, r *http.Request) error
 	}
 	groups, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (group, error) {
 		var g group
-		err := row.Scan(&g.Fingerprint, &g.Kind, &g.Type, &g.Message, &g.Stack, &g.Count, &g.Users, &g.First, &g.Last, &g.Versions, &g.OS, &g.Screens, &g.New)
+		err := row.Scan(&g.Fingerprint, &g.Kind, &g.Type, &g.Message, &g.Stack, &g.Count, &g.Users, &g.Count24h, &g.Users24h, &g.First, &g.Last, &g.Versions, &g.OS, &g.Screens, &g.New)
 		return g, err
 	})
 	if err != nil {
@@ -238,37 +243,122 @@ func (s *Server) adminClientErrors(w http.ResponseWriter, r *http.Request) error
 	if groups == nil {
 		groups = []group{}
 	}
-	type day struct {
-		Day   string `json:"date"`
-		Count int64  `json:"count"`
-		Users int64  `json:"users"`
+	fps := make([]string, len(groups))
+	for i, g := range groups {
+		fps[i] = g.Fingerprint
 	}
-	// 날짜는 한국 시간으로 끊는다(운영자가 보는 날짜)
+	states, err := s.errorStates(ctx, fps)
+	if err != nil {
+		return err
+	}
+	var regressed, resolved, ignored int64
+	for i := range groups {
+		if st, ok := states[groups[i].Fingerprint]; ok {
+			groups[i].State = *st
+		} else {
+			groups[i].State = errState{Status: "open"}
+		}
+		switch {
+		case groups[i].State.Regressed:
+			regressed++
+		case groups[i].State.Status == "resolved":
+			resolved++
+		case groups[i].State.Status == "ignored":
+			ignored++
+		}
+	}
+	type day struct {
+		Day    string `json:"date"`
+		Count  int64  `json:"count"`
+		Users  int64  `json:"users"`
+		Active int64  `json:"activeUsers"` // 그날 앱을 쓴 사람(화면 기록이나 오류 기록이 있는 사람)
+	}
+	// 날짜는 한국 시간으로 끊는다(운영자가 보는 날짜). 테이블마다 한 번씩 날짜로 묶어 붙인다
+	dayStart := kstMidnight(time.Now()).AddDate(0, 0, -(days - 1))
 	rows, err = s.DB.Query(ctx, `
-		SELECT to_char(d, 'YYYY-MM-DD'), count(e.id), count(DISTINCT e.user_id)
-		FROM generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day') d
-		LEFT JOIN client_errors e ON (e.at AT TIME ZONE 'Asia/Seoul')::date = d::date
-		GROUP BY d ORDER BY d`, days)
+		WITH ce AS (SELECT (at AT TIME ZONE 'Asia/Seoul')::date AS d, count(*) AS n, count(DISTINCT user_id) AS u FROM client_errors WHERE at >= $1 GROUP BY 1),
+		ac AS (SELECT d, count(*) AS u FROM (SELECT user_id, (at AT TIME ZONE 'Asia/Seoul')::date AS d FROM events WHERE at >= $1
+			UNION SELECT user_id, (at AT TIME ZONE 'Asia/Seoul')::date FROM client_errors WHERE at >= $1) x GROUP BY 1)
+		SELECT to_char(days.d, 'YYYY-MM-DD'), COALESCE(ce.n, 0), COALESCE(ce.u, 0), COALESCE(ac.u, 0)
+		FROM generate_series($2::date, $3::date, interval '1 day') AS days(d)
+		LEFT JOIN ce ON ce.d = days.d::date LEFT JOIN ac ON ac.d = days.d::date
+		ORDER BY days.d`, dayStart, dayStart.Format("2006-01-02"), kstMidnight(time.Now()).Format("2006-01-02"))
 	if err != nil {
 		return err
 	}
 	daily, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (day, error) {
 		var o day
-		err := row.Scan(&o.Day, &o.Count, &o.Users)
+		err := row.Scan(&o.Day, &o.Count, &o.Users, &o.Active)
 		return o, err
 	})
 	if err != nil {
 		return err
 	}
-	var total, users, active int64
-	if err = s.DB.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM client_errors WHERE at > now() - make_interval(days => $1)),
-			(SELECT count(DISTINCT user_id) FROM client_errors WHERE at > now() - make_interval(days => $1)),
-			(SELECT count(DISTINCT user_id) FROM events WHERE at > now() - make_interval(days => $1))`, days).Scan(&total, &users, &active); err != nil {
+	// 기간 묶음과 바로 앞의 같은 길이 기간(앞 기간이 30일 보관 밖에 걸치면 prevPartial)
+	type win struct {
+		Total   int64    `json:"total"`
+		Users   int64    `json:"users"`       // 오류를 겪은 사람
+		Active  int64    `json:"activeUsers"` // 앱을 쓴 사람(화면 기록이나 오류 기록)
+		Screens int64    `json:"screenUsers"` // 화면 기록이 있는 사람(예전 분모)
+		ErrFree *float64 `json:"errorFree"`   // 1 - users ÷ activeUsers
+	}
+	period := func(from, to int) (win, error) {
+		var o win
+		err := s.DB.QueryRow(ctx, `SELECT
+				(SELECT count(*) FROM client_errors WHERE at > now() - make_interval(days => $1) AND at <= now() - make_interval(days => $2)),
+				(SELECT count(DISTINCT user_id) FROM client_errors WHERE at > now() - make_interval(days => $1) AND at <= now() - make_interval(days => $2)),
+				(SELECT count(*) FROM (SELECT user_id FROM events WHERE at > now() - make_interval(days => $1) AND at <= now() - make_interval(days => $2)
+					UNION SELECT user_id FROM client_errors WHERE at > now() - make_interval(days => $1) AND at <= now() - make_interval(days => $2)) x),
+				(SELECT count(DISTINCT user_id) FROM events WHERE at > now() - make_interval(days => $1) AND at <= now() - make_interval(days => $2))`, from, to).
+			Scan(&o.Total, &o.Users, &o.Active, &o.Screens)
+		if o.Active > 0 {
+			v := 1 - float64(o.Users)/float64(o.Active)
+			o.ErrFree = &v
+		}
+		return o, err
+	}
+	cur, err := period(days, 0)
+	if err != nil {
 		return err
 	}
-	// activeUsers: 같은 기간에 화면을 연 사람 수(오류를 겪은 사람의 비율을 보는 분모)
-	writeJSON(w, 200, map[string]any{"days": days, "total": total, "users": users, "activeUsers": active, "kinds": len(groups), "daily": daily, "groups": groups})
+	prev, err := period(2*days, days)
+	if err != nil {
+		return err
+	}
+	// 앱 판별: 겪은 사람, 건수, 묶음 수, 이 기간에 처음 나타난 묶음 수(그 묶음의 첫 기록이 이 판)
+	type ver struct {
+		Version   string `json:"version"`
+		Count     int64  `json:"count"`
+		Users     int64  `json:"users"`
+		Groups    int64  `json:"groups"`
+		NewGroups int64  `json:"newGroups"`
+	}
+	rows, err = s.DB.Query(ctx, `
+		WITH fv AS (SELECT DISTINCT ON (fingerprint) fingerprint, app_version, at FROM client_errors ORDER BY fingerprint, at, id),
+		nv AS (SELECT app_version, count(*) AS n FROM fv WHERE at > now() - make_interval(days => $1) GROUP BY 1)
+		SELECT c.app_version, count(*), count(DISTINCT c.user_id), count(DISTINCT c.fingerprint), COALESCE(max(nv.n), 0)
+		FROM client_errors c LEFT JOIN nv ON nv.app_version = c.app_version
+		WHERE c.at > now() - make_interval(days => $1) GROUP BY 1`, days)
+	if err != nil {
+		return err
+	}
+	versions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ver, error) {
+		var o ver
+		err := row.Scan(&o.Version, &o.Count, &o.Users, &o.Groups, &o.NewGroups)
+		return o, err
+	})
+	if err != nil {
+		return err
+	}
+	if versions == nil {
+		versions = []ver{}
+	}
+	sort.Slice(versions, func(i, j int) bool { return compareVersion(versions[i].Version, versions[j].Version) > 0 })
+	// total · users · activeUsers · kinds는 전부터 있던 이름이다(지금 볼 것, 메뉴 숫자가 쓴다)
+	writeJSON(w, 200, map[string]any{"days": days, "total": cur.Total, "users": cur.Users, "activeUsers": cur.Active, "kinds": len(groups),
+		"period": cur, "prev": prev, "prevPartial": 2*days > clientErrorsKeepDays, "retentionDays": clientErrorsKeepDays,
+		"counts": map[string]int64{"regressed": regressed, "resolved": resolved, "ignored": ignored},
+		"daily":  daily, "groups": groups, "versions": versions})
 	return nil
 }
 
@@ -354,6 +444,14 @@ func (s *Server) adminClientErrorDetail(w http.ResponseWriter, r *http.Request) 
 	if err := s.DB.QueryRow(ctx, `SELECT app_version FROM client_errors WHERE fingerprint=$1 ORDER BY at, id LIMIT 1`, fp).Scan(&first); err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"days": days, "firstVersion": first, "versions": versions, "os": oses, "screens": screens, "recent": recent})
+	states, err := s.errorStates(ctx, []string{fp})
+	if err != nil {
+		return err
+	}
+	state := errState{Status: "open"}
+	if st := states[fp]; st != nil {
+		state = *st
+	}
+	writeJSON(w, 200, map[string]any{"days": days, "firstVersion": first, "versions": versions, "os": oses, "screens": screens, "recent": recent, "state": state})
 	return nil
 }
