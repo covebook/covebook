@@ -404,7 +404,7 @@ function stats() {
       var has = val && (Array.isArray(val) ? val.length : Object.keys(val).length);
       if (has) { problems++; rows.push(statusRow(true, statsLists[k], '', Array.isArray(val) ? val.join(', ') : JSON.stringify(val))); }
     });
-    ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days'].forEach(function (k) { used[k] = 1; });
+    ['activeSubscriptions', 'revokedPurchases30Days', 'sandboxPurchases30Days', 'overCapRefunded', 'refundsRequested24Hours', 'refundDailyCap', 'notices30Days', 'salesPaused'].forEach(function (k) { used[k] = 1; });
     statsAges.forEach(function (a) { used[a[0]] = 1; });
     v.appendChild(el('div', { cls: 'tiles' }, [
       tile('사람이 봐야 할 일', problems ? problems + '가지' : '없음', problems ? '아래에서 ! 표시를 확인해 주세요' : '밀린 것과 실패가 없어요', problems > 0),
@@ -412,6 +412,8 @@ function stats() {
       tile('최근 30일 환불', num(d.revokedPurchases30Days), '환불된 거래 수'),
       tile('최근 24시간 환불 요청', num(d.refundsRequested24Hours) + ' / ' + num(d.refundDailyCap), '상한에 닿으면 자동 환불이 멈춰요', d.refundDailyCap > 0 && d.refundsRequested24Hours >= d.refundDailyCap)
     ]));
+    // 새 판매를 막아 둔 동안(서버 IAP_SALES_PAUSED)에는 잊지 않게 맨 위에 알린다
+    if (d.salesPaused) v.insertBefore(el('div', { cls: 'tiles' }, [tile('새 판매', '막아 둠', '앱에서 새로 살 수 없어요. 이미 산 것, 갱신, 환불 처리는 그대로예요. 풀려면 서버의 IAP_SALES_PAUSED를 비우고 다시 띄워요', true)]), v.firstChild);
     v.appendChild(panel('0이어야 하는 것', '0이 아니면 사람이 확인해야 해요. 운영 환경 기준이에요.', [el('div', { cls: 'status' }, rows)]));
     v.appendChild(panel('그 밖의 숫자', '', [facts(statsAges.map(function (a) { return [a[1], age(d[a[0]])]; }).concat([
       ['샌드박스 거래(30일)', num(d.sandboxPurchases30Days), '갑자기 늘면 확인'],
