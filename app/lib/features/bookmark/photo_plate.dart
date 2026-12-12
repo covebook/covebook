@@ -1,7 +1,7 @@
 // 사진 갈피의 사진(지금 앱 PhotoPlate.tsx): 흰 테두리를 두른 인화 사진을 한지 테이프로 붙인 모양.
 // 사진은 가로로 긴 틀에 맞춰 자르고(cover), 눌러서 원본 비율 그대로 크게 볼 수 있다(손가락으로 벌려 확대).
 // 테이프는 옛 앱처럼 틀 위 끝을 덮는다(2026-11-20 사용자. 2026-11-16 QA 은서 F9로 테두리만 덮게 했던 것을 되돌림). whole이면 잘라 내지 않고 사진 전체를 보인다(읽은 글과 견줄 때)
-// 인화지·테이프의 색·여백 숫자는 옛 앱 화소 값 그대로(docs/design/DESIGN.md 16장 예외). 테이프 각도 · 재질은 2026-11-21에 바꿨다(일부러 틀어 붙인 한지 띠)
+// 인화지 색·여백 숫자는 옛 앱 화소 값 그대로(테이프는 2026-12-12부터 흰 한지)(docs/design/DESIGN.md 16장 예외). 테이프 각도 · 재질은 2026-11-21에 바꿨다(일부러 틀어 붙인 한지 띠)
 library;
 
 import 'dart:io';
@@ -104,7 +104,7 @@ class PhotoPlate extends StatelessWidget {
   /// 잘라 내지 않고 사진 전체(틀을 사진 비율로)
   final bool whole;
 
-  /// 얇고 연한 테이프, 덜 기울게(갈피 남기기 사진, 2026-12-01 시안 · 댓글 '밤티다': 92×30 · 5~9°가 시안보다 두껍고 진했다)
+  /// 얇은 테이프, 덜 기울게(갈피 남기기 사진, 2026-12-01 시안 · 댓글 '밤티다': 92×30 · 5~9°가 시안보다 두껍고 진했다). 색은 2026-12-12부터 모두 흰 한지
   final bool lightTape;
 
   @override
@@ -173,7 +173,8 @@ class PhotoPlate extends StatelessWidget {
           child: IgnorePointer(
             child: Transform.rotate(
               angle: tapeAngle,
-              child: WashiStrip(color: lightTape ? const Color(0xFFF1ECE2) : const Color(0xFFE8E4DC), seed: tapeSeed, width: tapeW, height: tapeH, join: join, joinAngle: frameAngle - tapeAngle),
+              // 흰 한지(2026-12-12 사용자 '테이프가 너무 진한데, 흰색 테이프로'. 베이지 회색 E8E4DC · 밝은 F1ECE2였다)
+              child: WashiStrip(color: const Color(0xFFFFFFFF), seed: tapeSeed, width: tapeW, height: tapeH, join: join, joinAngle: frameAngle - tapeAngle),
             ),
           ),
         ),

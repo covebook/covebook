@@ -1,6 +1,7 @@
 // 갈피 카드(지금 앱 BookmarkCard.tsx): 얇은 흰 종이에 문장을 붙여 둔 모양. 뒤 종이 한 장(갈피 색을 옅게)을 살짝 돌려 네 모서리가 조금씩 보이고,
 // 문장 갈피는 오른쪽 위에 한지 테이프, 사진 갈피는 인화 사진. 아래에 출처(표지·제목·저자·날짜), 목록에서는 오른쪽 아래 '아껴두기'
-// 2026-11-16 QA 은서 F11: 글이 있는 갈피는 원본 사진을 곁들여도 문장 갈피(문장이 주인공, 사진은 문장 아래 작게). 쪽 표기는 'p. 118' 하나로.
+// 쪽 표기는 'p. 118' 하나로(2026-11-16 QA). 사진이 있는 갈피는 글이 있어도 사진 카드(사진 위 크게, 글은 아래 작게, '사진 갈피' 글자 없음):
+// 11-16 QA 은서 F11로 문장 갈피 + 작은 원본 사진으로 바꿨다가 2026-12-12 사용자 비교('B가 낫고')로 되돌림.
 // F13: 줄바꿈이 있는 글(시)은 화면 폭 때문에 접힌 줄을 들여 써 진짜 줄바꿈과 구분하고, 목록에서 줄 수를 넘으면 끝에 '…'
 // 카드의 글자 크기·색·여백 숫자는 옛 앱 화소 값 그대로(시안 99% 맞춤, docs/design/DESIGN.md 16장 예외)
 // 2026-11-24 사용자 3단계: 갈피 상세에서만 출처(표지·제목·저자)를 누르면 그 책 화면(onBook). 모양은 그대로, 화면 읽기는 '○○ 책 정보' 단추
@@ -253,6 +254,10 @@ TextStyle get _pageTop => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 TextStyle get _srcTitle => _t(AppFonts.uiBold, 15, 21, AppColors.ink);
 TextStyle get _meta => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 
+/// 사진 카드의 사진 아래 글(11-16 전 옛 앱 값 그대로): 상세 16/27, 목록 15/23
+TextStyle get _photoCaption => _t(AppFonts.reading, 16, 27, const Color(0xFF34302C));
+TextStyle get _photoCaptionList => _t(AppFonts.reading, 15, 23, const Color(0xFF34302C));
+
 /// 목록 카드 글 끝 '더보기' · '접기': 화면 글꼴 회색(누르는 회색 글자 단추 subLink와 같은 크기 · 색)
 TextStyle get _foldStyle => AppFonts.style(AppFonts.ui).copyWith(fontSize: TypeSpecs.subLink.size, color: TypeSpecs.subLink.color, letterSpacing: 0);
 
@@ -283,14 +288,16 @@ class BookmarkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hair = 1 / MediaQuery.devicePixelRatioOf(context);
     final tone = paperColors(data.color, data.bookId ?? data.title);
-    // 사진만 남긴 갈피만 사진 갈피. 글이 있으면 사진은 문장 아래 원본으로 곁들인다(QA F11)
-    final photo = isPhotoMark(data.text, data.photoUri);
+    // 사진이 있으면 사진 카드: 사진을 위에 크게, 글이 있으면 사진 아래 작게(2026-12-12 사용자 'B가 낫고': 11-16 QA F11 전 모양으로 되돌림).
+    // 보드 · 걸러 보기의 '사진 갈피'는 그대로 사진만 남긴 갈피(isPhotoMark)
+    final photo = (data.photoUri ?? '').isNotEmpty;
+    final head = _head(photo);
     final rule = Container(height: hair, color: AppColors.line);
 
     final body = Padding(
       padding: EdgeInsets.fromLTRB(compact ? 24 : 33, compact ? 22 : 36, compact ? 24 : 33, _padBottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _head(photo),
+        ?head,
         ..._content(photo),
         Padding(padding: EdgeInsets.only(top: compact ? 20 : 30, bottom: compact ? 16 : 20), child: rule),
         _source(hair),
@@ -361,28 +368,20 @@ class BookmarkCard extends StatelessWidget {
     );
   }
 
-  /// 머리 줄: '남긴 문장' 또는 쪽, 사진 갈피면 '사진 갈피'와 오른쪽 쪽, 원본 사진을 곁들였으면 작은 사진 표시
-  Widget _head(bool photo) {
+  /// 머리 줄: 문장 갈피는 '남긴 문장' 또는 쪽. 사진 카드는 쪽이 있을 때만 오른쪽에 쪽(없으면 머리 줄 없이 사진부터).
+  /// 사진 카드의 '사진 갈피' 글자와 원본 사진 표시(카메라)는 뺐다(2026-12-12 사용자 '사진 갈피라는 글자도 없애 버려도')
+  Widget? _head(bool photo) {
     final page = data.page != null && data.page != 0 ? pageLabel(data.page!) : null;
-    final attached = !photo && (data.photoUri ?? '').isNotEmpty;
+    if (photo && page == null) return null;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: compact ? 24 : 28),
       child: Row(children: [
-        Text(photo ? '사진 갈피' : page ?? '남긴 문장', style: _pageTop),
-        if (photo && page != null) ...[const Spacer(), Transform.translate(offset: const Offset(3, 0), child: Text(page, style: _pageTop))],
-        // 원본 사진을 곁들인 문장 갈피: 테이프와 겹치지 않게 테이프 왼쪽에 작은 표시
-        if (attached) ...[
-          const Spacer(),
-          Padding(
-            padding: EdgeInsets.only(right: compact ? 40 : 44),
-            child: Semantics(container: true, label: '원본 사진 있음', child: const ExcludeSemantics(child: LucideIcon('Camera', size: 16, color: AppColors.icon))),
-          ),
-        ],
+        if (photo) ...[const Spacer(), Transform.translate(offset: const Offset(3, 0), child: Text(page!, style: _pageTop))] else Text(page ?? '남긴 문장', style: _pageTop),
       ]),
     );
   }
 
-  /// 본문: 사진 갈피는 인화 사진, 문장 갈피는 문장(+ 원본 사진은 문장 아래 작게)
+  /// 본문: 사진 카드는 인화 사진(+ 글이 있으면 사진 아래 작게), 문장 갈피는 문장
   List<Widget> _content(bool photo) {
     if (photo) {
       return [
@@ -390,10 +389,15 @@ class BookmarkCard extends StatelessWidget {
           padding: EdgeInsets.only(top: compact ? 14 : 26),
           child: Align(alignment: Alignment.centerLeft, child: PhotoPlate(uri: data.photoUri!, ratio: data.photoRatio, width: _cardW - (compact ? 48 : 66) + 3, seed: seed, compact: compact)),
         ),
+        // 사진에 곁들인 글: 사진 아래 작게(11-16 전 값 그대로), 목록은 두 줄까지
+        if (data.text.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: WordWrap(data.text, style: compact ? _photoCaptionList : _photoCaption, maxLines: compact ? 2 : null),
+          ),
       ];
     }
     final qt = compact ? listQuoteType : quoteType(data.text);
-    final attached = (data.photoUri ?? '').isNotEmpty;
     final folded = compact && !open;
     final fold = onFold;
     return [
@@ -406,12 +410,6 @@ class BookmarkCard extends StatelessWidget {
             hang: compact ? null : qt.size,
             tail: fold == null || !compact ? null : (label: open ? '접기' : '더보기', style: _foldStyle, onTap: fold)),
       ),
-      // 원본 사진은 문장 아래 작게(눌러서 크게 보기). 목록에서는 머리의 표시만
-      if (attached && !compact)
-        Padding(
-          padding: const EdgeInsets.only(top: 26),
-          child: Align(alignment: Alignment.centerLeft, child: PhotoPlate(uri: data.photoUri!, ratio: data.photoRatio, width: (_cardW - 66) * 0.5, seed: seed, compact: true)),
-        ),
     ];
   }
 

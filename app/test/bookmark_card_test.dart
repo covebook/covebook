@@ -1,8 +1,9 @@
 // 갈피 카드 글(2026-11-16 QA 은서 F11·F13): 목록에서 줄 수를 넘으면(줄바꿈으로 끝나도) 끝에 '…', 시는 폭 때문에 접힌 줄만 들여 쓴다.
-// 원본 사진을 곁들인 문장 갈피는 '사진 갈피'가 아니라 쪽 'p. 118'과 문장이 주인공. 새 갈피에서 책을 안 고르면 저장이 꺼진 이유를 보인다(F15)
+// 사진이 있는 갈피는 글이 있어도 사진 카드(사진 위, 글은 아래 작게, 2026-12-12 사용자 비교로 F11 전 모양), '사진 갈피' 글자 · 원본 사진 표시 없이 쪽 'p. 118'만. 새 갈피에서 책을 안 고르면 저장이 꺼진 이유를 보인다(F15)
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/bookmark/bookmark_card.dart';
 import 'package:chaekjang/features/bookmark/new_bookmark_screen.dart';
+import 'package:chaekjang/features/bookmark/photo_plate.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,18 +46,29 @@ void main() {
     expect(find.bySemanticsLabel('waiting for a bus that never comes\nshort'), findsOneWidget);
   });
 
-  testWidgets('원본 사진을 곁들인 문장 갈피: 머리는 p. 118, 사진 갈피라고 하지 않는다', (t) async {
+  testWidgets('사진이 있는 갈피: 글이 있어도 사진 카드, 사진 갈피 글자 없이 쪽만', (t) async {
     const data = BookmarkCardData(text: '그날 밤 눈은 그치지 않았다.', title: '작별하지 않는다', date: '2026.11.16', page: 118, photoUri: 'file:///nope.jpg', photoRatio: 0.7);
     await pump(t, const BookmarkCard(data: data, width: 380, seed: 'x'), width: 380);
     expect(find.text('p. 118'), findsOneWidget);
     expect(find.text('사진 갈피'), findsNothing);
-    expect(find.bySemanticsLabel('원본 사진 있음'), findsOneWidget);
-    // 사진만 남긴 갈피는 사진 갈피, 쪽은 같은 'p. 118'
+    expect(find.text('남긴 문장'), findsNothing);
+    expect(find.bySemanticsLabel('원본 사진 있음'), findsNothing);
+    expect(find.byType(PhotoPlate), findsOneWidget);
+    // 글은 사진 아래(위에서 아래로 사진 → 글)
+    final text = find.byWidgetPredicate((w) => w is WordWrap && w.text == '그날 밤 눈은 그치지 않았다.');
+    expect(text, findsOneWidget);
+    expect(t.getTopLeft(text).dy, greaterThan(t.getBottomLeft(find.byType(PhotoPlate)).dy));
+    // 사진만 남긴 갈피도 같은 사진 카드, 쪽은 같은 'p. 118'
     const photo = BookmarkCardData(text: '', title: '작별하지 않는다', date: '2026.11.16', page: 118, photoUri: 'file:///nope.jpg', photoRatio: 0.7);
     await pump(t, const BookmarkCard(data: photo, width: 380, seed: 'y'), width: 380);
-    expect(find.text('사진 갈피'), findsOneWidget);
+    expect(find.text('사진 갈피'), findsNothing);
     expect(find.text('p. 118'), findsOneWidget);
     expect(find.text('118쪽'), findsNothing);
+    // 쪽도 없으면 머리 줄 없이 사진부터
+    const bare = BookmarkCardData(text: '', title: '작별하지 않는다', date: '2026.11.16', photoUri: 'file:///nope.jpg', photoRatio: 0.7);
+    await pump(t, const BookmarkCard(data: bare, width: 380, seed: 'z'), width: 380);
+    expect(find.text('남긴 문장'), findsNothing);
+    expect(find.text('사진 갈피'), findsNothing);
   });
 
   testWidgets('새 갈피: 책을 안 고르면 저장이 꺼진 이유를 보인다', (t) async {
