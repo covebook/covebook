@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -194,17 +195,32 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// 최근 14일, 날마다 새로 생긴 수(한국 날짜). 없는 날은 0으로 채운다
+	// 날마다 새로 생긴 수(한국 날짜). 없는 날은 0으로 채운다. days=N(기본 14, 3650까지) 또는 days=all(첫 가입일부터)
+	span := 14
+	if v := r.URL.Query().Get("days"); v == "all" {
+		if err := s.DB.QueryRow(ctx, `SELECT LEAST(3650, GREATEST(1, (now() AT TIME ZONE 'Asia/Seoul')::date
+			- COALESCE((SELECT (min(created_at) AT TIME ZONE 'Asia/Seoul')::date FROM users), (now() AT TIME ZONE 'Asia/Seoul')::date) + 1))`).Scan(&span); err != nil {
+			return err
+		}
+	} else if v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 3650 {
+			return bad
+		}
+		span = n
+	}
+	// 날마다 테이블을 다시 훑지 않게, 테이블마다 한 번씩 날짜로 묶어 붙인다
+	const kst = "AT TIME ZONE 'Asia/Seoul')::date"
 	rows, err := s.DB.Query(ctx, `WITH days AS (
-			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - 13, (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS d)
-		SELECT to_char(d, 'YYYY-MM-DD'),
-			(SELECT count(*) FROM users WHERE (created_at AT TIME ZONE 'Asia/Seoul')::date = d),
-			(SELECT count(*) FROM my_books WHERE deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Seoul')::date = d),
-			(SELECT count(*) FROM sessions WHERE deleted_at IS NULL AND (started_at AT TIME ZONE 'Asia/Seoul')::date = d),
-			(SELECT count(DISTINCT user_id) FROM sessions WHERE deleted_at IS NULL AND (started_at AT TIME ZONE 'Asia/Seoul')::date = d),
-			(SELECT count(*) FROM bookmarks WHERE deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Seoul')::date = d),
-			(SELECT count(*) FROM essays WHERE deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Seoul')::date = d)
-		FROM days ORDER BY d DESC`)
+			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS d),
+		u AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM users GROUP BY 1),
+		b AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM my_books WHERE deleted_at IS NULL GROUP BY 1),
+		x AS (SELECT (started_at `+kst+` AS d, count(*) AS n, count(DISTINCT user_id) AS readers FROM sessions WHERE deleted_at IS NULL GROUP BY 1),
+		m AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM bookmarks WHERE deleted_at IS NULL GROUP BY 1),
+		e AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM essays WHERE deleted_at IS NULL GROUP BY 1)
+		SELECT to_char(days.d, 'YYYY-MM-DD'), COALESCE(u.n,0), COALESCE(b.n,0), COALESCE(x.n,0), COALESCE(x.readers,0), COALESCE(m.n,0), COALESCE(e.n,0)
+		FROM days LEFT JOIN u ON u.d=days.d LEFT JOIN b ON b.d=days.d LEFT JOIN x ON x.d=days.d LEFT JOIN m ON m.d=days.d LEFT JOIN e ON e.d=days.d
+		ORDER BY days.d DESC`, span)
 	if err != nil {
 		return err
 	}
@@ -225,6 +241,6 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"totals": o, "days": days})
+	writeJSON(w, 200, map[string]any{"totals": o, "days": days, "span": span})
 	return nil
 }

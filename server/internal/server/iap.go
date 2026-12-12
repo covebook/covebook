@@ -2,9 +2,15 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
+	_ "time/tzdata" // 회계 시간대(Asia/Seoul)를 이미지의 시간대 파일에 기대지 않고 읽는다
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -38,8 +44,20 @@ func covebookShelfYear(s string) bool {
 }
 
 // newIAPKit은 환경 변수로 결제 키트를 만든다. 결제 스위치가 꺼져 있으면 경로가 없는 키트다.
-func (s *Server) newIAPKit() *iapkit.Kit {
-	k := iapkit.New(s.DB, iapkit.StoresFromEnv(), covebookIAPRules, iapkit.SandboxFromEnv())
+// 회계 설정(IAP_VAT_RATES, IAP_FEE_RATES, IAP_JOURNAL_KEEP_YEARS)이 틀리면 오류를 돌려준다. 서버는 켜지지 않는다(main이 ConfigError를 본다).
+// 틀린 세율로 분개가 적히면 고칠 수 없어서(적은 분개는 고치지 않고 반대 분개로만 바로잡는다) 켜기 전에 막는다.
+func (s *Server) newIAPKit() (*iapkit.Kit, error) {
+	acc, err := accountingFromEnv(os.Getenv)
+	if err != nil {
+		acc = iapkit.Accounting{Timezone: covebookAccountingTZ}
+	}
+	k := iapkit.New(s.DB, iapkit.StoresFromEnv(), covebookIAPRules, iapkit.SandboxFromEnv(), iapkit.WithAccounting(acc))
+	s.wireIAPKit(k)
+	return k, err
+}
+
+// wireIAPKit은 키트에 책장한켠의 로그인 · 운영자 확인 · 경보를 붙인다(시험이 가짜 스토어로 만든 키트에도 같은 연결을 쓴다).
+func (s *Server) wireIAPKit(k *iapkit.Kit) {
 	k.Auth = func(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		user, err := s.user(r)
 		if err != nil {
@@ -49,10 +67,149 @@ func (s *Server) newIAPKit() *iapkit.Kit {
 		return user, true
 	}
 	k.Admin = adminOK
+	// 장부의 마감 · 다시 열기 · 검토 · 조정 분개 · 대사 처리에 누가 했는지 남긴다. 조작 기록(admin_audit)의 actor와 같은 이름이다:
+	// 토큰 이름(ADMIN_TOKENS의 이름), 이름 · 비밀번호 세션의 이름, 등급 세션은 "user:<번호>". 이메일 같은 개인정보는 들어가지 않는다.
+	// ADMIN_TOKEN(이름 없는 토큰)은 "admin"이라 키트가 이름 없는 것으로 보고, 검토의 "마감한 사람과 다른 사람" 조건을 보지 못한다(separationChecked=false)
+	k.AdminName = func(r *http.Request) string {
+		name, _ := adminWho(r)
+		return name
+	}
 	if s.alerts != nil {
 		k.OnAlert = s.alerts.Send // 결제 경보를 디스코드로도 보낸다(alert.go)
 	}
-	return k
+}
+
+// 회계 장부 설정(결제 키트 v0.7.0의 WithAccounting).
+//   - 시간대는 Asia/Seoul로 고정한다. 분개가 어느 달에 들어가는지를 정하고, 첫 실행이 지금까지의 거래를 모두 채우므로 나중에 바꾸지 않는다
+//   - 부가세율 · 수수료율 · 보관 연수는 환경 변수로 받는다. 비우면 키트 기본값이다: 부가세 · 수수료 줄 없이 총액(소비자가)만 적고, 분개는 10년 남긴다
+//   - 값은 세무사 확인 뒤 사람이 넣는다(plan.json userDecisions). 한 번 적힌 분개는 바뀐 값으로 다시 적히지 않는다
+const covebookAccountingTZ = "Asia/Seoul"
+
+// 비율은 % 단위로 받고(10 = 10%, 소수 둘째 자리까지) 키트에는 만분율(10% = 1000)로 넘긴다.
+// % 단위로 받는 까닭: 만분율로 받으면 10%를 "10"으로 잘못 넣었을 때 0.1%로 조용히 적힌다. 상한은 그런 실수를 켤 때 잡으려는 것이다
+// (부가세가 30%를 넘는 나라는 없고, 스토어 수수료는 30%다)
+const (
+	maxVATPercent  = 30
+	maxFeePercent  = 50
+	minKeepYears   = 5 // 키트의 하한과 같다. 그보다 작게 주면 키트가 조용히 5로 올리므로 여기서 먼저 거절한다
+	maxKeepYears   = 100
+	accountingHelp = "(see server/.env.example)"
+)
+
+var (
+	percentRe = regexp.MustCompile(`^(\d{1,3})(?:\.(\d{1,2}))?$`)
+	countryRe = regexp.MustCompile(`^[A-Za-z]{2}$`)
+)
+
+// percentToBP는 "10", "10.5", "0.25" 같은 % 값을 만분율로 바꾼다(10 → 1000, 10.5 → 1050, 0.25 → 25).
+func percentToBP(v string, max int) (int, bool) {
+	m := percentRe.FindStringSubmatch(v)
+	if m == nil {
+		return 0, false
+	}
+	whole, _ := strconv.Atoi(m[1])
+	frac := 0
+	if m[2] != "" {
+		frac, _ = strconv.Atoi(m[2])
+		if len(m[2]) == 1 {
+			frac *= 10
+		}
+	}
+	bp := whole*100 + frac
+	return bp, bp <= max*100
+}
+
+// splitPairs는 "a:b,c:d"를 쌍으로 나눈다. 빈 항목(끝의 쉼표)은 건너뛴다.
+func splitPairs(name, v string, each func(k, val string) error) error {
+	for _, item := range strings.Split(v, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		k, val, ok := strings.Cut(item, ":")
+		if !ok {
+			return fmt.Errorf("%s: %q needs KEY:PERCENT %s", name, item, accountingHelp)
+		}
+		if err := each(strings.TrimSpace(k), strings.TrimSpace(val)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// accountingFromEnv는 장부 설정을 환경 변수에서 읽는다. 틀린 값이 하나라도 있으면 무엇이 틀렸는지 모두 모아 오류로 준다.
+//
+//	IAP_VAT_RATES          나라:부가세율(%), 쉼표로 여럿. 예 KR:10. 소비자가에 부가세가 들어 있다고 보고 뗀다. 없는 나라는 부가세 줄이 없다
+//	IAP_FEE_RATES          스토어:수수료율(%), 예 apple:15,google:15. 소비자가에 매긴다(키트 기본). 넣으면 두 스토어 모두, 0보다 크게(아래 주석)
+//	IAP_JOURNAL_KEEP_YEARS 분개와 정산 보고서를 남기는 해 수(5~100). 비우면 키트 기본 10년
+func accountingFromEnv(getenv func(string) string) (iapkit.Accounting, error) {
+	acc := iapkit.Accounting{Timezone: covebookAccountingTZ}
+	if _, err := time.LoadLocation(covebookAccountingTZ); err != nil {
+		return acc, fmt.Errorf("accounting timezone %s: %v", covebookAccountingTZ, err)
+	}
+	var errs []error
+	if v := strings.TrimSpace(getenv("IAP_VAT_RATES")); v != "" {
+		rates := map[string]int{}
+		err := splitPairs("IAP_VAT_RATES", v, func(c, p string) error {
+			if !countryRe.MatchString(c) {
+				return fmt.Errorf("IAP_VAT_RATES: %q is not a two-letter country code like KR %s", c, accountingHelp)
+			}
+			c = strings.ToUpper(c)
+			bp, ok := percentToBP(p, maxVATPercent)
+			if !ok {
+				return fmt.Errorf("IAP_VAT_RATES: %s=%q must be a percent 0-%d with up to 2 decimals, e.g. KR:10 for 10%% %s", c, p, maxVATPercent, accountingHelp)
+			}
+			if _, dup := rates[c]; dup {
+				return fmt.Errorf("IAP_VAT_RATES: %s appears twice %s", c, accountingHelp)
+			}
+			rates[c] = bp
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, err)
+		} else if len(rates) > 0 {
+			acc.VATRates = rates
+		}
+	}
+	if v := strings.TrimSpace(getenv("IAP_FEE_RATES")); v != "" {
+		fees := map[string]int{}
+		err := splitPairs("IAP_FEE_RATES", v, func(route, p string) error {
+			route = strings.ToLower(route)
+			if route != "apple" && route != "google" {
+				return fmt.Errorf("IAP_FEE_RATES: store %q must be apple or google %s", route, accountingHelp)
+			}
+			bp, ok := percentToBP(p, maxFeePercent)
+			if !ok || bp == 0 {
+				return fmt.Errorf("IAP_FEE_RATES: %s=%q must be a percent above 0 up to %d with up to 2 decimals, e.g. apple:15 for 15%% %s", route, p, maxFeePercent, accountingHelp)
+			}
+			if _, dup := fees[route]; dup {
+				return fmt.Errorf("IAP_FEE_RATES: %s appears twice %s", route, accountingHelp)
+			}
+			fees[route] = bp
+			return nil
+		})
+		// 두 스토어를 모두 받는다. 키트는 수수료율 0인 거래(빠진 스토어 포함)를 "아직 수수료 분개가 없는 거래"로 남겨 1분마다 처음부터 다시 살피고,
+		// 장부 단계의 30초를 수수료 → 환불 → 환불 되돌림 순서로 나눠 쓴다. 한 스토어만 주면 다른 스토어의 거래가 쌓일수록
+		// 그 30초를 수수료 단계가 다 써서 환불 분개가 밀릴 수 있다(키트 journal.go iapLedgerFill)
+		if err == nil && len(fees) > 0 && (fees["apple"] == 0 || fees["google"] == 0) {
+			err = fmt.Errorf("IAP_FEE_RATES: give both stores, e.g. apple:15,google:15 (a store left out is rechecked every minute) %s", accountingHelp)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		} else if len(fees) > 0 {
+			// 같은 거래에는 늘 같은 값을 준다(키트 규칙). 값을 바꿔 다시 띄우면 아직 수수료 분개가 없는 거래부터 새 값이 쓰인다
+			acc.FeeRate = func(in iapkit.FeeInput) int { return fees[in.Route] }
+		}
+	}
+	if v := strings.TrimSpace(getenv("IAP_JOURNAL_KEEP_YEARS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < minKeepYears || n > maxKeepYears {
+			errs = append(errs, fmt.Errorf("IAP_JOURNAL_KEEP_YEARS: %q must be a whole number of years %d-%d, or empty for 10 %s", v, minKeepYears, maxKeepYears, accountingHelp))
+		} else {
+			acc.JournalKeepYears = n
+		}
+	}
+	return acc, errors.Join(errs...)
 }
 
 // StartIAPWorker는 결제 정기 처리를 돌린다. 결제가 꺼져 있으면 아무 일도 하지 않는다.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,12 +90,23 @@ func clip(v string, n int) string {
 	return v[:n]
 }
 
+// auditedRead는 조회여도 기록을 남기는 경로다: 한 사람의 기록을 여는 조회(회원 상세, 한 사용자의 결제, 주문 번호로 찾기).
+// 누가 누구의 개인정보를 열어 봤는지 남긴다. 목록과 집계는 남기지 않는다(줄이 너무 많아진다)
+func auditedRead(path string) bool {
+	for _, prefix := range []string{"/admin/users/", "/admin/iap/users/"} {
+		if rest, ok := strings.CutPrefix(path, prefix); ok && rest != "" && !strings.Contains(rest, "/") {
+			return true
+		}
+	}
+	return path == "/admin/iap/lookup"
+}
+
 // adminAudit는 운영자가 무언가를 바꾸는 요청(/admin/ 아래의 GET이 아닌 요청)을 한곳에서 기록한다: 누가, 무엇을, 결과.
 // 경로마다 따로 적지 않는 이유: 새 운영자 경로를 만들 때 기록을 빠뜨릴 수 없게 하려는 것이다.
 // 토큰이 틀린 요청은 적지 않는다(없는 경로처럼 답하는 요청이라 누구인지도 모른다). 본문은 적지 않는다(문의 답변, 사용자 글)
 func (s *Server) adminAudit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet || !strings.HasPrefix(r.URL.Path, "/admin/") {
+		if (r.Method == http.MethodGet && !auditedRead(r.URL.Path)) || !strings.HasPrefix(r.URL.Path, "/admin/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -108,9 +120,32 @@ func (s *Server) adminAudit(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), auditNoteKey{}, note))
 		rec := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if note.detail == "" {
+			note.detail = auditKitDetail(r)
+		}
 		log.Printf("admin action: who=%q method=%s path=%q status=%d", who, r.Method, r.URL.Path, rec.status)
 		s.auditWrite(auditEntry{Actor: who, User: user, Method: r.Method, Path: r.URL.Path, Status: rec.status, Detail: note.detail})
 	})
+}
+
+var (
+	auditReconKind   = regexp.MustCompile(`^[a-z_]{1,32}$`)
+	auditReconPeriod = regexp.MustCompile(`^\d{4}-\d{2}$`)
+)
+
+// auditKitDetail은 결제 키트 경로의 설명을 만든다. 키트 핸들러는 auditDetail을 부를 수 없어 여기서 쿼리를 본다.
+// 정산 보고서 올리기(POST /admin/iap/recon/reports)만: 종류와 달. 정해진 모양의 값만 옮기고 파일 이름과 파일 본문은 넣지 않는다
+// (본문은 원래 읽지 않는다. 올린 파일은 키트가 따로 보관한다)
+func auditKitDetail(r *http.Request) string {
+	if r.Method != http.MethodPost || r.URL.Path != "/admin/iap/recon/reports" {
+		return ""
+	}
+	q := r.URL.Query()
+	kind, period := q.Get("kind"), q.Get("period")
+	if !auditReconKind.MatchString(kind) || !auditReconPeriod.MatchString(period) {
+		return ""
+	}
+	return "kind=" + kind + " period=" + period
 }
 
 var auditCleaned struct {
@@ -147,7 +182,29 @@ func (s *Server) adminAuditList(w http.ResponseWriter, r *http.Request) error {
 		}
 		limit = n
 	}
-	rows, err := s.DB.Query(r.Context(), "SELECT id, at, actor, COALESCE(user_id,0), method, path, status, detail FROM admin_audit ORDER BY id DESC LIMIT $1", limit)
+	// before: 이 번호보다 앞선(오래된) 줄부터. 3년치를 쪽으로 넘겨 본다. from · to: 시각 범위(RFC 3339)
+	where, args := "true", []any{}
+	q := r.URL.Query()
+	if v := q.Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			return bad
+		}
+		args = append(args, n)
+		where += " AND id < $" + strconv.Itoa(len(args))
+	}
+	for _, p := range [][2]string{{"from", ">="}, {"to", "<"}} {
+		if v := q.Get(p[0]); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				return bad
+			}
+			args = append(args, t)
+			where += " AND at " + p[1] + " $" + strconv.Itoa(len(args))
+		}
+	}
+	args = append(args, limit)
+	rows, err := s.DB.Query(r.Context(), "SELECT id, at, actor, COALESCE(user_id,0), method, path, status, detail FROM admin_audit WHERE "+where+" ORDER BY id DESC LIMIT $"+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return err
 	}

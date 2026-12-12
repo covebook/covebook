@@ -257,10 +257,18 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /errors", wrap(s.clientErrors))
 	m.HandleFunc("GET /admin/errors", wrap(s.adminClientErrors))
 	m.HandleFunc("GET /admin/errors/{fingerprint}", wrap(s.adminClientErrorDetail))
+	m.HandleFunc("POST /admin/errors/{fingerprint}/status", wrap(s.adminClientErrorStatus))
+	m.HandleFunc("GET /admin/active", wrap(s.adminActive))
+	m.HandleFunc("GET /admin/retention", wrap(s.adminRetention))
+	m.HandleFunc("GET /admin/funnel", wrap(s.adminFunnel))
+	m.HandleFunc("GET /admin/paymetrics", wrap(s.adminPayMetrics))
 	m.HandleFunc("POST /admin/login/totp", wrap(s.adminTOTPLogin))
 	m.HandleFunc("POST /admin/login/totp/setup", wrap(s.adminTOTPSetup))
 	m.HandleFunc("POST /admin/users/{id}/totp/reset", wrap(s.adminTOTPReset))
 	m.HandleFunc("POST /admin/users/{id}/role", wrap(s.adminSetRole))
+	m.HandleFunc("GET /admin/users", wrap(s.adminUsers))
+	m.HandleFunc("GET /admin/users/{id}", wrap(s.adminUserDetail))
+	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
 	m.HandleFunc("GET /admin/inquiries", wrap(s.adminInquiries))
 	m.HandleFunc("POST /admin/inquiries/{id}/reply", wrap(s.adminReply))
@@ -308,7 +316,9 @@ func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1)}
 	s.alerts = newAlerterFromEnv()
-	s.IAP = s.newIAPKit()
+	kit, accErr := s.newIAPKit()
+	s.IAP = kit
+	s.ConfigError = errors.Join(s.ConfigError, accErr) // 회계 설정이 틀리면 켜지 않는다(iap.go accountingFromEnv)
 	if db != nil {
 		// 등급으로 들어온 운영자 세션이 등급을 다시 확인하는 길(admin_login.go)
 		adminRoleOK = func(user int64) (bool, error) {

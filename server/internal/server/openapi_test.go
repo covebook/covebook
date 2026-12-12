@@ -25,7 +25,7 @@ var openAPISources = []string{
 // 결제 키트는 저장소 밖 모듈이다(go.mod에 판 고정). 경로를 등록하는 소스는 내려받은 모듈 폴더에서 읽는다
 const iapkitModule = "github.com/dj258255/iapkit"
 
-var iapkitSources = []string{"purchase.go", "notify.go"}
+var iapkitSources = []string{"purchase.go", "notify.go", "admin_journal.go", "recon.go"}
 
 // iapkitDir는 go.mod가 고정한 판의 키트 소스 폴더다(모듈 캐시)
 func iapkitDir(t *testing.T) string {

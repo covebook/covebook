@@ -1,0 +1,155 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// 운영 화면의 회원 조회, 서버 상태, 이용 현황 기간, 조작 기록 쪽 넘김
+func TestAdminMembers(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	resetAdminLogin()
+	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	h := New(db).Handler()
+	call := func(method, path, token string, admin bool, body any) (int, map[string]any, string) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if admin {
+			req.Header.Set("X-Admin-Token", "admin-secret")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out, w.Body.String()
+	}
+	for _, p := range []string{"/admin/users", "/admin/users/1", "/admin/system"} {
+		if code, _, _ := call("GET", p, "", false, nil); code != 404 {
+			t.Fatalf("로그인 없이 %s: %d", p, code)
+		}
+	}
+	code, out, _ := call("POST", "/auth/device", "", false, nil)
+	if code != 201 {
+		t.Fatalf("device %d", code)
+	}
+	token, id := out["token"].(string), int64(out["userId"].(float64))
+	nick := fmt.Sprintf("찾을_이름%d", id)
+	const mail = "Reader.Kim@example.com"
+	if _, err = db.Exec(ctx, "UPDATE users SET nickname=$2 WHERE id=$1", id, nick); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "DELETE FROM auth_identities WHERE lower(email)=lower($1)", mail); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider, subject, user_id, email) VALUES('google', $1, $2, $3)", fmt.Sprintf("sub-%d", id), id, mail); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "/events", token, false, map[string]any{"events": []any{map[string]any{"name": "/book", "agoSec": 1}}})
+	call("POST", "/inquiries", token, false, map[string]any{"category": "bug", "body": "저장이 안 돼요"})
+	// 찾기: 번호, 닉네임(_는 글자 그대로), 이메일(전체가 맞아야 하고 대소문자는 가리지 않는다)
+	for find, want := range map[string]float64{fmt.Sprint(id): 1, "찾을_이름" + fmt.Sprint(id): 1, "reader.kim@example.com": 1, "kim@example.com": 0, fmt.Sprintf("찾을x이름%d", id): 0} {
+		code, out, raw := call("GET", "/admin/users?q="+find, "", true, nil)
+		if code != 200 || out["total"] != want || strings.Contains(strings.ToLower(raw), "reader.kim") {
+			t.Fatalf("찾기 %q: %d %v", find, code, raw)
+		}
+	}
+	_, out, _ = call("GET", "/admin/users?login=google&q="+fmt.Sprint(id), "", true, nil)
+	if row := out["items"].([]any)[0].(map[string]any); row["nickname"] != nick || row["logins"].([]any)[0] != "google" || row["role"] != "user" {
+		t.Fatalf("목록 줄: %v", row)
+	}
+	if _, out, _ = call("GET", "/admin/users?login=device&q="+fmt.Sprint(id), "", true, nil); out["total"] != 0.0 {
+		t.Fatalf("로그인을 연결한 계정은 기기 계정이 아님: %v", out)
+	}
+	// 쪽 넘김: next를 before로 주면 더 앞선 번호가 온다
+	_, out, _ = call("GET", "/admin/users?limit=1", "", true, nil)
+	if next, ok := out["next"].(float64); ok {
+		_, out2, _ := call("GET", fmt.Sprintf("/admin/users?limit=1&before=%.0f", next), "", true, nil)
+		if out2["items"].([]any)[0].(map[string]any)["id"].(float64) >= next {
+			t.Fatalf("다음 쪽: %v", out2)
+		}
+	}
+	for _, p := range []string{"?role=x", "?login=x", "?sort=x", "?limit=0", "?before=x"} {
+		if code, _, _ = call("GET", "/admin/users"+p, "", true, nil); code != 400 {
+			t.Fatalf("틀린 조건 %s: %d", p, code)
+		}
+	}
+	// 한 사람: 이메일은 가려서 나간다
+	code, out, raw := call("GET", fmt.Sprintf("/admin/users/%d", id), "", true, nil)
+	u, _ := out["user"].(map[string]any)
+	if code != 200 || u["nickname"] != nick || u["screenViews30d"] != 1.0 || u["activeDays30d"] != 1.0 || len(out["inquiries"].([]any)) != 1 ||
+		out["logins"].([]any)[0].(map[string]any)["email"] != "R***@example.com" || strings.Contains(raw, "Reader.Kim") {
+		t.Fatalf("상세: %d %v", code, raw)
+	}
+	// 한 사람의 기록을 연 것은 조회여도 조작 기록에 남는다. 목록 조회는 남지 않는다
+	var opened, listed int
+	if err = db.QueryRow(ctx, "SELECT count(*) FILTER (WHERE path=$1), count(*) FILTER (WHERE path='/admin/users') FROM admin_audit WHERE method='GET'", fmt.Sprintf("/admin/users/%d", id)).Scan(&opened, &listed); err != nil || opened != 1 || listed != 0 {
+		t.Fatalf("조회 기록: 상세 %d, 목록 %d, %v", opened, listed, err)
+	}
+	if code, _, _ = call("GET", "/admin/users/999999999", "", true, nil); code != 404 {
+		t.Fatalf("없는 사용자: %d", code)
+	}
+	// 서버 상태
+	code, out, _ = call("GET", "/admin/system", "", true, nil)
+	dbInfo, _ := out["db"].(map[string]any)
+	if code != 200 || dbInfo["schemaVersion"].(float64) < 1 || dbInfo["sizeBytes"].(float64) <= 0 || len(out["tables"].([]any)) == 0 || out["retention"].(map[string]any)["eventsDays"] != float64(eventsKeepDays) {
+		t.Fatalf("서버 상태: %d %v", code, out)
+	}
+	// 이용 현황 기간
+	for q, want := range map[string]int{"": 14, "?days=30": 30} {
+		if _, out, _ = call("GET", "/admin/overview"+q, "", true, nil); len(out["days"].([]any)) != want {
+			t.Fatalf("이용 현황 %q: %d줄", q, len(out["days"].([]any)))
+		}
+	}
+	_, out, _ = call("GET", "/admin/overview?days=all", "", true, nil)
+	days := out["days"].([]any)
+	if len(days) < 1 || days[0].(map[string]any)["signups"].(float64) < 1 || float64(len(days)) != out["span"] {
+		t.Fatalf("전체 기간: %v", out["span"])
+	}
+	if code, _, _ = call("GET", "/admin/overview?days=0", "", true, nil); code != 400 {
+		t.Fatalf("days=0: %d", code)
+	}
+	// 조작 기록 쪽 넘김
+	_, out, _ = call("GET", "/admin/audit?limit=2", "", true, nil)
+	items := out["items"].([]any)
+	if len(items) == 2 {
+		last := items[1].(map[string]any)["id"].(float64)
+		_, out, _ = call("GET", fmt.Sprintf("/admin/audit?limit=2&before=%.0f", last), "", true, nil)
+		for _, x := range out["items"].([]any) {
+			if x.(map[string]any)["id"].(float64) >= last {
+				t.Fatalf("더 앞선 줄만 와야 함: %v", x)
+			}
+		}
+	}
+	if code, _, _ = call("GET", "/admin/audit?from=2026", "", true, nil); code != 400 {
+		t.Fatalf("틀린 from: %d", code)
+	}
+	if _, out, _ = call("GET", "/admin/audit?to=2000-01-01T00:00:00Z", "", true, nil); len(out["items"].([]any)) != 0 {
+		t.Fatalf("2000년 전 기록은 없어야 함: %v", out)
+	}
+}

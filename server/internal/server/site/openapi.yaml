@@ -1634,9 +1634,11 @@ paths:
       description: 이미 있는 테이블을 센 숫자뿐이고 개인을 가리키는 값은 없다. 날짜는 한국 시간. 활성 사용자는 토큰을 마지막으로 쓴 시각으로 센다.
       security:
         - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: string, default: "14" }, description: 날짜별 줄을 며칠치 줄지. 1~3650 또는 all(첫 가입일부터) }
       responses:
         "200":
-          description: 합계와 최근 14일
+          description: 합계와 날짜별 수(기본 14일)
           content:
             application/json:
               schema:
@@ -1673,6 +1675,90 @@ paths:
                         bookmarks: { type: integer, format: int64 }
                         essays: { type: integer, format: int64 }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/users:
+    get:
+      tags: [관리자]
+      operationId: adminUsers
+      summary: 회원 목록
+      description: |
+        `q`가 숫자면 사용자 번호, `@`가 있으면 이메일(주소 전체가 맞아야 한다), 그 밖에는 닉네임에 든 글자로 찾는다.
+        이메일은 응답에 나가지 않는다. `sort=new`(가입 늦은 순)일 때만 `next`를 `before`로 주어 다음 쪽을 본다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: role, in: query, schema: { type: string, enum: [user, admin] } }
+        - { name: login, in: query, schema: { type: string, enum: [google, kakao, apple, device] }, description: device는 연결한 로그인이 없는 기기 계정 }
+        - { name: sort, in: query, schema: { type: string, enum: [new, seen], default: new } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 회원 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer, format: int64, description: 조건 전체의 수 }
+                  next: { type: integer, format: int64, nullable: true }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        nickname: { type: string }
+                        role: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        lastSeenAt: { type: string, format: date-time }
+                        logins: { type: array, items: { type: string } }
+                        books: { type: integer, format: int64 }
+                        sessions: { type: integer, format: int64 }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않음 }
+  /admin/users/{id}:
+    get:
+      tags: [관리자]
+      operationId: adminUserDetail
+      summary: 회원 한 사람
+      description: |
+        가입 · 마지막 이용 · 기록 수 · 최근 30일 이용, 로그인 수단(이메일은 `a***@example.com`처럼 가린다),
+        보낸 문의 30건, 결제 문의 기록 30건, 겪은 오류 20가지, 자주 연 화면 12개. 결제 기록은 `/admin/iap/users/{id}`에 있다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 회원 요약
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { type: object }
+                  logins: { type: array, items: { type: object } }
+                  inquiries: { type: array, items: { type: object } }
+                  supportCases: { type: array, items: { type: object } }
+                  errors: { type: array, items: { type: object } }
+                  screens: { type: array, items: { type: object } }
+        "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
+  /admin/system:
+    get:
+      tags: [관리자]
+      operationId: adminSystem
+      summary: 서버 상태
+      description: 서버를 켠 때, 배포된 커밋, DB 크기 · 연결 수 · 마이그레이션 번호, 켜진 기능, 보관 기간, 테이블별 줄 수(통계의 어림값)와 크기.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 서버 상태
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { description: 로그인하지 않음 }
   /admin/errors/{fingerprint}:
     get:
       tags: [관리자]
@@ -1710,6 +1796,7 @@ paths:
                         screen: { type: string }
                         userId: { type: integer, format: int64 }
                         message: { type: string }
+                  state: { $ref: "#/components/schemas/ClientErrorState" }
         "400": { description: days나 fingerprint 모양이 틀림 }
         "404": { description: 로그인하지 않았거나 그 기간에 그 오류가 없음 }
   /admin/errors:
@@ -1719,7 +1806,11 @@ paths:
       summary: 앱 오류 묶음과 날짜별 수
       description: |
         앱이 보낸 오류를 같은 오류끼리(종류 + 우리 코드의 맨 위 스택 3줄) 묶어 준다. 겪은 사람이 많은 순, 상위 100.
-        `activeUsers`는 같은 기간에 화면을 연 사람 수다(오류를 겪은 사람의 비율을 보는 분모). 날짜는 한국 시간으로 끊는다.
+        `activeUsers`는 같은 기간에 앱을 쓴 사람 수다(화면 기록이나 오류 기록이 있는 사람. 오류 없는 사용자 비율의 분모). 날짜는 한국 시간으로 끊는다.
+        오류 없는 사용자 비율(`period.errorFree`)은 앱이 잡은 오류 기준이다(앱이 죽은 것만이 아니다. 치명 여부 칸이 없다).
+        앞 기간(`prev`)은 바로 앞의 같은 길이 기간이고, 30일 보관 밖에 걸치면 `prevPartial`이 true다.
+        묶음마다 운영자가 적은 상태(`state`)가 붙는다. 해결함으로 둔 뒤 그때 본 가장 새 판보다 새 판에서 다시 나오면 `state.regressed`가 true다.
+        앱 판별(`versions`)은 오류를 겪은 사람 수만 준다(화면 기록에 앱 판이 없어 판별 분모를 모른다).
       security:
         - adminSession: []
       parameters:
@@ -1737,6 +1828,27 @@ paths:
                   users: { type: integer, format: int64 }
                   activeUsers: { type: integer, format: int64 }
                   kinds: { type: integer }
+                  period: { $ref: "#/components/schemas/ClientErrorWindow" }
+                  prev: { $ref: "#/components/schemas/ClientErrorWindow" }
+                  prevPartial: { type: boolean }
+                  retentionDays: { type: integer, example: 30 }
+                  counts:
+                    type: object
+                    properties:
+                      regressed: { type: integer, format: int64 }
+                      resolved: { type: integer, format: int64 }
+                      ignored: { type: integer, format: int64 }
+                  versions:
+                    type: array
+                    description: 앱 판별(새 판부터)
+                    items:
+                      type: object
+                      properties:
+                        version: { type: string }
+                        count: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
+                        groups: { type: integer, format: int64 }
+                        newGroups: { type: integer, format: int64, description: 이 기간에 처음 나타났고 첫 기록이 이 판인 묶음 }
                   daily:
                     type: array
                     items:
@@ -1745,6 +1857,7 @@ paths:
                         date: { type: string, example: "2026-12-11" }
                         count: { type: integer, format: int64 }
                         users: { type: integer, format: int64 }
+                        activeUsers: { type: integer, format: int64, description: 그날 앱을 쓴 사람(화면 기록이나 오류 기록) }
                   groups:
                     type: array
                     items:
@@ -1757,12 +1870,49 @@ paths:
                         stack: { type: string, description: 가장 최근 것 }
                         count: { type: integer, format: int64 }
                         users: { type: integer, format: int64 }
+                        count24h: { type: integer, format: int64 }
+                        users24h: { type: integer, format: int64 }
                         first: { type: string, format: date-time, description: 보관 기간(30일) 안에서 처음 본 때 }
                         last: { type: string, format: date-time }
                         versions: { type: array, items: { type: string } }
                         os: { type: array, items: { type: string } }
                         screens: { type: array, items: { type: string } }
                         new: { type: boolean, description: 조회 기간 안에 처음 나타났다 }
+                        state: { $ref: "#/components/schemas/ClientErrorState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/errors/{fingerprint}/status:
+    post:
+      tags: [관리자]
+      operationId: adminClientErrorStatus
+      summary: 앱 오류 묶음의 상태와 메모 바꾸기
+      description: |
+        상태(open 미해결, resolved 해결함, ignored 무시)나 메모를 바꾼다. 둘 중 하나는 있어야 한다.
+        해결함으로 두면 그 묶음에서 지금까지 본 가장 새 앱 판을 서버가 적는다(`resolvedVersion`). 그보다 새 판에서 다시 나오면 '다시 나타남'이다.
+        오류 기록이 남아 있지 않고(30일 지남) 상태도 없는 묶음은 404. 조작 기록에 남는다(메모 글은 남기지 않는다).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: fingerprint, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{1,128}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, resolved, ignored] }
+                note: { type: string, maxLength: 1000, description: 운영자 메모. 사용자를 알아볼 수 있는 값은 적지 않는다 }
+      responses:
+        "200":
+          description: 바꾼 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fingerprint: { type: string }
+                  state: { $ref: "#/components/schemas/ClientErrorState" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/events:
@@ -1803,10 +1953,15 @@ paths:
         화면 기록(`events`)과 가입(`users`), 결제 거래(`iap_purchases`, 읽기만)를 센 집계다. 한 사람씩 무엇을 봤는지는 주지 않는다.
         날짜는 한국 날짜이고 기간은 오늘을 포함한 `days`일이다. 재방문은 가입한 날 화면 기록이 있는 신규 가입자 기준으로 1일차·7일차에 다시 기록이 있는지 본다
         (그 날이 아직 끝나지 않은 사람은 비율에서 뺀다. 0명이면 `rate`는 null).
+        세션은 같은 사람의 앞 화면과 `gap`분 넘게 떨어지면 새로 센다(마지막 화면에 머문 시간을 몰라 세션 길이는 실제보다 짧다).
+        화면 흐름(`flows`)은 한 세션 안에서 화면 A 다음 B를 연 횟수다(사람 수가 아니다. 같은 화면을 다시 연 것은 뺀다). `minUsers`명보다 적게 지나간 흐름은 숨긴다.
+        기능 쓰는 비율의 분모는 기간에 화면 기록이 있거나 그 기능을 쓴 사람이다. 앞 기간(`prev`)은 바로 앞의 같은 길이 기간이다.
       security:
         - adminSession: []
       parameters:
         - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 14 } }
+        - { name: gap, in: query, description: 세션을 자르는 무활동 분, schema: { type: integer, minimum: 5, maximum: 120, default: 30 } }
+        - { name: minUsers, in: query, description: 화면 흐름에 보일 최소 사람 수, schema: { type: integer, minimum: 1, maximum: 50, default: 2 } }
       responses:
         "200":
           description: 집계
@@ -1816,6 +1971,57 @@ paths:
                 type: object
                 properties:
                   days: { type: integer }
+                  gapMinutes: { type: integer }
+                  minUsers: { type: integer }
+                  prev:
+                    type: object
+                    properties:
+                      from: { type: string, format: date-time }
+                      users: { type: integer, format: int64 }
+                      views: { type: integer, format: int64 }
+                      signups: { type: integer, format: int64 }
+                  prevPartial: { type: boolean, description: 앞 기간이 화면 기록 보관(90일) 밖에 걸친다 }
+                  sessions:
+                    type: object
+                    properties:
+                      count: { type: integer, format: int64 }
+                      users: { type: integer, format: int64 }
+                      perUser: { type: [number, "null"] }
+                      screensPerSession: { type: [number, "null"] }
+                      medianSeconds: { type: [number, "null"], description: 첫 화면 ~ 마지막 화면(실제보다 짧다) }
+                  flows: { type: array, description: 상위 50, items: { $ref: "#/components/schemas/UsageFlow" } }
+                  entries: { type: array, description: 세션 첫 화면 상위 12(to가 화면), items: { $ref: "#/components/schemas/UsageFlow" } }
+                  exits: { type: array, description: 세션 마지막 화면 상위 12(from이 화면), items: { $ref: "#/components/schemas/UsageFlow" } }
+                  features:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, enum: [book, bookmark, essay, session, post, payscreen] }
+                        users: { type: integer, format: int64 }
+                        count: { type: integer, format: int64 }
+                        perUser: { type: number }
+                        once: { type: integer, format: int64 }
+                        few: { type: integer, format: int64, description: 2~4번 }
+                        many: { type: integer, format: int64, description: 5번 넘게 }
+                        base: { type: integer, format: int64 }
+                        rate: { type: number }
+                        source: { type: string }
+                        deleted: { type: boolean, description: 지운 기록도 셌다 }
+                  featureBase:
+                    type: object
+                    properties:
+                      users: { type: integer, format: int64 }
+                      withScreens: { type: integer, format: int64 }
+                  heatmap:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        dow: { type: integer, minimum: 1, maximum: 7, description: 1=월 }
+                        hour: { type: integer, minimum: 0, maximum: 23 }
+                        views: { type: integer, format: int64 }
+                        users: { type: integer, format: int64 }
                   from: { type: string, format: date-time, description: 기간 시작(한국 날짜 0시) }
                   users: { type: integer, format: int64, description: 기간 안에 화면 기록을 남긴 사람 수 }
                   views: { type: integer, format: int64 }
@@ -1851,6 +2057,262 @@ paths:
                       buyersViewed: { type: integer, format: int64 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/active:
+    get:
+      tags: [관리자]
+      operationId: adminActive
+      summary: 이용 현황(활성 사용자, 끈끈함, 신규 · 유지 · 복귀 · 이탈)
+      description: |
+        화면 기록(90일 보관)과 가입 시각을 센 집계다. 활동 = 그날 화면 기록 1건 이상. 날과 주는 한국 시간, 주는 월요일 시작.
+        기간(오늘 포함 `days`일)과 바로 앞의 같은 길이 기간을 견준다. 평균은 끝난 날만 쓴다(오늘은 뺀다).
+        끈끈함은 DAU ÷ 그날까지 28일 활성 사용자이고, 28일 창이 보관 기간 안에 다 든 날만 평균에 넣는다.
+        `inactive30`은 로그인 토큰을 마지막으로 쓴 시각(없으면 가입 시각)이 30일 넘은 사람이다(지금 한 장면).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 7, maximum: 90, default: 28 } }
+      responses:
+        "200":
+          description: 이용 현황
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  from: { type: string, format: date-time }
+                  today: { type: string, format: date }
+                  retentionDays: { type: integer, example: 90 }
+                  period: { $ref: "#/components/schemas/ActivePeriod" }
+                  prev: { $ref: "#/components/schemas/ActivePeriod" }
+                  prevPartial: { type: boolean }
+                  latest:
+                    type: object
+                    description: 어제(끝난 마지막 날)
+                    properties:
+                      date: { type: string, format: date }
+                      dau: { type: integer, format: int64 }
+                      wau: { type: integer, format: int64 }
+                      mau: { type: integer, format: int64 }
+                      stickiness: { type: [number, "null"] }
+                      partial: { type: boolean }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        dau: { type: integer, format: int64 }
+                        wau: { type: integer, format: int64 }
+                        mau: { type: integer, format: int64 }
+                        signups: { type: integer, format: int64 }
+                        partial: { type: boolean, description: 28일 창의 앞부분이 보관 기간 밖 }
+                  lifecycle:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        week: { type: string, format: date, description: 그 주 월요일 }
+                        new: { type: integer, format: int64 }
+                        returning: { type: integer, format: int64 }
+                        resurrecting: { type: integer, format: int64 }
+                        dormant: { type: integer, format: int64 }
+                        inProgress: { type: boolean }
+                        unsure: { type: boolean, description: 앞 주가 보관 기간 밖에 걸친다 }
+                  activeDays:
+                    type: array
+                    description: 최근 7일(오늘 포함) 중 며칠 왔나
+                    items:
+                      type: object
+                      properties:
+                        days: { type: integer }
+                        users: { type: integer, format: int64 }
+                  inactive30:
+                    type: object
+                    properties:
+                      users: { type: integer, format: int64 }
+                      total: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/retention:
+    get:
+      tags: [관리자]
+      operationId: adminRetention
+      summary: 가입 주차별 재방문표, N일차 재방문, 활성화 후보
+      description: |
+        가입한 주(한국 시간, 월요일 시작)별로 0주차부터 `weeks`주차까지 다시 온 사람을 센다. 보관 기간(90일) 안에서 시작한 주만 낸다.
+        `mode=on`은 정확히 그 주, `mode=after`(기본)는 그 주나 그 뒤에 한 번이라도. 아직 안 끝난 주의 칸은 `done`이 false이고 평균(`average`, 코호트 크기로 가중)에서 빠진다.
+        `curve`는 1~28일차 재방문(그 날이 끝난 가입자만 분모). `activation`은 가입 뒤 7일 안에 그 일을 한 사람과 안 한 사람이 7~13일차에 다시 왔는지 견준다(14일 지난 가입자만).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: weeks, in: query, schema: { type: integer, minimum: 1, maximum: 12, default: 8 } }
+        - { name: mode, in: query, schema: { type: string, enum: [after, on], default: after } }
+      responses:
+        "200":
+          description: 재방문
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  weeks: { type: integer }
+                  mode: { type: string }
+                  today: { type: string, format: date }
+                  retentionDays: { type: integer }
+                  cohorts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        week: { type: string, format: date }
+                        size: { type: integer, format: int64 }
+                        cells:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              active: { type: integer, format: int64 }
+                              size: { type: integer, format: int64 }
+                              done: { type: boolean }
+                  average:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        week: { type: integer }
+                        active: { type: integer, format: int64 }
+                        size: { type: integer, format: int64 }
+                        rate: { type: [number, "null"] }
+                  curve:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: { type: integer }
+                        eligible: { type: integer, format: int64 }
+                        "on": { type: integer, format: int64 }
+                        after: { type: integer, format: int64 }
+                  activation:
+                    type: object
+                    properties:
+                      cohort: { type: integer }
+                      candidates:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key: { type: string, enum: [book, bookmark, essay, session, any] }
+                            did: { type: integer, format: int64 }
+                            didReturned: { type: integer, format: int64 }
+                            not: { type: integer, format: int64 }
+                            notReturned: { type: integer, format: int64 }
+                            returnWindow: { type: string, example: "7-13" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/funnel:
+    get:
+      tags: [관리자]
+      operationId: adminFunnel
+      summary: 가입 → 첫 책 → 첫 갈피나 감상 → 결제 화면 → 결제 깔때기
+      description: |
+        기간(오늘 포함 `days`일)에 가입한 사람이 가입 뒤 `window`일 안에 단계를 차례로 거쳤는지 센다. 단계마다 앞 단계를 지난 뒤의 첫 기록을 본다.
+        지운 기록도 센다. 결제는 운영 환경에서 환불되지 않은 거래만. `medianSeconds`는 앞 단계에서 그 단계까지 걸린 시간의 중앙값(넘어온 사람만).
+        바로 앞의 같은 길이 기간에 가입한 사람과 견준다. 결제 화면은 화면 기록(90일)이라 앞 기간이 보관 밖에 걸치면 `prevPartial`이 true다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+        - { name: window, in: query, schema: { type: integer, minimum: 1, maximum: 30, default: 7 } }
+      responses:
+        "200":
+          description: 깔때기
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  window: { type: integer }
+                  from: { type: string, format: date-time }
+                  cohort: { type: integer, format: int64 }
+                  openWindow: { type: integer, format: int64, description: 창이 아직 다 지나지 않은 가입자 }
+                  steps: { type: array, items: { $ref: "#/components/schemas/FunnelStep" } }
+                  prev:
+                    type: object
+                    properties:
+                      from: { type: string, format: date-time }
+                      cohort: { type: integer, format: int64 }
+                      steps: { type: array, items: { $ref: "#/components/schemas/FunnelStep" } }
+                  prevPartial: { type: boolean }
+                  retentionDays: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/paymetrics:
+    get:
+      tags: [관리자]
+      operationId: adminPayMetrics
+      summary: 결제 지표(MRR, 해지율, 유료 전환, 구독 유지, 사용자당 매출)
+      description: |
+        결제 테이블(iap_*)을 읽기만 한다. 운영 거래만, 탈퇴한 계정의 옮겨진 거래도 더한다. 달은 한국 시간.
+        구독 한 회차의 서비스 기간은 산 때부터 같은 구독의 다음 거래까지, 마지막 회차는 구독 줄의 만료 시각까지(없으면 요금제 주기, 말일을 넘기지 않음). 환불되면 환불 시각에 끝난다.
+        MRR은 회차 금액 ÷ 주기의 달 수(월 1, 연 12)이고 통화별이라 달의 날 수(28~31일)와 상관없다.
+        진행 중인 달의 해지율 추정(`churnRateProjected`)은 갱신일이 지난 시작 고객의 해지 비율을 갱신일이 남은 고객에게 적용한다:
+        (해지 + `renewalsLeft` × 해지 ÷ `renewalsDone`) ÷ 시작 고객. 월 구독은 해지가 갱신일에 몰려 지난 날 수로 늘리면 틀리기 때문이다.
+        금액은 소비자가(부가세 포함, 수수료 전)다. 해지 까닭(`churnReasons`)은 지금 구독 줄로 본 어림이다.
+        구독 유지는 첫 결제 달별로 n번째 갱신까지 남은 구독이고, 갱신일이 `graceDays`일 넘게 지난 구독만 분모에 넣는다.
+        결제 테이블이 없는 서버는 `available: false`만 준다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: months, in: query, schema: { type: integer, minimum: 1, maximum: 24, default: 12 } }
+      responses:
+        "200":
+          description: 결제 지표
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: { type: boolean }
+                  months: { type: integer }
+                  from: { type: string, format: date-time }
+                  retentionDays: { type: integer }
+                  now:
+                    type: object
+                    properties:
+                      customers: { type: integer, format: int64 }
+                      unknownPrice: { type: integer, format: int64 }
+                      activeSubscriptions: { type: integer, format: int64 }
+                      inGrace: { type: integer, format: int64 }
+                      billingRetry: { type: integer, format: int64 }
+                      autoRenewOff: { type: integer, format: int64 }
+                      mrr:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            currency: { type: string }
+                            mrr: { type: integer, format: int64, description: 1/1000 단위 }
+                  monthly: { type: array, items: { $ref: "#/components/schemas/PayMonth" } }
+                  conversion:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        month: { type: string, example: "2026-11" }
+                        signups: { type: integer, format: int64 }
+                        within30: { type: integer, format: int64 }
+                        toDate: { type: integer, format: int64 }
+                        complete30: { type: boolean }
+                  retention:
+                    type: object
+                    properties:
+                      month: { type: array, items: { $ref: "#/components/schemas/PayCohort" } }
+                      year: { type: array, items: { $ref: "#/components/schemas/PayCohort" } }
+                      graceDays: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /admin/audit:
     get:
       tags: [관리자]
@@ -1858,11 +2320,16 @@ paths:
       summary: 운영자 조작 기록
       description: |
         누가, 언제, 무엇을 했는지의 최근 기록(최신순). `/admin/` 아래의 GET이 아닌 요청과 로그인 성공·실패·로그아웃(`method`가 `LOGIN`)이 남는다.
+        한 사람의 기록을 여는 조회(`/admin/users/{id}`, `/admin/iap/users/{id}`, `/admin/iap/lookup`)도 남는다.
+        `before`(이 번호보다 앞선 줄)와 `from`·`to`(RFC 3339)로 오래된 기록을 넘겨 본다.
         요청 본문, 토큰, 코드, 비밀번호, IP는 남기지 않는다. 3년 지난 줄은 지운다.
       security:
         - adminSession: []
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
       responses:
         "200":
           description: 조작 기록
@@ -2250,6 +2717,106 @@ paths:
                         purchasedAt: { type: string, format: date-time }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/purchases:
+    get:
+      tags: [관리자]
+      operationId: iapAdminPurchases
+      summary: 전체 거래 장부
+      description: |
+        모든 사용자의 거래를 산 때가 늦은 순으로 준다. `next`의 `at`·`id`를 `beforeAt`·`beforeId`로 주면 다음 쪽이다.
+        `total`과 `sums`(통화별 건수 · 환불 수 · 소비자가 합계)는 쪽과 관계없이 조건 전체를 센다. 구매 토큰과 거래 ID는 나가지 않는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: env, in: query, schema: { type: string, enum: [production, sandbox, all], default: production } }
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: state, in: query, schema: { type: string, enum: [paid, revoked] } }
+        - { name: kind, in: query, schema: { type: string, enum: [subscription, product] } }
+        - { name: product, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: issue, in: query, schema: { type: string, enum: [unconfirmed, over_cap, no_price, refund_wait] } }
+        - { name: archived, in: query, schema: { type: string, enum: ["1"] }, description: 탈퇴한 계정의 보관 거래도 }
+        - { name: beforeAt, in: query, schema: { type: string, format: date-time } }
+        - { name: beforeId, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 전체 거래 장부
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
+  /admin/iap/daily:
+    get:
+      tags: [관리자]
+      operationId: iapAdminDaily
+      summary: 날짜별 구매와 환불
+      description: |
+        `bought`는 그날 산 거래(통화별), `refunded`는 그날 환불된 거래. `from`·`to`가 없으면 전체 기간이다. 거래가 없는 날은 줄이 없다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: env, in: query, schema: { type: string, enum: [production, sandbox, all], default: production } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: tz, in: query, schema: { type: string, default: UTC }, description: 날짜를 끊는 시간대(IANA 이름) }
+      responses:
+        "200":
+          description: 날짜별 구매와 환불
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
+  /admin/iap/subscriptions:
+    get:
+      tags: [관리자]
+      operationId: iapAdminSubscriptions
+      summary: 구독 현황과 목록
+      description: |
+        `summary`(지금 상태별 수), `byProduct`, `monthly`(달마다 시작 · 끝, 최근 24달)와 구독 목록(`items`, 번호가 큰 순, `next`를 `before`로).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: env, in: query, schema: { type: string, enum: [production, sandbox, all], default: production } }
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: show, in: query, schema: { type: string, enum: [active, cancelling, grace, retry, ended, revoked] } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 구독 현황과 목록
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
+  /admin/iap/notifications:
+    get:
+      tags: [관리자]
+      operationId: iapAdminNotifications
+      summary: 받은 스토어 알림 목록
+      description: |
+        늦게 받은 순. `counts`는 기간 · 스토어 안에서 결과별 건수다. 원문과 오류 문구는 나가지 않는다(`hasError`만).
+      security:
+        - adminSession: []
+      parameters:
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: result, in: query, schema: { type: string, enum: [received, processed, ignored, failed] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 받은 스토어 알림 목록
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { description: 조건 모양이 틀림 }
+        "404": { description: 로그인하지 않았거나 결제가 꺼져 있음 }
   /admin/iap/monthly:
     get:
       tags: [관리자]
@@ -2357,6 +2924,708 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  # ---------------------------------------------------------------- 결제: 회계 장부(키트 v0.7.0 admin_journal.go, period.go, journal.go)
+  # 금액은 모두 1/1000 단위 정수이고 통화별로 따로다(환산하지 않는다). 서버가 받은 가격으로 적은 분개는 basis=estimated(추정)이고
+  # 회계의 기준은 스토어 정산 보고서다. 거래 ID와 구매 토큰은 내보내지 않고 원장 줄 번호(purchaseId)로 가리킨다. 결제를 켠 서버에서만 있다.
+  /admin/iap/ledger/health:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerHealth
+      summary: 장부 건강(빠진 분개, 합이 안 맞는 분개, 차변 · 대변 합)
+      description: |
+        원장(구매 · 환불 기록)과 장부를 맞춰 센다. `missing*`은 원장에 있는데 장부에 없는 것이고 `*Stale`은 1시간 넘게 빠진 것이다(경보).
+        정기 처리가 1분마다 채우므로 방금 생긴 거래는 잠깐 보일 수 있다. `/admin/iap/stats`의 `ledger`와 같은 값이다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 점검 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, description: 아래 점검이 모두 정상 }
+                  journals: { type: integer }
+                  missingPurchases: { type: integer }
+                  missingPurchasesStale: { type: integer }
+                  missingRefunds: { type: integer }
+                  missingRefundsStale: { type: integer }
+                  missingReversals: { type: integer }
+                  unbalanced: { type: integer, description: 차변 합과 대변 합이 다른 분개(0이어야 한다) }
+                  totals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        currency: { type: string }
+                        debitMilli: { type: integer, format: int64 }
+                        creditMilli: { type: integer, format: int64 }
+                  skippedFree: { type: integer }
+                  skippedNoPrice: { type: integer }
+                  noCountry: { type: integer }
+                  recognitionDue: { type: integer }
+                  recognitionDueStale: { type: integer }
+                  recognitionUnknown: { type: integer }
+                  lastRunAt: { type: string, format: date-time }
+                  lastPosted: { type: integer }
+                  lastError: { type: string }
+                  config:
+                    type: object
+                    properties:
+                      timezone: { type: string }
+                      vatRates: { type: object, additionalProperties: { type: integer }, description: 나라마다 만분율(10% = 1000) }
+                      fee: { type: boolean }
+                      feeOnNet: { type: boolean }
+                      productRecognition: { type: string, enum: [immediate, deferred] }
+                      keepYears: { type: integer }
+                      problem: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/journal:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerJournal
+      summary: 분개 목록(줄 포함)
+      description: 번호가 큰 순. 응답의 `next`를 `before`로 다시 주면 다음 쪽이다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: query, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }, description: 적힌 달 }
+        - { name: kind, in: query, schema: { type: string, enum: [purchase, fee, recognition, refund, settlement, adjustment, reversal] } }
+        - { name: account, in: query, schema: { type: string, enum: [store_receivable, deferred_revenue, vat_payable, revenue, refunds, store_fee, cash, fx_difference, adjustment] }, description: 그 계정의 줄이 있는 분개 }
+        - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
+        - { name: product, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: purchase, in: query, schema: { type: integer, format: int64 }, description: 원장 줄 번호(`/admin/iap/purchases`의 id). 그 거래의 분개만 }
+        - { name: basis, in: query, schema: { type: string, enum: [estimated, confirmed] } }
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: 발생 시각 }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 분개 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/IapJournal" } }
+                  next: { type: integer, format: int64, nullable: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/ledger/journal/{id}":
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerJournalOne
+      summary: 분개 하나(반대 분개, 같은 거래의 다른 분개)
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 분개
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/IapJournal" }
+                  - type: object
+                    properties:
+                      related:
+                        type: array
+                        description: 같은 거래의 다른 분개
+                        items:
+                          type: object
+                          properties:
+                            id: { type: integer, format: int64 }
+                            kind: { type: string }
+                            period: { type: string }
+                            originPeriod: { type: string, nullable: true }
+                            occurredAt: { type: string, format: date-time }
+                            debitMilli: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/trial-balance:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerTrialBalance
+      summary: 한 달의 시산표
+      description: |
+        통화 × 계정마다 시작 잔액, 그 달의 차변 · 대변, 끝 잔액(차변 − 대변: 자산 · 비용은 양수, 부채 · 수익은 음수). `snapshot=1`이면 마감할 때 남긴 시산표(없으면 404).
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+        - { name: snapshot, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: 시산표
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IapTrialBalance" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/summary:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerSummary
+      summary: 달마다의 요약(총액 방식과 순액 방식)
+      description: 분개의 적힌 달 기준. 기본은 지금 달까지 12달, 최대 120달. 어느 방식으로 신고할지는 세무사 확인 항목이라 둘 다 준다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: from, in: query, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+        - { name: to, in: query, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+      responses:
+        "200":
+          description: 달 × 통화 요약
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timezone: { type: string }
+                  from: { type: string }
+                  to: { type: string }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        period: { type: string }
+                        currency: { type: string }
+                        purchases: { type: integer }
+                        refunds: { type: integer }
+                        billingsMilli: { type: integer, format: int64, description: 결제 총액(부가세 포함 소비자가) }
+                        vatMilli: { type: integer, format: int64 }
+                        feeMilli: { type: integer, format: int64 }
+                        revenueMilli: { type: integer, format: int64, description: 인식한 매출 }
+                        refundsMilli: { type: integer, format: int64, description: 인식한 매출의 환불 }
+                        deferredChangeMilli: { type: integer, format: int64 }
+                        deferredEndMilli: { type: integer, format: int64, description: 달 끝 선수수익 잔액 }
+                        receivableEndMilli: { type: integer, format: int64 }
+                        gross: { type: object, properties: { revenueMilli: { type: integer, format: int64 }, feeMilli: { type: integer, format: int64 }, resultMilli: { type: integer, format: int64 } } }
+                        net: { type: object, properties: { revenueMilli: { type: integer, format: int64 } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/deferred:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerDeferred
+      summary: 이연수익(선수수익) 표
+      description: |
+        `booked`는 이미 적은 인식(결제한 달 × 인식이 적힌 달), `schedule`은 지금 서비스 기간으로 계산한 앞으로의 인식(`due`는 끝난 달인데 아직 안 적힌 것).
+        `remaining`은 통화마다 balance = scheduled + unscheduled + other다. 구독이 많으면 느리다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 이연수익 표
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timezone: { type: string }
+                  asOf: { type: string, format: date-time }
+                  booked: { type: array, items: { $ref: "#/components/schemas/IapDeferredCell" } }
+                  schedule: { type: array, items: { $ref: "#/components/schemas/IapDeferredCell" } }
+                  remaining:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        currency: { type: string }
+                        balanceMilli: { type: integer, format: int64 }
+                        scheduledMilli: { type: integer, format: int64 }
+                        unscheduledMilli: { type: integer, format: int64 }
+                        otherMilli: { type: integer, format: int64 }
+                        unknownCount: { type: integer }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/periods:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerPeriods
+      summary: 달 목록과 마감 기록
+      x-feature: iap
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 달 목록(늦은 달 먼저)과 기록(최근 200건)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timezone: { type: string }
+                  current: { type: string, description: 지금 달 }
+                  firstOpen: { type: string, nullable: true, description: 가장 이른 열린 달 }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        period: { type: string }
+                        state: { type: string, enum: [open, closed] }
+                        closedAt: { type: string, format: date-time, nullable: true }
+                        closedBy: { type: string, nullable: true }
+                        reviewedAt: { type: string, format: date-time, nullable: true }
+                        reviewedBy: { type: string, nullable: true }
+                        journals: { type: integer }
+                        hasSnapshot: { type: boolean }
+                  log:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        period: { type: string }
+                        action: { type: string, enum: [close, reopen, review] }
+                        actor: { type: string }
+                        reason: { type: string, nullable: true }
+                        at: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/ledger/periods/{period}/close":
+    post:
+      tags: [관리자]
+      operationId: adminIapLedgerClose
+      summary: 달 마감
+      description: |
+        그 달이 끝났고(회계 시간대) 앞 달이 모두 닫혀 있고 그 달까지의 분개가 다 적혔을 때만 닫는다. 닫는 순간의 시산표가 남는다.
+        닫힌 달에는 분개가 들어가지 않고, 늦게 온 일은 뒤의 열린 달에 원래 달(`originPeriod`)과 함께 적힌다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: path, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } }
+      responses:
+        "200":
+          description: 닫았다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period: { type: string }
+                  state: { type: string, enum: [closed] }
+                  closedBy: { type: string }
+                  trialBalance: { $ref: "#/components/schemas/IapTrialBalance" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            `ledger_period_not_ended`(안 끝난 달), `ledger_previous_open`(앞 달이 열림), `ledger_period_closed`(이미 닫힘),
+            `ledger_not_ready`(빠진 분개. 응답의 `missing`에 purchases, refunds, reversals, recognitions 수)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/ErrorResponse" }
+                  - type: object
+                    properties:
+                      missing: { type: object, additionalProperties: { type: integer } }
+  "/admin/iap/ledger/periods/{period}/reopen":
+    post:
+      tags: [관리자]
+      operationId: adminIapLedgerReopen
+      summary: 닫은 달 다시 열기(사유 필수)
+      description: 그 달과 그 뒤의 닫힌 달이 모두 함께 열린다. 마감 시산표와 검토 표시는 지워지고 기록은 남는다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: path, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 500 } } }
+      responses:
+        "200":
+          description: 열었다
+          content:
+            application/json:
+              schema: { type: object, properties: { reopened: { type: array, items: { type: string } } } }
+        "400": { description: 사유가 없다(`ledger_reason_required`) 또는 모양이 틀림 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: 닫힌 달이 아니다(`ledger_period_open`) }
+  "/admin/iap/ledger/periods/{period}/review":
+    post:
+      tags: [관리자]
+      operationId: adminIapLedgerReview
+      summary: 닫은 달 검토 표시
+      description: |
+        닫힌 달에 한 번. 운영자 이름을 알면 마감한 사람과 다른 사람이어야 한다. 이름 없는 토큰(`ADMIN_TOKEN`, 이름 `admin`)이면
+        같은 사람인지 알 수 없어 `separationChecked`가 false다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: path, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { reason: { type: string, maxLength: 500, description: 메모 } } }
+      responses:
+        "200":
+          description: 검토했다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period: { type: string }
+                  reviewedBy: { type: string }
+                  separationChecked: { type: boolean, description: "'마감한 사람과 다른 사람' 조건을 봤는지" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`ledger_period_open`(닫힌 달이 아님), `ledger_already_reviewed`, `ledger_same_reviewer`(마감한 사람과 같음)" }
+  /admin/iap/ledger/export:
+    get:
+      tags: [관리자]
+      operationId: adminIapLedgerExport
+      summary: 한 달의 장부 CSV(회계 프로그램에 옮기기)
+      description: |
+        UTF-8 BOM으로 시작한다. 금액은 통화 단위의 십진수(3000원 → 3000, 1.25달러 → 1.25). 거래 ID와 구매 토큰은 없다.
+        totals 칸: period, currency, account, opening, debit, credit, closing. lines 칸: journal_no, journal_date, period, origin_period, kind, basis, route, product_id, purchase_id, country, currency, account, debit, credit, memo, actor, posted_at.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+        - { name: kind, in: query, schema: { type: string, enum: [totals, lines], default: totals } }
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/adjustments:
+    post:
+      tags: [관리자]
+      operationId: adminIapLedgerAdjustment
+      summary: 조정 분개 적기(되돌릴 수 없음)
+      description: |
+        사유 필수, 줄 2~50개, 줄마다 차변이나 대변 한쪽만 양수, 차변 합 = 대변 합. 열린 달에만 적고(닫힌 달이면 409, 다른 달로 옮기지 않는다) 앞으로의 달은 안 된다.
+        거래에 묶이지 않는다. 적은 분개는 고칠 수 없고 반대 분개로만 바로잡는다. 같은 `requestId`로 다시 보내면 새로 적지 않는다(200, posted=false).
+      x-feature: iap
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currency, reason, lines]
+              properties:
+                period: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$", description: 없으면 지금 달 }
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+                basis: { type: string, enum: [estimated, confirmed], default: estimated }
+                requestId: { type: string, maxLength: 64 }
+                lines:
+                  type: array
+                  minItems: 2
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [account]
+                    properties:
+                      account: { type: string, enum: [store_receivable, deferred_revenue, vat_payable, revenue, refunds, store_fee, cash, fx_difference, adjustment] }
+                      debitMilli: { type: integer, format: int64, minimum: 0 }
+                      creditMilli: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "201":
+          description: 적었다
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 }, period: { type: string }, posted: { type: boolean } } }
+        "200":
+          description: 같은 requestId로 이미 적혀 있다(posted=false)
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 }, period: { type: string }, posted: { type: boolean } } }
+        "400": { description: "모양이 틀림, `ledger_reason_required`, `ledger_unbalanced`(차변 합 ≠ 대변 합)" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: 닫힌 달이다(`ledger_period_closed`) }
+
+  # ---------------------------------------------------------------- 결제: 정산 대사(키트 v0.7.0 recon.go, recon_parse.go)
+  # 실제 스토어 정산 파일로는 확인하지 못했다(출시 전). 칸은 스토어 도움말의 이름으로 읽는다
+  /admin/iap/recon/reports:
+    post:
+      tags: [관리자]
+      operationId: adminIapReconUpload
+      summary: 정산 보고서 올리기
+      description: |
+        본문은 파일 바이트 그대로다(구글 zip 또는 csv, 애플 gz 또는 txt, 32 MiB까지). 올리면 바로 원장과 맞춘다.
+        같은 파일을 다시 올리면 처음 것을 준다(200, duplicate). 같은 달의 새 파일은 앞 파일을 대체한다(구글은 늘, 애플은 나라 · 통화가 겹칠 때).
+        구글 보고서의 구매자 위치 · 기기 칸은 지우고 보관한다. 조작 기록에는 종류와 달만 남고 파일 본문과 이름은 남지 않는다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [google_earnings, google_sales, apple_financial, apple_financial_detail] } }
+        - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+        - { name: name, in: query, required: true, schema: { type: string, maxLength: 200 }, description: 파일 이름(구글은 이름의 달과 고른 달이 같아야 한다) }
+        - { name: timezone, in: query, schema: { type: string, maxLength: 64 }, description: "날짜만 있는 칸의 시간대. 기본 구글 Earnings · 애플은 America/Los_Angeles, Estimated sales는 UTC" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: 올리고 맞췄다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/IapReconReport" }
+                  counts: { $ref: "#/components/schemas/IapReconCounts" }
+                  superseded: { type: array, items: { type: integer, format: int64 } }
+        "200":
+          description: 같은 파일이 이미 있다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/IapReconReport" }
+                  counts: { $ref: "#/components/schemas/IapReconCounts" }
+                  duplicate: { type: boolean }
+        "400": { description: "`recon_bad_file`(줄 번호와 칸), `recon_missing_columns`(없는 칸), `recon_period_mismatch`, 모양이 틀림" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { description: 파일이 너무 크다(`recon_too_large`) }
+    get:
+      tags: [관리자]
+      operationId: adminIapReconReports
+      summary: 올린 정산 보고서 목록
+      description: 번호가 큰 순, `next`를 `before`로. `counts`는 그 (종류, 달)의 상태별 수(대체된 보고서는 null).
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [google_earnings, google_sales, apple_financial, apple_financial_detail] } }
+        - { name: period, in: query, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 보고서 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/IapReconReport" }
+                        - type: object
+                          properties:
+                            counts: { allOf: [{ $ref: "#/components/schemas/IapReconCounts" }], nullable: true }
+                  next: { type: integer, format: int64, nullable: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/recon/reports/{id}":
+    get:
+      tags: [관리자]
+      operationId: adminIapReconReport
+      summary: 보고서 하나와 그 달의 대사 결과
+      description: |
+        결과 상태: matched(맞음), mismatch(다름. reasons: amount, currency, refund, product, quantity, partial_refund), only_store(보고서에만), only_ledger(원장에만), pending(보고서가 아직 그때까지 다루지 않음).
+        구글은 주문 번호로 건마다, 애플은 (상품, 나라, 통화) 묶음의 수량과 금액 합으로 맞춘다. `status=open`이면 처리하지 않은 것만.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: status, in: query, schema: { type: string, enum: [open, matched, mismatch, only_store, only_ledger, pending] } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: 보고서와 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/IapReconReport" }
+                  counts: { $ref: "#/components/schemas/IapReconCounts" }
+                  items: { type: array, items: { $ref: "#/components/schemas/IapReconItem" } }
+                  next: { type: integer, format: int64, nullable: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/recon/reports/{id}/raw":
+    get:
+      tags: [관리자]
+      operationId: adminIapReconRaw
+      summary: 보관한 원문 내려받기(gzip)
+      description: 구글 보고서는 구매자의 주 · 우편번호 · 도시와 기기 칸을 지운 CSV다(`rawNote`).
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: gzip 파일
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/recon/reconcile:
+    post:
+      tags: [관리자]
+      operationId: adminIapReconReconcile
+      summary: 다시 맞추기(원장에 늦게 들어온 거래 · 환불 반영)
+      description: 결과가 바뀐 줄은 처리 표시가 지워진다. 올린 보고서가 없으면 404.
+      x-feature: iap
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, period]
+              properties:
+                kind: { type: string, enum: [google_earnings, google_sales, apple_financial, apple_financial_detail] }
+                period: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }
+      responses:
+        "200":
+          description: 다시 맞췄다
+          content:
+            application/json:
+              schema: { type: object, properties: { kind: { type: string }, period: { type: string }, counts: { $ref: "#/components/schemas/IapReconCounts" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/recon/items/{id}/resolve":
+    post:
+      tags: [관리자]
+      operationId: adminIapReconResolve
+      summary: 대사 결과 한 줄 처리(사유 필수)
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 500 } } }
+      responses:
+        "200":
+          description: 처리했다
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 }, resolvedBy: { type: string }, resolvedAt: { type: string, format: date-time } } }
+        "400": { description: 사유가 없다(`ledger_reason_required`) 또는 모양이 틀림 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`recon_nothing_to_resolve`(맞은 결과), `recon_already_resolved`" }
+  /admin/iap/recon/confirm:
+    get:
+      tags: [관리자]
+      operationId: adminIapReconConfirmView
+      summary: 수수료 차액 보기(보고서 수수료 − 장부 추정 − 앞서 확정)
+      description: |
+        구글 Earnings와 애플 재무 보고서만(400 `recon_no_fee`). 구매 통화와 정산 통화가 다르면 환산이 필요해 `skipped.crossCurrency`로만 보인다.
+        애플의 보고서 수수료는 Customer Price 합 − Extended Partner Share 합이라 애플이 걷어 낸 세금이 섞여 있을 수 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [google_earnings, google_sales, apple_financial, apple_financial_detail] } }
+        - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+      responses:
+        "200":
+          description: 통화별 수수료 차액
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string }
+                  period: { type: string }
+                  counts: { $ref: "#/components/schemas/IapReconCounts" }
+                  currencies:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        currency: { type: string }
+                        items: { type: integer }
+                        reportFeeMilli: { type: integer, format: int64 }
+                        ledgerFeeMilli: { type: integer, format: int64 }
+                        confirmedMilli: { type: integer, format: int64 }
+                        diffMilli: { type: integer, format: int64, description: 양수면 수수료를 더 적어야 한다 }
+                        lines: { type: array, items: { type: object, additionalProperties: true }, description: "적게 될 줄(account, debitMilli, creditMilli)" }
+                  skipped:
+                    type: object
+                    properties:
+                      noLedger: { type: integer }
+                      crossCurrency: { type: array, items: { type: object, properties: { currency: { type: string }, netCurrency: { type: string }, feeMilli: { type: integer, format: int64 }, items: { type: integer } } } }
+        "400": { description: "모양이 틀림, `recon_no_fee`" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [관리자]
+      operationId: adminIapReconConfirm
+      summary: 수수료 차액을 확정 조정 분개로 적기(사람이 누를 때만)
+      description: |
+        처리하지 않은 대사 결과가 있으면 409 `recon_unresolved`(응답에 counts). basis=confirmed 조정 분개를 보고서 달에(닫혀 있으면 뒤의 열린 달에) 적는다.
+        차액이 0이면 적지 않는다. 애플 재무 보고서와 상세 재무 보고서는 확정을 함께 센다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, period, currency]
+              properties:
+                kind: { type: string, enum: [google_earnings, apple_financial, apple_financial_detail] }
+                period: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+      responses:
+        "201":
+          description: 적었다
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 }, period: { type: string }, posted: { type: boolean }, diffMilli: { type: integer, format: int64 } } }
+        "200":
+          description: 차액이 0이라 적지 않았다
+          content:
+            application/json:
+              schema: { type: object, properties: { posted: { type: boolean }, diffMilli: { type: integer, format: int64 } } }
+        "400": { description: "모양이 틀림, `recon_no_fee`" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "처리하지 않은 결과가 있다(`recon_unresolved`)" }
 
   # ---------------------------------------------------------------- 커뮤니티
   /community/profile:
@@ -2990,6 +4259,132 @@ components:
                     createdAt: { type: string, format: date-time }
 
   schemas:
+    IapJournal:
+      type: object
+      description: 분개 머리와 줄(결제 키트 v0.7.0). 금액은 1/1000 단위. 거래 ID와 구매 토큰은 없다
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, enum: [purchase, fee, recognition, refund, settlement, adjustment, reversal] }
+        period: { type: string, description: 적힌 달(YYYY-MM, 회계 시간대) }
+        originPeriod: { type: string, nullable: true, description: 닫힌 달에 속할 일이 늦게 와서 다른 달에 적혔을 때 원래 달 }
+        occurredAt: { type: string, format: date-time }
+        postedAt: { type: string, format: date-time }
+        route: { type: string, nullable: true }
+        productId: { type: string, nullable: true }
+        purchaseKind: { type: string, nullable: true }
+        country: { type: string, nullable: true }
+        currency: { type: string }
+        basis: { type: string, enum: [estimated, confirmed] }
+        memo: { type: string, nullable: true }
+        actor: { type: string, nullable: true, description: 사람이 적은 분개만 }
+        reversesId: { type: integer, format: int64, nullable: true, description: 이 분개가 뒤집는 분개 }
+        reversedBy: { type: integer, format: int64, nullable: true, description: 이 분개를 뒤집은 분개 }
+        purchaseId: { type: integer, format: int64, nullable: true, description: 원장 줄 번호(보관 기간이 지나 지워졌으면 null) }
+        debitMilli: { type: integer, format: int64, description: 차변 합 = 대변 합 }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              account: { type: string }
+              debitMilli: { type: integer, format: int64 }
+              creditMilli: { type: integer, format: int64 }
+    IapTrialBalance:
+      type: object
+      properties:
+        period: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              account: { type: string }
+              openingMilli: { type: integer, format: int64 }
+              debitMilli: { type: integer, format: int64 }
+              creditMilli: { type: integer, format: int64 }
+              closingMilli: { type: integer, format: int64 }
+        totals:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              debitMilli: { type: integer, format: int64 }
+              creditMilli: { type: integer, format: int64 }
+              openingMilli: { type: integer, format: int64, description: 계정 잔액의 합(0이어야 한다) }
+              closingMilli: { type: integer, format: int64, description: 계정 잔액의 합(0이어야 한다) }
+              balanced: { type: boolean }
+        balanced: { type: boolean, description: 통화마다 차변 합 = 대변 합이고 잔액의 합이 0 }
+        journals: { type: integer, description: 그 달의 분개 수 }
+    IapDeferredCell:
+      type: object
+      properties:
+        currency: { type: string }
+        purchasePeriod: { type: string, description: 결제한 달 }
+        month: { type: string, description: 인식하는 달 }
+        amountMilli: { type: integer, format: int64 }
+        due: { type: boolean, description: 일정에서 끝난 달인데 아직 안 적힌 것 }
+    IapReconCounts:
+      type: object
+      description: 그 (종류, 달)의 상태별 수와 처리하지 않은 수(matched가 아닌데 사유가 없는 것)
+      properties:
+        matched: { type: integer }
+        mismatch: { type: integer }
+        only_store: { type: integer }
+        only_ledger: { type: integer }
+        pending: { type: integer }
+        unresolved: { type: integer }
+    IapReconReport:
+      type: object
+      description: 올린 정산 보고서(원문은 빼고)
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, enum: [google_earnings, google_sales, apple_financial, apple_financial_detail] }
+        period: { type: string }
+        fileName: { type: string }
+        sha256: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        rawBytes: { type: integer, format: int64 }
+        rawNote: { type: string, nullable: true, description: 보관할 때 지운 칸 }
+        timezone: { type: string }
+        lines: { type: integer }
+        skipped: { type: integer }
+        rangeStart: { type: string, format: date-time, nullable: true }
+        rangeEnd: { type: string, format: date-time, nullable: true }
+        supersededBy: { type: integer, format: int64, nullable: true }
+        uploadedBy: { type: string }
+        uploadedAt: { type: string, format: date-time }
+    IapReconItem:
+      type: object
+      description: |
+        대사 결과 한 줄. 원장의 거래는 원장 줄 번호(purchaseId)로 가리킨다. 다만 구글의 `key`는 보고서의 주문 번호(GPA.…)이고,
+        구글 구독 거래는 원장의 거래 번호가 이 주문 번호와 같다(운영자가 Play Console에서 찾아보려면 필요하다). 구매 토큰과 사용자 번호는 없다
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string }
+        period: { type: string }
+        key: { type: string, description: "구글 주문 번호(GPA.…) 또는 애플 '상품|나라|통화'" }
+        status: { type: string, enum: [matched, mismatch, only_store, only_ledger, pending] }
+        reasons: { type: array, items: { type: string, enum: [amount, currency, refund, product, quantity, partial_refund] } }
+        reportId: { type: integer, format: int64, nullable: true }
+        productId: { type: string, nullable: true }
+        country: { type: string, nullable: true }
+        currency: { type: string, nullable: true }
+        storeQuantity: { type: integer, nullable: true }
+        storeAmountMilli: { type: integer, format: int64, nullable: true }
+        storeRefunded: { type: boolean, nullable: true }
+        storeFeeMilli: { type: integer, format: int64, nullable: true }
+        storeNetMilli: { type: integer, format: int64, nullable: true }
+        storeNetCurrency: { type: string, nullable: true }
+        ledgerQuantity: { type: integer, nullable: true }
+        ledgerAmountMilli: { type: integer, format: int64, nullable: true }
+        ledgerRefunded: { type: boolean, nullable: true }
+        purchaseId: { type: integer, format: int64, nullable: true }
+        checkedAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedBy: { type: string, nullable: true }
+        resolution: { type: string, nullable: true }
     ClientErrorPart:
       type: object
       properties:
@@ -3083,6 +4478,110 @@ components:
         views: { type: integer, format: int64 }
         users: { type: integer, format: int64 }
         perUser: { type: number }
+    UsageFlow:
+      type: object
+      properties:
+        from: { type: string }
+        to: { type: string }
+        count: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
+    FunnelStep:
+      type: object
+      properties:
+        key: { type: string, enum: [signup, book, record, payscreen, purchase] }
+        users: { type: integer, format: int64 }
+        medianSeconds: { type: [number, "null"] }
+    ActivePeriod:
+      type: object
+      properties:
+        active: { type: integer, format: int64 }
+        avgDau: { type: [number, "null"] }
+        stickiness: { type: [number, "null"] }
+        signups: { type: integer, format: int64 }
+        days: { type: integer, description: 평균에 쓴 날 수 }
+    ClientErrorWindow:
+      type: object
+      properties:
+        total: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
+        activeUsers: { type: integer, format: int64 }
+        screenUsers: { type: integer, format: int64 }
+        errorFree: { type: [number, "null"] }
+    ClientErrorState:
+      type: object
+      properties:
+        status: { type: string, enum: [open, resolved, ignored] }
+        note: { type: string }
+        resolvedAt: { type: [string, "null"], format: date-time }
+        resolvedVersion: { type: string }
+        updatedAt: { type: [string, "null"], format: date-time }
+        updatedBy: { type: string }
+        regressed: { type: boolean }
+        regressedVersion: { type: string }
+        regressedAt: { type: [string, "null"], format: date-time }
+        oldVersionHits: { type: integer, format: int64 }
+    PayMonth:
+      type: object
+      properties:
+        month: { type: string, example: "2026-11" }
+        partial: { type: boolean }
+        daysInMonth: { type: integer, description: 그 달의 날 수(28~31) }
+        daysElapsed: { type: number }
+        startCustomers: { type: integer, format: int64 }
+        endCustomers: { type: integer, format: int64 }
+        new: { type: integer, format: int64 }
+        reactivated: { type: integer, format: int64 }
+        churned: { type: integer, format: int64 }
+        churnRate: { type: [number, "null"] }
+        churnRateProjected: { type: [number, "null"], description: 진행 중인 달만 }
+        renewalsDone: { type: integer, format: int64, description: 진행 중인 달에서 갱신일이 지난 시작 고객(해지 포함) }
+        renewalsLeft: { type: integer, format: int64, description: 진행 중인 달에서 갱신일이 아직 남은 시작 고객 }
+        churnReasons: { type: object, additionalProperties: { type: integer } }
+        unknownPrice: { type: integer, format: int64 }
+        mrr:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              start: { type: integer, format: int64 }
+              end: { type: integer, format: int64 }
+              new: { type: integer, format: int64 }
+              expansion: { type: integer, format: int64 }
+              contraction: { type: integer, format: int64 }
+              churn: { type: integer, format: int64 }
+              reactivation: { type: integer, format: int64 }
+              grossChurnRate: { type: [number, "null"] }
+              grossChurnProjected: { type: [number, "null"] }
+        revenue:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              subscriptions: { type: integer, format: int64 }
+              products: { type: integer, format: int64 }
+              refunds: { type: integer, format: int64 }
+              net: { type: integer, format: int64 }
+              arpu: { type: [number, "null"] }
+              arppu: { type: [number, "null"] }
+        payingUsers: { type: integer, format: int64 }
+        mau: { type: [integer, "null"], format: int64 }
+    PayCohort:
+      type: object
+      properties:
+        month: { type: string }
+        size: { type: integer, format: int64 }
+        firstRefunded: { type: integer, format: int64 }
+        cells:
+          type: array
+          items:
+            type: object
+            properties:
+              n: { type: integer }
+              eligible: { type: integer, format: int64 }
+              retained: { type: integer, format: int64 }
+              complete: { type: boolean }
     UsageRetention:
       type: object
       properties:
