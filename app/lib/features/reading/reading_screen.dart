@@ -103,6 +103,9 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   /// 흰 조작부가 열렸나(소리만 듣기는 '지금부터 독서 기록' 단추가 있어 열고 시작)
   late bool _open = widget.soundOnly;
   bool _volOpen = false;
+  /// 배경을 멈췄나: 장면을 누르면 영상이 그 자리에서 멈추고, 다시 누르면 움직인다(2026-12-13 사용자 '타이머에서 배경 터치하면 배경 멈추게').
+  /// 소리 · 시간은 그대로. 장면을 넘겨도 멈춘 채, 장면을 닫으면 풀린다
+  bool _still = false;
   double? _dragVolume;
   String? _draftBookId;
   bool _appActive = true;
@@ -215,6 +218,8 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     if (p == null) return;
     _chooseScene(scenes[p.round() % scenes.length].id, fromPager: true);
   }
+
+  void _toggleStill() => setState(() => _still = !_still);
 
   void _stepScene(int dir) {
     if (!_pager.hasClients) return;
@@ -488,17 +493,29 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
             top: 0,
             width: size.width,
             height: sceneH,
-            child: NotificationListener<ScrollEndNotification>(
-              onNotification: (_) {
-                _settleScene();
-                return false;
-              },
-              child: PageView.builder(
-                controller: _pager,
-                itemBuilder: (_, i) {
-                  final sc = scenes[i % scenes.length];
-                  return SceneVideo(key: ValueKey('scene-$i'), id: sc.id, play: animate && sc.id == _settings.scene);
-                },
+            // 누르면 배경 멈춤 · 다시 움직임(넘기기와 겹치지 않는다: 손가락이 움직이면 넘기기). 움직임 줄이기면 늘 멈춘 장면이라 누르기도 없다
+            child: Semantics(
+              container: true,
+              button: !reduce,
+              label: reduce ? null : _still ? '배경 다시 움직이기' : '배경 멈추기',
+              onTap: reduce ? null : _toggleStill,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: reduce ? null : _toggleStill,
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: (_) {
+                    _settleScene();
+                    return false;
+                  },
+                  child: PageView.builder(
+                    controller: _pager,
+                    itemBuilder: (_, i) {
+                      final sc = scenes[i % scenes.length];
+                      return SceneVideo(key: ValueKey('scene-$i'), id: sc.id, play: animate && !_still && sc.id == _settings.scene);
+                    },
+                  ),
+                ),
               ),
             ),
           ),
