@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 책장 위젯에서 책을 누르면 바뀌는 읽기 화면(2026-12-02 사용자 시안 세 장, 12-03 '기존 위젯에서 책 클릭하면 그게 뜨는 거야'):
      책('‹ 책장' · 표지 · 제목 · 지은이 · 갈피 · 재생), 재는 중(작은 제목 · 흐르는 시계 · 갈피 · 멈춤), 갈피(‹ 책 제목 · 문장 · 읽는 중 시간 · ‹ 1/3 ›).
-     두 화면 모두 오른쪽 위 앱으로 이동 아이콘(2026-12-03 사용자 '앱으로 이동은 바꾸고 그냥 아이콘으로 넣어'). 그리기는 ReadingCard.views -->
+     두 화면 모두 오른쪽 위 앱으로 이동 아이콘(2026-12-03 사용자 '앱으로 이동은 바꾸고 그냥 아이콘으로 넣어'). 그리기는 ReadingCard.views.
+     두 단 이상 위젯에서는 책장 그림 위 그 책 칸 자리에 얹는다(ShelfWidgetProvider.draw): 빈 곳을 눌러도 아래 책장(앱 열기)으로 새지 않게 clickable -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:id="@+id/rw_root"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
   android:background="@drawable/rw_bg"
+  android:clickable="true"
   android:padding="14dp">
 
   <!-- 책 · 재는 중 -->

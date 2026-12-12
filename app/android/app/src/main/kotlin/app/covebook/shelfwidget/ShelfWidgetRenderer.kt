@@ -22,8 +22,11 @@ import kotlin.math.roundToInt
 // - 투명 위젯: 선반 판과 책만(벽·틀은 투명). 앱이 넘긴 모양(책·판 외곽, 갈피 띠)으로 홈 사진을 오려 낸 PNG를 쓴다.
 // 칸 그림은 칸마다 따로 떠 둔 것(ShelfWidgetModule)을 위에서부터 이어 붙인다(최대 4칸).
 // 위젯 가로를 늘 꽉 채우고, 보일 칸 수는 높이를 따른다(세로로 늘릴수록 한 단씩, place).
-/** 그린 위젯 그림과, 이어 붙인 칸 그림(src) → 위젯 그림(dst) 옮김(책 누르는 자리를 맞추려고). 그림이 없으면 옮김도 없다 */
-internal class Rendered(val bitmap: Bitmap, val src: RectF? = null, val dst: RectF? = null)
+/**
+ * 그린 위젯 그림과, 이어 붙인 칸 그림(src) → 위젯 그림(dst) 옮김(책 누르는 자리를 맞추려고). 그림이 없으면 옮김도 없다.
+ * bg: 그림 바탕(꽉 찬 위젯은 벽 색 카드, 나머지는 투명). 읽기 화면을 얹은 칸을 이 색으로 지운다
+ */
+internal class Rendered(val bitmap: Bitmap, val src: RectF? = null, val dst: RectF? = null, val bg: Int = Color.TRANSPARENT)
 
 internal object ShelfWidgetRenderer {
   private const val MAX_W = 1000 // 그림 폭 상한(px): 위젯 그림은 RemoteViews로 넘어가 메모리 한도가 있다
@@ -113,7 +116,7 @@ internal object ShelfWidgetRenderer {
     val innerDst = RectF(dst.left + (inner.left - src.left) * sx, dst.top + (inner.top - src.top) * sy, dst.left + (inner.right - src.left) * sx, dst.top + (inner.bottom - src.top) * sy)
     canvas.drawBitmap(shelf, inner, innerDst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     shelf.recycle()
-    return Rendered(out, src, dst)
+    return Rendered(out, src, dst, card)
   }
 
   // 벽 없는 위젯: 구멍 위 끝·옆 끝(벽 색이 끝나는 곳에서 밝은 테를 지난 안쪽)부터 선반 한두 칸 아래 끝까지만 옮긴다. 남는 자리는 투명
