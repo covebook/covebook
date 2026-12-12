@@ -3,6 +3,7 @@
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/bookmark/bookmark_card.dart';
 import 'package:chaekjang/features/bookmark/new_bookmark_screen.dart';
+import 'package:chaekjang/features/bookmark/bookmark_tape.dart';
 import 'package:chaekjang/features/bookmark/photo_plate.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:flutter/material.dart';
@@ -54,6 +55,8 @@ void main() {
     expect(find.text('남긴 문장'), findsNothing);
     expect(find.bySemanticsLabel('원본 사진 있음'), findsNothing);
     expect(find.byType(PhotoPlate), findsOneWidget);
+    // 갈피 색 테이프는 사진 카드에도 오른쪽 위에(2026-12-12)
+    expect(find.byType(BookmarkTape), findsOneWidget);
     // 글은 사진 아래(위에서 아래로 사진 → 글)
     final text = find.byWidgetPredicate((w) => w is WordWrap && w.text == '그날 밤 눈은 그치지 않았다.');
     expect(text, findsOneWidget);

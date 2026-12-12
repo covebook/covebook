@@ -329,15 +329,15 @@ class BookmarkCard extends StatelessWidget {
             child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.line, width: hair))),
           ),
         ),
-        if (!photo)
-          Positioned(
-            right: compact ? 20 : 16,
-            top: compact ? -16 : -13,
-            child: Transform.rotate(
-              angle: 0.7 * _deg,
-              child: BookmarkTape(color: hexColor(tone.tape), seed: '$seed-tape', width: compact ? 39 : 44, height: compact ? 43 : 45, paperEdge: compact ? 16 : 13),
-            ),
+        // 갈피 색 테이프는 사진 카드에도(2026-12-12 사용자 '우측 상단 테이프는 어디 갔어?' → '일단 붙여줘'. 전에는 문장 갈피에만)
+        Positioned(
+          right: compact ? 20 : 16,
+          top: compact ? -16 : -13,
+          child: Transform.rotate(
+            angle: 0.7 * _deg,
+            child: BookmarkTape(color: hexColor(tone.tape), seed: '$seed-tape', width: compact ? 39 : 44, height: compact ? 43 : 45, paperEdge: compact ? 16 : 13),
           ),
+        ),
         if (compact && onToggleSaved != null) _saveToggle(),
       ]),
     );
