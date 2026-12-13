@@ -4,28 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f3f5f9">
+<meta name="theme-color" content="#eaeef4">
 <meta name="robots" content="noindex,nofollow">
 <title>관리자 · 책장한켠</title>
 <link rel="icon" href="/icon.png">
 <style>
 /* 색: 라이트가 기본, 다크는 운영자가 고르거나(data-theme) 시스템 설정을 따른다 */
-:root{color-scheme:light;--bg:#f3f5f9;--surface:#fff;--ink:#161b26;--sub:#5b6476;--faint:#8b93a3;--line:#e7eaf0;--edge:#d6dbe3;--cardline:rgba(22,32,58,.07);
+:root{color-scheme:light;--bg:#eaeef4;--surface:#fff;--ink:#161b26;--sub:#5b6476;--faint:#8b93a3;--line:#e7eaf0;--edge:#d6dbe3;--cardline:#d8dee8;
 --accent:#3d6df2;--accent2:#2f5de0;--onaccent:#fff;--soft:#edf2ff;--hover:#f5f7fb;--data:#3d6df2;--track:#e7edfb;
 --good:#15803d;--goodbg:#e3f4e9;--warn:#935f00;--warnbg:#fcf1d6;--bad:#cf3a2f;--badbg:#fdebea;--info:#2d62d6;--infobg:#e8eefd;--mute:#5b6476;--mutebg:#eef0f4;
---shadow:0 16px 40px rgba(22,32,58,.16),0 2px 8px rgba(22,32,58,.06);--card:0 1px 2px rgba(22,32,58,.04),0 6px 20px rgba(22,32,58,.045);--lift:0 2px 6px rgba(22,32,58,.06),0 14px 34px rgba(22,32,58,.10);
+--shadow:0 16px 40px rgba(22,32,58,.16),0 2px 8px rgba(22,32,58,.06);--card:0 1px 2px rgba(22,32,58,.06),0 4px 14px rgba(22,32,58,.035);--lift:0 2px 6px rgba(22,32,58,.06),0 14px 34px rgba(22,32,58,.10);
 --side1:#4f86ff;--side2:#2b58dc;--sideink:#fff;--sidesub:rgba(255,255,255,.72);--sideon:rgba(255,255,255,.2);--sidehover:rgba(255,255,255,.12);--sideline:rgba(255,255,255,.16);
 --r:16px;--rs:10px;--c1:#3d6df2;--c2:#8b5cf6;--c3:#ea6a1f;--c4:#0f9f8f;--c5:#d99000;--heat:61,109,242}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0d1016;--surface:#161a22;--ink:#e7eaf0;--sub:#9da6b6;--faint:#6d7689;--line:#242a35;--edge:#333b49;--cardline:#232934;
+:root[data-theme=dark]{color-scheme:dark;--bg:#090b0f;--surface:#181e28;--ink:#e7eaf0;--sub:#9da6b6;--faint:#6d7689;--line:#242a35;--edge:#333b49;--cardline:#2f3747;
 --accent:#6f96ff;--accent2:#8aaaff;--onaccent:#0d1016;--soft:#1b2540;--hover:#1c212b;--data:#6f96ff;--track:#232d44;
 --good:#4ccf82;--goodbg:#11301e;--warn:#e9b64f;--warnbg:#362b12;--bad:#ff7c73;--badbg:#3b1a18;--info:#80a7ff;--infobg:#192642;--mute:#9da6b6;--mutebg:#242a35;
---shadow:0 18px 44px rgba(0,0,0,.6);--card:0 1px 2px rgba(0,0,0,.35);--lift:0 10px 30px rgba(0,0,0,.5);
+--shadow:0 18px 44px rgba(0,0,0,.6);--card:0 1px 3px rgba(0,0,0,.5);--lift:0 10px 30px rgba(0,0,0,.5);
 --side1:#18213b;--side2:#10162a;--sideink:#e7eaf0;--sidesub:rgba(231,234,240,.6);--sideon:rgba(111,150,255,.22);--sidehover:rgba(255,255,255,.06);--sideline:rgba(255,255,255,.08);
 --c1:#6f96ff;--c2:#b48cf7;--c3:#f08a52;--c4:#38c6b5;--c5:#e7b14a;--heat:111,150,255}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0d1016;--surface:#161a22;--ink:#e7eaf0;--sub:#9da6b6;--faint:#6d7689;--line:#242a35;--edge:#333b49;--cardline:#232934;
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#090b0f;--surface:#181e28;--ink:#e7eaf0;--sub:#9da6b6;--faint:#6d7689;--line:#242a35;--edge:#333b49;--cardline:#2f3747;
 --accent:#6f96ff;--accent2:#8aaaff;--onaccent:#0d1016;--soft:#1b2540;--hover:#1c212b;--data:#6f96ff;--track:#232d44;
 --good:#4ccf82;--goodbg:#11301e;--warn:#e9b64f;--warnbg:#362b12;--bad:#ff7c73;--badbg:#3b1a18;--info:#80a7ff;--infobg:#192642;--mute:#9da6b6;--mutebg:#242a35;
---shadow:0 18px 44px rgba(0,0,0,.6);--card:0 1px 2px rgba(0,0,0,.35);--lift:0 10px 30px rgba(0,0,0,.5);
+--shadow:0 18px 44px rgba(0,0,0,.6);--card:0 1px 3px rgba(0,0,0,.5);--lift:0 10px 30px rgba(0,0,0,.5);
 --side1:#18213b;--side2:#10162a;--sideink:#e7eaf0;--sidesub:rgba(231,234,240,.6);--sideon:rgba(111,150,255,.22);--sidehover:rgba(255,255,255,.06);--sideline:rgba(255,255,255,.08);
 --c1:#6f96ff;--c2:#b48cf7;--c3:#f08a52;--c4:#38c6b5;--c5:#e7b14a;--heat:111,150,255}}
 *{box-sizing:border-box}
@@ -111,7 +111,7 @@ textarea.in{height:auto;min-height:104px;padding:9px 11px;width:100%;display:blo
 .app.over{--mw:80px}
 .side{position:fixed;z-index:50;left:0;top:0;bottom:0;width:var(--sw);display:flex;flex-direction:column;background:linear-gradient(180deg,var(--side1),var(--side2));color:var(--sideink);transition:width .22s ease,transform .25s ease,box-shadow .22s;overflow:hidden}
 .app.over .side{box-shadow:var(--shadow)}
-.side-top{display:flex;align-items:center;gap:12px;height:72px;padding:0 14px 0 18px;flex:none}
+.side-top{display:flex;align-items:center;gap:12px;height:72px;padding:0 14px 0 20px;flex:none}
 .side .logo{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;flex:none}
 .side .logo .ic{width:22px;height:22px}
 .brand{flex:1;min-width:0;font-size:16px;line-height:20px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
@@ -137,15 +137,21 @@ textarea.in{height:auto;min-height:104px;padding:9px 11px;width:100%;display:blo
 .gdot.on{display:block}
 .app:not(.rail) .tgroup:not(.shut) .gdot.on{display:none}
 .side-foot{padding:10px 12px 16px;border-top:1px solid var(--sideline);flex:none}
-.rtip{position:fixed;z-index:90;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;line-height:18px;font-weight:600;padding:5px 10px;border-radius:8px;white-space:nowrap}
-/* 레일: 아이콘만. 묶음을 누르면 옆에 하위 메뉴가 뜬다 */
-.app.rail .side-top{justify-content:center;padding:0}
-.app.rail .logo,.app.rail .brand,.app.rail .lbl,.app.rail .chev,.app.rail .tsub,.app.rail .titem .count{display:none}
-.app.rail .tree{padding:6px 0 12px;align-items:center}
-.app.rail .titem,.app.rail .ghead{width:48px;min-height:48px;padding:0;justify-content:center;margin:0}
+/* 레일: 아이콘 폭. 마우스를 올리거나 누르면(.hov) 사이드바 자체가 넓어져 본문 위에 겹치고 이름이 보인다. 아이콘 자리는 그대로 */
+.app.rail.hov{--sw:256px}
+.app.rail.hov .side{box-shadow:var(--shadow)}
+.side .logo,.side .brand,.side .lbl,.side .chev,.side .count{transition:opacity .16s}
+.app.rail:not(.hov) .logo,.app.rail:not(.hov) .brand,.app.rail:not(.hov) .lbl,.app.rail:not(.hov) .chev,.app.rail:not(.hov) .count{opacity:0;pointer-events:none}
+.app.rail .tree{padding:6px 16px 12px}
+.app.rail .titem,.app.rail .ghead{min-height:48px;padding:0 13px;margin:0}
 .app.rail .ghead{margin-top:6px}
-.app.rail .tgroup.cur>.ghead,.app.rail .ghead[aria-haspopup][aria-expanded=true]{background:var(--sideon);color:var(--sideink)}
-.app.rail .side-foot{display:flex;justify-content:center;padding:10px 0 16px}
+.app.rail .tsub{display:none}
+.app.rail.hov .tgroup.open>.tsub{display:flex}
+.app.rail .tsub .titem{min-height:40px;padding-left:47px}
+.app.rail .tsub .titem.on::before{left:21px}
+.app.rail .tgroup.cur>.ghead{background:var(--sideon);color:var(--sideink)}
+.app.rail .tgroup.open .gdot.on{display:none}
+.app.rail .side-foot{padding:10px 16px 16px}
 .app.rail .ic{width:22px;height:22px}
 .scrim{position:fixed;inset:0;z-index:45;background:rgba(10,14,24,.42);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:opacity .2s}
 .app.over .scrim,.app.drawer .scrim{opacity:1;pointer-events:auto}
@@ -493,6 +499,7 @@ div.wrow{cursor:default}
 .app,.app.rail{--sw:288px;--mw:0px}
 .side{transform:translateX(-104%);box-shadow:none}
 .app.drawer .side{transform:none;box-shadow:var(--shadow)}
+.side .tg{order:3;margin-left:auto}
 .only-m{display:inline-flex!important}
 .hide-m{display:none!important}
 .topbar{height:60px;padding:0 10px;gap:2px;padding-top:env(safe-area-inset-top);height:calc(60px + env(safe-area-inset-top))}
@@ -585,9 +592,9 @@ dialog.ask .foot .btn{flex:1;height:42px}
 <section id="app" class="app hide">
   <aside id="side" class="side" aria-label="관리자 메뉴">
     <div class="side-top">
+      <button id="navToggle" class="tg" type="button" aria-controls="side"></button>
       <div class="logo" id="logo" aria-hidden="true"></div>
       <div class="brand">책장한켠<small>관리자</small></div>
-      <button id="navToggle" class="tg" type="button" aria-controls="side"></button>
     </div>
     <nav id="tree" class="tree" aria-label="화면"></nav>
     <div class="side-foot"><button id="leave" class="titem" type="button"><span class="lbl">나가기</span></button></div>
@@ -3352,6 +3359,7 @@ var ICONS = {
   shield: ['M12 3l7.5 3v5.5c0 4.4-3.1 8.2-7.5 9.5-4.4-1.3-7.5-5.1-7.5-9.5V6z', 'M9 12l2 2 4-4'],
   menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
   collapse: ['M11 17l-5-5 5-5', 'M18 17l-5-5 5-5'],
+  pin: ['M12 17v5', 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'],
   x: ['M6 6l12 12', 'M18 6 6 18'],
   search: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-3.8-3.8'],
   refresh: ['M20 11a8 8 0 0 0-14.6-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.6 4.5L20 16', 'M20 20v-4h-4'],
@@ -3402,7 +3410,7 @@ function applyTheme(t) {
   if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
   var dark = t === 'dark' || (!t && darkQuery.matches);
   var m = document.querySelector('meta[name=theme-color]');
-  if (m) m.setAttribute('content', dark ? '#0d1016' : '#f3f5f9');
+  if (m) m.setAttribute('content', dark ? '#090b0f' : '#eaeef4');
   $('themeBtn').replaceChildren(icon(t === 'dark' ? 'moon' : t === 'light' ? 'sun' : 'auto'));
   $('themeBtn').setAttribute('aria-label', '화면 모드: ' + (t === 'dark' ? '다크' : t === 'light' ? '라이트' : '시스템에 맞춤'));
 }
@@ -3463,57 +3471,77 @@ var countIds = { errors: 'nErrors', stats: 'nStats', ledger: 'nLedger', inquirie
 var groupOf = {};
 NAV.forEach(function (g) { g.tabs.forEach(function (t) { groupOf[t] = g; }); });
 var mqPhone = mq('(max-width: 768px)'), mqMid = mq('(max-width: 1099px)');
-var rtip = null;
-function hideRtip() { if (rtip) rtip.className = 'rtip hide'; }
-// 레일에서 아이콘에 마우스를 올리면 이름을 옆에 띄운다
-function railTip(node, text) {
-  node.setAttribute('aria-label', text);
-  node.addEventListener('mouseenter', function () {
-    if (!$('app').classList.contains('rail') || node.getAttribute('aria-expanded') === 'true') return;
-    if (!rtip) { rtip = el('div', { cls: 'rtip hide', role: 'tooltip' }); document.body.appendChild(rtip); }
-    rtip.textContent = text;
-    rtip.className = 'rtip';
-    var r = node.getBoundingClientRect();
-    rtip.style.left = (r.right + 12) + 'px';
-    rtip.style.top = (r.top + r.height / 2 - rtip.offsetHeight / 2) + 'px';
+// 레일(아이콘 폭)에 마우스를 올리거나 누르면 사이드바 자체가 넓어져 이름이 보인다(본문 위에 겹친다). 마우스를 빼면 다시 아이콘 폭.
+// 넓어질 때 묶음은 접힌 채로 둔다(아이콘 자리가 그대로라 가리키던 것이 밀리지 않는다). 묶음을 누르면 그 안에서 하위 메뉴가 펼쳐진다
+var hovTimer = 0, hovBy = '', hovHold = false; // hovHold: 메뉴 단추로 접은 뒤 마우스가 한 번 나갈 때까지는 다시 넓히지 않는다
+function hovOn() { return $('app').classList.contains('hov'); }
+function setHov(on, by) {
+  var a = $('app');
+  clearTimeout(hovTimer);
+  if (on && (!a.classList.contains('rail') || mqPhone.matches || (hovHold && by === 'mouse'))) on = false;
+  if (on) { if (!a.classList.contains('hov')) { a.classList.add('hov'); hovBy = by || 'mouse'; } }
+  else if (a.classList.contains('hov') || document.querySelector('.tgroup.open')) {
+    a.classList.remove('hov'); hovBy = '';
+    document.querySelectorAll('.tgroup.open').forEach(function (g) { g.classList.remove('open'); });
+  }
+  navHeads();
+}
+// 메뉴 단추 모양과 묶음 머리의 펼침 상태를 지금 상태에 맞춘다
+function navHeads() {
+  var a = $('app'), phone = mqPhone.matches, rail = a.classList.contains('rail'), hov = rail && a.classList.contains('hov');
+  var t = $('navToggle'), mid = !phone && mqMid.matches;
+  t.replaceChildren(icon(phone ? 'x' : !rail ? 'collapse' : hov ? 'pin' : 'menu'));
+  t.setAttribute('aria-label', phone ? '메뉴 닫기' : !rail ? '메뉴 접기' : hov ? (mid ? '펼친 채로 두기' : '펼친 채로 고정') : '메뉴 펼치기');
+  t.setAttribute('aria-expanded', !rail || hov ? 'true' : 'false');
+  document.querySelectorAll('.tgroup').forEach(function (g) {
+    var open = rail ? g.classList.contains('open') : !g.classList.contains('shut');
+    g.querySelector('.ghead').setAttribute('aria-expanded', open ? 'true' : 'false');
   });
-  node.addEventListener('mouseleave', hideRtip);
-  node.addEventListener('click', hideRtip);
 }
 function navItem(name, cls) {
   var b = el('button', { type: 'button', cls: 'titem' + (cls ? ' ' + cls : ''), 'data-tab': name }, [el('span', { cls: 'lbl', text: tabs[name][0] }), countIds[name] ? el('span', { cls: 'count', id: countIds[name] }) : null]);
   b.addEventListener('click', function () { go(name); });
   return b;
 }
-function railMenu(g, head) {
-  hideRtip();
-  var mark = current === 'member' ? 'members' : current;
-  pop(head, [el('h4', { text: g.name })].concat(g.tabs.map(function (t) {
-    return popItem(null, tabs[t][0], '', function () { go(t); }, { on: mark === t, role: 'menuitem', count: countIds[t] ? $(countIds[t]).textContent : '' });
-  })), { side: true, role: 'menu', label: g.name });
-}
 function buildNav() {
   var shut = stored(GROUPS).split(',');
   var top = navItem('home', 'top');
   top.insertBefore(icon('home'), top.firstChild);
-  railTip(top, '홈');
   var kids = [top];
   NAV.forEach(function (g) {
     var closed = shut.indexOf(g.id) >= 0;
     var head = el('button', { type: 'button', cls: 'ghead', 'aria-expanded': closed ? 'false' : 'true' }, [icon(g.icon), el('span', { cls: 'lbl', text: g.name }), el('i', { cls: 'gdot' }), icon('chev', 'chev')]);
     var box = el('div', { cls: 'tgroup' + (closed ? ' shut' : ''), 'data-group': g.id }, [head, el('div', { cls: 'tsub', role: 'group', 'aria-label': g.name }, g.tabs.map(function (t) { return navItem(t); }))]);
     head.addEventListener('click', function () {
-      if ($('app').classList.contains('rail')) { railMenu(g, head); return; }
-      var s = box.classList.toggle('shut');
-      head.setAttribute('aria-expanded', s ? 'false' : 'true');
+      if ($('app').classList.contains('rail')) {
+        // 레일: 넓히고(이미 넓으면 그대로) 이 묶음만 펼친다. 다시 누르면 접는다
+        var open = !box.classList.contains('open');
+        if (!hovOn()) setHov(true, 'tap');
+        document.querySelectorAll('.tgroup.open').forEach(function (x) { if (x !== box) x.classList.remove('open'); });
+        box.classList.toggle('open', open);
+        navHeads();
+        return;
+      }
+      box.classList.toggle('shut');
+      navHeads();
       store(GROUPS, Array.prototype.map.call(document.querySelectorAll('.tgroup.shut'), function (x) { return x.getAttribute('data-group'); }).join(','));
     });
-    railTip(head, g.name);
     kids.push(box);
   });
   $('tree').replaceChildren.apply($('tree'), kids);
   $('leave').insertBefore(icon('out'), $('leave').firstChild);
-  railTip($('leave'), '나가기');
+  var side = $('side');
+  side.addEventListener('mouseenter', function () { if (mqPhone.matches || hovOn()) { clearTimeout(hovTimer); return; } clearTimeout(hovTimer); hovTimer = setTimeout(function () { setHov(true, 'mouse'); }, 90); });
+  side.addEventListener('mouseleave', function () {
+    clearTimeout(hovTimer);
+    hovHold = false;
+    if (hovOn() && hovBy !== 'mouse' && side.contains(document.activeElement) && document.activeElement.matches(':focus-visible')) return; // 키보드로 들어온 사람은 초점이 나갈 때 접는다
+    hovTimer = setTimeout(function () { setHov(false); }, 180);
+  });
+  side.addEventListener('focusin', function (e) { if (!mqPhone.matches && e.target.matches && e.target.matches(':focus-visible')) setHov(true, hovBy || 'key'); });
+  side.addEventListener('focusout', function (e) { if (hovOn() && hovBy === 'key' && !side.contains(e.relatedTarget)) setHov(false); });
+  // 손가락으로 넓혔으면 사이드바 밖을 누를 때 접는다
+  document.addEventListener('pointerdown', function (e) { if (hovOn() && !side.contains(e.target)) setHov(false); }, true);
   $('logo').appendChild(icon('book'));
   $('menuBtn').appendChild(icon('menu'));
   $('refresh').appendChild(icon('refresh'));
@@ -3538,16 +3566,8 @@ function navPaint() {
   var wide = phone || (mid ? a.classList.contains('peek') : stored(NAVW) === 'wide');
   a.classList.toggle('rail', !wide);
   a.classList.toggle('over', mid && wide);
-  var t = $('navToggle');
-  t.replaceChildren(icon(phone ? 'x' : wide ? 'collapse' : 'menu'));
-  t.setAttribute('aria-label', phone ? '메뉴 닫기' : wide ? '메뉴 접기' : '메뉴 펼치기');
-  t.setAttribute('aria-expanded', wide ? 'true' : 'false');
-  document.querySelectorAll('.ghead').forEach(function (h) {
-    if (wide) { h.removeAttribute('aria-haspopup'); h.setAttribute('aria-expanded', h.parentNode.classList.contains('shut') ? 'false' : 'true'); }
-    else { h.setAttribute('aria-haspopup', 'menu'); h.setAttribute('aria-expanded', 'false'); }
-  });
+  if (wide) setHov(false); else navHeads();
   document.body.classList.toggle('lock', phone && a.classList.contains('drawer'));
-  hideRtip();
   popClose();
 }
 function navToggle(force) {
@@ -3555,6 +3575,7 @@ function navToggle(force) {
   if (mqPhone.matches) a.classList.toggle('drawer', force);
   else if (mqMid.matches) a.classList.toggle('peek', force);
   else store(NAVW, (force !== undefined ? force : stored(NAVW) !== 'wide') ? 'wide' : '');
+  hovHold = !mqPhone.matches && !a.classList.contains('rail') && stored(NAVW) !== 'wide' && !a.classList.contains('peek');
   navPaint();
   if (mqPhone.matches && a.classList.contains('drawer')) { var on = $('tree').querySelector('.titem.on') || $('tree').querySelector('.titem'); if (on) on.focus(); }
 }
@@ -4074,6 +4095,9 @@ function go(name, arg) {
   findShut();
   var a = $('app');
   if (a.classList.contains('drawer') || a.classList.contains('peek')) { a.classList.remove('drawer', 'peek'); navPaint(); }
+  // 손가락 · 키보드로 넓힌 사이드바는 화면을 고르면 접는다(마우스는 빼면 접힌다)
+  clearTimeout(hovTimer);
+  if (hovOn() && hovBy !== 'mouse') setHov(false);
   // 뒤로 가기로 화면을 옮겨도 앞 화면의 상세 창이 남지 않게 닫는다
   document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
   var mark = name === 'member' ? 'members' : name, g = groupOf[mark];
@@ -4158,6 +4182,7 @@ document.addEventListener('keydown', function (e) {
   var a = $('app');
   if (a.classList.contains('hide')) return;
   if (e.key === 'Escape' && !popNow && (a.classList.contains('drawer') || a.classList.contains('peek'))) { navToggle(false); return; }
+  if (e.key === 'Escape' && !popNow && hovOn()) { setHov(false); return; }
   var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.target.getAttribute('role') === 'combobox';
   if (((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K'))) && !document.querySelector('dialog[open]')) { e.preventDefault(); $('find').focus(); }
 });
