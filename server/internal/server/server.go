@@ -244,6 +244,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /docs.js", docsPage("docs.js", "text/javascript; charset=utf-8"))
 	m.HandleFunc("GET /openapi.yaml", docsPage("openapi.yaml", "application/yaml; charset=utf-8"))
 	m.HandleFunc("GET /admin", adminPage())
+	m.HandleFunc("GET /admin/font/{name}", adminFont)
 	m.HandleFunc("POST /admin/login", wrap(s.adminLoginHandler))
 	m.HandleFunc("POST /admin/logout", wrap(s.adminLogoutHandler))
 	m.HandleFunc("GET /admin/login/google", wrap(s.adminGoogleStart))

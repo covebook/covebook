@@ -1373,6 +1373,26 @@ paths:
           content:
             text/html:
               schema: { type: string }
+  /admin/font/{name}:
+    get:
+      tags: [관리자]
+      operationId: getAdminFont
+      summary: 관리자 페이지 글꼴(woff2)
+      description: "관리자 페이지가 쓰는 OFL 글꼴 파일. 이름이 바뀌면 다른 파일이라 오래 캐시한다(`immutable`). 없는 이름과 woff2가 아닌 이름은 404."
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, example: mulish-1.woff2 }
+      responses:
+        "200":
+          description: 글꼴
+          content:
+            font/woff2:
+              schema: { type: string, format: binary }
+        "404":
+          description: 없는 글꼴
   /admin/login:
     post:
       tags: [관리자]

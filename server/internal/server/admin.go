@@ -23,7 +23,7 @@ import (
 //     기록은 로그 한 줄과 DB(V29 admin_audit, admin_audit.go, 3년 보관)에 남는다
 
 // adminCSP는 페이지에 든 <script>와 <style>의 해시만 허용하는 정책을 만든다. 페이지를 고치면 해시도 따라 바뀐다.
-// 밖에서 스크립트·그림·글꼴을 불러올 수 없고, 요청은 같은 출처로만 가며, 다른 사이트가 이 페이지를 틀 안에 넣을 수 없다
+// 밖에서 스크립트·그림·글꼴을 불러올 수 없고(글꼴은 이 서버의 /admin/font/만), 요청은 같은 출처로만 가며, 다른 사이트가 이 페이지를 틀 안에 넣을 수 없다
 func adminCSP(html []byte) string {
 	src := func(tag string) string {
 		open, end := []byte("<"+tag+">"), []byte("</"+tag+">")
@@ -40,7 +40,7 @@ func adminCSP(html []byte) string {
 		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
 	return "default-src 'none'; script-src " + src("script") + "; style-src " + src("style") +
-		"; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 func adminPage() http.HandlerFunc {

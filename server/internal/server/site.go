@@ -15,7 +15,7 @@ import (
 //
 // 관리자 페이지(/admin)는 admin.go가 따로 낸다(보안 헤더가 다르다)
 //
-//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/img
+//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/img site/font
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {
@@ -29,6 +29,24 @@ func page(name, contentType string) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "public, max-age=600")
 		_, _ = w.Write(b)
 	}
+}
+
+// 관리자 페이지 글꼴(site/font/, 라이선스는 site/font/OFL.txt). 내용이 바뀌면 파일 이름을 바꾸니 1년 동안 저장해 둬도 된다
+func adminFont(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if path.Ext(name) != ".woff2" || strings.ContainsAny(name, "/\\") {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := site.ReadFile("site/font/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "font/woff2")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(b)
 }
 
 // 홈페이지 그림(site/img/). 앱이 쓰는 그림을 그대로 옮긴 것: 로그인 화면 책장, 갈피 보드 하늘, 분위기 장면, 머리 아이콘.

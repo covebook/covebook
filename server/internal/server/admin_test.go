@@ -43,7 +43,7 @@ func TestAdminPage(t *testing.T) {
 			t.Fatalf("one <%s> only: the policy allows a single hash", tag)
 		}
 	}
-	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+	for _, want := range []string{"default-src 'none'", "font-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("csp %q lacks %q", csp, want)
 		}
@@ -54,6 +54,25 @@ func TestAdminPage(t *testing.T) {
 	}
 	if got := adminCSP([]byte("<p>none</p>")); !strings.Contains(got, "script-src 'none'") || !strings.Contains(got, "style-src 'none'") {
 		t.Fatalf("no script, no allowance: %q", got)
+	}
+}
+
+// 관리자 글꼴: woff2만, 오래 저장해 두게 준다. 다른 파일이나 경로는 없는 것처럼
+func TestAdminFont(t *testing.T) {
+	h := New(nil).Handler()
+	for _, name := range []string{"mulish-1.woff2", "nsr-r-1.woff2", "nsr-b-1.woff2"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/font/"+name, nil))
+		if w.Code != 200 || w.Header().Get("Content-Type") != "font/woff2" || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") || w.Body.Len() < 10000 {
+			t.Fatalf("%s: %d %q %q %d", name, w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"), w.Body.Len())
+		}
+	}
+	for _, p := range []string{"/admin/font/OFL.txt", "/admin/font/none.woff2", "/admin/font/..%2Fadmin.html", "/admin/font/%2E%2E%2Fadmin.woff2"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
+		if w.Code != 404 {
+			t.Fatalf("%s: %d", p, w.Code)
+		}
 	}
 }
 
