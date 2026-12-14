@@ -22,13 +22,14 @@ import '../../services/qa_probe.dart';
 import '../../services/cover_colors.dart';
 import '../../ui/alert.dart' show appAlert;
 import '../../ui/feedback.dart' show errorText, showToast;
-import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax, showSheet;
+import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax;
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
 import '../iap/plan_screen.dart' show openPlans;
 import '../iap/notices_screen.dart' show openNotices;
+import '../iap/store_screen.dart' show openStore;
 import '../book/place_books.dart' show enforceShelfLimit;
-import '../iap/shelf_purchase_sheet.dart' show showShelfPurchase;
+import 'shelf_access.dart' show showShelfAccess;
 import 'lock_icon.dart';
 import 'book_sheet.dart';
 import '../settings/settings_screen.dart' show openProfile;
@@ -2257,60 +2258,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     }
   }
 
-  // 잠긴 선반 시트(지금 앱 LockedShelfSheet): 세 칸까지는 바로 열고, 그 위는 유료 예정이라 준비 중으로 알린다(2026-11-15 사용자 결정).
-  // '무료로'는 쓰지 않는다(QA: 곧 돈 받겠다는 뜻으로 읽혔다). 남은 칸 수를 알린다
-  void _openLocked() {
-    final shelves = PlacementStore.instance.layout?.shelves.length ?? _rowSpots.length - _lockedCount;
-    // 결제를 켠 빌드는 구매한 칸만큼 더 열 수 있다. 꺼진 빌드는 지금처럼 무료 칸까지
-    final paid = iapOn ? EntitlementStore.instance.shelves : 0;
-    final free = openableShelfCount(shelves, paid);
-    if (free == 0 && iapOn && purchasableShelfCount(paid) > 0) {
-      // 쓸 수 있는 칸을 다 열었고 살 수 있는 칸이 남았다: 구매 시트. 사고 나면 이어서 선반을 연다
-      showShelfPurchase(context).then((bought) {
-        if (bought && mounted) _openLocked();
-      });
-      return;
-    }
-    if (free == 0) {
-      // 다음 행동이 없는 안내라 시트 대신 확인창(DESIGN 5-1)
-      appAlert(
-        context,
-        '선반 더 열기',
-        iapOn
-            ? '선반 $shelfSlots칸을 모두 열었어요.\n책장에 없는 책은 내 책에 그대로 보관돼요.'
-            : '선반은 $freeShelfSlots칸까지 쓸 수 있어요. 더 여는 기능은 준비하고 있어요.\n책장에 없는 책은 내 책에 그대로 보관돼요.',
-      );
-      return;
-    }
-    showSheet<void>(
-      context,
-      title: '선반 한 칸 더 열기',
-      description: '책을 더 진열할 수 있는 선반이 한 칸 늘어나요. 지금 열 수 있는 선반은 $free칸이에요.',
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.only(top: Space.s),
-        child: Btn(
-          label: '선반 열기',
-          size: 'xlarge',
-          onPress: () async {
-            Navigator.pop(ctx);
-            Object? err;
-            var ok = false;
-            try {
-              ok = await PlacementStore.instance.addShelf();
-            } catch (e) {
-              err = e;
-            }
-            if (!mounted) return;
-            if (ok) {
-              showToast(context, '선반을 열었어요.');
-            } else {
-              appAlert(context, '선반을 열지 못했어요', err == null ? '잠시 뒤 다시 시도해 주세요.' : errorText(err));
-            }
-          },
-        ),
-      ),
-    );
-  }
+  void _openLocked() => showShelfAccess(context, fallbackShelfCount: _rowSpots.length - _lockedCount);
 
   /// 책 옆면 모양(꾸미기 › 디자인 '책 옆면', 책마다)이 바뀌었다: 표지 사진을 그 모양으로 다시 준비한다(실물이면 책등 사진도 받는다). 오는 대로 바꿔 그린다
   void _spineLookChanged() {
@@ -2610,9 +2558,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                   ),
                                 ),
                               ],
-                              // 머리줄(책장과 함께 스크롤: 지금 앱 2026-11-04 '상단 라인은 고정이 아니야'): 왼쪽 '나의 책장'과 그 밑 해, 오른쪽 꾸미기·책 추가·내 정보
+                              // 머리줄은 책장과 함께 스크롤한다(2026-11-04 '상단 라인은 고정이 아니야').
                               // 자식 목록 자리는 그대로 둔다(있다 없다 하면 뒤의 누르기 층이 새로 만들어져 끌던 손가락이 끊긴다)
-                              // 화면 읽기는 머리줄('나의 책장'·꾸미기·책 추가·내 정보)을 책보다 먼저 읽는다(2026-11-16 QA 영숙 F11: '내 정보'가 책 뒤로 밀렸다)
+                              // 화면 읽기는 머리줄을 책보다 먼저 읽는다(2026-11-16 QA 영숙 F11: '내 정보'가 책 뒤로 밀렸다).
                               Positioned(
                                 left: 0,
                                 right: 0,
@@ -3073,7 +3021,7 @@ const _headerArt = headerArtSize;
 const _headerPitch = 52.0;
 const _headerLastCenter = 36.0;
 
-/// 시험용: 책장 머리줄(보이는 글자 없이 오른쪽 아이콘 셋)
+/// 시험용: 실제 책장 머리줄을 독립적으로 띄운다.
 @visibleForTesting
 Widget homeHeaderForTest({required int year, VoidCallback? onDecorate, VoidCallback? onAdd}) => _Header(year: year, status: '', onDecorate: onDecorate, onAdd: onAdd);
 
@@ -3092,12 +3040,21 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showStore = iapOn && SyncService.instance.available;
+    final items = [
+      ('decorate', '꾸미기', onDecorate),
+      ('add', '책장에 꽂기', onAdd ?? () => openAddBook(context)),
+      if (showStore) ...[
+        ('store', '스토어', () => openStore(context)),
+        ('notification', '알림', () => openNotices(context)),
+      ],
+      ('profile', '내 정보', () => openProfile(context)),
+    ];
     return Padding(
-      // 머리줄 아래 여백 4. 오른쪽 아이콘 셋만 보인다(왼쪽 빈 자리는 화면 읽기 머리 · 측정 메뉴 길게 누르기)
-      // 오른쪽은 아이콘 누르는 칸이 그림 칸보다 양옆으로 넓은 만큼(_HeaderIcons.slop) 덜 비운다: 그림 자리는 그대로
-      padding: EdgeInsets.fromLTRB(TabHeader.paddingH, TabHeader.paddingTop, _headerLastCenter - Space.hit / 2, _headerBottom),
+      // 위아래 여백에서 2씩 누르는 칸으로 옮겨 머리줄 높이와 그림 중심을 유지한다.
+      padding: EdgeInsets.fromLTRB(TabHeader.paddingH, TabHeader.paddingTop - _HeaderIcons.slopY, _headerLastCenter - Space.hit / 2, _headerBottom - _HeaderIcons.slopY),
       child: SizedBox(
-        height: Space.touch,
+        height: Space.hit,
         child: Row(
         children: [
           Expanded(
@@ -3118,33 +3075,12 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          // 꾸미기 · 추가 · 스토어 · 알림 · 프로필. 결제가 켜지고 서버를 쓸 수 있을 때만
-          // 스토어와 알림을 머리줄에 둔다. 결제 기능이 꺼진 개발 빌드에서는 기존 세 아이콘만 보인다.
-          // 누르는 칸(48)이 줄(44)보다 위아래로 slopY씩 넓다: 아이콘 줄 폭 그대로 줄 가운데에 둔다
-          // (폭을 정하지 않은 OverflowBox는 줄 폭을 다 차지해 해가 밀려 사라졌다, 2026-11-24 촬영 확인)
           if (icons)
-            SizedBox(
-              width: _HeaderIcons.widthOf(3),
-              height: Space.touch,
-              child: OverflowBox(
-                minHeight: Space.touch + _HeaderIcons.slopY * 2,
-                maxHeight: Space.touch + _HeaderIcons.slopY * 2,
-                // 알림함에 안 읽은 결제 고지가 있으면 '내 정보'에 점을 찍는다(ADR-0003 L8: 앱을 열면 볼 수 있어야 한다)
-                child: ListenableBuilder(
-                  listenable: EntitlementStore.instance,
-                  builder: (context, _) => _HeaderIcons(
-                    dot: iapOn && EntitlementStore.instance.unreadNotices > 0 ? (iapOn && SyncService.instance.available ? 3 : 2) : null,
-                    items: [
-                      ('decorate', '꾸미기', onDecorate),
-                      ('add', '책장에 꽂기', onAdd ?? () => openAddBook(context)),
-                      if (iapOn && SyncService.instance.available) ...[
-                        ('store', '스토어', () => openPlans(context)),
-                        ('notification', '알림', () => openNotices(context)),
-                      ],
-                      ('profile', '내 정보', () => openProfile(context)),
-                    ],
-                  ),
-                ),
+            ListenableBuilder(
+              listenable: EntitlementStore.instance,
+              builder: (context, _) => _HeaderIcons(
+                unread: showStore && EntitlementStore.instance.unreadNotices > 0,
+                items: items,
               ),
             ),
         ],
@@ -3154,21 +3090,11 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// 머리 아이콘 줄: 아이콘마다 누르는 칸 48×48(Space.hit, 2026-11-16 QA 영숙 F12), 가운데 사이 _headerPitch.
-/// 시험에서 머리줄 아이콘만 그려 보는 입구(새 알림 점 확인용)
-@visibleForTesting
-Widget headerIconsPreview({bool unread = false}) => _HeaderIcons(
-      dot: unread ? 2 : null,
-      items: const [('decorate', '꾸미기', null), ('add', '책 추가', null), ('profile', '내 정보', null)],
-    );
-
 /// 칸 사이 빈 곳은 가까운 아이콘이 받는다. 화면 읽기 칸도 48×48
 class _HeaderIcons extends StatefulWidget {
-  const _HeaderIcons({required this.items, this.dot});
+  const _HeaderIcons({required this.items, required this.unread});
   final List<(String, String, VoidCallback?)> items;
-
-  /// 새 알림 점을 찍을 아이콘 순번(없으면 null)
-  final int? dot;
+  final bool unread;
 
   /// 머리줄 높이(44) 밖으로 넓힌 누르는 자리(위아래)
   static const slopY = (Space.hit - Space.touch) / 2;
@@ -3203,7 +3129,7 @@ class _HeaderIconsState extends State<_HeaderIcons> {
               // 그림 역할을 빼야 화면 읽기가 '이미지'가 아니라 단추로 읽는다(2026-11-16 QA 영숙 F11)
               child: Center(
                 child: it.$1 == 'notification'
-                    ? Icon(Icons.notifications_none_rounded, size: _headerArt - 2, color: AppColors.icon)
+                    ? const ExcludeSemantics(child: Icon(Icons.notifications_none_rounded, size: _headerArt - 2, color: AppColors.icon))
                     : Image.asset(
                         'assets/header/${it.$1}.png',
                         width: it.$1 == 'store' ? 31 : _headerArt,
@@ -3213,7 +3139,7 @@ class _HeaderIconsState extends State<_HeaderIcons> {
               ),
             ),
           ),
-          if (widget.dot == i)
+          if (widget.unread && it.$1 == 'notification')
             Positioned(
               left: i * _headerPitch + Space.hit / 2 + _headerArt / 2 - 13,
               top: Space.hit / 2 - _headerArt / 2 + 3,
@@ -3231,7 +3157,7 @@ class _HeaderIconsState extends State<_HeaderIcons> {
             top: 0,
             width: Space.hit,
             height: Space.hit,
-            child: Semantics(container: true, button: true, label: widget.dot == i ? '${it.$2}, 새 알림 있음' : it.$2, onTap: it.$3, child: const SizedBox.expand()),
+            child: Semantics(container: true, button: true, label: widget.unread && it.$1 == 'notification' ? '${it.$2}, 새 알림 있음' : it.$2, onTap: it.$3, child: const SizedBox.expand()),
           ),
         ],
         Positioned.fill(

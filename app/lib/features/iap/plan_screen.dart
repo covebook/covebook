@@ -7,7 +7,6 @@ library;
 
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/iap.dart';
 import '../../services/renewal_reminder.dart' show askRenewalPermission, syncRenewalReminder;
@@ -15,10 +14,9 @@ import '../../store/entitlement_store.dart';
 import '../../ui/feedback.dart' show showToast;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
-import '../settings/settings_screen.dart' show privacyUrl;
-import '../settings/terms.dart' show openTermsPage;
 import 'notice.dart' show kIapMinorNote, showPurchaseDone;
-import 'subscription_screen.dart' show openSubscription, showRefundSheet, storeName;
+import 'purchase_legal_links.dart';
+import 'subscription_screen.dart' show openSubscription, storeName;
 
 Future<void> openPlans(BuildContext context) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/plans'), builder: (_) => const PlanScreen()));
@@ -109,11 +107,8 @@ class _PlanScreenState extends State<PlanScreen> {
     final store = storeName(iapRoute);
     // 결제 조건은 본문과 같은 크기로 적는다(작은 글씨로 숨기지 않는다, 고지 문구 T1)
     Widget line(String t) => Padding(padding: const EdgeInsets.only(bottom: 6), child: WordText(t, style: AppType.body));
-    final links = ListGroup(children: [
+    final restore = ListGroup(children: [
       ListItem(label: '구매 복원', chevron: true, onPress: _iap.busy ? null : _restore),
-      ListItem(label: '이용약관', chevron: true, onPress: () => openTermsPage(context)),
-      ListItem(label: '환불 안내', chevron: true, onPress: () => showRefundSheet(context, iapRoute)),
-      ListItem(label: '개인정보 처리방침', chevron: true, onPress: () => launchUrl(Uri.parse(privacyUrl), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
     ]);
     if (sub != null && sub.active) {
       return Screen(title: '책장한켠 플러스', children: [
@@ -131,8 +126,9 @@ class _PlanScreenState extends State<PlanScreen> {
     if (plans.isEmpty) {
       return Screen(title: '책장한켠 플러스', children: [
         Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.item), child: WordText('지금은 구독할 수 없어요. 잠시 뒤 다시 시도해 주세요.', style: AppType.body)),
+        PurchaseLegalLinks(route: iapRoute),
         const SectionBand(inset: true),
-        links,
+        restore,
       ]);
     }
     // refresh가 목록을 새 객체로 바꿔도 고른 것을 잃지 않게, 같은 상품·요금제를 지금 목록에서 다시 찾는다
@@ -163,6 +159,7 @@ class _PlanScreenState extends State<PlanScreen> {
         line(kIapMinorNote),
       ] else
         line('요금제를 고르면 결제 조건을 보여 드려요.'),
+      PurchaseLegalLinks(route: iapRoute),
       if (failed != null) Padding(padding: const EdgeInsets.only(top: 4), child: WordText(failed, style: AppType.sub.copyWith(color: AppColors.danger))),
       // 결제 대기(편의점 결제, 보호자 승인 등): 실패가 아니라 기다리는 중이라고 알린다
       if (_iap.lastResult == IapResult.pending && _iap.lastMessage != null) Padding(padding: const EdgeInsets.only(top: 4), child: WordText(_iap.lastMessage!, style: AppType.body)),
@@ -188,7 +185,7 @@ class _PlanScreenState extends State<PlanScreen> {
       ),
       const SizedBox(height: Space.section),
       const SectionBand(inset: true),
-      links,
+      restore,
     ]);
   }
 }

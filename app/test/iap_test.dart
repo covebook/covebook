@@ -21,6 +21,7 @@ import 'package:chaekjang/services/renewal_reminder.dart';
 import 'package:chaekjang/features/book/place_books.dart' show enforceShelfLimit;
 import 'package:chaekjang/store/entitlement_store.dart';
 import 'package:chaekjang/ui/kit.dart';
+import 'package:chaekjang/ui/theme.dart' show AppType;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 final _shots = Platform.environment['IAP_SHOTS'] == '1';
-const _shotDir = '../docs/screenshots/2026-11-19-iap';
+final _shotDir = Platform.environment['IAP_SHOT_DIR'] ?? '../docs/screenshots/2026-11-19-iap';
 
 Future<void> _fonts() async {
   for (final (family, file) in [
@@ -46,6 +47,17 @@ final _root = GlobalKey();
 
 /// 확인창의 글은 낱말 단위 줄바꿈 처리로 글자 사이에 보이지 않는 문자가 들어간다. 화면 읽기 이름으로 찾는다
 Finder _says(String text) => find.bySemanticsLabel(RegExp(RegExp.escape(text)));
+
+void _expectPurchaseLinks(WidgetTester t) {
+  for (final label in ['이용약관', '환불 안내', '개인정보 처리방침']) {
+    final link = find.bySemanticsLabel(label);
+    expect(t.getSemantics(link), isSemantics(label: label, isButton: true, hasTapAction: true));
+    expect(t.getSize(link).height, greaterThanOrEqualTo(Space.hit));
+    final style = t.widget<WordText>(find.text(label)).style;
+    expect(style?.color, AppType.subLink.color);
+    expect(style?.decoration, TextDecoration.underline);
+  }
+}
 
 Future<void> _pump(WidgetTester t, Widget home) async {
   t.view.physicalSize = const Size(1080, 2340);
@@ -286,6 +298,7 @@ void main() {
     // 가격이 버튼보다 위에 있다
     expect(t.getTopLeft(head).dy, lessThan(t.getTopLeft(find.text('구매하기')).dy));
     expect(find.textContaining('·'), findsNothing);
+    _expectPurchaseLinks(t);
     await _shot(t, '5-shelf-purchase');
   });
 
@@ -365,7 +378,15 @@ void main() {
     expect(t.getTopLeft(head).dy, lessThan(t.getTopLeft(button).dy));
     expect(t.getTopLeft(find.textContaining('환불 절차를 따릅니다')).dy, lessThan(t.getTopLeft(button).dy));
     expect(find.textContaining('·'), findsNothing);
+    _expectPurchaseLinks(t);
     await _shot(t, '7-plans-picked');
+    await t.tap(find.text('이용약관'));
+    await t.pumpAndSettle();
+    final terms = find.text('이용약관');
+    expect(terms, findsOneWidget);
+    Navigator.of(t.element(terms)).pop();
+    await t.pumpAndSettle();
+    expect(t.widget<Btn>(button).disabled, isFalse);
   });
 
   testWidgets('구독 결제 화면: 이미 구독 중이면 구독 버튼이 없다', (t) async {
@@ -777,7 +798,7 @@ void main() {
     await _shot(t, '18-shelf-purchase-options');
   });
 
-  testWidgets('선반 구매 시트: 구매가 끝나 칸이 늘면 닫히고, 샀다고 알려 준다', (t) async {
+  testWidgets('선반 구매 시트: 환불 안내를 보는 중 칸이 늘면 안내에서 돌아온 뒤 구매 시트만 닫는다', (t) async {
     EntitlementStore.instance.apply({
       'accountToken': 'a-token',
       'unitsByTarget': {'${liveShelfYear()}': 1},
@@ -791,7 +812,15 @@ void main() {
     await t.tap(find.text('열기'));
     await t.pumpAndSettle();
     expect(find.text('구매하기'), findsOneWidget);
+    await t.tap(find.text('환불 안내'));
+    await t.pumpAndSettle();
+    final refund = find.textContaining('앱에서 바로 환불해 드릴 수 없어요.');
+    expect(refund, findsOneWidget);
     EntitlementStore.instance.apply({'status': 'granted', 'unitsByTarget': {'${liveShelfYear()}': 2}}, save: false);
+    await t.pumpAndSettle();
+    expect(refund, findsOneWidget);
+    expect(bought, isNull);
+    Navigator.of(t.element(refund)).pop();
     await t.pumpAndSettle();
     expect(find.text('구매하기'), findsNothing);
     expect(bought, isTrue);

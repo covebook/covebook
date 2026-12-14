@@ -10,6 +10,7 @@ import '../../store/entitlement_store.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'notice.dart' show kIapMinorNote;
+import 'purchase_legal_links.dart';
 import 'subscription_screen.dart' show storeName;
 
 /// 그 해 책장에서 살 수 있는 선반 상품(칸 수가 적은 것부터). 이미 산 칸과 합쳐 유료 칸 최대(3칸)를 넘는 상품은 뺀다.
@@ -30,7 +31,7 @@ List<IapProduct> shelfProducts(int year) {
 Future<bool> showShelfPurchase(BuildContext context, {int? year}) async {
   final y = year ?? liveShelfYear();
   final before = EntitlementStore.instance.shelvesFor(y);
-  await showSheet<void>(context, title: '선반 더 열기', closeButton: true, builder: (ctx) => _ShelfPurchase(year: y));
+  await showSheet<void>(context, title: '선반 더 열기', closeButton: true, scroll: true, builder: (ctx) => _ShelfPurchase(year: y));
   return EntitlementStore.instance.shelvesFor(y) > before;
 }
 
@@ -70,17 +71,19 @@ class _ShelfPurchaseState extends State<_ShelfPurchase> {
 
   void _changed() {
     if (!mounted) return;
-    // 구매가 끝나 칸이 늘었으면 닫는다
-    if (_e.shelvesFor(widget.year) > _before) {
-      Navigator.of(context).maybePop();
-      return;
-    }
     setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final year = widget.year;
+    // 약관이나 환불 안내를 보고 있으면 그 화면을 사용자가 닫은 뒤 구매 시트를 닫는다.
+    if (ModalRoute.isCurrentOf(context) == true && _e.shelvesFor(year) > _before) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.of(context)?.isCurrent == true && _e.shelvesFor(year) > _before) Navigator.of(context).maybePop();
+      });
+      return const SizedBox.shrink();
+    }
     final products = shelfProducts(year);
     final store = storeName(iapRoute);
     if (products.isEmpty && _iap.loading) return const Padding(padding: EdgeInsets.symmetric(vertical: Space.item), child: Loading());
@@ -114,6 +117,7 @@ class _ShelfPurchaseState extends State<_ShelfPurchase> {
       // 청약철회 제한 표시(전자상거래법 제17조 제6항, T2 v4). 시험 사용은 잠긴 선반 미리보기(locked_rows)
       line('결제하면 바로 선반이 열려 청약철회가 제한됩니다. 환불은 $store의 환불 절차를 따릅니다.'),
       line(kIapMinorNote),
+      PurchaseLegalLinks(route: iapRoute),
       if (failed != null) Padding(padding: const EdgeInsets.only(top: 4), child: WordText(failed, style: AppType.sub.copyWith(color: AppColors.danger))),
       if (_iap.lastResult == IapResult.pending && _iap.lastMessage != null) Padding(padding: const EdgeInsets.only(top: 4), child: WordText(_iap.lastMessage!, style: AppType.body)),
       Padding(

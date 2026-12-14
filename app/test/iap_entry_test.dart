@@ -1,23 +1,31 @@
-// 알림함으로 들어가는 길(홈 '내 정보' 아이콘의 새 알림 점, 내 정보의 '알림' 줄) 그림.
+// 실제 홈 머리줄에서 스토어와 알림함으로 들어가는 길, 내 정보의 '알림' 줄.
 // 결제 화면과 동기화 서버가 켜진 빌드에서만 '알림' 줄이 있어서, 두 값을 켜고 돌린다:
 //   IAP_SHOTS=1 flutter test test/iap_entry_test.dart --dart-define=IAP=true --dart-define=SYNC_URL=http://localhost
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:chaekjang/features/home/home_screen.dart' show headerIconsPreview;
+import 'package:chaekjang/domain/layout.dart' show ShelfLayout;
+import 'package:chaekjang/domain/types.dart' show Shelf;
+import 'package:chaekjang/features/home/home_screen.dart' show homeHeaderForTest;
+import 'package:chaekjang/features/iap/notices_screen.dart' show NoticesScreen;
+import 'package:chaekjang/features/iap/plan_screen.dart' show PlanScreen;
 import 'package:chaekjang/features/settings/settings_screen.dart';
 import 'package:chaekjang/features/settings/terms.dart' show paidArticles, openTermsPage, termsArticles;
+import 'package:chaekjang/services/cover_colors.dart' show shelfRefresh;
+import 'package:chaekjang/services/iap.dart';
 import 'package:chaekjang/services/sync.dart' show SyncService;
 import 'package:chaekjang/store/entitlement_store.dart';
-import 'package:chaekjang/ui/kit.dart' show Btn;
+import 'package:chaekjang/store/placement_store.dart' show PlacementStore;
+import 'package:chaekjang/ui/kit.dart' show Btn, Choice, ListItem, Space;
 import 'package:chaekjang/ui/theme.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:in_app_purchase/in_app_purchase.dart' show ProductDetails;
 
 final _shots = Platform.environment['IAP_SHOTS'] == '1';
-const _shotDir = '../docs/screenshots/2026-11-19-iap';
+final _shotDir = Platform.environment['IAP_SHOT_DIR'] ?? '../docs/screenshots/2026-11-19-iap';
 final _root = GlobalKey();
 
 Future<void> _fonts() async {
@@ -32,8 +40,8 @@ Future<void> _fonts() async {
   }
 }
 
-Future<void> _pump(WidgetTester t, Widget home, {double height = 2340}) async {
-  t.view.physicalSize = Size(1080, height);
+Future<void> _pump(WidgetTester t, Widget home, {double width = 1080 / 2.625, double height = 2340 / 2.625}) async {
+  t.view.physicalSize = Size(width, height) * 2.625;
   t.view.devicePixelRatio = 2.625;
   addTearDown(t.view.reset);
   await t.pumpWidget(RepaintBoundary(key: _root, child: MaterialApp(debugShowCheckedModeBanner: false, home: home)));
@@ -63,17 +71,113 @@ void main() {
   setUpAll(_fonts);
   tearDown(() => EntitlementStore.instance.setUnread(0));
 
-  testWidgets('홈 머리줄: 새 알림이 있으면 내 정보에 점, 화면 읽기도 알린다', (t) async {
-    Widget header(bool unread) => Scaffold(
-          backgroundColor: const Color(0xFFF4F3F2),
-          body: SafeArea(child: Align(alignment: Alignment.topRight, child: Padding(padding: const EdgeInsets.all(16), child: headerIconsPreview(unread: unread)))),
-        );
-    await _pump(t, header(false), height: 260);
-    expect(find.bySemanticsLabel('내 정보'), findsOneWidget);
-    await _pump(t, header(true), height: 260);
-    expect(find.bySemanticsLabel('내 정보, 새 알림 있음'), findsOneWidget);
-    await _shot(t, '23-header-unread-dot');
-  });
+  for (final width in [320.0, 390.0]) {
+    testWidgets('홈 머리줄 ${width.toInt()}dp: 실제 누르는 자리와 화면 읽기', (t) async {
+      var added = 0;
+      await _pump(t, Scaffold(
+        backgroundColor: const Color(0xFFF4F3F2),
+        body: Align(alignment: Alignment.topCenter, child: homeHeaderForTest(year: 2026, onDecorate: () {}, onAdd: () => added++)),
+      ), width: width);
+      expect(t.getSemantics(find.bySemanticsLabel('나의 책장, 2026')), isSemantics(label: '나의 책장, 2026', isHeader: true));
+      final icons = ['꾸미기', '책장에 꽂기', if (on) ...['스토어', '알림'], '내 정보'];
+      var previousRight = 0.0;
+      for (final label in icons) {
+        final icon = find.bySemanticsLabel(label);
+        expect(t.getSemantics(icon), isSemantics(label: label, isButton: true, hasTapAction: true));
+        final rect = t.getRect(icon);
+        expect(rect.size, const Size.square(Space.hit));
+        expect(rect.left, greaterThanOrEqualTo(previousRight));
+        expect(rect.right, lessThanOrEqualTo(width));
+        previousRight = rect.right;
+      }
+      await t.tapAt(t.getRect(find.bySemanticsLabel('책장에 꽂기')).topCenter + const Offset(0, 1));
+      expect(added, 1);
+      EntitlementStore.instance.setUnread(1);
+      await t.pump();
+      expect(find.bySemanticsLabel('내 정보'), findsOneWidget);
+      if (on) {
+        final bell = find.bySemanticsLabel('알림, 새 알림 있음');
+        expect(t.getSemantics(bell), isSemantics(label: '알림, 새 알림 있음', isButton: true, hasTapAction: true));
+        if (width == 390) await _shot(t, '23-header-unread-dot');
+        await t.tapAt(t.getRect(find.bySemanticsLabel('스토어')).center);
+        await t.pumpAndSettle();
+        expect(find.text('스토어'), findsOneWidget);
+        expect(find.text('책장한켠 플러스'), findsOneWidget);
+        expect(find.text('올해 추가 선반'), findsOneWidget);
+        if (width == 390) await _shot(t, '27-store');
+        Navigator.of(t.element(find.text('스토어'))).pop();
+        await t.pumpAndSettle();
+        await t.tapAt(t.getRect(bell).center);
+        await t.pumpAndSettle();
+        expect(find.byType(NoticesScreen), findsOneWidget);
+      } else {
+        expect(find.bySemanticsLabel('스토어'), findsNothing);
+        expect(find.bySemanticsLabel(RegExp('^알림')), findsNothing);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('스토어: 올해 선반은 열 수 있는 칸부터 열고, 다 쓰면 구매 시트로 간다', (t) async {
+    final e = EntitlementStore.instance;
+    final iap = IapService.instance;
+    final placement = PlacementStore.instance;
+    final previousLayout = placement.layout;
+    addTearDown(() {
+      placement.layout = previousLayout;
+      e.apply({'products': const [], 'unitsByTarget': const <String, int>{}}, save: false);
+      iap.reset();
+    });
+    void setShelves(int count) {
+      placement.layout = ShelfLayout([for (var i = 0; i < count; i++) Shelf('$i', i)], []);
+      shelfRefresh.value++;
+    }
+    ProductDetails details(String id) => ProductDetails(id: id, title: id, description: '', price: '스토어 가격', rawPrice: 0, currencyCode: 'KRW');
+    e.apply({
+      'unitsByTarget': {'${liveShelfYear() - 1}': 3},
+      'products': [
+        {'route': iapRoute, 'productId': 'shelf1', 'kind': 'product', 'units': 1},
+        {'route': iapRoute, 'productId': 'shelf3', 'kind': 'product', 'units': 3},
+      ],
+    }, save: false);
+    iap.details = {for (final id in ['shelf1', 'shelf3']) id: details(id)};
+    iap.plans = [IapPlan(details: details('plus'), period: 'month')];
+    setShelves(2);
+    await _pump(t, Scaffold(body: Align(alignment: Alignment.topCenter, child: homeHeaderForTest(year: liveShelfYear()))), width: 320);
+    await t.tapAt(t.getCenter(find.bySemanticsLabel('스토어')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('책장한켠 플러스'));
+    await t.pumpAndSettle();
+    expect(find.byType(PlanScreen), findsOneWidget);
+    Navigator.of(t.element(find.byType(PlanScreen))).pop();
+    await t.pumpAndSettle();
+
+    final shelf = find.widgetWithText(ListItem, '올해 추가 선반');
+    await t.tap(shelf);
+    await t.pumpAndSettle();
+    expect(find.text('선반 한 칸 더 열기'), findsOneWidget);
+    expect(find.text('구매하기'), findsNothing);
+    Navigator.of(t.element(find.text('선반 한 칸 더 열기'))).pop();
+    await t.pumpAndSettle();
+
+    setShelves(3);
+    await t.pump();
+    await t.tap(shelf);
+    await t.pumpAndSettle();
+    expect(t.widgetList<Choice>(find.byType(Choice)).map((c) => (c.label, c.selected)), [('추가 선반 1칸', false), ('추가 선반 3칸', false)]);
+    expect(t.widget<Btn>(find.widgetWithText(Btn, '구매하기')).disabled, isTrue);
+    e.apply({'unitsByTarget': {'${liveShelfYear()}': 1}}, save: false);
+    await t.pumpAndSettle();
+    expect(find.text('선반 한 칸 더 열기'), findsOneWidget);
+    Navigator.of(t.element(find.text('선반 한 칸 더 열기'))).pop();
+    await t.pumpAndSettle();
+
+    setShelves(6);
+    await t.pump();
+    expect(t.widget<ListItem>(shelf).onPress, isNull);
+    expect(find.textContaining('선반을 모두 열었어요'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  }, skip: !on);
 
   testWidgets('내 정보: 알림 줄에 새 알림 개수', (t) async {
     EntitlementStore.instance.setUnread(1);
