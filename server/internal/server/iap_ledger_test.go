@@ -317,8 +317,47 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	}
 	// 시산표: 차변 = 대변
 	period := time.Now().In(time.FixedZone("KST", 9*3600)).Format("2006-01")
-	if code, tb := do("GET", "/admin/iap/ledger/trial-balance?period="+period, "token-a", nil); code != 200 || tb["balanced"] != true {
+	code, tb := do("GET", "/admin/iap/ledger/trial-balance?period="+period, "token-a", nil)
+	if code != 200 || tb["balanced"] != true {
 		t.Fatalf("trial-balance %d %v", code, tb)
+	}
+	accountPath := "/admin/iap/ledger/accounts/adjustment?period=" + period + "&currency=KRW"
+	if code, _ := do("GET", accountPath, "", nil); code != 404 {
+		t.Fatalf("로그인 없는 원장 조회: %d", code)
+	}
+	code, account := do("GET", accountPath, "token-a", nil)
+	if code != 200 || account["closingMilli"] != float64(1000000) {
+		t.Fatalf("계정별 원장: %d %v", code, account)
+	}
+	var trialClosing any
+	for _, raw := range tb["rows"].([]any) {
+		row := raw.(map[string]any)
+		if row["account"] == "adjustment" && row["currency"] == "KRW" {
+			trialClosing = row["closingMilli"]
+		}
+	}
+	if trialClosing != account["closingMilli"] {
+		t.Fatalf("시산표와 계정별 원장이 다름: %v != %v", trialClosing, account["closingMilli"])
+	}
+	code, general := do("GET", "/admin/iap/ledger/general?year="+period[:4]+"&currency=KRW", "token-a", nil)
+	if code != 200 {
+		t.Fatalf("총계정원장: %d %v", code, general)
+	}
+	var generalClosing any
+	for _, raw := range general["accounts"].([]any) {
+		row := raw.(map[string]any)
+		if row["account"] != "adjustment" {
+			continue
+		}
+		for _, rawMonth := range row["months"].([]any) {
+			month := rawMonth.(map[string]any)
+			if month["period"] == period {
+				generalClosing = month["closingMilli"]
+			}
+		}
+	}
+	if generalClosing != account["closingMilli"] {
+		t.Fatalf("총계정원장과 계정별 원장이 다름: %v != %v", generalClosing, account["closingMilli"])
 	}
 
 	// 마감 · 검토 · 다시 열기: 마감한 사람은 검토할 수 없고 다른 사람은 된다(이름이 있어 separationChecked=true)

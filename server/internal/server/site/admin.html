@@ -2240,6 +2240,7 @@ var auditRules = [
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
   [/^GET \/admin\/iap\/ledger\/health$/, '장부 건강 봄'], [/^GET \/admin\/iap\/ledger\/journal$/, '분개 목록 봄'], [/^GET \/admin\/iap\/ledger\/journal\/(\d+)$/, '분개 $1번 봄'],
   [/^GET \/admin\/iap\/ledger\/trial-balance$/, '시산표 봄'], [/^GET \/admin\/iap\/ledger\/summary$/, '장부 달마다 요약 봄'], [/^GET \/admin\/iap\/ledger\/deferred$/, '이연수익 봄'], [/^GET \/admin\/iap\/ledger\/periods$/, '월 마감 봄'],
+  [/^GET \/admin\/iap\/ledger\/accounts\/[a-z_]+$/, '계정별 원장 봄'], [/^GET \/admin\/iap\/ledger\/general$/, '총계정원장 봄'],
   [/^POST \/admin\/iap\/ledger\/periods\/(\d{4}-\d{2})\/close$/, '$1 장부 마감'], [/^POST \/admin\/iap\/ledger\/periods\/(\d{4}-\d{2})\/reopen$/, '$1 장부 다시 엶'], [/^POST \/admin\/iap\/ledger\/periods\/(\d{4}-\d{2})\/review$/, '$1 장부 검토'],
   [/^GET \/admin\/iap\/ledger\/export$/, '장부 CSV 내려받음'], [/^POST \/admin\/iap\/ledger\/adjustments$/, '조정 분개 적음'],
   [/^POST \/admin\/iap\/recon\/reports$/, '정산 보고서 올림'], [/^GET \/admin\/iap\/recon\/reports$/, '정산 보고서 목록 봄'], [/^GET \/admin\/iap\/recon\/reports\/(\d+)$/, '정산 보고서 $1번 봄'], [/^GET \/admin\/iap\/recon\/reports\/(\d+)\/raw$/, '정산 보고서 $1번 원문 내려받음'],
@@ -2846,7 +2847,8 @@ function trial(f) {
     curs.forEach(function (c) {
       var t = (d.totals || []).filter(function (x) { return x.currency === c; })[0] || {};
       kids.push(grid({ title: c + (t.balanced === false ? ' (안 맞음)' : ''), csv: '시산표-' + f.period + '-' + c, size: 20, rows: (d.rows || []).filter(function (r) { return r.currency === c; }), sort: null, cols: [
-        { k: 'account', name: '계정', text: function (r) { return label(acctNames, r.account); } },
+        { k: 'account', name: '계정', text: function (r) { return label(acctNames, r.account); },
+          node: function (r) { return f.snapshot ? label(acctNames, r.account) : accountLedgerLink(r.account, f.period, c); } },
         { k: 'openingMilli', name: '시작 잔액', num: true, text: function (r) { return amtN(r.openingMilli, c); }, csv: function (r) { return r.openingMilli / 1000; } },
         { k: 'debitMilli', name: '차변', num: true, text: function (r) { return amtN(r.debitMilli, c); }, csv: function (r) { return r.debitMilli / 1000; } },
         { k: 'creditMilli', name: '대변', num: true, text: function (r) { return amtN(r.creditMilli, c); }, csv: function (r) { return r.creditMilli / 1000; } },
@@ -2859,6 +2861,105 @@ function trial(f) {
     if (e.status === 404 && f.snapshot) { out.replaceChildren(empty('남긴 시산표가 없어요', '닫지 않은 달이거나 다시 연 달이에요. 지금 장부 값을 보세요.')); return; }
     finFailed(out, e);
   });
+}
+
+var accountPreset = null;
+function accountLedgerLink(account, period, currency, title, ariaLabel) {
+  return el('button', { type: 'button', cls: 'link', text: title || label(acctNames, account), 'aria-label': ariaLabel || label(acctNames, account) + ' 원장', click: function () {
+    accountPreset = { account: account, period: period, currency: currency };
+    go('accounts');
+  } });
+}
+function accountLedger(f) {
+  clear();
+  f = f || accountPreset || { period: ym(0), account: 'store_receivable', currency: 'KRW' };
+  accountPreset = null;
+  var v = $('view'), out = el('div', {}, [loading()]);
+  function again(k, x) { var n = Object.assign({}, f); n[k] = x; accountLedger(n); }
+  var currency = input({ label: '통화 코드', placeholder: 'KRW', size: 5, value: f.currency });
+  currency.addEventListener('change', function () { again('currency', currency.value.trim().toUpperCase()); });
+  var valid = /^\d{4}-(0[1-9]|1[0-2])$/.test(f.period) && /^[A-Z]{3}$/.test(f.currency);
+  var query = 'period=' + encodeURIComponent(f.period) + '&currency=' + encodeURIComponent(f.currency);
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('계정', choose({ label: '계정', value: f.account, change: function (x) { again('account', x); }, options: options(acctNames) })),
+    field('달', monthInput(f.period, '달', function (x) { again('period', x); })),
+    field('통화 코드', currency),
+    valid ? btn('월 전체 원장 CSV', function () {
+      fetchFile('/admin/iap/ledger/export?kind=account&account=' + encodeURIComponent(f.account) + '&' + query, '계정별원장-' + f.period + '-' + f.currency + '.csv')
+        .catch(function (e) { toast(e.message || '원장을 받지 못했어요.', true); });
+    }, 'small') : null
+  ]));
+  v.appendChild(out);
+  if (!valid) { out.replaceChildren(empty('달과 통화 코드를 확인해 주세요', '통화는 KRW, USD처럼 영문 세 글자를 입력해요.')); return; }
+  var rows = [];
+  var path = '/admin/iap/ledger/accounts/' + encodeURIComponent(f.account) + '?' + query;
+  function load(after, button) {
+    if (button) button.disabled = true;
+    api('GET', path + (after ? '&after=' + encodeURIComponent(after) : '')).then(function (d) {
+      if (!out.isConnected) return;
+      rows = rows.concat(d.lines || []);
+      var amounts = [['전기이월', d.openingMilli], ['이달 차변', d.debitMilli], ['이달 대변', d.creditMilli], ['월말 잔액', d.closingMilli]];
+      var columns = [
+        { k: 'occurredAt', name: '일어난 때', text: function (r) { return when(r.occurredAt); } },
+        { k: 'journalId', name: '분개 번호', num: true },
+        { k: 'memo', name: '적요', wrap: true, text: function (r) { return r.memo || label(jKinds, r.kind); } },
+        { k: 'counter', name: '상대 계정', wrap: true, text: function (r) { return (r.counter || []).map(function (a) { return label(acctNames, a); }).join(', '); } },
+        { k: 'basis', name: '기준', node: function (r) { return stateTag(bases, r.basis); } },
+        { k: 'originPeriod', name: '원래 달' }
+      ].concat([['debitMilli', '차변'], ['creditMilli', '대변'], ['balanceMilli', '누계 잔액']].map(function (p) {
+        return { k: p[0], name: p[1], num: true, text: function (r) { return amtN(r[p[0]], f.currency); } };
+      }));
+      fill(out, [
+        el('div', { cls: 'tiles' }, amounts.map(function (p) { return tile({ label: p[0], value: amt(p[1], f.currency) }); })),
+        grid({ title: label(acctNames, f.account), rows: rows, empty: empty('이달에 기장한 분개가 없어요'), open: function (r) { journalDetail(r.journalId); },
+          cols: columns.map(function (c) { c.sort = false; return c; }),
+          tools: d.next ? btn('더 불러오기', function (e) { load(d.next, e.currentTarget); }, 'small') : null }),
+        el('p', { cls: 'note', text: '기장 순서로 표시하며 잔액은 차변 − 대변이에요. 월말 잔액은 같은 달·통화의 시산표와 일치해요.' })
+      ]);
+    }).catch(function (e) {
+      if (!out.isConnected) return;
+      if (button) { button.disabled = false; toast(e.message || '다음 분개를 불러오지 못했어요.', true); }
+      else finFailed(out, e);
+    });
+  }
+  load(null, null);
+}
+function generalLedger(f) {
+  clear();
+  f = f || { year: ym(0).slice(0, 4), currency: 'KRW' };
+  var v = $('view'), out = el('div', {}, [loading()]);
+  var year = input({ label: '연도', size: 6, value: f.year });
+  var currency = input({ label: '통화 코드', size: 5, value: f.currency });
+  function apply() { generalLedger({ year: year.value.trim(), currency: currency.value.trim().toUpperCase() }); }
+  year.addEventListener('change', apply);
+  currency.addEventListener('change', apply);
+  v.appendChild(el('div', { cls: 'bar' }, [field('연도', year), field('통화 코드', currency)]));
+  v.appendChild(out);
+  if (!/^\d{4}$/.test(f.year) || Number(f.year) < 1970 || !/^[A-Z]{3}$/.test(f.currency)) {
+    out.replaceChildren(empty('연도와 통화 코드를 확인해 주세요', '연도는 1970년 이후, 통화는 KRW처럼 영문 세 글자를 입력해요.'));
+    return;
+  }
+  api('GET', '/admin/iap/ledger/general?year=' + f.year + '&currency=' + f.currency).then(function (d) {
+    if (!out.isConnected) return;
+    var accounts = d.accounts || [];
+    if (!accounts.length) { out.replaceChildren(empty('이 통화의 계정이 없어요')); return; }
+    var cur = f.currency;
+    var cols = [
+      { k: 'account', name: '계정', sort: false, text: function (r) { return label(acctNames, r.account); } },
+      { k: 'openingMilli', name: '전기이월', num: true, sort: false, text: function (r) { return amtN(r.openingMilli, cur); } }
+    ].concat(accounts[0].months.map(function (month, i) {
+      return { k: month.period, name: (i + 1) + '월', sort: false, node: function (r) {
+        var m = r.months[i];
+        return el('div', {}, [
+          accountLedgerLink(r.account, m.period, cur, amtN(m.closingMilli, cur), label(acctNames, r.account) + ' ' + m.period + ' 원장, 월말 잔액 ' + amt(m.closingMilli, cur)),
+          el('div', { cls: 'meta', text: '차변 ' + amtN(m.debitMilli, cur) }),
+          el('div', { cls: 'meta', text: '대변 ' + amtN(m.creditMilli, cur) }),
+          m.closed ? tag('mute', '마감') : null
+        ]);
+      } };
+    }));
+    out.replaceChildren(grid({ title: '계정', rows: accounts, cols: cols }));
+  }).catch(function (e) { if (out.isConnected) finFailed(out, e); });
 }
 
 // 분개: 조건으로 거르고 쪽으로 넘긴다. arg가 있으면 그 거래(원장 줄 번호)의 분개만
@@ -2884,7 +2985,12 @@ function journal(arg, f) {
     (f.basis ? '&basis=' + f.basis : '') + (f.product ? '&product=' + encodeURIComponent(f.product) : '') + (f.purchase ? '&purchase=' + f.purchase : '');
   var box = el('div');
   v.appendChild(box);
-  box.appendChild(paged({ title: '분개', csv: '분개', off: payOff, sort: null, open: function (j) { journalDetail(j.id); },
+  function journalSide(j, key) {
+    return el('div', {}, (j.lines || []).filter(function (l) { return l[key] > 0; }).map(function (l) {
+      return el('div', {}, [el('span', { text: label(acctNames, l.account) + ' ' }), el('b', { text: amtN(l[key], j.currency) })]);
+    }));
+  }
+  box.appendChild(paged({ title: '분개장', csv: '분개', off: payOff, sort: null, open: function (j) { journalDetail(j.id); },
     fetch: function (next) { return api('GET', '/admin/iap/ledger/journal?limit=100' + q + (next ? '&before=' + next : '')).catch(function (e) { if (e.status === 404) { finFailed(box, e); return { items: [] }; } throw e; }); },
     empty: empty('조건에 맞는 분개가 없어요', '조건을 풀거나 다른 달을 골라 보세요.'),
     cols: [
@@ -2893,7 +2999,10 @@ function journal(arg, f) {
       { k: 'period', name: '적힌 달', node: function (j) { return el('span', {}, [j.period, j.originPeriod ? el('span', {}, [' ', tag('warn', '원래 ' + j.originPeriod)]) : null]); }, csv: function (j) { return j.period + (j.originPeriod ? ' (원래 ' + j.originPeriod + ')' : ''); } },
       { k: 'kind', name: '종류', node: function (j) { return el('span', {}, [label(jKinds, j.kind), j.reversedBy ? el('span', {}, [' ', tag('mute', '뒤집힘')]) : null]); }, csv: function (j) { return label(jKinds, j.kind); } },
       { k: 'route', name: '스토어', text: function (j) { return j.route ? label(routes, j.route) : '-'; } }, { k: 'productId', name: '상품' },
-      { k: 'debitMilli', name: '금액', num: true, text: function (j) { return amt(j.debitMilli, j.currency); }, csv: function (j) { return j.debitMilli / 1000; } },
+      { k: 'debitMilli', name: '차변', node: function (j) { return journalSide(j, 'debitMilli'); }, csv: function (j) { return j.debitMilli / 1000; } },
+      { k: 'creditMilli', name: '대변', sort: false, node: function (j) { return journalSide(j, 'creditMilli'); }, csv: function (j) {
+        return (j.lines || []).reduce(function (sum, l) { return sum + l.creditMilli; }, 0) / 1000;
+      } },
       { k: 'currency', name: '통화' },
       { k: 'basis', name: '기준', node: function (j) { return stateTag(bases, j.basis); }, csv: function (j) { return (bases[j.basis] || ['', j.basis])[1]; } },
       { k: 'purchaseId', name: '거래', num: true, node: function (j) { return j.purchaseId ? el('button', { type: 'button', cls: 'link', text: String(j.purchaseId), click: function () { go('journal', j.purchaseId); } }) : '-'; }, csv: function (j) { return j.purchaseId || ''; } }
@@ -3484,7 +3593,7 @@ var NAVW = 'covebook-admin-nav', GROUPS = 'covebook-admin-groups';
 var NAV = [
   { id: 'look', name: '살펴보기', icon: 'chart', tabs: ['overview', 'events', 'errors', 'members'] },
   { id: 'pay', name: '결제', icon: 'card', tabs: ['stats', 'sales', 'subs', 'notifs', 'user', 'support'] },
-  { id: 'fin', name: '재무', icon: 'calc', tabs: ['ledger', 'journal', 'trial', 'deferred', 'closing', 'recon', 'adjust'] },
+  { id: 'fin', name: '재무', icon: 'calc', tabs: ['journal', 'accounts', 'general', 'trial', 'ledger', 'deferred', 'closing', 'recon', 'adjust'] },
   { id: 'care', name: '응대', icon: 'chat', tabs: ['inquiries', 'reports'] },
   { id: 'admin', name: '관리', icon: 'shield', tabs: ['roles', 'audit', 'system'] }
 ];
@@ -4135,7 +4244,9 @@ var tabs = {
   notifs: ['스토어 알림', '애플과 구글이 보낸 알림이 제대로 처리됐는지 봐요.', function () { notifs(); }],
   system: ['서버 상태', '배포된 코드, DB, 켜진 기능이에요.', system],
   ledger: ['장부 요약', '회계 장부가 빠짐없이 적히는지와 달마다의 결제 · 매출 · 수수료 · 선수수익이에요.', function () { ledger(); }],
-  journal: ['분개', '거래마다 적힌 분개를 조건으로 찾고, 반대 분개와 같은 거래의 분개를 따라가요.', function (arg) { journal(arg); }],
+  journal: ['분개장', '차변과 대변을 바로 보고, 분개를 누르면 같은 거래의 분개와 반대 분개를 볼 수 있어요.', function (arg) { journal(arg); }],
+  accounts: ['계정별 원장', '계정과 달을 골라 전기이월부터 월말까지 잔액의 변화를 봐요.', function () { accountLedger(); }],
+  general: ['총계정원장', '계정마다 한 해의 월별 차변, 대변, 잔액을 봐요. 월말 잔액을 누르면 원장이 열려요.', function () { generalLedger(); }],
   trial: ['시산표', '한 달의 계정별 시작 잔액, 차변, 대변, 끝 잔액이에요. CSV로 내보내요.', function () { trial(); }],
   deferred: ['이연수익', '받았지만 아직 매출로 옮기지 않은 금액을 결제한 달과 인식하는 달로 나눠 봐요.', function () { deferred(); }],
   closing: ['월 마감', '끝난 달을 점검하고 닫아요. 닫은 달은 다른 운영자가 검토해요.', closing],

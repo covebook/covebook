@@ -3091,6 +3091,105 @@ paths:
               schema: { $ref: "#/components/schemas/IapTrialBalance" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/ledger/accounts/{account}":
+    get:
+      tags: [관리자]
+      operationId: adminIapAccountLedger
+      summary: 계정별 원장
+      description: |
+        한 달, 한 통화의 전기이월, 차변 합, 대변 합, 월말 잔액을 준다. 분개 번호와 줄 번호 순으로 일자, 적요, 상대 계정, 차변, 대변, 누계 잔액을 함께 준다.
+        잔액은 차변 − 대변이며 월말 잔액은 같은 달과 통화의 시산표와 일치한다. 다음 쪽은 응답의 next를 after로 넣어 연다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string } }
+        - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$" } }
+        - { name: currency, in: query, required: true, schema: { type: string, pattern: "^[A-Z]{3}$" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: after, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        "200":
+          description: 계정별 원장
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  account: { type: string }
+                  period: { type: string }
+                  currency: { type: string }
+                  normal: { type: string }
+                  openingMilli: { type: integer, format: int64 }
+                  debitMilli: { type: integer, format: int64 }
+                  creditMilli: { type: integer, format: int64 }
+                  closingMilli: { type: integer, format: int64 }
+                  lines:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        journalId: { type: integer, format: int64 }
+                        lineId: { type: integer, format: int64 }
+                        occurredAt: { type: string, format: date-time }
+                        postedAt: { type: string, format: date-time }
+                        kind: { type: string }
+                        originPeriod: { type: string, nullable: true }
+                        memo: { type: string, nullable: true }
+                        route: { type: string, nullable: true }
+                        productId: { type: string, nullable: true }
+                        purchaseId: { type: integer, format: int64, nullable: true }
+                        basis: { type: string }
+                        reversesId: { type: integer, format: int64, nullable: true }
+                        counter: { type: array, items: { type: string } }
+                        debitMilli: { type: integer, format: int64 }
+                        creditMilli: { type: integer, format: int64 }
+                        balanceMilli: { type: integer, format: int64 }
+                  next: { type: integer, format: int64, nullable: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/ledger/general:
+    get:
+      tags: [관리자]
+      operationId: adminIapGeneralLedger
+      summary: 총계정원장
+      description: 한 해, 한 통화의 계정별 기초 잔액과 12개월의 차변·대변·월말 잔액 및 마감 상태를 준다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: year, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}$" } }
+        - { name: currency, in: query, required: true, schema: { type: string, pattern: "^[A-Z]{3}$" } }
+      responses:
+        "200":
+          description: 총계정원장
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: { type: string }
+                  currency: { type: string }
+                  accounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        account: { type: string }
+                        normal: { type: string }
+                        openingMilli: { type: integer, format: int64 }
+                        months:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              period: { type: string }
+                              debitMilli: { type: integer, format: int64 }
+                              creditMilli: { type: integer, format: int64 }
+                              closingMilli: { type: integer, format: int64 }
+                              closed: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /admin/iap/ledger/summary:
     get:
       tags: [관리자]
@@ -3322,13 +3421,16 @@ paths:
       summary: 한 달의 장부 CSV(회계 프로그램에 옮기기)
       description: |
         UTF-8 BOM으로 시작한다. 금액은 통화 단위의 십진수(3000원 → 3000, 1.25달러 → 1.25). 거래 ID와 구매 토큰은 없다.
-        totals 칸: period, currency, account, opening, debit, credit, closing. lines 칸: journal_no, journal_date, period, origin_period, kind, basis, route, product_id, purchase_id, country, currency, account, debit, credit, memo, actor, posted_at.
+        totals는 계정 합계, lines는 분개 줄, account는 계정별 원장이다.
+        account는 전기이월부터 줄별 누계 잔액과 월말 잔액까지 내보낸다.
       x-feature: iap
       security:
         - adminSession: []
       parameters:
         - { name: period, in: query, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
-        - { name: kind, in: query, schema: { type: string, enum: [totals, lines], default: totals } }
+        - { name: kind, in: query, schema: { type: string, enum: [totals, lines, account], default: totals } }
+        - { name: account, in: query, description: kind가 account일 때 필수, schema: { type: string } }
+        - { name: currency, in: query, description: kind가 account일 때 필수, schema: { type: string, pattern: "^[A-Z]{3}$" } }
       responses:
         "200":
           description: CSV
