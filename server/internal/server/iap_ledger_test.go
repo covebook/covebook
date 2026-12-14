@@ -19,18 +19,27 @@ import (
 	"github.com/dj258255/iapkit/iap"
 )
 
-// 회계 장부 설정(IAP_VAT_RATES, IAP_FEE_RATES, IAP_JOURNAL_KEEP_YEARS)을 읽는 규칙: % 단위, 경계, 틀린 값은 이름을 대며 거절
+// 회계 장부 설정을 읽는 규칙: % 단위, 경계, 틀린 값은 이름을 대며 거절
 func TestAccountingFromEnv(t *testing.T) {
 	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
 
 	// 비우면 키트 기본값: 시간대만 서울, 부가세 · 수수료 줄 없음, 보관은 키트 기본(10년)
 	acc, err := accountingFromEnv(env(nil))
-	if err != nil || acc.Timezone != "Asia/Seoul" || acc.VATRates != nil || acc.FeeRate != nil || acc.JournalKeepYears != 0 {
+	if err != nil || acc.Timezone != "Asia/Seoul" || acc.VATRates != nil || acc.VATRounding != iapkit.RoundDown || acc.FeeRate != nil || acc.JournalKeepYears != 0 {
 		t.Fatalf("기본값: %+v %v", acc, err)
 	}
 	// 공백만 있어도 빈 값
 	if acc, err = accountingFromEnv(env(map[string]string{"IAP_VAT_RATES": "  ", "IAP_FEE_RATES": " ", "IAP_JOURNAL_KEEP_YEARS": " "})); err != nil || acc.VATRates != nil || acc.FeeRate != nil {
 		t.Fatalf("공백: %+v %v", acc, err)
+	}
+	for value, want := range map[string]iapkit.Rounding{"down": iapkit.RoundDown, " half_up ": iapkit.RoundHalfUp} {
+		settings, err := accountingFromEnv(env(map[string]string{"IAP_VAT_ROUNDING": value}))
+		if err != nil || settings.VATRounding != want {
+			t.Errorf("IAP_VAT_ROUNDING=%q: %v %v", value, settings.VATRounding, err)
+		}
+	}
+	if _, err := accountingFromEnv(env(map[string]string{"IAP_VAT_ROUNDING": "up"})); err == nil || !strings.Contains(err.Error(), "IAP_VAT_ROUNDING") {
+		t.Errorf("IAP_VAT_ROUNDING의 잘못된 값: %v", err)
 	}
 
 	vat := []struct {

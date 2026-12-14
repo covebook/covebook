@@ -44,7 +44,7 @@ func covebookShelfYear(s string) bool {
 }
 
 // newIAPKit은 환경 변수로 결제 키트를 만든다. 결제 스위치가 꺼져 있으면 경로가 없는 키트다.
-// 회계 설정(IAP_VAT_RATES, IAP_FEE_RATES, IAP_JOURNAL_KEEP_YEARS)이 틀리면 오류를 돌려준다. 서버는 켜지지 않는다(main이 ConfigError를 본다).
+// 회계 설정이 틀리면 오류를 돌려준다. 서버는 켜지지 않는다(main이 ConfigError를 본다).
 // 틀린 세율로 분개가 적히면 고칠 수 없어서(적은 분개는 고치지 않고 반대 분개로만 바로잡는다) 켜기 전에 막는다.
 func (s *Server) newIAPKit() (*iapkit.Kit, error) {
 	acc, err := accountingFromEnv(os.Getenv)
@@ -140,6 +140,7 @@ func splitPairs(name, v string, each func(k, val string) error) error {
 // accountingFromEnv는 장부 설정을 환경 변수에서 읽는다. 틀린 값이 하나라도 있으면 무엇이 틀렸는지 모두 모아 오류로 준다.
 //
 //	IAP_VAT_RATES          나라:부가세율(%), 쉼표로 여럿. 예 KR:10. 소비자가에 부가세가 들어 있다고 보고 뗀다. 없는 나라는 부가세 줄이 없다
+//	IAP_VAT_ROUNDING       통화 최소 단위로 내림(down, 기본) 또는 사사오입(half_up)
 //	IAP_FEE_RATES          스토어:수수료율(%), 예 apple:15,google:15. 소비자가에 매긴다(키트 기본). 넣으면 두 스토어 모두, 0보다 크게(아래 주석)
 //	IAP_JOURNAL_KEEP_YEARS 분개와 정산 보고서를 남기는 해 수(5~100). 비우면 키트 기본 10년
 func accountingFromEnv(getenv func(string) string) (iapkit.Accounting, error) {
@@ -148,6 +149,14 @@ func accountingFromEnv(getenv func(string) string) (iapkit.Accounting, error) {
 		return acc, fmt.Errorf("accounting timezone %s: %v", covebookAccountingTZ, err)
 	}
 	var errs []error
+	switch strings.TrimSpace(getenv("IAP_VAT_ROUNDING")) {
+	case "", "down":
+		acc.VATRounding = iapkit.RoundDown
+	case "half_up":
+		acc.VATRounding = iapkit.RoundHalfUp
+	default:
+		errs = append(errs, fmt.Errorf("IAP_VAT_ROUNDING: use down or half_up %s", accountingHelp))
+	}
 	if v := strings.TrimSpace(getenv("IAP_VAT_RATES")); v != "" {
 		rates := map[string]int{}
 		err := splitPairs("IAP_VAT_RATES", v, func(c, p string) error {
