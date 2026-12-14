@@ -26,6 +26,7 @@ import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax, showSh
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
 import '../iap/plan_screen.dart' show openPlans;
+import '../iap/notices_screen.dart' show openNotices;
 import '../book/place_books.dart' show enforceShelfLimit;
 import '../iap/shelf_purchase_sheet.dart' show showShelfPurchase;
 import 'lock_icon.dart';
@@ -74,6 +75,7 @@ import '../../domain/ribbon_design.dart' show ribbonDesign;
 import '../../services/shelf_widget.dart';
 import 'row_tween.dart';
 import '../../store/settings_store.dart' show SettingsStore;
+import '../../services/sync.dart' show SyncService;
 import '../../ui/glyph_metrics.dart';
 import '../../ui/metrics.dart';
 import '../../ui/outline.dart';
@@ -3116,7 +3118,8 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          // 꾸미기 · 추가 · 프로필(2026-11-16 메뉴 구조 개편: 전체 책은 하단 '내 책' 탭과 겹쳐 빼고, 스토어(선반·벽지)는 꾸미기 안에서 연다)
+          // 꾸미기 · 추가 · 스토어 · 알림 · 프로필. 결제가 켜지고 서버를 쓸 수 있을 때만
+          // 스토어와 알림을 머리줄에 둔다. 결제 기능이 꺼진 개발 빌드에서는 기존 세 아이콘만 보인다.
           // 누르는 칸(48)이 줄(44)보다 위아래로 slopY씩 넓다: 아이콘 줄 폭 그대로 줄 가운데에 둔다
           // (폭을 정하지 않은 OverflowBox는 줄 폭을 다 차지해 해가 밀려 사라졌다, 2026-11-24 촬영 확인)
           if (icons)
@@ -3130,10 +3133,14 @@ class _Header extends StatelessWidget {
                 child: ListenableBuilder(
                   listenable: EntitlementStore.instance,
                   builder: (context, _) => _HeaderIcons(
-                    dot: iapOn && EntitlementStore.instance.unreadNotices > 0 ? 2 : null,
+                    dot: iapOn && EntitlementStore.instance.unreadNotices > 0 ? (iapOn && SyncService.instance.available ? 3 : 2) : null,
                     items: [
                       ('decorate', '꾸미기', onDecorate),
                       ('add', '책장에 꽂기', onAdd ?? () => openAddBook(context)),
+                      if (iapOn && SyncService.instance.available) ...[
+                        ('store', '스토어', () => openPlans(context)),
+                        ('notification', '알림', () => openNotices(context)),
+                      ],
                       ('profile', '내 정보', () => openProfile(context)),
                     ],
                   ),
@@ -3194,7 +3201,16 @@ class _HeaderIconsState extends State<_HeaderIcons> {
             child: Opacity(
               opacity: _down == i ? pressOpacity : 1,
               // 그림 역할을 빼야 화면 읽기가 '이미지'가 아니라 단추로 읽는다(2026-11-16 QA 영숙 F11)
-              child: Center(child: Image.asset('assets/header/${it.$1}.png', width: _headerArt, height: _headerArt, excludeFromSemantics: true)),
+              child: Center(
+                child: it.$1 == 'notification'
+                    ? Icon(Icons.notifications_none_rounded, size: _headerArt - 2, color: AppColors.icon)
+                    : Image.asset(
+                        'assets/header/${it.$1}.png',
+                        width: it.$1 == 'store' ? 31 : _headerArt,
+                        height: it.$1 == 'store' ? 31 : _headerArt,
+                        excludeFromSemantics: true,
+                      ),
+              ),
             ),
           ),
           if (widget.dot == i)
