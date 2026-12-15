@@ -1,5 +1,5 @@
 # 아이폰 시뮬레이터 점검(ios-sim-check.yml, open=store)에서만 CI 작업 복사본에 덧붙인다. 저장소의 앱 코드는 바꾸지 않는다.
-# 스토어와 서버 없이 가짜 상품(금액 0)으로 결제 화면을 차례로 연다: 30초 스토어 · 50초 칸 추가 · 70초 플러스 · 90초 칸 추가 확인 · 110초 구독 확인.
+# 스토어와 서버 없이 가짜 상품(금액 0)으로 결제 화면을 20초씩 차례로 연다: 스토어 · 칸 추가 · 플러스 · 칸 추가 확인 · 구독 확인.
 import sys
 
 app = sys.argv[1]
@@ -46,23 +46,24 @@ import 'features/iap/purchase_confirm.dart';
 import 'store/entitlement_store.dart';
 """),
     ("  runApp(const ChaekjangApp());\n", """  runApp(const ChaekjangApp());
-  void at(int sec, void Function(NavigatorState nav) f) => Future<void>.delayed(Duration(seconds: sec) - DateTime.now().difference(bootAt), () {
-        // ignore: avoid_print
-        print('[qastore] $sec');
+  // 앞 화면을 연 뒤 20초 지나 다음 화면: 시뮬레이터는 첫 책장을 굽는 동안 1분 넘게 멈춰, 앱 켠 시각으로 재면 한꺼번에 지나간다
+  var step = Future<void>.delayed(const Duration(seconds: 30));
+  void next(void Function(NavigatorState nav) f) => step = step.then((_) {
         f(appNavigator.currentState!);
+        return Future<void>.delayed(const Duration(seconds: 20));
       });
   void open(NavigatorState nav, Widget w) {
     nav.popUntil((r) => r.isFirst);
     nav.push(MaterialPageRoute<void>(builder: (_) => w));
   }
-  at(30, (n) => open(n, const StoreScreen()));
-  at(50, (n) => open(n, const StoreScreen(tab: StoreTab.shelves)));
-  at(70, (n) => open(n, const PlanScreen()));
-  at(90, (n) {
+  next((n) => open(n, const StoreScreen()));
+  next((n) => open(n, const StoreScreen(tab: StoreTab.shelves)));
+  next((n) => open(n, const PlanScreen()));
+  next((n) {
     open(n, const StoreScreen(tab: StoreTab.shelves));
     Future<void>.delayed(const Duration(seconds: 3), () => showShelfConfirm(appNavigator.currentContext!, year: liveShelfYear(), product: EntitlementStore.instance.products.firstWhere((p) => p.productId == 'shelf3'), now: 3));
   });
-  at(110, (n) {
+  next((n) {
     open(n, const PlanScreen());
     Future<void>.delayed(const Duration(seconds: 3), () => buyPlus(appNavigator.currentContext!, IapService.instance.plans.last, skin: wantedSkin, doneBack: '돌아가기'));
   });

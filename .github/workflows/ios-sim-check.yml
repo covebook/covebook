@@ -63,7 +63,7 @@ jobs:
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console "$UDID" app.covebook > "$OUT/console.log" 2>&1 &
           t=0
-          for at in ${{ inputs.open == 'store' && '25 44 64 84 104 124' || '10 25 45 75 120' }}; do
+          for at in ${{ inputs.open == 'store' && '40 70 80 90 100 110 120 130 140 150 160 170 180 190 200 210 220' || '10 25 45 75 120' }}; do
             sleep $((at - t)); t=$at
             xcrun simctl io "$UDID" screenshot "$OUT/shot-${at}s.png" || xcrun simctl io "$UDID" screenshot --display=1 "$OUT/shot-${at}s.png" || true
           done
