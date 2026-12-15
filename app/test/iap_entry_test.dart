@@ -16,7 +16,7 @@ import 'package:chaekjang/services/iap.dart';
 import 'package:chaekjang/services/sync.dart' show SyncService;
 import 'package:chaekjang/store/entitlement_store.dart';
 import 'package:chaekjang/store/placement_store.dart' show PlacementStore;
-import 'package:chaekjang/ui/kit.dart' show Btn, Choice, ListItem, Space;
+import 'package:chaekjang/ui/kit.dart' show Btn, Choice, Space;
 import 'package:chaekjang/ui/theme.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -109,8 +109,8 @@ void main() {
         await t.tapAt(t.getRect(find.bySemanticsLabel('스토어')).center);
         await t.pumpAndSettle();
         expect(find.text('스토어'), findsOneWidget);
-        expect(find.text('책장한켠 플러스'), findsOneWidget);
-        expect(find.text('올해 추가 선반'), findsOneWidget);
+        expect(find.text('책장 꾸미기'), findsOneWidget);
+        expect(find.text('칸 추가'), findsOneWidget);
         if (width == 390) await _shot(t, '27-store');
         Navigator.of(t.element(find.text('스토어'))).pop();
         await t.pumpAndSettle();
@@ -125,7 +125,7 @@ void main() {
     });
   }
 
-  testWidgets('스토어: 올해 선반은 열 수 있는 칸부터 열고, 다 쓰면 구매 시트로 간다', (t) async {
+  testWidgets('스토어: 열 수 있는 칸이 남았으면 먼저 알리고, 사고 나면 바로 열기로 이어진다', (t) async {
     final e = EntitlementStore.instance;
     final iap = IapService.instance;
     final placement = PlacementStore.instance;
@@ -153,36 +153,37 @@ void main() {
     await _pump(t, Scaffold(body: Align(alignment: Alignment.topCenter, child: homeHeaderForTest(year: liveShelfYear()))), width: 320);
     await t.tapAt(t.getCenter(find.bySemanticsLabel('스토어')));
     await t.pumpAndSettle();
-    await t.tap(find.text('책장한켠 플러스'));
+    await t.tap(find.text('플러스 보기'));
     await t.pumpAndSettle();
     expect(find.byType(PlanScreen), findsOneWidget);
     Navigator.of(t.element(find.byType(PlanScreen))).pop();
     await t.pumpAndSettle();
 
-    final shelf = find.widgetWithText(ListItem, '올해 추가 선반');
-    await t.tap(shelf);
+    await t.tap(find.text('칸 추가'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('지금 바로 열 수 있는 선반이 1칸'), findsOneWidget);
+    await t.tap(find.text('선반 열기'));
     await t.pumpAndSettle();
     expect(find.text('선반 한 칸 더 열기'), findsOneWidget);
-    expect(find.text('구매하기'), findsNothing);
     Navigator.of(t.element(find.text('선반 한 칸 더 열기'))).pop();
     await t.pumpAndSettle();
 
     setShelves(3);
-    await t.pump();
-    await t.tap(shelf);
     await t.pumpAndSettle();
-    expect(t.widgetList<Choice>(find.byType(Choice)).map((c) => (c.label, c.selected)), [('추가 선반 1칸', false), ('추가 선반 3칸', false)]);
+    expect(find.textContaining('지금 바로 열 수 있는'), findsNothing);
+    expect(t.widgetList<Choice>(find.byType(Choice)).map((c) => (c.label, c.selected)), [('1칸 추가', false), ('3칸 추가', false)]);
     expect(t.widget<Btn>(find.widgetWithText(Btn, '구매하기')).disabled, isTrue);
+    await t.tap(find.bySemanticsLabel('1칸 추가, 스토어 가격'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('1칸 추가하기'));
+    await t.pumpAndSettle();
+    expect(find.text('결제하기'), findsOneWidget);
     e.apply({'unitsByTarget': {'${liveShelfYear()}': 1}}, save: false);
     await t.pumpAndSettle();
+    expect(find.text('결제하기'), findsNothing);
     expect(find.text('선반 한 칸 더 열기'), findsOneWidget);
     Navigator.of(t.element(find.text('선반 한 칸 더 열기'))).pop();
     await t.pumpAndSettle();
-
-    setShelves(6);
-    await t.pump();
-    expect(t.widget<ListItem>(shelf).onPress, isNull);
-    expect(find.textContaining('선반을 모두 열었어요'), findsOneWidget);
     expect(t.takeException(), isNull);
   }, skip: !on);
 

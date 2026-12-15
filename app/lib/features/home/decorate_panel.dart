@@ -30,6 +30,7 @@ import '../../scene_config/spine_look.dart';
 import '../../ui/keep_all.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
+import 'lock_icon.dart';
 
 /// 막대 손잡이 원 지름(2026-11-18 사용자 '원 줄이기' 26 → 18). 잡는 칸은 막대 그림 칸 높이(누르는 자리 48, Space.hit)
 const _thumb = 18.0, _track = 4.0;
@@ -134,9 +135,57 @@ class DecorateHint extends StatelessWidget {
       );
 }
 
+/// 선반 · 벽 · 벽지 고르기 칸(꾸미기와 스토어가 같이 쓴다): 이름 줄 아래 한 줄 네 칸, 칸마다 색 견본과 이름.
+/// 이름은 작은 본문 15로 한 줄(17은 '호두나 / 무'로 갈렸다), 색 견본 32, 잠긴 칸은 견본 위 자물쇠(2026-12-15 스토어 시안).
+/// locked: 구독으로 쓰는 칸. 눌러서 미리 보기는 된다
+class SkinChips extends StatelessWidget {
+  const SkinChips({super.key, required this.title, required this.table, required this.locked, required this.value, required this.onPick});
+  final Widget title;
+  final Map<String, SkinPart?> table;
+  final Set<String> locked;
+  final String value;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        title,
+        const SizedBox(height: Space.m),
+        // 한 줄 네 칸 폭(칸이 셋이어도 같은 폭으로 왼쪽부터)
+        LayoutBuilder(
+          builder: (_, box) => Wrap(spacing: Space.s, runSpacing: Space.s, children: [
+            for (final e in table.entries)
+              if (e.value != null)
+                SizedBox(
+                  width: (box.maxWidth - Space.s * 3) / 4,
+                  child: Choice(
+                    compact: true,
+                    small: true,
+                    // 잠긴 칸은 화면 읽기에도 '플러스'를 알린다(자물쇠 그림만으로 알리지 않는다)
+                    label: e.value!.name,
+                    hint: locked.contains(e.key) ? '플러스' : null,
+                    selected: value == e.key,
+                    onPress: () => onPick(e.key),
+                    child: Container(
+                      height: 32,
+                      margin: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.s),
+                      decoration: BoxDecoration(
+                        color: Color(0xFF000000 | e.value!.color),
+                        borderRadius: BorderRadius.circular(Shape.tag),
+                        border: Border.all(color: AppColors.line, width: Hairline.of(context)),
+                      ),
+                      alignment: Alignment.center,
+                      child: locked.contains(e.key) ? const LockIcon(scale: 0.4) : null,
+                    ),
+                  ),
+                ),
+          ]),
+        ),
+      ]);
+}
+
 /// 선반·벽지 탭: 고르는 대로 책장에 바로 보인다(실시간 스킨). 저장은 고를 때, 빛 다시 굽기는 꾸미기를 마칠 때(home_screen)
 class SkinSheet extends StatelessWidget {
-  const SkinSheet({super.key, required this.tab, required this.choice, required this.onPick, this.paidLocked = false, this.preview = false, this.onPlans});
+  const SkinSheet({super.key, required this.tab, required this.choice, required this.onPick, this.paidLocked = false, this.preview = false, this.locked});
   final DecorateTab tab;
   final SkinChoice choice;
   final ValueChanged<SkinChoice> onPick;
@@ -144,68 +193,41 @@ class SkinSheet extends StatelessWidget {
   /// 구독 모양이 잠겨 있는지(결제를 켠 빌드에서 구독하지 않은 사람). 잠겨 있으면 그 칸에 자물쇠를 그린다. 눌러서 미리 보기는 된다
   final bool paidLocked;
 
-  /// 지금 책장에 보이는 것이 구독 모양의 미리 보기인지. 아래에 안내와 구독 화면으로 가는 단추를 둔다
+  /// 지금 책장에 보이는 것이 구독 모양의 미리 보기인지. 고르기 칸 아래에 [locked](잠겼다는 안내와 구독 단추)를 보인다
   final bool preview;
-  final VoidCallback? onPlans;
+  final Widget? locked;
 
-  Widget _section(BuildContext context, String label, Map<String, SkinPart?> table, Set<String> paid, String value, SkinChoice Function(String k) next) => Padding(
+  Widget _section(String label, Map<String, SkinPart?> table, Set<String> paid, String value, SkinChoice Function(String k) next) => Padding(
         padding: const EdgeInsets.only(bottom: Space.m),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child: SkinChips(
           // 묶음 이름은 꾸미기 시안 모양 그대로(DESIGN 16장 예외)
-          Text(label, style: AppType.sub.copyWith(color: AppColors.ink)),
-          const SizedBox(height: Space.s),
-          // 한 줄 네 칸 폭(칸이 셋이어도 같은 폭으로 왼쪽부터)
-          LayoutBuilder(
-            builder: (_, box) => Wrap(spacing: Space.s, runSpacing: Space.s, children: [
-              for (final e in table.entries)
-                if (e.value != null)
-                  SizedBox(
-                    width: (box.maxWidth - Space.s * 3) / 4,
-                    child: Choice(
-                      compact: true,
-                      // 잠긴 칸은 화면 읽기에도 '플러스'를 알린다(자물쇠 그림만으로 알리지 않는다)
-                      label: e.value!.name,
-                      sub: paidLocked && paid.contains(e.key) ? '플러스' : null,
-                      selected: value == e.key,
-                      onPress: () => onPick(next(e.key)),
-                      child: Container(
-                        height: 28,
-                        margin: const EdgeInsets.only(bottom: Space.s),
-                        decoration: BoxDecoration(
-                          color: Color(0xFF000000 | e.value!.color),
-                          borderRadius: BorderRadius.circular(Shape.tag),
-                          border: Border.all(color: AppColors.line, width: Hairline.of(context)),
-                        ),
-                        alignment: Alignment.center,
-                        child: paidLocked && paid.contains(e.key) ? const LucideIcon('Lock', size: 14, color: AppColors.icon) : null,
-                      ),
-                    ),
-                  ),
-            ]),
-          ),
-        ]),
+          title: Text(label, style: AppType.sub.copyWith(color: AppColors.ink)),
+          table: table,
+          locked: paidLocked ? paid : const {},
+          value: value,
+          onPick: (k) => onPick(next(k)),
+        ),
       );
 
   @override
   Widget build(BuildContext context) => _Sheet(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (tab == DecorateTab.shelf) ...[
-              _section(context, '선반', plankSkins, paidPlanks, choice.plank, (k) => choice.copyWith(plank: k)),
-              _section(context, '벽', frameSkins, paidFrames, choice.frame, (k) => choice.copyWith(frame: k)),
-            ] else
-              _section(context, '벽지', wallSkins, paidWalls, choice.wall, (k) => choice.copyWith(wall: k)),
-            // 미리 보기 안내: 결제 전에 적용된 모습을 보여 준다(시험 사용, ADR-0003 L19). 권유 문구나 창은 두지 않는다
-            if (preview) ...[
-              const NoticeText('플러스 구독으로 쓰는 모양을 미리 보고 있어요. 꾸미기를 마치면 원래 모양으로 돌아가요.'),
-              if (onPlans != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: Space.s, bottom: Space.m),
-                  child: Btn(label: '플러스 보기', kind: 'secondary', size: 'large', onPress: onPlans!),
-                ),
-            ],
-          ]),
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Flexible(
+            child: SingleChildScrollView(
+              clipBehavior: Clip.none,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (tab == DecorateTab.shelf) ...[
+                  _section('선반', plankSkins, paidPlanks, choice.plank, (k) => choice.copyWith(plank: k)),
+                  _section('벽', frameSkins, paidFrames, choice.frame, (k) => choice.copyWith(frame: k)),
+                ] else
+                  _section('벽지', wallSkins, paidWalls, choice.wall, (k) => choice.copyWith(wall: k)),
+              ]),
+            ),
+          ),
+          // 잠긴 모양을 누르면 책장에 미리 보이고(시험 사용, ADR-0003 L19) 바로 아래에서 구독할 수 있다(2026-12-15 사용자). 창은 띄우지 않는다
+          // 낮은 화면에서 밀어 올린 고르기 칸이 안내 글에 비치지 않게 바탕을 깐다
+          if (preview && locked != null) ColoredBox(color: AppColors.bg, child: locked),
+        ]),
       );
 }
 

@@ -1,0 +1,298 @@
+// 결제 직전 확인 시트(2026-12-15 사용자 시안): 무엇을 · 오늘 얼마 · 결제 조건 · 약관 링크 · 결제 단추.
+// - 구독 확인: 조건은 docs/legal/notice-templates.md T1, 선반 추가: T2. 조건은 본문 크기로 단추 위에 둔다(작은 글씨나 링크 뒤로 숨기지 않는다).
+//   길면 조건만 스크롤하고 약관 링크와 단추는 늘 보인다.
+// - 머리 오른쪽에 닫기 X가 늘 보인다. 닫아도 다시 띄우지 않는다(다크패턴 규제, ADR-0003 L2).
+// - 가격은 스토어가 준 문자열 그대로.
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../scene_config/skin.dart';
+import '../../services/iap.dart';
+import '../../services/renewal_reminder.dart' show askRenewalPermission, syncRenewalReminder;
+import '../../store/entitlement_store.dart';
+import '../../ui/feedback.dart' show showToast;
+import '../../ui/kit.dart';
+import '../../ui/theme.dart';
+import 'notice.dart' show kIapMinorNote;
+import 'plan_done_screen.dart';
+import 'purchase_legal_links.dart';
+import 'subscription_screen.dart' show iapDate, storeName;
+
+/// 오늘 결제하면 다음 결제일: 한 달(한 해) 뒤 같은 날, 그날이 없는 달은 말일(두 스토어의 갱신 규칙과 같다).
+/// 결제 전 안내에만 쓴다. 결제한 뒤의 날짜는 늘 서버가 준 값이다
+DateTime nextBillingDay(DateTime from, String period) {
+  final y = from.year + (period == 'year' ? 1 : 0), m = from.month + (period == 'year' ? 0 : 1);
+  return DateTime(y, m, math.min(from.day, DateTime(y, m + 1, 0).day));
+}
+
+/// 구독 조건(고지 문구 T1). auto: 결제 주기(매월 · 매년. 구매 안내에서 고르기 전이면 둘 다)
+List<String> planTerms(String store, {required String auto}) => [
+      '$auto 자동으로 결제됩니다.',
+      '다음 결제일 24시간 전까지 해지하지 않으면 같은 금액으로 갱신됩니다.',
+      '해지는 $store 계정의 구독 관리에서 할 수 있습니다. 앱의 내 정보에 있는 구독 관리에서도 바로 갈 수 있습니다.',
+      '해지해도 이미 결제한 기간이 끝날 때까지 이용할 수 있습니다.',
+      // 청약철회 제한 표시(전자상거래법 제17조 제6항)
+      '결제하면 바로 이용이 시작됩니다. 이용을 시작한 유료 서비스는 청약철회가 제한될 수 있으며, 환불은 $store의 환불 절차를 따릅니다.',
+      kIapMinorNote,
+    ];
+
+/// 선반 조건(고지 문구 T2). '한 번 결제하면 …' 줄은 시트의 가운데 글이 하고, 구매 안내에서는 [once]로 함께 적는다
+List<String> shelfTerms(int year, String store, {int? units, bool once = false}) => [
+      '$year년 책장에 선반${units == null ? '을' : ' $units칸을'} 엽니다. 다른 해의 책장에는 열리지 않습니다.',
+      if (once) '한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.',
+      '구매한 선반은 로그인한 계정에 기록되어 기기를 바꿔도 유지됩니다.',
+      // 청약철회 제한 표시(T2). 시험 사용은 잠긴 선반 미리보기(locked_rows)
+      '결제하면 바로 선반이 열려 청약철회가 제한됩니다. 환불은 $store의 환불 절차를 따릅니다.',
+      kIapMinorNote,
+    ];
+
+/// 조건 줄(본문 크기, 줄마다 문장. 가운데 점을 쓰지 않는다)
+class TermLines extends StatelessWidget {
+  const TermLines(this.lines, {super.key});
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        for (final t in lines) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText(t, style: AppType.body)),
+      ]);
+}
+
+/// 구매 안내(화면 아래 링크): 조건 전문과 약관 링크
+Future<void> showPurchaseGuide(BuildContext context, List<String> lines) => showSheet<void>(
+      context,
+      title: '구매 안내',
+      scroll: true,
+      builder: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [TermLines(lines), PurchaseLegalLinks(route: iapRoute)]),
+    );
+
+/// 구매 복원: 결과를 토스트로 알린다(스토어 · 플러스 화면)
+Future<void> restoreWithToast(BuildContext context) async {
+  await IapService.instance.restorePurchases();
+  final m = IapService.instance.lastMessage;
+  if (m != null && context.mounted) showToast(context, m);
+}
+
+/// '3칸 → 4칸'(칸 추가 머리 · 확인 시트)
+class ShelfGrowth extends StatelessWidget {
+  const ShelfGrowth({super.key, required this.from, required this.to, required this.style, this.toStyle});
+  final int from, to;
+  final TextStyle style;
+  final TextStyle? toStyle;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: '$from칸에서 $to칸으로',
+        excludeSemantics: true,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('$from칸', style: style),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: Space.s), child: LucideIcon('ArrowRight', size: IconSize.small, color: style.color ?? AppColors.ink)),
+          Text('$to칸', style: toStyle ?? style),
+        ]),
+      );
+}
+
+/// 확인 시트 몸통. done이 참이 되면 스스로 닫힌다(위에 약관 · 환불 안내를 열어 두었으면 그 화면을 사용자가 닫은 뒤)
+class _ConfirmBody extends StatefulWidget {
+  const _ConfirmBody({required this.rows, required this.price, required this.note, required this.terms, required this.action, required this.onPay, required this.done});
+
+  /// 이름과 값
+  final List<(String, Widget)> rows;
+  final String price;
+
+  /// 금액 아래 가운데 글
+  final Widget note;
+  final List<String> terms;
+  final String action;
+  final VoidCallback onPay;
+  final bool Function() done;
+
+  @override
+  State<_ConfirmBody> createState() => _ConfirmBodyState();
+}
+
+class _ConfirmBodyState extends State<_ConfirmBody> {
+  final _iap = IapService.instance;
+  final _e = EntitlementStore.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _iap.clearResult(); // 이전 작업의 오류 문구가 처음부터 보이지 않게
+    _iap.addListener(_changed);
+    _e.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _iap.removeListener(_changed);
+    _e.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Widget _row(String label, Widget value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.rowS),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: AppType.row.copyWith(color: AppColors.inkSoft)),
+          const SizedBox(width: Space.l),
+          Expanded(child: Align(alignment: Alignment.centerRight, child: value)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.done() && ModalRoute.isCurrentOf(context) == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.done() && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).maybePop();
+      });
+    }
+    final result = _iap.lastResult, message = _iap.lastMessage;
+    final failed = result == IapResult.retryLater || result == IapResult.rejected ? message : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      // 조건이 길어 다 보이지 않으면 아래 끝이 흐려져 더 있음을 알린다(약관 링크와 단추는 늘 보인다)
+      Flexible(
+        child: Stack(children: [
+          SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              for (final (label, value) in widget.rows) _row(label, value),
+              const Padding(padding: EdgeInsets.symmetric(vertical: Space.m), child: Hairline()),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Space.rowS),
+                child: Row(children: [
+                  Text('오늘 결제 금액', style: AppType.rowStrong),
+                  const SizedBox(width: Space.l),
+                  Expanded(child: Text(widget.price, textAlign: TextAlign.right, style: AppType.heading.tnum)),
+                ]),
+              ),
+              Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.l), child: Center(child: widget.note)),
+              TermLines(widget.terms),
+            ]),
+          ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: Space.l,
+            child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00FFFFFF), AppColors.bg])))),
+          ),
+        ]),
+      ),
+      PurchaseLegalLinks(route: iapRoute, center: true),
+      if (failed != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(failed, style: AppType.sub.copyWith(color: AppColors.danger))),
+      // 결제 대기(편의점 결제, 보호자 승인 등): 실패가 아니라 기다리는 중이라고 알린다
+      if (result == IapResult.pending && message != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(message, style: AppType.body)),
+      Padding(
+        padding: const EdgeInsets.only(top: Space.s),
+        child: Btn(label: _iap.busy ? '결제 확인 중' : widget.action, busy: _iap.busy, disabled: _iap.busy || widget.done(), onPress: widget.onPay),
+      ),
+    ]);
+  }
+}
+
+/// 선반 추가 확인 시트. 결제가 끝나 그 해 칸이 늘었으면 true
+Future<bool> showShelfConfirm(BuildContext context, {required int year, required IapProduct product, required int now}) async {
+  final e = EntitlementStore.instance, iap = IapService.instance;
+  final before = e.shelvesFor(year);
+  bool grown() => e.shelvesFor(year) > before;
+  final price = iap.details[product.productId]?.price;
+  if (price == null) return false;
+  await showSheet<void>(
+    context,
+    title: '선반 ${product.shelves}칸 추가',
+    closeButton: true,
+    fit: true,
+    builder: (_) => _ConfirmBody(
+      rows: [
+        ('대상', Text('$year년 책장', textAlign: TextAlign.right, style: AppType.row)),
+        ('추가 후', ShelfGrowth(from: now, to: now + product.shelves, style: AppType.row)),
+      ],
+      price: price,
+      note: WordText('한 번 결제하면 이 책장에서 계속 쓸 수 있어요.', textAlign: TextAlign.center, style: AppType.subLink),
+      terms: shelfTerms(year, storeName(iapRoute), units: product.shelves),
+      action: '결제하기',
+      onPay: () => iap.buy(product, target: '$year'),
+      done: grown,
+    ),
+  );
+  return grown();
+}
+
+/// 구독 결제가 끝났다고 볼 결과인지(결제 완료 화면 T3를 띄울지).
+/// granted는 늘. already는 구독하기를 눌러 시작한 결제일 때만: 스토어 알림이 앱 제출보다 먼저 서버에 닿으면
+/// 새 결제여도 already로 온다(2026-12-10 실기기, 두 스토어 모두). 누르지 않았는데 온 already(앱을 켤 때 남은 거래를 다시 낸 것 등)는 새 결제가 아니다
+bool planPurchaseDone(IapResult? result, {required bool bought}) => result == IapResult.granted || (bought && result == IapResult.already);
+
+/// 구독 한 번: 확인 시트 → 스토어 결제 → 결제 완료 화면(플러스 화면과 꾸미기가 같이 쓴다). 구독이 시작됐으면 true.
+/// 결제 확인을 기다리는 동안 시트를 닫아도 결과가 올 때까지 지켜본다. doneBack: 완료 화면 단추 글, replace: 완료 화면이 지금 화면을 대신하게
+Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice skin, required String doneBack, bool replace = false}) async {
+  final e = EntitlementStore.instance, iap = IapService.instance;
+  if (e.subscription?.active ?? false) return false;
+  final nav = Navigator.of(context, rootNavigator: true);
+  final store = storeName(iapRoute);
+  var bought = false, closed = false;
+  final result = Completer<bool>();
+  bool started() => (e.subscription?.active ?? false) && planPurchaseDone(iap.lastResult, bought: bought);
+  void check() {
+    if (result.isCompleted) return;
+    if (started()) {
+      result.complete(true);
+    } else if (closed && !iap.busy) {
+      result.complete(false);
+    }
+  }
+
+  e.addListener(check);
+  iap.addListener(check);
+  try {
+    await showSheet<void>(
+      context,
+      title: '구독 확인',
+      closeButton: true,
+      fit: true,
+      builder: (_) => _ConfirmBody(
+        rows: [
+          ('요금제', WordText('책장한켠 플러스 ${plan.name}', textAlign: TextAlign.right, style: AppType.row)),
+          ('다음 결제일', Text(iapDate(nextBillingDay(DateTime.now(), plan.period)), textAlign: TextAlign.right, style: AppType.row)),
+        ],
+        price: plan.price,
+        note: MetaText('${plan.periodLabel} 자동 갱신$metaSep$store에서 해지', textAlign: TextAlign.center, style: AppType.subLink),
+        terms: planTerms(store, auto: plan.periodLabel),
+        action: '구독하기',
+        onPay: () {
+          final product = e.products.where((p) => p.kind == 'subscription' && p.productId == plan.details.id).firstOrNull;
+          // 스토어가 준 요금제가 서버 상품 목록에 없다: 말없이 끝내지 않고 알린다
+          if (product == null) {
+            iap.couldNotStart();
+            return;
+          }
+          bought = true;
+          iap.buy(product, plan: plan);
+        },
+        done: () => e.subscription?.active ?? false,
+      ),
+    );
+    closed = true;
+    check();
+    if (!await result.future) return false;
+  } finally {
+    e.removeListener(check);
+    iap.removeListener(check);
+  }
+  final sub = e.subscription;
+  if (sub == null || !context.mounted) return true;
+  final route = MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/plans/done'), builder: (_) => PlanDoneScreen(sub: sub, price: plan.price, name: plan.name, skin: skin, back: doneBack));
+  await (replace ? nav.pushReplacement<void, void>(route) : nav.push(route));
+  // 연 구독: 갱신 전 기기 알림을 걸고, 알림 권한은 이때 한 번만 묻는다(거절해도 알림함에 남는다)
+  if (plan.period == 'year') {
+    await askRenewalPermission();
+    await syncRenewalReminder(price: plan.price);
+  }
+  return true;
+}

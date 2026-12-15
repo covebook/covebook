@@ -2422,10 +2422,19 @@ class RenderPullUp extends RenderShiftedBox {
 /// 고르는 블록(서로 바꿔 고르는 선택지: 분위기·목표 시간). TDS에 같은 부품이 없다 → 모양은 우리 값(모서리 14, 안쪽 16, 흰 바탕 + 얇은 테두리,
 /// 고르면 갈색 테두리). 이름 t5 SemiBold · 설명 t7 · 고른 표시는 Checkbox 원 24
 class Choice extends StatelessWidget {
-  const Choice({super.key, required this.label, required this.selected, required this.onPress, this.sub, this.compact = false, this.child});
+  const Choice({super.key, required this.label, required this.selected, required this.onPress, this.sub, this.compact = false, this.small = false, this.card = false, this.hint, this.child});
   final String label;
   final String? sub;
   final bool selected, compact;
+
+  /// 좁은 칸의 이름을 작은 본문(15)으로: 한 줄에 네 칸일 때 '호두나무'가 두 줄로 갈리지 않는다(스토어 선반 · 벽지, 2026-12-15 시안)
+  final bool small;
+
+  /// 그림 · 이름 · 값을 가운데로 모은 카드(스토어 칸 추가 · 요금제, 2026-12-15 시안). 체크는 설명이 있는 칸처럼 오른쪽 위 안쪽
+  final bool card;
+
+  /// 화면 읽기에만 덧붙이는 말(그림만으로 알리지 않게: 자물쇠 칸의 '플러스')
+  final String? hint;
   final VoidCallback onPress;
   final Widget? child;
 
@@ -2438,33 +2447,36 @@ class Choice extends StatelessWidget {
           decoration: BoxDecoration(color: AppColors.accent, shape: BoxShape.circle, border: ring ? Border.all(color: AppColors.bg, width: 2) : null),
           child: const Center(child: LucideIcon('Check', size: 14, color: AppColors.onAccent, stroke: 3)),
         );
-    final wide = !compact && sub == null;
+    final wide = !compact && !card && sub == null;
+    final align = compact || card ? TextAlign.center : TextAlign.left;
     return Semantics(
       container: true,
       button: true,
       selected: selected,
-      label: [label, ?sub].join(', '),
+      label: [label, ?sub, ?hint].join(', '),
       onTap: onPress,
       excludeSemantics: true,
       child: _ChoiceBox(
         selected: selected,
         onPress: onPress,
         compact: compact,
+        // 작은 이름 칸은 안쪽 양옆을 줄여 '밝은 나무'까지 한 줄에(좁은 화면 360)
+        side: small ? Space.xs : Space.s,
         child: Stack(clipBehavior: Clip.none, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
             ?child,
             Padding(
               padding: EdgeInsets.only(right: wide && selected ? 28 : 0),
-              child: WordText(label, textAlign: compact ? TextAlign.center : TextAlign.left, style: AppType.rowStrong),
+              child: WordText(label, textAlign: align, style: small ? AppType.bodySmall : AppType.rowStrong),
             ),
-            if (sub != null) Padding(padding: const EdgeInsets.only(top: 2), child: WordText(sub!, textAlign: compact ? TextAlign.center : TextAlign.left, style: AppType.caption)),
+            if (sub != null) Padding(padding: const EdgeInsets.only(top: 2), child: WordText(sub!, textAlign: align, style: card ? AppType.secondary : AppType.caption)),
           ]),
           // 넓은 한 줄은 오른쪽 세로 가운데, 좁은 칸은 모서리에 걸쳐, 설명이 있는 칸은 오른쪽 위
           if (selected)
             wide
                 ? Positioned(top: 0, bottom: 0, right: 0, child: Center(child: check()))
                 : compact
-                    ? Positioned(top: -12 - 7, right: -8 - 7, child: check(ring: true))
+                    ? Positioned(top: -12 - 7, right: -(small ? Space.xs : Space.s) - 7, child: check(ring: true))
                     : Positioned(top: -16 + 8, right: -16 + 8, child: check()),
         ]),
       ),
@@ -2473,8 +2485,11 @@ class Choice extends StatelessWidget {
 }
 
 class _ChoiceBox extends StatefulWidget {
-  const _ChoiceBox({required this.selected, required this.onPress, required this.compact, required this.child});
+  const _ChoiceBox({required this.selected, required this.onPress, required this.compact, required this.side, required this.child});
   final bool selected, compact;
+
+  /// 좁은 칸의 안쪽 양옆
+  final double side;
   final VoidCallback onPress;
   final Widget child;
 
@@ -2494,7 +2509,7 @@ class _ChoiceBoxState extends State<_ChoiceBox> {
         onTap: widget.onPress,
         child: Container(
           constraints: const BoxConstraints(minHeight: ControlSize.choice),
-          padding: widget.compact ? const EdgeInsets.symmetric(vertical: 12, horizontal: 8) : const EdgeInsets.all(16),
+          padding: widget.compact ? EdgeInsets.symmetric(vertical: 12, horizontal: widget.side) : const EdgeInsets.all(16),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
             color: _down && !widget.selected ? AppColors.surface : AppColors.bg,

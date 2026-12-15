@@ -275,6 +275,7 @@ ui.Color get shelfWallColor => ui.Color(0xFF000000 | skinWall.color);
 
 /// [wallAbove] · [wallBelow]: 맨 윗줄 벽을 위로, 맨 아랫줄 벽을 아래로 더 늘리는 길이(DU). 책장 화면 위 끝(머리줄 뒤) · 아래 끝(하단바 뒤)까지
 /// 같은 벽(종이 결까지)으로 잇는다(2026-11-25: 전에는 머리줄 뒤가 흰 바탕이라 벽지가 위에서 끊겼다)
+/// [bare]: 벽과 틀 없이 판 · 책 · 갈피만(바탕은 투명). 스토어의 선반 그림과 투명 위젯 그림이 쓴다
 void drawRow(
   ui.Canvas canvas,
   ShaderSlots lit,
@@ -294,6 +295,7 @@ void drawRow(
   double wallAbove = 0,
   double wallBelow = 0,
   bool wallOnly = false,
+  bool bare = false,
   String? hideRibbon,
 }) {
   // 구멍 밖 평평한 벽만(상태 표시줄 칸처럼 책장 밖 띠를 같은 벽으로 이을 때)
@@ -310,7 +312,7 @@ void drawRow(
 
   // 틀 안쪽 면(옆·맨 윗줄 천장): 굽는 사각형보다 앞뒤로 늘려 그린다(앞은 평평한 벽 밑, 뒤는 뒷벽 밑으로 들어간다)
   for (final part in row.frame) {
-    final spot = spotOf(part.key);
+    final spot = bare ? null : spotOf(part.key);
     if (spot == null) continue;
     final real = quadFace(project, part.o, part.u, part.v);
     final drawn = quadFace(project, part.drawO, part.drawU, part.drawV);
@@ -333,7 +335,7 @@ void drawRow(
   }
 
   // 뒷벽: 움푹 파인 책장이면 안쪽 면 사이만(꼭지점 둥글기와 안쪽 면·천장으로 넘어가는 번짐은 셰이더가 투명도로)
-  final wallSpot = spotOf(wallBakeKey);
+  final wallSpot = bare ? null : spotOf(wallBakeKey);
   if (wallSpot != null) {
     final roofed = row.top && frameOn;
     final backY1 = frameOn ? space + shelfThick : space + shelfThick + (row.top ? headDu : 0);
@@ -365,7 +367,7 @@ void drawRow(
   }
 
   // 구멍 밖 평평한 벽(움푹 파인 책장): 줄 높이에서 구멍만 뺀 면. 구멍 가장자리 rimR 안은 둥근 테(셰이더가 법선을 안쪽 면 쪽으로 돌린다)
-  if (frameOn) _rowFlatWall(canvas, lit, c, px, row, space, wallAbove, wallBelow);
+  if (frameOn && !bare) _rowFlatWall(canvas, lit, c, px, row, space, wallAbove, wallBelow);
 
   // 판(윗면·앞면, 둥근 모서리는 셰이더가 법선을 돌린다). 두 면 껍질을 둥글린 윤곽 안에서만 칠한다(지금 앱 ShelfBoard)
   final faces = shelfFaces(project);

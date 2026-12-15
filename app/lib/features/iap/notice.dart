@@ -2,7 +2,7 @@
 // - 지난번에 본 상태를 기기에 남겨 두고 서버가 준 지금 상태와 견준다. 같은 일을 두 번 알리지 않는다
 //   (닫은 사람에게 같은 창을 다시 띄우지 않는다, 다크패턴 규제).
 // - 거래 고지라 혜택 홍보나 다시 구독하라는 권유를 넣지 않는다(notice-templates 쓰는 규칙).
-// - 결제 완료(T3)는 결제한 화면에서 바로 알린다(showPurchaseDone).
+// - 결제 완료(T3)는 결제한 자리에서 완료 화면으로 바로 알린다(plan_done_screen.dart).
 library;
 
 import 'dart:convert';
@@ -14,8 +14,6 @@ import '../../db/kv_store.dart';
 import '../../services/iap.dart';
 import '../../store/entitlement_store.dart';
 import '../../ui/alert.dart';
-import '../../ui/kit.dart';
-import '../../ui/theme.dart';
 import 'subscription_screen.dart' show iapDate, iapPriceOf, storeManageUrl, storeName;
 
 enum IapNoticeKind { paymentFailed, expired, subscriptionRefunded, shelfRefunded }
@@ -177,24 +175,8 @@ Future<void> showIapNotice(BuildContext context, IapNotice n) async {
 /// 애플 구매 환불 요청 페이지(문제 신고)
 final appleRefundUrl = Uri.parse('https://reportaproblem.apple.com');
 
-/// 결제 완료(T3): 결제한 화면에서 바로 알린다. price: 스토어가 준 가격 문자열(모르면 줄을 내지 않는다)
 /// 결제 완료 고지(T3 v2)가 계약 내용 서면(전자상거래법 제13조 제2항)을 겸하도록 판매자 정보와 철회·환불 기준이 있는 곳을 알린다
 const kIapContractNote = '판매자 정보와 청약철회·환불 기준은 내 정보의 사업자 정보와 이용약관에 있습니다.';
 
 /// 미성년자 취소 고지(전자상거래법 제13조 제3항: 계약을 맺을 때 미성년자에게 알린다). 연령을 확인하지 않으니 모든 구매 화면에 둔다. 약관과 같은 문장
 const kIapMinorNote = '미성년자가 법정대리인의 동의 없이 결제한 경우 미성년자 본인이나 법정대리인이 결제를 취소할 수 있습니다.';
-
-Future<void> showPurchaseDone(BuildContext context, IapSubscription sub, {String? price}) => appAlert(
-      context,
-      '결제가 완료됐습니다',
-      ['책장한켠 플러스', if (price != null) '결제 금액 $price', '결제일 ${iapDate(DateTime.now())}', '다음 결제일 ${iapDate(sub.expiresAt)}', '해지는 내 정보의 구독 관리에서 할 수 있습니다.', kIapContractNote].join('\n'),
-      null,
-      true,
-      false,
-      Container(
-        width: 44,
-        height: 44,
-        decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
-        child: const Center(child: LucideIcon('Check', size: 24, color: AppColors.onAccent, stroke: 3)),
-      ),
-    );

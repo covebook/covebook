@@ -25,7 +25,7 @@ import '../../ui/feedback.dart' show errorText, showToast;
 import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax;
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
-import '../iap/plan_screen.dart' show openPlans;
+import '../iap/plan_screen.dart' show PlusUnlock;
 import '../iap/notices_screen.dart' show openNotices;
 import '../iap/store_screen.dart' show openStore;
 import '../book/place_books.dart' show enforceShelfLimit;
@@ -1519,6 +1519,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     setState(() {});
   }
 
+  /// 꾸미기에서 스토어로: 보던 모양을 이어 보여 주고, 거기서 다른 모양을 골라 저장했으면 그것이 지금 모양이다
+  Future<void> _openStoreFromDecorate() async {
+    final shown = skinChoice;
+    await openStore(context, decorating: true);
+    if (!mounted || skinChoice == shown) return;
+    setState(() {
+      _skinBeforePreview = null;
+      _skinChanged = true;
+    });
+  }
+
   /// 꾸미기 아래 칸: 책 배치는 고른 책 조작부(고르기 전에는 안내 하나), 선반·벽지는 고르기 칸
   Widget _decoBottom() {
     if (_decoTab != DecorateTab.books) {
@@ -1528,7 +1539,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         onPick: _pickSkin,
         paidLocked: iapOn && !EntitlementStore.instance.plus,
         preview: _skinPreview,
-        onPlans: () => openPlans(context),
+        locked: PlusUnlock(skin: skinChoice, onStore: _openStoreFromDecorate),
       );
     }
     final p = _panel;
@@ -3269,6 +3280,7 @@ class ShelfPainter extends CustomPainter {
     this.look = '',
     this.only,
     this.wallOnly = false,
+    this.bare = false,
     this.hideRibbon,
   });
 
@@ -3280,6 +3292,9 @@ class ShelfPainter extends CustomPainter {
 
   /// 구멍 밖 평평한 벽만 그린다(상태 표시줄 칸: 맨 윗줄 벽을 결까지 그대로 잇는다, 2026-11-25)
   final bool wallOnly;
+
+  /// 벽과 틀 없이 판 · 책 · 갈피만 그린다(바탕 투명, 스토어 그림)
+  final bool bare;
 
   /// 그 줄들이 그리는 세로 띠(그리는 면 px, paint와 같은 줄 자리 계산)
   (double, double) bandOf(Set<int> which, Size size) {
@@ -3497,6 +3512,7 @@ class ShelfPainter extends CustomPainter {
         // 그 아래(하단바 자리)는 벽지 결 없는 단색 바탕이 보였다(2026-12-06 사용자 '책장 맨 밑에쪽은 벽지가 안 바뀌는데')
         wallBelow: rows[i].last ? (y1 - r.top - r.height) / m.scale * 1.2 + headDu : 0,
         wallOnly: wallOnly,
+        bare: bare,
         hideRibbon: hideRibbon,
       );
       canvas.restore();
@@ -3543,6 +3559,7 @@ class ShelfPainter extends CustomPainter {
       old.frostedFrom != frostedFrom ||
       old.look != look ||
       old.wallOnly != wallOnly ||
+      old.bare != bare ||
       old.hideRibbon != hideRibbon ||
       !setEquals(old.only, only);
 }

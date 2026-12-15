@@ -5,7 +5,7 @@ import '../../store/placement_store.dart';
 import '../../ui/alert.dart' show appAlert;
 import '../../ui/feedback.dart' show errorText, showToast;
 import '../../ui/kit.dart' show Btn, Space, showSheet;
-import '../iap/shelf_purchase_sheet.dart' show showShelfPurchase;
+import '../iap/store_screen.dart' show StoreTab, openStore;
 import 'locked_rows.dart';
 
 /// 잠긴 선반과 스토어에서 올해 책장에 선반을 더 여는 공통 경로.
@@ -28,10 +28,8 @@ Future<void> showShelfAccess(BuildContext context, {int? fallbackShelfCount}) as
   final paid = iapOn ? EntitlementStore.instance.shelvesFor(year) : 0;
   final openable = openableShelfCount(shelves, paid);
   if (openable == 0 && iapOn && lockedShelfCount(shelves) > 0 && purchasableShelfCount(paid) > 0) {
-    final bought = await showShelfPurchase(context, year: year);
-    if (bought && context.mounted && liveShelfYear() == year) {
-      await showShelfAccess(context, fallbackShelfCount: fallbackShelfCount);
-    }
+    // 살 수 있는 칸만 남았다: 스토어의 '칸 추가'로(2026-12-15 시안). 산 뒤 선반 열기도 거기서 이어진다
+    await openStore(context, tab: StoreTab.shelves);
     return;
   }
   if (openable == 0) {

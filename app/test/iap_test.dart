@@ -1,4 +1,4 @@
-// 결제: 거래를 끝내도 되는 때, 선반 칸 수 계산, 서버 응답 반영, 구독 관리 화면과 선반 구매 시트.
+// 결제: 거래를 끝내도 되는 때, 선반 칸 수 계산, 서버 응답 반영, 구독 관리 화면, 스토어와 구매 확인 시트.
 // IAP_SHOTS=1로 돌리면 화면을 docs/screenshots/2026-11-19-iap/ 에 PNG로 남긴다(PR에 붙이는 그림).
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -13,9 +13,12 @@ import 'package:chaekjang/features/iap/notices_screen.dart';
 import 'package:chaekjang/features/iap/plan_screen.dart';
 import 'package:chaekjang/features/iap/purchase_history_screen.dart';
 import 'package:chaekjang/features/iap/seller_sheet.dart';
-import 'package:chaekjang/features/iap/shelf_purchase_sheet.dart';
+import 'package:chaekjang/features/iap/plan_done_screen.dart';
+import 'package:chaekjang/features/iap/purchase_confirm.dart';
+import 'package:chaekjang/features/iap/store_screen.dart';
 import 'package:chaekjang/features/iap/subscription_screen.dart';
 import 'package:chaekjang/features/iap/withdraw_notice.dart';
+import 'package:chaekjang/scene_config/skin.dart' show skinChoice;
 import 'package:chaekjang/services/iap.dart';
 import 'package:chaekjang/services/renewal_reminder.dart';
 import 'package:chaekjang/features/book/place_books.dart' show enforceShelfLimit;
@@ -276,7 +279,8 @@ void main() {
     await _shot(t, '4-subscription-none');
   });
 
-  testWidgets('선반 구매 시트: 상품·가격이 버튼 위에 있고 고지 문구가 있다', (t) async {
+  testWidgets('선반 추가 확인: 상품·가격·조건이 결제 단추 위에 있고 약관 링크가 있다', (t) async {
+    final year = liveShelfYear();
     EntitlementStore.instance.apply({
       'accountToken': 'a-token',
       'products': [
@@ -284,28 +288,32 @@ void main() {
       ],
     }, save: false);
     IapService.instance.details = {'shelf': _detail('shelf', '추가 선반', '스토어 가격')};
-    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () => showShelfPurchase(ctx))))));
-    await t.tap(find.text('열기'));
+    await _pump(t, const StoreScreen(tab: StoreTab.shelves));
+    await t.tap(find.bySemanticsLabel('1칸 추가, 스토어 가격'));
     await t.pumpAndSettle();
-    // 상품과 가격은 옅은 세로줄로 나눈다(가운데 점을 쓰지 않는 앱 규칙). 화면 읽기는 쉼표로 읽는다
-    final head = find.bySemanticsLabel('${liveShelfYear()}년 책장, 추가 선반 1칸, 스토어 가격');
-    expect(head, findsOneWidget);
-    expect(find.text('한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.'), findsOneWidget);
-    expect(find.text('구매한 선반은 로그인한 계정에 기록되어 기기를 바꿔도 유지됩니다.'), findsOneWidget);
-    expect(find.textContaining('환불 절차를 따릅니다'), findsOneWidget);
-    expect(find.text(kIapMinorNote), findsOneWidget); // 미성년자 취소 고지(전자상거래법 제13조 제3항)
-    expect(find.text('구매하기'), findsOneWidget);
-    // 가격이 버튼보다 위에 있다
-    expect(t.getTopLeft(head).dy, lessThan(t.getTopLeft(find.text('구매하기')).dy));
+    await t.tap(find.text('1칸 추가하기'));
+    await t.pumpAndSettle();
+    expect(find.text('선반 1칸 추가'), findsOneWidget);
+    expect(find.bySemanticsLabel('3칸에서 4칸으로'), findsWidgets); // 시트의 '추가 후'와 뒤 화면
+    for (final text in ['$year년 책장에 선반 1칸을 엽니다. 다른 해의 책장에는 열리지 않습니다.', '한 번 결제하면 이 책장에서 계속 쓸 수 있어요.', '구매한 선반은 로그인한 계정에 기록되어 기기를 바꿔도 유지됩니다.', '환불 절차를 따릅니다', '청약철회가 제한됩니다', kIapMinorNote]) {
+      expect(find.textContaining(text), findsOneWidget, reason: text);
+    }
+    // 금액과 조건이 단추보다 위에 있다
+    final pay = find.widgetWithText(Btn, '결제하기');
+    expect(t.widget<Btn>(pay).disabled, isFalse);
+    expect(t.getTopLeft(find.text('오늘 결제 금액')).dy, lessThan(t.getTopLeft(pay).dy));
+    expect(t.getBottomLeft(find.text(kIapMinorNote)).dy, lessThanOrEqualTo(t.getTopLeft(pay).dy));
     expect(find.textContaining('·'), findsNothing);
     _expectPurchaseLinks(t);
     await _shot(t, '5-shelf-purchase');
   });
 
-  testWidgets('선반 구매 시트: 스토어에서 가격을 못 받았으면 살 수 없다고 알린다', (t) async {
-    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () => showShelfPurchase(ctx))))));
+  testWidgets('스토어 칸 추가: 스토어에서 가격을 못 받았으면 살 수 없다고 알린다', (t) async {
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
     IapService.instance.loading = true;
-    await t.tap(find.text('열기'));
+    await t.pumpWidget(const MaterialApp(home: StoreScreen(tab: StoreTab.shelves)));
     await _refreshEndsEmpty(t);
     expect(find.textContaining('지금은 선반을 구매할 수 없어요'), findsOneWidget);
     expect(find.text('구매하기'), findsNothing);
@@ -353,33 +361,41 @@ void main() {
   testWidgets('구독 결제 화면: 요금제를 미리 골라 두지 않고, 고르기 전에는 결제할 수 없다', (t) async {
     plans();
     await _pump(t, const PlanScreen());
-    expect(find.bySemanticsLabel('월간, 월 스토어 가격 / 매월'), findsOneWidget);
-    expect(find.bySemanticsLabel('연간, 연 스토어 가격 / 매년'), findsOneWidget);
+    expect(find.bySemanticsLabel('월간, 매월 월 스토어 가격'), findsOneWidget);
+    expect(find.bySemanticsLabel('연간, 매년 연 스토어 가격'), findsOneWidget);
     // 아무것도 골라져 있지 않다
     expect(t.widgetList<Choice>(find.byType(Choice)).every((c) => !c.selected), isTrue);
-    expect(find.textContaining('자동으로 결제됩니다'), findsNothing);
     expect(t.widget<Btn>(find.widgetWithText(Btn, '구독하기')).disabled, isTrue);
-    await _shot(t, '6-plans-none-picked');
+    // 조건 전문은 사기 전에도 구매 안내에서 본다
+    await t.tap(find.text('구매 안내'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('매월 또는 매년 자동으로 결제됩니다.'), findsOneWidget);
+    await _shot(t, '6-plans-guide');
   });
 
-  testWidgets('구독 결제 화면: 고르면 가격·주기·갱신·해지 조건이 버튼 위에 나온다', (t) async {
+  testWidgets('구독 확인: 가격·주기·갱신·해지 조건이 구독 단추 위에 나오고 약관 링크가 있다', (t) async {
     plans();
     await _pump(t, const PlanScreen());
-    await t.tap(find.bySemanticsLabel('연간, 연 스토어 가격 / 매년'));
+    await t.tap(find.bySemanticsLabel('연간, 매년 연 스토어 가격'));
     await t.pumpAndSettle();
-    final head = find.bySemanticsLabel('책장한켠 플러스 연간, 연 스토어 가격 / 매년');
-    expect(head, findsOneWidget);
+    await _shot(t, '7-plans-picked');
+    await t.tap(find.text('연간 구독하기'));
+    await t.pumpAndSettle();
+    expect(find.text('구독 확인'), findsOneWidget);
+    expect(find.text('책장한켠 플러스 연간'), findsOneWidget);
+    expect(find.text(iapDate(nextBillingDay(DateTime.now(), 'year'))), findsOneWidget);
+    expect(find.text('연 스토어 가격'), findsOneWidget);
     for (final text in ['매년 자동으로 결제됩니다.', '24시간 전까지 해지하지 않으면', '구독 관리에서 할 수 있습니다', '이미 결제한 기간이 끝날 때까지', '환불 절차를 따릅니다', kIapMinorNote]) {
       expect(find.textContaining(text), findsOneWidget, reason: text);
     }
+    expect(find.bySemanticsLabel(RegExp('^매년 자동 갱신, .*에서 해지\$')), findsOneWidget);
     final button = find.widgetWithText(Btn, '구독하기');
     expect(t.widget<Btn>(button).disabled, isFalse);
     // 조건이 버튼보다 위에 있다
-    expect(t.getTopLeft(head).dy, lessThan(t.getTopLeft(button).dy));
     expect(t.getTopLeft(find.textContaining('환불 절차를 따릅니다')).dy, lessThan(t.getTopLeft(button).dy));
     expect(find.textContaining('·'), findsNothing);
     _expectPurchaseLinks(t);
-    await _shot(t, '7-plans-picked');
+    await _shot(t, '7-plans-confirm');
     await t.tap(find.text('이용약관'));
     await t.pumpAndSettle();
     final terms = find.text('이용약관');
@@ -387,6 +403,12 @@ void main() {
     Navigator.of(t.element(terms)).pop();
     await t.pumpAndSettle();
     expect(t.widget<Btn>(button).disabled, isFalse);
+  });
+
+  test('다음 결제일: 한 달 · 한 해 뒤 같은 날, 그날이 없으면 말일', () {
+    expect(nextBillingDay(DateTime(2026, 12, 15), 'month'), DateTime(2027, 1, 15));
+    expect(nextBillingDay(DateTime(2027, 1, 31), 'month'), DateTime(2027, 2, 28));
+    expect(nextBillingDay(DateTime(2028, 2, 29), 'year'), DateTime(2029, 2, 28));
   });
 
   testWidgets('구독 결제 화면: 이미 구독 중이면 구독 버튼이 없다', (t) async {
@@ -662,11 +684,18 @@ void main() {
     });
   });
 
-  testWidgets('결제 완료: 결제한 화면에서 금액, 다음 결제일, 해지하는 곳을 알린다', (t) async {
+  /// 플러스 화면에서 월간을 골라 구독 확인 시트까지 연다
+  Future<void> openConfirm(WidgetTester t) async {
     plans();
     await _pump(t, const PlanScreen());
-    await t.tap(find.bySemanticsLabel('월간, 월 스토어 가격 / 매월'));
+    await t.tap(find.bySemanticsLabel('월간, 매월 월 스토어 가격'));
     await t.pumpAndSettle();
+    await t.tap(find.text('월간 구독하기'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('결제 완료: 완료 화면에서 금액, 다음 결제일, 해지하는 곳을 알린다', (t) async {
+    await openConfirm(t);
     // 서버가 지급했다고 답한 순간
     IapService.instance.lastResult = IapResult.granted;
     EntitlementStore.instance.apply({
@@ -674,10 +703,14 @@ void main() {
       'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
     }, save: false);
     await t.pumpAndSettle();
-    expect(_says('결제가 완료됐습니다'), findsOneWidget);
-    expect(_says('결제 금액 월 스토어 가격'), findsOneWidget);
-    expect(_says('다음 결제일 2027년 1월 18일'), findsOneWidget);
-    expect(_says('해지는 내 정보의 구독 관리에서'), findsOneWidget);
+    expect(find.byType(PlanDoneScreen), findsOneWidget);
+    expect(find.text('구독 확인'), findsNothing);
+    expect(_says('플러스 구독을 시작했어요'), findsOneWidget);
+    expect(_says('월간, 월 스토어 가격'), findsOneWidget);
+    expect(_says('다음 결제일은 2027년 1월 18일'), findsOneWidget);
+    expect(find.textContaining('해지는 내 정보의 구독 관리에서'), findsOneWidget);
+    expect(find.textContaining(kIapContractNote), findsOneWidget);
+    expect(find.textContaining('이 완료'), findsNothing);
     await _shot(t, '12-purchase-done');
   });
 
@@ -700,16 +733,15 @@ void main() {
       'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
     }, save: false);
     await t.pumpAndSettle();
-    expect(_says('결제가 완료됐습니다'), findsNothing);
+    expect(find.byType(PlanDoneScreen), findsNothing);
   });
 
   testWidgets('결제 대기: 실패가 아니라 기다리는 중이라고 알리고 버튼을 잠그지 않는다', (t) async {
-    plans();
+    await openConfirm(t);
     IapService.instance
       ..lastResult = IapResult.pending
       ..lastMessage = '결제가 끝나면 자동으로 반영돼요. 이 화면을 닫아도 돼요.';
-    await _pump(t, const PlanScreen());
-    await t.tap(find.bySemanticsLabel('월간, 월 스토어 가격 / 매월'));
+    EntitlementStore.instance.apply(const {}, save: false); // 화면에 알린다
     await t.pumpAndSettle();
     expect(find.textContaining('결제가 끝나면 자동으로 반영돼요'), findsOneWidget);
     expect(t.widget<Btn>(find.widgetWithText(Btn, '구독하기')).disabled, isFalse);
@@ -721,7 +753,7 @@ void main() {
     IapService.instance
       ..lastResult = IapResult.retryLater
       ..lastMessage = '지난번 결제를 시작하지 못했어요.';
-    await _pump(t, const PlanScreen());
+    await openConfirm(t);
     expect(find.textContaining('지난번 결제를 시작하지 못했어요'), findsNothing);
     expect(IapService.instance.lastResult, isNull);
   });
@@ -748,70 +780,75 @@ void main() {
     expect(offers(3), isEmpty);
   });
 
-  testWidgets('선반 구매 시트: 머리 오른쪽에 닫기 단추가 늘 보이고, 누르면 구매 없이 닫힌다(ADR-0003 L2)', (t) async {
+  /// 선반 상품 둘(1칸 · 3칸)
+  void shelfGoods({Map<String, int> units = const {}}) {
     EntitlementStore.instance.apply({
       'accountToken': 'a-token',
-      'products': [
-        {'route': iapRoute, 'productId': 'shelf', 'kind': 'product', 'units': 1},
-      ],
-    }, save: false);
-    IapService.instance.details = {'shelf': _detail('shelf', '추가 선반', '스토어 가격')};
-    bool? bought;
-    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () async => bought = await showShelfPurchase(ctx))))));
-    await t.tap(find.text('열기'));
-    await t.pumpAndSettle();
-    // 뒤 덮개도 '닫기'로 읽히므로 단추(눌리는 것) 쪽만 고른다
-    final close = find.ancestor(of: find.byType(LucideIcon), matching: find.byType(Pressable)).first;
-    expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '닫기' && w.properties.button == true), findsOneWidget);
-    // 누르는 자리는 48 이상이고, 제목 줄 오른쪽 끝에 있다
-    expect(t.getSize(find.ancestor(of: find.byType(LucideIcon), matching: find.byType(SizedBox)).first).shortestSide, greaterThanOrEqualTo(48));
-    expect(t.getCenter(close).dx, greaterThan(t.getCenter(find.text('선반 더 열기')).dx));
-    await t.tap(close);
-    await t.pumpAndSettle();
-    expect(find.text('구매하기'), findsNothing);
-    expect(bought, isFalse);
-  });
-
-  testWidgets('선반 구매 시트: 상품이 여럿이면 고르게 하고, 미리 골라 두지 않는다', (t) async {
-    EntitlementStore.instance.apply({
-      'accountToken': 'a-token',
-      'unitsByTarget': {'2025': 3}, // 지난해 책장에 산 칸은 올해 책장과 상관없다
+      'unitsByTarget': units,
       'products': [
         {'route': iapRoute, 'productId': 'shelf3', 'kind': 'product', 'units': 3},
         {'route': iapRoute, 'productId': 'shelf1', 'kind': 'product', 'units': 1},
       ],
     }, save: false);
     IapService.instance.details = {'shelf1': _detail('shelf1', '추가 선반', '한 칸 스토어 가격'), 'shelf3': _detail('shelf3', '추가 선반', '세 칸 스토어 가격')};
-    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () => showShelfPurchase(ctx))))));
-    await t.tap(find.text('열기'));
+  }
+
+  testWidgets('구매 확인 시트: 머리 오른쪽에 닫기 단추가 늘 보이고, 누르면 구매 없이 닫힌다(ADR-0003 L2)', (t) async {
+    shelfGoods();
+    await _pump(t, const StoreScreen(tab: StoreTab.shelves));
+    await t.tap(find.bySemanticsLabel('1칸 추가, 한 칸 스토어 가격'));
     await t.pumpAndSettle();
-    expect(t.widgetList<Choice>(find.byType(Choice)).map((c) => (c.label, c.selected)), [('추가 선반 1칸', false), ('추가 선반 3칸', false)]);
-    expect(t.widget<Btn>(find.widgetWithText(Btn, '구매하기')).disabled, isTrue);
-    final y = liveShelfYear();
-    expect(find.textContaining('$y년 책장에 선반을 엽니다'), findsOneWidget);
-    expect(find.textContaining('로그인하지 않고'), findsNothing);
-    await t.tap(find.bySemanticsLabel('추가 선반 3칸, 세 칸 스토어 가격'));
+    await t.tap(find.text('1칸 추가하기'));
     await t.pumpAndSettle();
-    expect(find.bySemanticsLabel('$y년 책장, 추가 선반 3칸, 세 칸 스토어 가격'), findsOneWidget); // 버튼 위의 연도·상품·가격 줄
-    expect(find.textContaining('$y년 책장에 선반 3칸을 엽니다. 다른 해의 책장에는 열리지 않습니다.'), findsOneWidget);
-    expect(t.widget<Btn>(find.widgetWithText(Btn, '구매하기')).disabled, isFalse);
-    await _shot(t, '18-shelf-purchase-options');
+    final close = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '닫기' && w.properties.button == true);
+    expect(close, findsOneWidget);
+    expect(t.getCenter(close).dx, greaterThan(t.getCenter(find.text('선반 1칸 추가')).dx));
+    await t.tap(close);
+    await t.pumpAndSettle();
+    expect(find.text('결제하기'), findsNothing);
+    expect(find.byType(StoreScreen), findsOneWidget);
+    expect(find.text('선반 한 칸 더 열기'), findsNothing);
   });
 
-  testWidgets('선반 구매 시트: 환불 안내를 보는 중 칸이 늘면 안내에서 돌아온 뒤 구매 시트만 닫는다', (t) async {
-    EntitlementStore.instance.apply({
-      'accountToken': 'a-token',
-      'unitsByTarget': {'${liveShelfYear()}': 1},
-      'products': [
-        {'route': iapRoute, 'productId': 'shelf', 'kind': 'product', 'units': 1},
-      ],
-    }, save: false);
-    IapService.instance.details = {'shelf': _detail('shelf', '추가 선반', '스토어 가격')};
+  testWidgets('스토어 칸 추가: 상품이 여럿이면 고르게 하고, 미리 골라 두지 않는다', (t) async {
+    final y = liveShelfYear();
+    shelfGoods(units: {'${liveShelfYear() - 1}': 3}); // 지난해 책장에 산 칸은 올해 책장과 상관없다
+    await _pump(t, const StoreScreen(tab: StoreTab.shelves));
+    expect(find.text('$y년 책장'), findsOneWidget);
+    expect(find.text('현재 3칸'), findsOneWidget);
+    expect(t.widgetList<Choice>(find.byType(Choice)).map((c) => (c.label, c.selected)), [('1칸 추가', false), ('3칸 추가', false)]);
+    expect(t.widget<Btn>(find.widgetWithText(Btn, '구매하기')).disabled, isTrue);
+    await _shot(t, '18-store-shelves');
+    await t.tap(find.bySemanticsLabel('3칸 추가, 세 칸 스토어 가격'));
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel('3칸에서 6칸으로'), findsOneWidget);
+    expect(t.widget<Btn>(find.widgetWithText(Btn, '3칸 추가하기')).disabled, isFalse);
+    expect(find.textContaining('·'), findsNothing);
+    await _shot(t, '18-store-shelves-picked');
+    // 조건 전문은 고르기 전에도 구매 안내에서 본다
+    await t.tap(find.text('구매 안내'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.'), findsOneWidget);
+    expect(find.text(kIapMinorNote), findsOneWidget);
+  });
+
+  testWidgets('스토어 칸 추가: 세 칸을 다 샀으면 구매 단추가 없다', (t) async {
+    shelfGoods(units: {'${liveShelfYear()}': 3});
+    await _pump(t, const StoreScreen(tab: StoreTab.shelves));
+    expect(find.text('현재 6칸'), findsOneWidget);
+    expect(find.textContaining('모두 쓸 수 있어요'), findsOneWidget);
+    expect(find.byType(Choice), findsNothing);
+    expect(find.text('구매하기'), findsNothing);
+  });
+
+  testWidgets('구매 확인 시트: 환불 안내를 보는 중 칸이 늘면 안내에서 돌아온 뒤 시트만 닫는다', (t) async {
+    shelfGoods(units: {'${liveShelfYear()}': 1});
     bool? bought;
-    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () async => bought = await showShelfPurchase(ctx))))));
+    final product = shelfProducts(liveShelfYear()).single;
+    await _pump(t, Scaffold(body: Builder(builder: (ctx) => Center(child: Btn(label: '열기', onPress: () async => bought = await showShelfConfirm(ctx, year: liveShelfYear(), product: product, now: 4))))));
     await t.tap(find.text('열기'));
     await t.pumpAndSettle();
-    expect(find.text('구매하기'), findsOneWidget);
+    expect(find.text('결제하기'), findsOneWidget);
     await t.tap(find.text('환불 안내'));
     await t.pumpAndSettle();
     final refund = find.textContaining('앱에서 바로 환불해 드릴 수 없어요.');
@@ -822,8 +859,68 @@ void main() {
     expect(bought, isNull);
     Navigator.of(t.element(refund)).pop();
     await t.pumpAndSettle();
-    expect(find.text('구매하기'), findsNothing);
+    expect(find.text('결제하기'), findsNothing);
     expect(bought, isTrue);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('작은 화면 320×568 · 글자 $scale배: 스토어 · 플러스 · 확인 시트 · 완료 화면이 넘치지 않는다', (t) async {
+      plans();
+      final sub = IapSubscription(route: iapRoute, productId: 'plus', planId: '', state: 'paid', active: true, autoRenew: true, expiresAt: DateTime.utc(2027, 1, 18, 3));
+      t.view.physicalSize = const Size(320, 568) * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      Future<void> show(Widget home) async {
+        await t.pumpWidget(MaterialApp(
+          key: UniqueKey(),
+          builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
+          home: home,
+        ));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      }
+
+      await show(const StoreScreen());
+      await t.scrollUntilVisible(find.text('책장 위젯'), 120, scrollable: find.byType(Scrollable).last);
+      await t.tap(find.text('책장 위젯'));
+      await t.pumpAndSettle();
+      expect(find.text('투명 위젯'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await show(const PlanScreen());
+      final month = find.bySemanticsLabel('월간, 매월 월 스토어 가격');
+      await t.ensureVisible(month);
+      await t.pumpAndSettle();
+      await t.tap(month);
+      await t.pumpAndSettle();
+      await t.tap(find.text('월간 구독하기'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      // 조건이 길어도 단추는 화면 안에 있다
+      expect(t.getBottomLeft(find.widgetWithText(Btn, '구독하기')).dy, lessThanOrEqualTo(568));
+      await show(PlanDoneScreen(sub: sub, price: '스토어 가격', name: '월간', skin: skinChoice, back: '스토어로 돌아가기'));
+      shelfGoods();
+      await show(const StoreScreen(tab: StoreTab.shelves));
+    });
+  }
+
+  testWidgets('꾸미기 잠금 안내: 요금제를 미리 고르지 않고, 왼쪽 스토어 · 오른쪽 결제하기', (t) async {
+    plans();
+    var store = 0;
+    await _pump(t, Scaffold(body: Align(alignment: Alignment.bottomCenter, child: PlusUnlock(skin: skinChoice, onStore: () => store++))));
+    final pay = find.widgetWithText(Btn, '결제하기'), shop = find.widgetWithText(Btn, '스토어');
+    expect(t.widget<Btn>(pay).disabled, isTrue);
+    expect(t.widgetList<Choice>(find.byType(Choice)).every((c) => !c.selected), isTrue);
+    expect(t.getCenter(shop).dx, lessThan(t.getCenter(pay).dx));
+    expect(t.widget<Btn>(shop).kind, 'secondary');
+    await t.tap(shop);
+    expect(store, 1);
+    await t.tap(find.bySemanticsLabel('월간, 매월 월 스토어 가격'));
+    await t.pumpAndSettle();
+    await t.tap(pay);
+    await t.pumpAndSettle();
+    // 바로 결제되지 않고 조건이 적힌 구독 확인이 먼저 나온다
+    expect(find.text('구독 확인'), findsOneWidget);
+    _expectPurchaseLinks(t);
   });
 
   test('구독 관리의 결제 금액: 구글은 요금제 ID로 찾고, 가려낼 수 없으면 보이지 않는다', () {

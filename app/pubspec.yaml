@@ -75,6 +75,8 @@ flutter:
     - assets/share/
     # 갈피 보드 시간대별 하늘(2026-12-02 사용자 그림 6장: 새벽 · 아침 · 한낮 · 노을 · 초저녁 · 깊은 밤, webp 90으로 다시 저장)
     - assets/board_sky/
+    # 스토어 '책장 위젯' 비교의 휴대폰 그림(2026-12-15 사용자 시안, tool/make_store_phone.py)
+    - assets/store/
     # Google 로그인 공식 단추 그림(지금 앱 assets/google-signin-light.png)
 
   # 제목 글꼴(지금 앱과 같은 함렛 SemiBold)

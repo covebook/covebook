@@ -31,6 +31,8 @@ NAMES = {
     'Mail': 'mail',  # 문의하기 '메일로 보내기'(2026-12-02 전후 페이지 댓글)
     'Lock': 'lock',  # 꾸미기 선반·벽지의 구독 모양 표시(2026-12-02)
     'SunMoon': 'sun-moon',  # 갈피 보드 시간대별 하늘 켜기 · 끄기(2026-12-02 사용자 '달이랑 해가 겹친 아이콘')
+    'ShelvingUnit': 'shelving-unit', 'PaintRoller': 'paint-roller', 'ArrowRight': 'arrow-right',  # 스토어 · 플러스 화면(2026-12-15 시안)
+    'Phone': 'phone', 'Calendar': 'calendar', 'MapPin': 'map-pin', 'Music': 'music',  # 스토어 '책장 위젯' 휴대폰 그림 안 앱 자리(실제 앱 로고 대신)
 }
 
 root = os.path.dirname(os.path.abspath(__file__))
