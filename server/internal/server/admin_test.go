@@ -60,7 +60,7 @@ func TestAdminPage(t *testing.T) {
 // 관리자 글꼴: woff2만, 오래 저장해 두게 준다. 다른 파일이나 경로는 없는 것처럼
 func TestAdminFont(t *testing.T) {
 	h := New(nil).Handler()
-	for _, name := range []string{"mulish-1.woff2", "nsr-r-1.woff2", "nsr-b-1.woff2"} {
+	for _, name := range []string{"pretendard-r-1.woff2", "pretendard-m-1.woff2", "pretendard-sb-1.woff2"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/font/"+name, nil))
 		if w.Code != 200 || w.Header().Get("Content-Type") != "font/woff2" || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") || w.Body.Len() < 10000 {
