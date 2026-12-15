@@ -714,6 +714,34 @@ void main() {
     await _shot(t, '12-purchase-done');
   });
 
+  testWidgets('꾸미기에서 결제: 구독되는 순간 잠금 안내가 사라져도 완료 화면이 뜬다', (t) async {
+    plans();
+    await _pump(
+      t,
+      Scaffold(
+        body: ListenableBuilder(
+          listenable: EntitlementStore.instance,
+          builder: (_, _) => EntitlementStore.instance.plus ? const SizedBox() : PlusUnlock(skin: skinChoice, onStore: () {}),
+        ),
+      ),
+    );
+    await t.tap(find.bySemanticsLabel('월간, 매월 월 스토어 가격'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(Btn, '결제하기'));
+    await t.pumpAndSettle();
+    IapService.instance.lastResult = IapResult.granted;
+    EntitlementStore.instance.apply({
+      'entitlements': ['plus'],
+      'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
+    }, save: false);
+    await t.pumpAndSettle();
+    expect(find.byType(PlusUnlock), findsNothing);
+    expect(find.byType(PlanDoneScreen), findsOneWidget);
+    await t.tap(find.text('꾸미기로 돌아가기'));
+    await t.pumpAndSettle();
+    expect(find.byType(PlanDoneScreen), findsNothing);
+  });
+
   test('결제 완료 판정: 스토어 알림이 먼저 와 already로 와도, 이 화면에서 구독하기를 눌렀으면 결제 완료로 본다', () {
     expect(planPurchaseDone(IapResult.granted, bought: false), isTrue);
     expect(planPurchaseDone(IapResult.granted, bought: true), isTrue);
