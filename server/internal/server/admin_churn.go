@@ -11,9 +11,10 @@ import (
 )
 
 // 이탈(운영자 화면 '이탈', V34): 가입 주차별 재방문과, 떠난 사람이 왜 · 어디서 떠났는지.
-//   - 떠남은 두 가지다. 탈퇴(앱에서 회원탈퇴, Apple 계정에서 연결을 끊음)와 말없이 떠남(idle일 넘게 화면을 열지 않음).
-//     말없이 떠난 사람이 다시 오면 그때부터 떠난 사람이 아니다(last_seen_at이 바뀐다)
-//   - 떠난 주: 탈퇴는 탈퇴한 주, 말없이 떠남은 마지막으로 화면을 연 주. 주는 한국 시간 월요일에 시작한다
+//   - 떠남은 두 가지다. 탈퇴(앱에서 회원탈퇴, Apple 계정에서 연결을 끊음)와 말없이 떠남(idle일 넘게 앱을 쓰지 않음).
+//     마지막으로 쓴 때는 화면을 연 시각(last_seen_at)과 로그인 토큰을 쓴 시각 중 늦은 쪽이다(화면 기록을 안 보내는 옛 앱도 쓰고 있으면 떠난 사람이 아니다).
+//     말없이 떠난 사람이 다시 오면 그때부터 떠난 사람이 아니다
+//   - 떠난 주: 탈퇴는 탈퇴한 주, 말없이 떠남은 마지막으로 앱을 쓴 주. 주는 한국 시간 월요일에 시작한다
 //   - 이유는 탈퇴할 때 앱에서 고른 것만 있다(고르지 않으면 none). 말없이 떠난 사람은 이유를 모른다
 //   - 어디서: 마지막으로 연 화면(탈퇴는 내 정보 · 계정 화면을 뺀 마지막 화면)과 어디까지 써 봤나(가입만 · 책 등록 · 갈피나 감상 · 결제)
 //   - 재방문: 가입 주(W0)부터 n주 뒤(Wn)에 앱을 쓴 사람 수(active_weeks). 탈퇴한 사람도 가입 주 묶음에 남는다(churn_exits.weeks)
@@ -169,7 +170,7 @@ func (s *Server) adminChurn(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// 가입 주가 기간 안이거나, 기간 안에 떠났을 수 있는 사람(기간 안에 화면을 열었거나 탈퇴함)
+	// 가입 주가 기간 안이거나, 기간 안에 떠났을 수 있는 사람(기간 안에 앱을 썼거나 탈퇴함)
 	// 탈퇴를 접수했지만 아직 지우지 않은 계정은 탈퇴 기록(churn_exits)으로만 센다
 	pending := map[int64]bool{}
 	s.deletionMu.RLock()
@@ -179,10 +180,11 @@ func (s *Server) adminChurn(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	s.deletionMu.RUnlock()
-	rows, err := s.DB.Query(ctx, `SELECT u.id, false, date_trunc('week', u.created_at AT TIME ZONE 'Asia/Seoul')::date, u.created_at, u.last_seen_at,
+	rows, err := s.DB.Query(ctx, `SELECT u.id, false, date_trunc('week', u.created_at AT TIME ZONE 'Asia/Seoul')::date, u.created_at, u.seen,
 			COALESCE(u.last_screen, ''), `+churnStageSQL(hasIAP)+`, '',
 			COALESCE((SELECT array_agg(((a.week - date_trunc('week', u.created_at AT TIME ZONE 'Asia/Seoul')::date) / 7)::int) FROM active_weeks a WHERE a.user_id = u.id), '{}')
-		FROM users u WHERE u.created_at >= $1 OR u.last_seen_at >= $1
+		FROM (SELECT id, created_at, last_screen, GREATEST(last_seen_at, (SELECT max(last_used_at) FROM api_tokens WHERE user_id = users.id)) AS seen FROM users) u
+		WHERE u.created_at >= $1 OR u.seen >= $1
 		UNION ALL
 		SELECT 0, true, signup_week, left_at - make_interval(days => days), left_at, COALESCE(last_screen, ''), stage,
 			CASE WHEN via = 'apple' THEN 'apple' ELSE COALESCE(reason, 'none') END, weeks::int[]

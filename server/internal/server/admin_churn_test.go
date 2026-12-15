@@ -96,6 +96,9 @@ func TestAdminChurn(t *testing.T) {
 		if _, err := db.Exec(ctx, "UPDATE users SET created_at=$2, last_seen_at=$3, last_screen=NULLIF($4,'') WHERE id=$1", id, created, seen, screen); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.Exec(ctx, "UPDATE api_tokens SET last_used_at=$2 WHERE user_id=$1", id, seen); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.Exec(ctx, "DELETE FROM active_weeks WHERE user_id=$1", id); err != nil {
 			t.Fatal(err)
 		}
@@ -182,6 +185,16 @@ func TestAdminChurn(t *testing.T) {
 	last4 := byWeek[3].(map[string]any)
 	if last4["deleted"].(float64) != 2 || last4["silent"].(float64) != 0 {
 		t.Fatalf("this week %v", last4)
+	}
+	// 화면 기록이 없어도 로그인 토큰을 쓰고 있으면(옛 앱) 떠난 사람이 아니다
+	if _, err := db.Exec(ctx, "UPDATE api_tokens SET last_used_at=now() WHERE user_id=$1", a); err != nil {
+		t.Fatal(err)
+	}
+	if _, out = call("GET", "/admin/churn?weeks=4&idle=14", "", true, nil); out["total"].(map[string]any)["silent"].(float64) != 0 {
+		t.Fatalf("token in use %v", out["total"])
+	}
+	if _, err := db.Exec(ctx, "UPDATE api_tokens SET last_used_at=now()-interval '20 days' WHERE user_id=$1", a); err != nil {
+		t.Fatal(err)
 	}
 	// 말없이 떠남을 30일로 보면 a는 아직 떠난 사람이 아니다
 	_, out = call("GET", "/admin/churn?weeks=4&idle=30", "", true, nil)
