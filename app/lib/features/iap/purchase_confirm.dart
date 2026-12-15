@@ -49,15 +49,15 @@ List<String> shelfTerms(int year, String store, {int? units, bool once = false})
       kIapMinorNote,
     ];
 
-/// 조건 줄(줄마다 문장. 가운데 점을 쓰지 않는다)
+/// 결제 안내는 본문, 구독 확인 요약은 설명 크기로 표시한다.
 class TermLines extends StatelessWidget {
-  const TermLines(this.lines, {super.key, this.style});
-  final TextStyle? style;
+  const TermLines(this.lines, {super.key, this.summary = false});
+  final bool summary;
   final List<String> lines;
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        for (final t in lines) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText(t, style: style ?? AppType.body)),
+        for (final t in lines) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText(t, style: summary ? AppType.sub : AppType.body)),
       ]);
 }
 
@@ -180,7 +180,7 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
                 Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.l), child: Center(child: note))
               else
                 const SizedBox(height: Space.s),
-              TermLines(widget.terms, style: widget.onSubscriptionTerms == null ? null : AppType.bodySmall.copyWith(color: AppColors.inkSoft)),
+              TermLines(widget.terms, summary: widget.onSubscriptionTerms != null),
               // 마지막 문장이 아래쪽 그라데이션에 가리지 않게 한다.
               if (widget.onSubscriptionTerms != null) const SizedBox(height: Space.l - Space.s),
             ]),
@@ -273,9 +273,8 @@ Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice sk
         ],
         price: plan.price,
         terms: [
-          '해지할 때까지 ${plan.periodLabel} ${plan.price}씩 자동으로 결제돼요.',
-          '$store의 구독 관리에서 해지할 수 있어요.',
-          '결제 즉시 이용이 시작돼요. 이용을 시작하면 청약철회가 제한될 수 있어요.',
+          '${plan.periodLabel} ${plan.price} 자동 결제 · $store에서 해지',
+          '결제 즉시 이용이 시작돼 청약철회가 제한될 수 있어요.',
           kIapMinorNote,
         ],
         onSubscriptionTerms: () => showPurchaseGuide(

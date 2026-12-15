@@ -391,11 +391,11 @@ void main() {
     expect(find.text('책장한켠 플러스 연간'), findsOneWidget);
     expect(find.text(iapDate(nextBillingDay(DateTime.now(), 'year'))), findsOneWidget);
     expect(find.text('연 스토어 가격'), findsOneWidget);
-    for (final text in ['매년 연 스토어 가격씩 자동으로 결제돼요', '구독 관리에서 해지할 수 있어요', '청약철회가 제한될 수 있어요', kIapMinorNote]) {
+    for (final text in ['매년 연 스토어 가격 자동 결제 · ${storeName(iapRoute)}에서 해지', '결제 즉시 이용이 시작돼 청약철회가 제한될 수 있어요', kIapMinorNote]) {
       final line = find.textContaining(text);
       expect(line, findsOneWidget, reason: text);
       final style = t.widget<WordText>(line).style;
-      expect(style?.fontSize, AppType.bodySmall.fontSize);
+      expect(style?.fontSize, AppType.sub.fontSize);
       expect(style?.color, AppType.sub.color);
     }
     expect(find.textContaining('24시간 전까지'), findsNothing);
@@ -946,6 +946,7 @@ void main() {
       await t.tap(find.text('월간 구독하기'));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
+      expect(find.textContaining('매월 월 스토어 가격 자동 결제'), findsOneWidget);
       // 조건이 길어도 단추는 화면 안에 있다
       expect(t.getBottomLeft(find.widgetWithText(Btn, '월간 구독하기').hitTestable()).dy, lessThanOrEqualTo(568));
       await show(PlanDoneScreen(sub: sub, price: '스토어 가격', name: '월간', skin: skinChoice, back: '스토어로 돌아가기'));
