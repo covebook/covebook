@@ -17,21 +17,20 @@ class PurchaseLegalLinks extends StatelessWidget {
   final VoidCallback? onSubscriptionTerms;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-        spacing: Space.l,
-        alignment: center ? WrapAlignment.center : WrapAlignment.start,
-        children: [
-          if (onSubscriptionTerms case final onPress?)
-            TextLink(label: '구독·해지 상세', soft: true, underline: true, start: true, onPress: onPress),
-          TextLink(
-            label: onSubscriptionTerms == null ? '환불 안내' : '청약철회·환불 안내',
-            soft: true,
-            underline: true,
-            start: true,
-            onPress: () => showRefundSheet(context, route, showWithdrawal: onSubscriptionTerms != null),
-          ),
-          TextLink(label: '이용약관', soft: true, underline: true, start: true, onPress: () => openTermsPage(context)),
-          TextLink(label: '개인정보 처리방침', soft: true, underline: true, start: true, onPress: () => openExternal(context, privacyUrl, what: '개인정보 처리방침')),
-        ],
-      );
+  Widget build(BuildContext context) {
+    final subscription = onSubscriptionTerms != null;
+    Widget link(String label, VoidCallback onPress) =>
+        TextLink(label: label, soft: true, underline: true, start: true, compact: subscription, onPress: onPress);
+
+    return Wrap(
+      spacing: subscription ? Space.m : Space.l,
+      alignment: center ? WrapAlignment.center : WrapAlignment.start,
+      children: [
+        if (onSubscriptionTerms case final onPress?) link('해지 안내', onPress),
+        link('환불 안내', () => showRefundSheet(context, route, showWithdrawal: subscription)),
+        link('이용약관', () => openTermsPage(context)),
+        link('개인정보 처리방침', () => openExternal(context, privacyUrl, what: '개인정보 처리방침')),
+      ],
+    );
+  }
 }

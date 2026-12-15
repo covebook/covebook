@@ -53,7 +53,8 @@ Finder _says(String text) => find.bySemanticsLabel(RegExp(RegExp.escape(text)));
 
 void _expectPurchaseLinks(WidgetTester t, {bool subscription = false}) {
   for (final label in [
-    if (subscription) ...['구독·해지 상세', '청약철회·환불 안내'] else '환불 안내',
+    if (subscription) '해지 안내',
+    '환불 안내',
     '이용약관',
     '개인정보 처리방침',
   ]) {
@@ -62,6 +63,7 @@ void _expectPurchaseLinks(WidgetTester t, {bool subscription = false}) {
     expect(t.getSize(link).height, greaterThanOrEqualTo(Space.hit));
     final style = t.widget<WordText>(find.text(label)).style;
     expect(style?.color, AppType.subLink.color);
+    expect(style?.fontSize, (subscription ? AppType.sub : AppType.subLink).fontSize);
     expect(style?.decoration, TextDecoration.underline);
   }
 }
@@ -397,15 +399,16 @@ void main() {
     expect(t.widget<Btn>(button).disabled, isFalse);
     expect(t.getTopLeft(find.text(kIapMinorNote)).dy, lessThan(t.getTopLeft(button).dy));
     _expectPurchaseLinks(t, subscription: true);
+    expect(t.getCenter(find.text('해지 안내')).dy, t.getCenter(find.text('개인정보 처리방침')).dy);
     await _shot(t, '7-plans-confirm');
-    await t.tap(find.text('구독·해지 상세'));
+    await t.tap(find.text('해지 안내'));
     await t.pumpAndSettle();
     final cancel = find.textContaining('이미 결제한 기간까지 플러스를 이용할 수 있어요');
     expect(cancel, findsOneWidget);
     expect(find.textContaining('구독 관리 열기'), findsOneWidget);
     Navigator.of(t.element(cancel)).pop();
     await t.pumpAndSettle();
-    await t.tap(find.text('청약철회·환불 안내'));
+    await t.tap(find.text('환불 안내'));
     await t.pumpAndSettle();
     final withdrawal = find.textContaining('보통 7일 이내');
     expect(withdrawal, findsOneWidget);

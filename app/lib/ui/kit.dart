@@ -2862,7 +2862,7 @@ class SubAction extends StatelessWidget {
 }
 
 class TextLink extends StatelessWidget {
-  const TextLink({super.key, required this.label, required this.onPress, this.soft = false, this.disabled = false, this.start = false, this.end = false, this.bottom = false, this.ink = false, this.bold = false, this.danger = false, this.underline = false, this.icon});
+  const TextLink({super.key, required this.label, required this.onPress, this.soft = false, this.disabled = false, this.start = false, this.end = false, this.bottom = false, this.ink = false, this.bold = false, this.danger = false, this.underline = false, this.compact = false, this.icon});
 
   /// 글자 앞 아이콘(Lucide 이름, 글자와 같은 색): 글이 아니라 누르는 것으로 보이게(문의하기 '메일로 보내기' · 글씨체 '글꼴 파일 넣기', 2026-12-02 전후 페이지 댓글)
   final String? icon;
@@ -2878,6 +2878,9 @@ class TextLink extends StatelessWidget {
 
   /// 결제 화면에서 약관과 정책 전문을 여는 링크에 쓴다.
   final bool underline;
+
+  /// 구독 확인의 보조 링크는 글자만 설명 크기로 줄인다.
+  final bool compact;
   final String label;
   final VoidCallback onPress;
   final bool soft, disabled;
@@ -2929,7 +2932,7 @@ extension on TextLink {
       : (bold ? AppType.link.face(AppFonts.uiTitle) : AppType.link).copyWith(color: danger ? AppColors.danger : ink ? AppColors.ink : null);
 
   Widget _text() {
-    final base = _style;
+    final base = compact ? AppType.sub : _style;
     final st = underline ? base.copyWith(decoration: TextDecoration.underline, decorationColor: base.color) : base;
     final t = WordText(label, style: st);
     if (icon == null) return t;
