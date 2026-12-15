@@ -11,6 +11,11 @@ on:
         type: choice
         options: [qa, none]
         default: qa
+      open:
+        description: '화면: home = 책장, store = 결제 화면을 차례로(가짜 상품, 2026-12-16)'
+        type: choice
+        options: [home, store]
+        default: home
 permissions:
   contents: read
 concurrency:
@@ -34,8 +39,11 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Open store screens in turn
+        if: inputs.open == 'store'
+        run: python3 ../.github/qa/ios_store_harness.py .
       - name: Build for simulator
-        run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.seed == 'none' && 'false' || 'true' }} --dart-define=QA_FRAMES=true
+        run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.seed == 'none' && 'false' || 'true' }} --dart-define=QA_FRAMES=true --dart-define=IAP=${{ inputs.open == 'store' && 'true' || 'false' }}
       - name: Boot simulator
         run: |
           OUT=$RUNNER_TEMP/ios-sim
@@ -55,7 +63,7 @@ jobs:
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console "$UDID" app.covebook > "$OUT/console.log" 2>&1 &
           t=0
-          for at in 10 25 45 75 120; do
+          for at in ${{ inputs.open == 'store' && '25 44 64 84 104 124' || '10 25 45 75 120' }}; do
             sleep $((at - t)); t=$at
             xcrun simctl io "$UDID" screenshot "$OUT/shot-${at}s.png" || xcrun simctl io "$UDID" screenshot --display=1 "$OUT/shot-${at}s.png" || true
           done

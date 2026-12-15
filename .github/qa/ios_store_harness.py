@@ -1,0 +1,71 @@
+# 아이폰 시뮬레이터 점검(ios-sim-check.yml, open=store)에서만 CI 작업 복사본에 덧붙인다. 저장소의 앱 코드는 바꾸지 않는다.
+# 스토어와 서버 없이 가짜 상품(금액 0)으로 결제 화면을 차례로 연다: 30초 스토어 · 50초 칸 추가 · 70초 플러스 · 90초 칸 추가 확인 · 110초 구독 확인.
+import sys
+
+app = sys.argv[1]
+
+
+def sub(path, pairs):
+    p = f'{app}/{path}'
+    s = open(p, encoding='utf-8').read()
+    for a, b in pairs:
+        assert s.count(a) == 1, (path, a, s.count(a))
+        s = s.replace(a, b)
+    open(p, 'w', encoding='utf-8').write(s)
+
+
+sub('lib/services/iap.dart', [
+    ("library;\n", "library;\n\nimport 'package:in_app_purchase/in_app_purchase.dart' show ProductDetails;\n"),
+    ("    enabled: iapOn,\n", "    enabled: false,\n"),
+    ("    messages: covebookIapMessages,\n  );\n", """    messages: covebookIapMessages,
+  );
+  EntitlementStore.instance.apply({
+    'accountToken': 'qa', 'capPerTarget': 3, 'sales': true, 'routes': [iapRoute],
+    'products': [
+      {'route': iapRoute, 'productId': 'plus', 'kind': 'subscription'},
+      {'route': iapRoute, 'productId': 'shelf1', 'kind': 'product', 'units': 1},
+      {'route': iapRoute, 'productId': 'shelf3', 'kind': 'product', 'units': 3},
+    ],
+    'entitlements': <String>[], 'unitsByTarget': <String, int>{}, 'subscription': null, 'purchases': <Object>[],
+  }, save: false);
+  ProductDetails d(String id, String title) => ProductDetails(id: id, title: title, description: '', price: '₩0', rawPrice: 0, currencyCode: 'KRW');
+  final s = IapService.instance;
+  s.details = {'shelf1': d('shelf1', '추가 선반 1칸'), 'shelf3': d('shelf3', '추가 선반 3칸')};
+  s.plans = [
+    IapPlan(details: d('plus', '책장한켠 플러스'), period: 'month', planId: 'monthly'),
+    IapPlan(details: d('plus', '책장한켠 플러스'), period: 'year', planId: 'yearly'),
+  ];
+  s.synced = true;
+"""),
+])
+sub('lib/main.dart', [
+    ("import 'services/iap.dart' show configureIap;\n", """import 'services/iap.dart' show configureIap, IapService;
+import 'features/iap/store_screen.dart';
+import 'features/iap/plan_screen.dart';
+import 'features/iap/purchase_confirm.dart';
+import 'store/entitlement_store.dart';
+"""),
+    ("  runApp(const ChaekjangApp());\n", """  runApp(const ChaekjangApp());
+  void at(int sec, void Function(NavigatorState nav) f) => Future<void>.delayed(Duration(seconds: sec) - DateTime.now().difference(bootAt), () {
+        // ignore: avoid_print
+        print('[qastore] $sec');
+        f(appNavigator.currentState!);
+      });
+  void open(NavigatorState nav, Widget w) {
+    nav.popUntil((r) => r.isFirst);
+    nav.push(MaterialPageRoute<void>(builder: (_) => w));
+  }
+  at(30, (n) => open(n, const StoreScreen()));
+  at(50, (n) => open(n, const StoreScreen(tab: StoreTab.shelves)));
+  at(70, (n) => open(n, const PlanScreen()));
+  at(90, (n) {
+    open(n, const StoreScreen(tab: StoreTab.shelves));
+    Future<void>.delayed(const Duration(seconds: 3), () => showShelfConfirm(appNavigator.currentContext!, year: liveShelfYear(), product: EntitlementStore.instance.products.firstWhere((p) => p.productId == 'shelf3'), now: 3));
+  });
+  at(110, (n) {
+    open(n, const PlanScreen());
+    Future<void>.delayed(const Duration(seconds: 3), () => buyPlus(appNavigator.currentContext!, IapService.instance.plans.last, skin: wantedSkin, doneBack: '돌아가기'));
+  });
+"""),
+])
+print('store harness ok')
