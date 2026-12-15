@@ -213,7 +213,7 @@ func (s *Server) saveDeletion(ctx context.Context, e deletionEntry) error {
 	s.deletionMu.Unlock()
 	return nil
 }
-func (s *Server) requestDeletion(ctx context.Context, user int64, tokenHash string) error {
+func (s *Server) requestDeletion(ctx context.Context, user int64, tokenHash string, exit churnExit) error {
 	s.deletionRequestMu.Lock()
 	defer s.deletionRequestMu.Unlock()
 	tx, err := s.DB.Begin(ctx)
@@ -263,6 +263,12 @@ func (s *Server) requestDeletion(ctx context.Context, user int64, tokenHash stri
 		}
 		if id == user && tokenHash != "" {
 			e.TokenHash = tokenHash
+		}
+		// 처음 받은 탈퇴 요청이면 이탈 기록을 사용자 번호 없이 한 줄 남긴다(admin_churn.go). 다시 보낸 요청은 세지 않는다
+		if id == user && !exists {
+			if err = recordChurnExit(ctx, tx, user, exit); err != nil {
+				return err
+			}
 		}
 		if err = s.saveDeletion(ctx, e); err != nil {
 			return err
@@ -494,6 +500,7 @@ func (s *Server) unlinkKakao(ctx context.Context, subject string) error {
 func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Confirmation string `json:"confirmation"`
+		Reason       string `json:"reason"` // 앱에서 고른 탈퇴 이유(고르지 않으면 비움). 모르는 값은 버린다(churnReasons)
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -535,7 +542,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err = s.requestDeletion(r.Context(), user, tokenHash); err != nil {
+	if err = s.requestDeletion(r.Context(), user, tokenHash, churnExit{reason: body.Reason, via: "app"}); err != nil {
 		return err
 	}
 	s.wakeDeletionWorker()

@@ -600,7 +600,11 @@ paths:
               required: [confirmation]
               properties:
                 confirmation: { type: string, enum: [DELETE] }
-            example: { confirmation: DELETE }
+                reason:
+                  type: string
+                  enum: [rarely, missing, hard, bugs, price, otherapp, privacy, restart, other]
+                  description: 앱에서 고른 탈퇴 이유(고르지 않으면 빼거나 빈 글자). 모르는 값은 버리고 탈퇴는 그대로 받는다. 사용자 번호 없이 이탈 통계(churn_exits)에만 남는다
+            example: { confirmation: DELETE, reason: rarely }
       responses:
         "202": { description: 접수했다(본문 없음) }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -2266,6 +2270,44 @@ paths:
                       steps: { type: array, items: { $ref: "#/components/schemas/FunnelStep" } }
                   prevPartial: { type: boolean }
                   retentionDays: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/churn:
+    get:
+      tags: [관리자]
+      operationId: adminChurn
+      summary: 이탈(가입 주차별 재방문 · 주마다 이탈 이유 · 마지막 화면)
+      description: |
+        떠남은 탈퇴(앱 회원탈퇴, Apple 계정 연결 끊음)와 말없이 떠남(`idle`일 넘게 화면을 열지 않음)이다. 말없이 떠난 사람이 다시 오면 빠진다.
+        `cohorts`는 가입 주(한국 시간 월요일)마다 n주차에 앱을 쓴 사람 수(`retained`, 0주차부터 이번 주까지)와 그 주에 가입했다가 떠난 사람이다.
+        `byWeek`는 떠난 주(탈퇴한 주, 말없이 떠남은 마지막으로 화면을 연 주)마다, `total`은 기간 전체다.
+        이유(`reasons`)는 탈퇴할 때 앱에서 고른 키(`reasonKeys`)이고 고르지 않으면 `none`, Apple에서 끊으면 `apple`이다. 말없이 떠난 사람은 이유가 없다.
+        `screens`는 마지막으로 연 화면(탈퇴는 내 정보 · 계정 화면을 뺀 마지막 화면, 빈 이름은 화면 기록 없음), `stages`는 어디까지 써 봤나(`stageKeys`)다.
+        탈퇴 기록에는 사용자 번호가 없고, 한 사람씩의 줄은 주지 않는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: weeks, in: query, schema: { type: integer, minimum: 4, maximum: 26, default: 12 } }
+        - { name: idle, in: query, schema: { type: integer, minimum: 7, maximum: 60, default: 14 } }
+      responses:
+        "200":
+          description: 이탈 집계
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  weeks: { type: integer }
+                  idle: { type: integer }
+                  from: { type: string, format: date-time }
+                  thisWeek: { type: string, format: date }
+                  reasonKeys: { type: array, items: { type: string } }
+                  stageKeys: { type: array, items: { type: string } }
+                  cohorts: { type: array, items: { $ref: "#/components/schemas/ChurnGroup" } }
+                  byWeek: { type: array, items: { $ref: "#/components/schemas/ChurnGroup" } }
+                  total: { $ref: "#/components/schemas/ChurnGroup" }
+                  active: { type: integer, description: 기간 안에 와서 아직 떠나지 않은 사람 }
+                  exitsSince: { type: string, format: date-time, nullable: true, description: 가장 오래된 탈퇴 기록 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/paymetrics:
@@ -4607,6 +4649,25 @@ components:
         to: { type: string }
         count: { type: integer, format: int64 }
         users: { type: integer, format: int64 }
+    ChurnGroup:
+      type: object
+      properties:
+        week: { type: string, format: date, description: 월요일. total은 빈 글자 }
+        size: { type: integer, description: 가입 주 묶음의 사람 수 }
+        retained: { type: array, items: { type: integer }, description: 가입 주 묶음만. n주차에 앱을 쓴 사람 수, 마지막 칸은 이번 주 }
+        deleted: { type: integer }
+        silent: { type: integer }
+        reasons: { type: object, additionalProperties: { type: integer } }
+        stages: { type: object, additionalProperties: { type: integer } }
+        screens:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              deleted: { type: integer }
+              silent: { type: integer }
+        daysMedian: { type: number, nullable: true, description: 가입부터 떠나기까지 날 수의 중앙값 }
     FunnelStep:
       type: object
       properties:

@@ -238,6 +238,8 @@ button.tile:hover{box-shadow:var(--lift);transform:translateY(-1px)}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin:0 0 18px}
 .cols .panel{margin:0}
 .cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
+.pick{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.pick h4{margin:0 0 12px;font-size:15px;line-height:22px;font-weight:700}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 24px}
 .facts dt{font-size:12px;line-height:16px;color:var(--sub)}
 .facts dd{font-size:18px;line-height:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
@@ -1294,7 +1296,8 @@ function retentionView(d, st, load) {
     el('div', { cls: 'bar' }, [
       field('세는 법', seg({ label: '세는 법', value: st.mode, change: function (x) { st.mode = x; load(); }, options: [['after', '그 주나 그 뒤'], ['on', '정확히 그 주']] })),
       field('주 수', seg({ label: '주 수', value: st.weeks, change: function (x) { st.weeks = x; load(); }, options: [[4, '4주'], [8, '8주'], [12, '12주']] })),
-      help('정확히 그 주: 그 주에 화면을 연 사람(Mixpanel의 On). 그 주나 그 뒤: 그 주나 그 뒤 어느 주에라도 온 사람(Unbounded). 뒤의 것은 주차가 갈수록 줄기만 해요.')
+      help('정확히 그 주: 그 주에 화면을 연 사람(Mixpanel의 On). 그 주나 그 뒤: 그 주나 그 뒤 어느 주에라도 온 사람(Unbounded). 뒤의 것은 주차가 갈수록 줄기만 해요.'),
+      el('button', { type: 'button', cls: 'link', text: '떠난 사람의 이유 · 마지막 화면 보기', click: function () { go('churn'); } })
     ]),
     cohortTable({ title: '가입 주', csv: '재방문-주차별-' + d.mode, first: '가입 주', cols: cols, rows: rows, avg: avg, empty: empty('보관 기간 안에 가입한 사람이 없어요') })
   ]),
@@ -1483,6 +1486,108 @@ function events(days, o) {
     v.appendChild(el('p', { cls: 'note', text: '앱이 화면을 열 때 남기는 기록이에요(화면 이름과 시각만, 90일 보관). 이 기능이 든 앱 버전부터 쌓여요. 화면 안에서 누른 버튼, 앱을 켜고 끈 것은 기록하지 않아요.' }));
   }).catch(function (e) { hold.remove(); failed(e); });
 }
+// ───── 이탈: 가입 주차별 재방문에 떠난 사람의 이유 · 마지막 화면 · 어디까지 써 봤나를 잇는다(GET /admin/churn, 사용자 번호 없는 집계) ─────
+// 이유 이름은 앱 탈퇴 이유 시트(withdraw_reason_sheet.dart)의 글과 같다
+var churnReasonNames = { rarely: '잘 쓰지 않게 됐어요', missing: '필요한 기능이 없어요', hard: '쓰기 어렵거나 불편해요', bugs: '오류가 나거나 느려요', price: '요금이 부담돼요',
+  otherapp: '다른 앱을 쓸래요', privacy: '개인정보가 걱정돼요', restart: '새 계정으로 다시 시작할래요', other: '기타', none: '이유를 고르지 않음', apple: 'Apple 계정에서 연결을 끊음', silent: '말없이 떠남(이유 모름)' };
+var churnStageNames = { signup: '가입만 함', book: '책까지 넣음', record: '갈피나 감상까지 씀', paid: '결제까지 함' };
+function churnScreenName(n) { return n ? (screenNames[n] || n) : '화면 기록 없음'; }
+function churnGone(g) { return (g.deleted || 0) + (g.silent || 0); }
+// 이유 줄: 탈퇴 이유(많은 순) 뒤에 말없이 떠난 사람
+function churnReasonRows(g, keys, noSilent) {
+  var all = churnGone(g), rows = [];
+  keys.concat(['none', 'apple']).forEach(function (k) { var n = (g.reasons || {})[k] || 0; if (n) rows.push({ k: k, n: n }); });
+  rows.sort(function (a, b) { return b.n - a.n; });
+  if (g.silent && !noSilent) rows.push({ k: 'silent', n: g.silent });
+  return rows.map(function (r) { return { key: r.k, name: label(churnReasonNames, r.k), value: r.n, max: all || 1, text: num(r.n) + '명', sub: share(r.n, all) }; });
+}
+function churnScreenRows(g) {
+  var all = churnGone(g);
+  return (g.screens || []).map(function (s) { return { name: churnScreenName(s.name), title: s.name || '', value: s.deleted + s.silent, max: all || 1, text: num(s.deleted + s.silent) + '명', sub: '탈퇴 ' + num(s.deleted) + ' · 말없이 ' + num(s.silent) }; });
+}
+function churnStageRows(g, keys) {
+  var all = churnGone(g);
+  return keys.map(function (k) { var n = (g.stages || {})[k] || 0; return { name: churnStageNames[k] || k, value: n, max: all || 1, text: num(n) + '명', sub: share(n, all) }; });
+}
+function churnFirst(rows) { return rows.length ? rows[0].name + ' ' + rows[0].text : '-'; }
+// 한 묶음(가입 주 · 떠난 주 · 기간 전체)의 왜 · 어디서 · 어디까지
+function churnDetail(g, d, what) {
+  if (!churnGone(g)) return empty(what + ' 떠난 사람이 없어요');
+  return el('div', { cls: 'cols3' }, [
+    el('div', {}, [el('div', { cls: 'meta', text: '왜 떠났나' }), rank(churnReasonRows(g, d.reasonKeys || []))]),
+    el('div', {}, [el('div', { cls: 'meta', text: '마지막에 연 화면' }), rank(churnScreenRows(g))]),
+    el('div', {}, [el('div', { cls: 'meta', text: '어디까지 써 봤나' }), rank(churnStageRows(g, d.stageKeys || []))])
+  ]);
+}
+// 표 아래 상세 자리: 줄을 누르면 그 묶음으로 바뀐다
+function churnPick(d, hint) {
+  var box = el('div', { cls: 'pick' }, [el('p', { cls: 'meta', text: hint })]);
+  return { box: box, show: function (title, g) { box.replaceChildren(el('h4', { text: title }), churnDetail(g, d, title + '에')); } };
+}
+function churn(o) {
+  clear();
+  o = o || { weeks: 12, idle: 14 };
+  var v = $('view');
+  function again(k, x) { var n = { weeks: o.weeks, idle: o.idle }; n[k] = x; churn(n); }
+  v.appendChild(el('div', { cls: 'bar' }, [
+    field('주 수', seg({ label: '주 수', value: o.weeks, change: function (x) { again('weeks', x); }, options: [[8, '8주'], [12, '12주'], [26, '26주']] })),
+    field('말없이 떠났다고 볼 때', choose({ label: '말없이 떠났다고 볼 때', value: o.idle, change: function (x) { again('idle', x); }, options: [[7, '7일 넘게 안 옴'], [14, '14일 넘게 안 옴'], [30, '30일 넘게 안 옴'], [60, '60일 넘게 안 옴']] })),
+    help('떠남은 두 가지예요. 탈퇴(앱에서 회원탈퇴, Apple 계정에서 연결을 끊음)와 말없이 떠남(정한 날 수 넘게 앱 화면을 열지 않음)이에요. 말없이 떠난 사람이 다시 오면 그때부터 떠난 사람에서 빠져요.')
+  ]));
+  var hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/churn?weeks=' + o.weeks + '&idle=' + o.idle).then(function (d) {
+    hold.remove();
+    var t = d.total || {}, gone = churnGone(t), keys = d.reasonKeys || [], cohorts = d.cohorts || [], weeks = d.byWeek || [];
+    var topReason = churnReasonRows(t, keys, true)[0], topScreen = churnScreenRows(t)[0];
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '떠난 사람(' + d.weeks + '주)', value: num(gone), note: '탈퇴 ' + num(t.deleted) + '명, 말없이 ' + num(t.silent) + '명', help: '이 기간에 떠난 사람이에요. 탈퇴는 탈퇴한 주, 말없이 떠남은 마지막으로 화면을 연 주로 셌어요.' }),
+      tile({ label: '가장 많은 탈퇴 이유', value: topReason ? topReason.name : '-', note: topReason ? topReason.text + ', 탈퇴의 ' + rate(topReason.value, t.deleted) : '이 기간에 탈퇴한 사람이 없어요' }),
+      tile({ label: '가장 많이 떠난 화면', value: topScreen ? topScreen.name : '-', note: topScreen ? topScreen.text + ', 떠난 사람의 ' + rate(topScreen.value, gone) : '이 기간에 떠난 사람이 없어요', help: '떠난 사람이 마지막으로 연 화면이에요. 탈퇴는 탈퇴하러 들어간 내 정보 · 계정 화면을 빼고 그 앞 화면이에요.' }),
+      tile({ label: '가입부터 떠나기까지', value: t.daysMedian === null || t.daysMedian === undefined ? '-' : fixed(t.daysMedian) + '일', note: '중앙값', help: '가입부터 탈퇴하거나 마지막으로 화면을 연 때까지 걸린 날 수의 중앙값이에요.' })
+    ]));
+
+    // 가입 주차별 재방문(색 칸) + 같은 가입 주의 떠난 사람
+    var cols = [], k;
+    for (k = 0; k < d.weeks; k++) cols.push(k + '주차');
+    var rows = cohorts.map(function (c) { return { label: c.week + ' 주', size: c.size, cells: (c.retained || []).map(function (n, i, a) { return { n: n, of: c.size, done: i < a.length - 1 }; }) }; });
+    var avg = cols.map(function (c, i) { var n = 0, of = 0; cohorts.forEach(function (x) { var r = x.retained || []; if (i < r.length - 1) { n += r[i]; of += x.size; } }); return { n: n, of: of }; });
+    var cp = churnPick(d, '아래 표에서 가입 주를 누르면 그 주에 가입했다가 떠난 사람이 왜 · 어디서 떠났는지 보여요.');
+    v.appendChild(panel('가입 주차별 재방문과 이탈', '가입한 주(월요일 시작, 한국 시간)별로 0주차(가입한 주)부터 그 주에 앱을 쓴 사람의 비율이에요. 빗금 칸은 아직 안 끝난 이번 주예요. 탈퇴한 사람도 가입한 주 묶음에 남아 있어요. 아래 표는 같은 가입 주에서 떠난 사람이에요.', [
+      cohortTable({ title: '가입 주', csv: '이탈-가입주차별재방문', first: '가입 주', cols: cols, rows: rows, avg: avg, empty: empty('이 기간에 가입한 사람이 없어요') }),
+      grid({ csv: '이탈-가입주별', rows: cohorts, sort: { k: 'week', asc: true }, open: function (r) { cp.show(r.week + ' 주 가입', r); }, cols: [
+        { k: 'week', name: '가입 주', text: function (r) { return r.week + ' 주'; } }, { k: 'size', name: '가입', num: true },
+        { k: 'gone', name: '떠남', num: true, val: function (r) { return churnGone(r); }, text: function (r) { return r.size ? ofText(churnGone(r), r.size) : '-'; } },
+        { k: 'deleted', name: '탈퇴', num: true }, { k: 'silent', name: '말없이', num: true },
+        { k: 'reason', name: '많은 탈퇴 이유', sort: false, text: function (r) { return churnFirst(churnReasonRows(r, keys, true)); } },
+        { k: 'screen', name: '많이 떠난 화면', sort: false, text: function (r) { return churnFirst(churnScreenRows(r)); } },
+        { k: 'stage', name: '많은 단계', sort: false, text: function (r) { return churnFirst(churnStageRows(r, d.stageKeys || []).filter(function (x) { return x.value; }).sort(function (a, b) { return b.value - a.value; })); } },
+        { k: 'days', name: '떠나기까지', num: true, val: function (r) { return r.daysMedian; }, text: function (r) { return r.daysMedian === null || r.daysMedian === undefined ? '-' : fixed(r.daysMedian) + '일'; } }
+      ] }),
+      cp.box
+    ]));
+
+    // 떠난 주마다: 탈퇴(이유별) · 말없이
+    var idleCut = Date.now() - d.idle * 864e5;
+    var seen = keys.concat(['none', 'apple']).filter(function (k) { return weeks.some(function (w) { return (w.reasons || {})[k]; }); });
+    var wrows = weeks.map(function (w) { var r = { label: w.week + ' 주', date: w.week, deleted: w.deleted, silent: w.silent, partial: new Date(w.week + 'T00:00:00+09:00').getTime() + 7 * 864e5 > idleCut }; return r; });
+    var wp = churnPick(d, '아래 표에서 주를 누르면 그 주에 떠난 사람이 왜 · 어디서 떠났는지 보여요.');
+    v.appendChild(panel('주마다 이탈 이유', '그 주에 떠난 사람이에요. 탈퇴는 탈퇴한 주, 말없이 떠남은 마지막으로 화면을 연 주예요. 흐린 막대는 마지막으로 본 지 ' + d.idle + '일이 아직 안 지난 주라 말없이 떠난 사람이 더 늘 수 있어요.', [
+      wrows.some(function (r) { return r.deleted || r.silent; }) ? stack(wrows, [{ k: 'deleted', name: '탈퇴' }, { k: 'silent', name: '말없이 떠남', c: 3 }], [], { partial: '말없이 떠남이 더 늘 수 있는 주', slice: 5 }) : empty('이 기간에 떠난 사람이 없어요'),
+      grid({ csv: '이탈-주마다', rows: weeks, sort: { k: 'week', asc: false }, open: function (r) { wp.show(r.week + ' 주에 떠난 사람', r); }, cols: [
+        { k: 'week', name: '떠난 주', desc: true, text: function (r) { return r.week + ' 주'; } },
+        { k: 'gone', name: '떠남', num: true, val: function (r) { return churnGone(r); } }, { k: 'deleted', name: '탈퇴', num: true }, { k: 'silent', name: '말없이', num: true }
+      ].concat(seen.map(function (k) { return { k: 'r_' + k, name: label(churnReasonNames, k), num: true, val: function (r) { return (r.reasons || {})[k] || 0; } }; })).concat([
+        { k: 'screen', name: '많이 떠난 화면', sort: false, text: function (r) { return churnFirst(churnScreenRows(r)); } }
+      ]) }),
+      wp.box
+    ]));
+
+    v.appendChild(panel('기간 전체: 왜 · 어디서 떠났나', '이 기간(' + d.weeks + '주)에 떠난 ' + num(gone) + '명이에요. 화면 이름에 마우스를 올리면 기록된 이름이 보여요.', [churnDetail(t, d, '이 기간에')]));
+    v.appendChild(el('p', { cls: 'note', text: '탈퇴 이유와 탈퇴 직전 화면은 ' + (d.exitsSince ? when(d.exitsSince).slice(0, 10) : '이 기능이 든 서버') + '부터 모았어요. 그 전에 탈퇴한 사람은 표에 없어요. 이유는 앱의 회원탈퇴에서 고른 것만 있어요(고르지 않아도 탈퇴돼요). 탈퇴 기록에는 사용자 번호를 남기지 않아요. 앱을 쓴 주는 화면 기록과 책 · 갈피 · 감상 · 독서 기록으로 채웠어요.' }));
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+
 // 깔때기: 가입 → 첫 책 → 첫 갈피나 감상 → 결제 화면 → 결제
 function funnelPanel(box, days, win, change) {
   box.replaceChildren(loading());
@@ -2234,7 +2339,7 @@ var auditRules = [
   [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
   [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^POST \/admin\/errors\/([0-9a-f]+)\/status$/, '앱 오류 묶음의 상태 · 메모 바꿈'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
-  [/^GET \/admin\/active$/, '활성 사용자 봄'], [/^GET \/admin\/retention$/, '재방문표 봄'], [/^GET \/admin\/funnel$/, '깔때기 봄'], [/^GET \/admin\/paymetrics$/, '구독 지표 봄'],
+  [/^GET \/admin\/active$/, '활성 사용자 봄'], [/^GET \/admin\/retention$/, '재방문표 봄'], [/^GET \/admin\/churn$/, '이탈 봄'], [/^GET \/admin\/funnel$/, '깔때기 봄'], [/^GET \/admin\/paymetrics$/, '구독 지표 봄'],
   [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'],
   [/^GET \/admin\/iap\/purchases$/, '거래 장부 봄'], [/^GET \/admin\/iap\/daily$/, '날짜별 매출 봄'], [/^GET \/admin\/iap\/subscriptions$/, '구독 현황 봄'], [/^GET \/admin\/iap\/notifications$/, '스토어 알림 봄'], [/^POST \/admin\/iap\/extend$/, '구독 기간 연장'],
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
@@ -3591,7 +3696,7 @@ function popItem(ic, text, sub, click, o) {
 // ───── 왼쪽 메뉴: 넓은 화면은 아이콘 레일이 기본이고 누르면 펼친다. 중간 폭은 펼치면 위에 겹치고, 휴대폰은 서랍으로 연다 ─────
 var NAVW = 'covebook-admin-nav', GROUPS = 'covebook-admin-groups';
 var NAV = [
-  { id: 'look', name: '살펴보기', icon: 'chart', tabs: ['overview', 'events', 'errors', 'members'] },
+  { id: 'look', name: '살펴보기', icon: 'chart', tabs: ['overview', 'events', 'churn', 'errors', 'members'] },
   { id: 'pay', name: '결제', icon: 'card', tabs: ['stats', 'sales', 'subs', 'notifs', 'user', 'support'] },
   { id: 'fin', name: '재무', icon: 'calc', tabs: ['journal', 'accounts', 'general', 'trial', 'ledger', 'deferred', 'closing', 'recon', 'adjust'] },
   { id: 'care', name: '응대', icon: 'chat', tabs: ['inquiries', 'reports'] },
@@ -4229,6 +4334,7 @@ var tabs = {
   home: ['홈', '오늘 볼 것과 핵심 숫자를 한 화면에 모았어요. 편집을 누르면 카드를 끌어 옮기고, 크기를 바꾸고, 숨길 수 있어요.', home],
   overview: ['이용 현황', '지금 처리할 일, 활성 사용자와 끈끈함, 가입 주차별 재방문이에요. 앞 기간과 견줘요.', function () { overview(); }],
   events: ['사용자 행동', '가입에서 결제까지, 화면 흐름, 기능을 쓰는 사람, 세션, 요일과 시간대를 봐요.', function () { events(14); }],
+  churn: ['이탈', '가입 주차별 재방문에 떠난 사람이 왜, 어디서 떠났는지를 이어 봐요.', function () { churn(); }],
   errors: ['앱 오류', '같은 오류끼리 묶었어요. 상태와 메모를 남기고, 해결한 뒤 새 판에서 다시 나면 알려요.', function () { errors(7); }],
   stats: ['결제 현황', '밀린 것과 실패를 먼저 보고, 구독 지표(MRR · 해지율 · 유지)와 월별 집계를 봐요.', stats],
   user: ['결제 사용자 조회', '한 사람의 거래, 구독, 스토어 알림, 보낸 고지를 봐요.', function (arg) { user(arg); }],

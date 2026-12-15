@@ -262,6 +262,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/active", wrap(s.adminActive))
 	m.HandleFunc("GET /admin/retention", wrap(s.adminRetention))
 	m.HandleFunc("GET /admin/funnel", wrap(s.adminFunnel))
+	m.HandleFunc("GET /admin/churn", wrap(s.adminChurn))
 	m.HandleFunc("GET /admin/paymetrics", wrap(s.adminPayMetrics))
 	m.HandleFunc("POST /admin/login/totp", wrap(s.adminTOTPLogin))
 	m.HandleFunc("POST /admin/login/totp/setup", wrap(s.adminTOTPSetup))

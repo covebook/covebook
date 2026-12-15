@@ -65,16 +65,21 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		if _, err = tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended('events:' || ($1::bigint)::text, 0))", user); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(r.Context(), `INSERT INTO events(user_id,name,at)
-			SELECT $1, n, now() - make_interval(secs => a) FROM unnest($2::text[], $3::bigint[]) WITH ORDINALITY AS t(n, a, i)
-			WHERE i <= $4 - (SELECT count(*) FROM events WHERE user_id=$1 AND received_at > now() - interval '1 day')`, user, names, agos, eventsPerDay)
+		// 넣은 줄로 이탈 기록(V34)도 고친다: 쓴 주(active_weeks)와 마지막으로 연 화면 · 시각(users). 늦게 도착한 옛 기록이 마지막 화면을 덮지 않게 더 늦을 때만
+		err = tx.QueryRow(r.Context(), `WITH ins AS (INSERT INTO events(user_id,name,at)
+				SELECT $1, n, now() - make_interval(secs => a) FROM unnest($2::text[], $3::bigint[]) WITH ORDINALITY AS t(n, a, i)
+				WHERE i <= $4 - (SELECT count(*) FROM events WHERE user_id=$1 AND received_at > now() - interval '1 day') ORDER BY i
+				RETURNING id, name, at),
+			wk AS (INSERT INTO active_weeks(user_id, week) SELECT DISTINCT $1::bigint, date_trunc('week', at AT TIME ZONE 'Asia/Seoul')::date FROM ins ON CONFLICT DO NOTHING),
+			up AS (UPDATE users u SET last_seen_at = l.at, last_screen = l.name FROM (SELECT name, at FROM ins ORDER BY at DESC, id DESC LIMIT 1) l
+				WHERE u.id = $1 AND (u.last_screen IS NULL OR u.last_seen_at <= l.at))
+			SELECT count(*) FROM ins`, user, names, agos, eventsPerDay).Scan(&saved)
 		if err != nil {
 			return err
 		}
 		if err = tx.Commit(r.Context()); err != nil {
 			return err
 		}
-		saved = tag.RowsAffected()
 	}
 	writeJSON(w, 200, map[string]int64{"saved": saved})
 	return nil

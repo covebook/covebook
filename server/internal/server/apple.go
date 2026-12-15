@@ -293,7 +293,7 @@ func (s *Server) applyAppleNotification(ctx context.Context, kind, subject strin
 		return true, "", err
 	}
 	// 다른 로그인 수단이 없다: 앱 안 탈퇴와 같은 길로 보낸다(삭제 기록을 남기고 토큰을 끊은 뒤 정기 작업이 지운다)
-	if err = s.requestDeletion(ctx, user, ""); err != nil {
+	if err = s.requestDeletion(ctx, user, "", churnExit{via: "apple"}); err != nil {
 		return true, "", err
 	}
 	s.wakeDeletionWorker()
