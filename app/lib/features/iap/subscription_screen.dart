@@ -15,6 +15,7 @@ import '../../ui/feedback.dart' show showToast;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../settings/terms.dart' show openTermsPage;
+import 'notice.dart' show kIapMinorNote;
 import 'plan_screen.dart' show openPlans;
 
 Future<void> openSubscription(BuildContext context) => Navigator.of(context, rootNavigator: true)
@@ -79,13 +80,26 @@ Future<bool> requestStoreRefund(String route, String? productId) async {
 }
 
 /// 환불 안내 시트(구독 관리, 결제 화면이 같이 쓴다). productId는 지금 구독 중인 상품(없으면 스토어 주소로 간다)
-Future<void> showRefundSheet(BuildContext context, String route, {String? productId}) => showSheet<void>(
+Future<void> showRefundSheet(BuildContext context, String route, {String? productId, bool showWithdrawal = false}) => showSheet<void>(
       context,
-      title: '환불 안내',
+      title: showWithdrawal ? '청약철회·환불 안내' : '환불 안내',
+      scroll: showWithdrawal,
       builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        WordText('환불은 ${storeName(route)}의 환불 절차를 따릅니다. 결제와 환불은 ${storeName(route)}가 처리해서, 앱에서 바로 환불해 드릴 수 없어요.', style: AppType.body),
-        const SizedBox(height: Space.item),
-        WordText('환불이 처리되면 구독이 종료되고, 구매한 선반은 잠겨요. 그 선반에 꽂아 둔 책은 내 책에 보관되고 기록은 그대로 있어요.', style: AppType.body),
+        if (showWithdrawal) ...[
+          WordText('계약 내용을 받은 날부터 보통 7일 이내에 청약철회를 요청할 수 있어요. 이용이 더 늦게 시작됐다면 이용을 시작한 날부터 계산해요.', style: AppType.body),
+          const SizedBox(height: Space.item),
+          WordText('이미 제공을 시작한 부분은 법에서 정한 요건에 따라 청약철회가 제한될 수 있어요. 나눠서 제공되는 상품의 아직 제공되지 않은 부분이나 안내와 다르게 제공된 경우에는 법에 따라 청약철회를 요청할 수 있어요.', style: AppType.body),
+          const SizedBox(height: Space.item),
+          WordText(kIapMinorNote, style: AppType.body),
+          const SizedBox(height: Space.item),
+          WordText('아래 버튼으로 결제한 계정의 구매 내역을 열고 해당 주문의 환불을 요청해 주세요. 요청하기 어렵거나 도움이 필요하면 앱의 내 정보 › 문의하기로 알려 주세요.', style: AppType.body),
+          const SizedBox(height: Space.item),
+          WordText('구독이 환불되면 플러스 이용이 종료될 수 있어요.', style: AppType.body),
+        ] else ...[
+          WordText('환불은 ${storeName(route)}의 환불 절차를 따릅니다. 결제와 환불은 ${storeName(route)}가 처리해서, 앱에서 바로 환불해 드릴 수 없어요.', style: AppType.body),
+          const SizedBox(height: Space.item),
+          WordText('환불이 처리되면 구독이 종료되고, 구매한 선반은 잠겨요. 그 선반에 꽂아 둔 책은 내 책에 보관되고 기록은 그대로 있어요.', style: AppType.body),
+        ],
         Padding(
           padding: const EdgeInsets.only(top: Space.item),
           child: Btn(label: '${storeName(route)}에서 환불 신청하기', kind: 'secondary', onPress: () async {

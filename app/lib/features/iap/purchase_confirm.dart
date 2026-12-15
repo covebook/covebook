@@ -1,5 +1,5 @@
 // 결제 직전 확인 시트(2026-12-15 사용자 시안): 무엇을 · 오늘 얼마 · 결제 조건 · 약관 링크 · 결제 단추.
-// - 구독 확인: 조건은 docs/legal/notice-templates.md T1, 선반 추가: T2. 조건은 본문 크기로 단추 위에 둔다(작은 글씨나 링크 뒤로 숨기지 않는다).
+// - 구독 확인: 조건 요약은 docs/legal/notice-templates.md T1, 선반 추가: T2. 핵심 조건은 본문 크기로 단추 위에 둔다.
 //   길면 조건만 스크롤하고 약관 링크와 단추는 늘 보인다.
 // - 머리 오른쪽에 닫기 X가 늘 보인다. 닫아도 다시 띄우지 않는다(다크패턴 규제, ADR-0003 L2).
 // - 가격은 스토어가 준 문자열 그대로.
@@ -20,7 +20,7 @@ import '../../ui/theme.dart';
 import 'notice.dart' show kIapMinorNote;
 import 'plan_done_screen.dart';
 import 'purchase_legal_links.dart';
-import 'subscription_screen.dart' show iapDate, storeName;
+import 'subscription_screen.dart' show iapDate, openStoreManage, storeName;
 
 /// 오늘 결제하면 다음 결제일: 한 달(한 해) 뒤 같은 날, 그날이 없는 달은 말일(두 스토어의 갱신 규칙과 같다).
 /// 결제 전 안내에만 쓴다. 결제한 뒤의 날짜는 늘 서버가 준 값이다
@@ -32,9 +32,8 @@ DateTime nextBillingDay(DateTime from, String period) {
 /// 구독 조건(고지 문구 T1). auto: 결제 주기(매월 · 매년. 구매 안내에서 고르기 전이면 둘 다)
 List<String> planTerms(String store, {required String auto}) => [
       '$auto 자동으로 결제됩니다.',
-      '다음 결제일 24시간 전까지 해지하지 않으면 같은 금액으로 갱신됩니다.',
-      '해지는 $store 계정의 구독 관리에서 할 수 있습니다. 앱의 내 정보에 있는 구독 관리에서도 바로 갈 수 있습니다.',
-      '해지해도 이미 결제한 기간이 끝날 때까지 이용할 수 있습니다.',
+      '자동 갱신을 끄려면 $store의 구독 관리에서 해지해 주세요. 앱의 내 정보 › 구독 관리에서도 이동할 수 있어요.',
+      '해지하면 다음 결제가 중단되고, 이미 결제한 기간까지 플러스를 이용할 수 있어요.',
       // 청약철회 제한 표시(전자상거래법 제17조 제6항)
       '결제하면 바로 이용이 시작됩니다. 이용을 시작한 유료 서비스는 청약철회가 제한될 수 있으며, 환불은 $store의 환불 절차를 따릅니다.',
       kIapMinorNote,
@@ -62,11 +61,15 @@ class TermLines extends StatelessWidget {
 }
 
 /// 구매 안내(화면 아래 링크): 조건 전문과 약관 링크
-Future<void> showPurchaseGuide(BuildContext context, List<String> lines) => showSheet<void>(
+Future<void> showPurchaseGuide(BuildContext context, List<String> lines, {String title = '구매 안내', Widget? action}) => showSheet<void>(
       context,
-      title: '구매 안내',
+      title: title,
       scroll: true,
-      builder: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [TermLines(lines), PurchaseLegalLinks(route: iapRoute)]),
+      builder: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        TermLines(lines),
+        if (action != null) action,
+        PurchaseLegalLinks(route: iapRoute),
+      ]),
     );
 
 /// 구매 복원: 결과를 토스트로 알린다(스토어 · 플러스 화면)
@@ -97,15 +100,16 @@ class ShelfGrowth extends StatelessWidget {
 
 /// 확인 시트 몸통. done이 참이 되면 스스로 닫힌다(위에 약관 · 환불 안내를 열어 두었으면 그 화면을 사용자가 닫은 뒤)
 class _ConfirmBody extends StatefulWidget {
-  const _ConfirmBody({required this.rows, required this.price, required this.note, required this.terms, required this.action, required this.onPay, required this.done});
+  const _ConfirmBody({required this.rows, required this.price, this.note, required this.terms, this.onSubscriptionTerms, required this.action, required this.onPay, required this.done});
 
   /// 이름과 값
   final List<(String, Widget)> rows;
   final String price;
 
   /// 금액 아래 가운데 글
-  final Widget note;
+  final Widget? note;
   final List<String> terms;
+  final VoidCallback? onSubscriptionTerms;
   final String action;
   final VoidCallback onPay;
   final bool Function() done;
@@ -171,7 +175,10 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
                   Expanded(child: Text(widget.price, textAlign: TextAlign.right, style: AppType.heading.tnum)),
                 ]),
               ),
-              Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.l), child: Center(child: widget.note)),
+              if (widget.note case final note?)
+                Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.l), child: Center(child: note))
+              else
+                const SizedBox(height: Space.s),
               TermLines(widget.terms),
             ]),
           ),
@@ -184,7 +191,7 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
           ),
         ]),
       ),
-      PurchaseLegalLinks(route: iapRoute, center: true),
+      PurchaseLegalLinks(route: iapRoute, center: true, onSubscriptionTerms: widget.onSubscriptionTerms),
       if (failed != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(failed, style: AppType.sub.copyWith(color: AppColors.danger))),
       // 결제 대기(편의점 결제, 보호자 승인 등): 실패가 아니라 기다리는 중이라고 알린다
       if (result == IapResult.pending && message != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(message, style: AppType.body)),
@@ -256,15 +263,29 @@ Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice sk
       title: '구독 확인',
       closeButton: true,
       fit: true,
-      builder: (_) => _ConfirmBody(
+      builder: (sheetContext) => _ConfirmBody(
         rows: [
           ('요금제', WordText('책장한켠 플러스 ${plan.name}', textAlign: TextAlign.right, style: AppType.row)),
-          ('다음 결제일', Text(iapDate(nextBillingDay(DateTime.now(), plan.period)), textAlign: TextAlign.right, style: AppType.row)),
+          ('다음 결제 예정일', Text(iapDate(nextBillingDay(DateTime.now(), plan.period)), textAlign: TextAlign.right, style: AppType.row)),
         ],
         price: plan.price,
-        note: MetaText('${plan.periodLabel} 자동 갱신$metaSep$store에서 해지', textAlign: TextAlign.center, style: AppType.subLink),
-        terms: planTerms(store, auto: plan.periodLabel),
-        action: '구독하기',
+        terms: [
+          '해지할 때까지 ${plan.periodLabel} ${plan.price}씩 자동으로 결제돼요.',
+          '$store의 구독 관리에서 해지할 수 있어요.',
+          '결제 즉시 이용이 시작돼요. 이용을 시작하면 청약철회가 제한될 수 있어요.',
+          kIapMinorNote,
+        ],
+        onSubscriptionTerms: () => showPurchaseGuide(
+          sheetContext,
+          [
+            '책장한켠 플러스 ${plan.name}은 결제하면 바로 이용할 수 있어요. 해지할 때까지 ${plan.periodLabel} ${plan.price}씩 자동으로 결제돼요.',
+            '자동 갱신을 끄려면 $store의 구독 관리에서 책장한켠 플러스를 선택하고 해지해 주세요. 앱의 내 정보 › 구독 관리에서도 이동할 수 있어요.',
+            '해지하면 다음 결제가 중단되고, 이미 결제한 기간까지 플러스를 이용할 수 있어요.',
+          ],
+          title: '구독·해지 상세',
+          action: Btn(label: '$store 구독 관리 열기', kind: 'secondary', onPress: () => openStoreManage(iapRoute, plan.details.id)),
+        ),
+        action: '${plan.name} 구독하기',
         onPay: () {
           final product = e.products.where((p) => p.kind == 'subscription' && p.productId == plan.details.id).firstOrNull;
           // 스토어가 준 요금제가 서버 상품 목록에 없다: 말없이 끝내지 않고 알린다

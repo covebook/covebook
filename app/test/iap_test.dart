@@ -51,8 +51,12 @@ final _root = GlobalKey();
 /// 확인창의 글은 낱말 단위 줄바꿈 처리로 글자 사이에 보이지 않는 문자가 들어간다. 화면 읽기 이름으로 찾는다
 Finder _says(String text) => find.bySemanticsLabel(RegExp(RegExp.escape(text)));
 
-void _expectPurchaseLinks(WidgetTester t) {
-  for (final label in ['이용약관', '환불 안내', '개인정보 처리방침']) {
+void _expectPurchaseLinks(WidgetTester t, {bool subscription = false}) {
+  for (final label in [
+    if (subscription) ...['구독·해지 상세', '청약철회·환불 안내'] else '환불 안내',
+    '이용약관',
+    '개인정보 처리방침',
+  ]) {
     final link = find.bySemanticsLabel(label);
     expect(t.getSemantics(link), isSemantics(label: label, isButton: true, hasTapAction: true));
     expect(t.getSize(link).height, greaterThanOrEqualTo(Space.hit));
@@ -385,17 +389,29 @@ void main() {
     expect(find.text('책장한켠 플러스 연간'), findsOneWidget);
     expect(find.text(iapDate(nextBillingDay(DateTime.now(), 'year'))), findsOneWidget);
     expect(find.text('연 스토어 가격'), findsOneWidget);
-    for (final text in ['매년 자동으로 결제됩니다.', '24시간 전까지 해지하지 않으면', '구독 관리에서 할 수 있습니다', '이미 결제한 기간이 끝날 때까지', '환불 절차를 따릅니다', kIapMinorNote]) {
+    for (final text in ['매년 연 스토어 가격씩 자동으로 결제돼요', '구독 관리에서 해지할 수 있어요', '청약철회가 제한될 수 있어요', kIapMinorNote]) {
       expect(find.textContaining(text), findsOneWidget, reason: text);
     }
-    expect(find.bySemanticsLabel(RegExp('^매년 자동 갱신, .*에서 해지\$')), findsOneWidget);
-    final button = find.widgetWithText(Btn, '구독하기');
+    expect(find.textContaining('24시간 전까지'), findsNothing);
+    final button = find.widgetWithText(Btn, '연간 구독하기').hitTestable();
     expect(t.widget<Btn>(button).disabled, isFalse);
-    // 조건이 버튼보다 위에 있다
-    expect(t.getTopLeft(find.textContaining('환불 절차를 따릅니다')).dy, lessThan(t.getTopLeft(button).dy));
-    expect(find.textContaining('·'), findsNothing);
-    _expectPurchaseLinks(t);
+    expect(t.getTopLeft(find.text(kIapMinorNote)).dy, lessThan(t.getTopLeft(button).dy));
+    _expectPurchaseLinks(t, subscription: true);
     await _shot(t, '7-plans-confirm');
+    await t.tap(find.text('구독·해지 상세'));
+    await t.pumpAndSettle();
+    final cancel = find.textContaining('이미 결제한 기간까지 플러스를 이용할 수 있어요');
+    expect(cancel, findsOneWidget);
+    expect(find.textContaining('구독 관리 열기'), findsOneWidget);
+    Navigator.of(t.element(cancel)).pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text('청약철회·환불 안내'));
+    await t.pumpAndSettle();
+    final withdrawal = find.textContaining('보통 7일 이내');
+    expect(withdrawal, findsOneWidget);
+    expect(find.textContaining('환불 신청하기'), findsOneWidget);
+    Navigator.of(t.element(withdrawal)).pop();
+    await t.pumpAndSettle();
     await t.tap(find.text('이용약관'));
     await t.pumpAndSettle();
     final terms = find.text('이용약관');
@@ -772,7 +788,7 @@ void main() {
     EntitlementStore.instance.apply(const {}, save: false); // 화면에 알린다
     await t.pumpAndSettle();
     expect(find.textContaining('결제가 끝나면 자동으로 반영돼요'), findsOneWidget);
-    expect(t.widget<Btn>(find.widgetWithText(Btn, '구독하기')).disabled, isFalse);
+    expect(t.widget<Btn>(find.widgetWithText(Btn, '월간 구독하기').hitTestable()).disabled, isFalse);
     await _shot(t, '17-plans-pending');
   });
 
@@ -924,7 +940,7 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       // 조건이 길어도 단추는 화면 안에 있다
-      expect(t.getBottomLeft(find.widgetWithText(Btn, '구독하기')).dy, lessThanOrEqualTo(568));
+      expect(t.getBottomLeft(find.widgetWithText(Btn, '월간 구독하기').hitTestable()).dy, lessThanOrEqualTo(568));
       await show(PlanDoneScreen(sub: sub, price: '스토어 가격', name: '월간', skin: skinChoice, back: '스토어로 돌아가기'));
       shelfGoods();
       await show(const StoreScreen(tab: StoreTab.shelves));
@@ -948,7 +964,7 @@ void main() {
     await t.pumpAndSettle();
     // 바로 결제되지 않고 조건이 적힌 구독 확인이 먼저 나온다
     expect(find.text('구독 확인'), findsOneWidget);
-    _expectPurchaseLinks(t);
+    _expectPurchaseLinks(t, subscription: true);
   });
 
   test('구독 관리의 결제 금액: 구글은 요금제 ID로 찾고, 가려낼 수 없으면 보이지 않는다', () {
