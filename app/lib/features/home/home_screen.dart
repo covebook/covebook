@@ -3041,13 +3041,12 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showStore = iapOn && SyncService.instance.available;
+    // 모두 오른쪽, 순서와 그림은 2026-12-14 사용자 그림대로(tool/gen_header_icon_set.py): 스토어 · 꾸미기 · + · 알림 · 내 정보
     final items = [
+      if (showStore) ('store', '스토어', () => openStore(context)),
       ('decorate', '꾸미기', onDecorate),
       ('add', '책장에 꽂기', onAdd ?? () => openAddBook(context)),
-      if (showStore) ...[
-        ('store', '스토어', () => openStore(context)),
-        ('notification', '알림', () => openNotices(context)),
-      ],
+      if (showStore) ('notification', '알림', () => openNotices(context)),
       ('profile', '내 정보', () => openProfile(context)),
     ];
     return Padding(
@@ -3127,22 +3126,14 @@ class _HeaderIconsState extends State<_HeaderIcons> {
             child: Opacity(
               opacity: _down == i ? pressOpacity : 1,
               // 그림 역할을 빼야 화면 읽기가 '이미지'가 아니라 단추로 읽는다(2026-11-16 QA 영숙 F11)
-              child: Center(
-                child: it.$1 == 'notification'
-                    ? const ExcludeSemantics(child: Icon(Icons.notifications_none_rounded, size: _headerArt - 2, color: AppColors.icon))
-                    : Image.asset(
-                        'assets/header/${it.$1}.png',
-                        width: it.$1 == 'store' ? 31 : _headerArt,
-                        height: it.$1 == 'store' ? 31 : _headerArt,
-                        excludeFromSemantics: true,
-                      ),
-              ),
+              child: Center(child: Image.asset('assets/header/${it.$1}.png', width: _headerArt, height: _headerArt, excludeFromSemantics: true)),
             ),
           ),
           if (widget.unread && it.$1 == 'notification')
             Positioned(
-              left: i * _headerPitch + Space.hit / 2 + _headerArt / 2 - 13,
-              top: Space.hit / 2 - _headerArt / 2 + 3,
+              // 종 그림의 오른쪽 어깨에 걸친다(그림 가운데에서 오른쪽 7.5 · 위 9)
+              left: i * _headerPitch + Space.hit / 2 + 3,
+              top: Space.hit / 2 - 13.5,
               child: IgnorePointer(
                 // 새 알림 점: 위험 색 토큰. 테두리는 머리 그림과 떼어 보이게 하는 밝은 띠(자물쇠 구멍과 같은 값)
                 child: Container(

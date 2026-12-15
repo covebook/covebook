@@ -79,7 +79,7 @@ void main() {
         body: Align(alignment: Alignment.topCenter, child: homeHeaderForTest(year: 2026, onDecorate: () {}, onAdd: () => added++)),
       ), width: width);
       expect(t.getSemantics(find.bySemanticsLabel('나의 책장, 2026')), isSemantics(label: '나의 책장, 2026', isHeader: true));
-      final icons = ['꾸미기', '책장에 꽂기', if (on) ...['스토어', '알림'], '내 정보'];
+      final icons = [if (on) '스토어', '꾸미기', '책장에 꽂기', if (on) '알림', '내 정보'];
       var previousRight = 0.0;
       for (final label in icons) {
         final icon = find.bySemanticsLabel(label);
@@ -90,6 +90,13 @@ void main() {
         expect(rect.right, lessThanOrEqualTo(width));
         previousRight = rect.right;
       }
+      // 아이콘 모두 한 벌 그림(같은 37칸)이고 전부 오른쪽에 붙는다(맨 끝 가운데가 화면 끝에서 36)
+      final art = find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName.startsWith('assets/header/'));
+      expect(art, findsNWidgets(icons.length));
+      for (var i = 0; i < icons.length; i++) {
+        expect(t.getSize(art.at(i)), const Size.square(37));
+      }
+      expect(width - t.getCenter(find.bySemanticsLabel(icons.last)).dx, closeTo(36, 0.5));
       await t.tapAt(t.getRect(find.bySemanticsLabel('책장에 꽂기')).topCenter + const Offset(0, 1));
       expect(added, 1);
       EntitlementStore.instance.setUnread(1);
