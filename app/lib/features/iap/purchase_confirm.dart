@@ -1,5 +1,5 @@
 // 결제 직전 확인 시트(2026-12-15 사용자 시안): 무엇을 · 오늘 얼마 · 결제 조건 · 약관 링크 · 결제 단추.
-// - 구독 확인: 조건 요약은 docs/legal/notice-templates.md T1, 선반 추가: T2. 핵심 조건은 본문 크기로 단추 위에 둔다.
+// - 구독 확인: 조건 요약은 docs/legal/notice-templates.md T1, 선반 추가: T2. 핵심 조건은 단추 위에 둔다.
 //   길면 조건만 스크롤하고 약관 링크와 단추는 늘 보인다.
 // - 머리 오른쪽에 닫기 X가 늘 보인다. 닫아도 다시 띄우지 않는다(다크패턴 규제, ADR-0003 L2).
 // - 가격은 스토어가 준 문자열 그대로.
@@ -49,14 +49,15 @@ List<String> shelfTerms(int year, String store, {int? units, bool once = false})
       kIapMinorNote,
     ];
 
-/// 조건 줄(본문 크기, 줄마다 문장. 가운데 점을 쓰지 않는다)
+/// 조건 줄(줄마다 문장. 가운데 점을 쓰지 않는다)
 class TermLines extends StatelessWidget {
-  const TermLines(this.lines, {super.key});
+  const TermLines(this.lines, {super.key, this.style});
+  final TextStyle? style;
   final List<String> lines;
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        for (final t in lines) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText(t, style: AppType.body)),
+        for (final t in lines) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText(t, style: style ?? AppType.body)),
       ]);
 }
 
@@ -179,7 +180,9 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
                 Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.l), child: Center(child: note))
               else
                 const SizedBox(height: Space.s),
-              TermLines(widget.terms),
+              TermLines(widget.terms, style: widget.onSubscriptionTerms == null ? null : AppType.bodySmall.copyWith(color: AppColors.inkSoft)),
+              // 마지막 문장이 아래쪽 그라데이션에 가리지 않게 한다.
+              if (widget.onSubscriptionTerms != null) const SizedBox(height: Space.l - Space.s),
             ]),
           ),
           const Positioned(

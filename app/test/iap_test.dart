@@ -392,7 +392,11 @@ void main() {
     expect(find.text(iapDate(nextBillingDay(DateTime.now(), 'year'))), findsOneWidget);
     expect(find.text('연 스토어 가격'), findsOneWidget);
     for (final text in ['매년 연 스토어 가격씩 자동으로 결제돼요', '구독 관리에서 해지할 수 있어요', '청약철회가 제한될 수 있어요', kIapMinorNote]) {
-      expect(find.textContaining(text), findsOneWidget, reason: text);
+      final line = find.textContaining(text);
+      expect(line, findsOneWidget, reason: text);
+      final style = t.widget<WordText>(line).style;
+      expect(style?.fontSize, AppType.bodySmall.fontSize);
+      expect(style?.color, AppType.sub.color);
     }
     expect(find.textContaining('24시간 전까지'), findsNothing);
     final button = find.widgetWithText(Btn, '연간 구독하기').hitTestable();
