@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../services/sync.dart';
+import '../../services/usage_log.dart';
 import '../../store/entitlement_store.dart';
 import '../../store/reading_store.dart';
 import '../../ui/alert.dart';
@@ -17,6 +18,7 @@ import '../../ui/theme.dart';
 import '../iap/withdraw_notice.dart' show showWithdrawNotice;
 import '../book/labels.dart' show dateTimeLabel;
 import '../../ui/feedback.dart' show errorText;
+import 'withdraw_reason_sheet.dart';
 
 Future<void> openBackup(BuildContext context) =>
     Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/backup'), builder: (_) => const BackupScreen()));
@@ -29,7 +31,7 @@ String syncTimeLabel(DateTime t, DateTime now) => dateTimeLabel(t, now: now);
 bool accountRemovalShown(SyncService s) => s.available && (s.deletionPending || ((!s.providersKnown || s.providers.accountDeletion) && !s.paused));
 
 /// 회원탈퇴 흐름(내 정보 첫 화면과 '계정 및 동기화'가 함께 쓴다, ADR-0003 L4): 서버가 탈퇴를 받는지 아직 모르면(오프라인으로 켬) 먼저 묻고,
-/// 닿지 않으면 그 이유를 알린다. 구독 중이면 먼저 T12 안내(탈퇴해도 스토어 구독은 해지되지 않는다, 탈퇴를 막지 않는다), 이어 확인창.
+/// 닿지 않으면 그 이유를 알린다. 구독 중이면 먼저 T12 안내(탈퇴해도 스토어 구독은 해지되지 않는다, 탈퇴를 막지 않는다), 이어 이유 고르기(고르지 않아도 된다), 확인창.
 /// onBusy: 삭제 요청을 보내는 동안 true(부르는 화면이 줄을 막는다)
 Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBusy}) async {
   final sync = SyncService.instance;
@@ -43,7 +45,7 @@ Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBu
     appAlert(context, '지금은 회원탈퇴할 수 없어요', '서버가 회원탈퇴를 받지 않고 있어요. 잠시 뒤 다시 시도해 주세요.');
     return;
   }
-  void confirm() => appAlert(
+  void confirm(String reason) => appAlert(
         context,
         '회원탈퇴할까요?',
         sync.loginRequired
@@ -55,7 +57,9 @@ Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBu
             onBusy?.call(true);
             try {
               final nav = Navigator.of(context, rootNavigator: true);
-              await sync.deleteCloudAccount();
+              // 탈퇴 직전에 연 화면까지 서버에 남긴다(관리자 '이탈'). 못 보내도 탈퇴는 그대로 간다
+              await UsageLog.instance.flush().timeout(const Duration(seconds: 3), onTimeout: () {});
+              await sync.deleteCloudAccount(reason: reason);
               if (sync.loginRequired) {
                 // 로그인 화면(앱 첫 화면)으로 돌아간다
                 nav.popUntil((r) => r.isFirst);
@@ -72,8 +76,14 @@ Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBu
         ],
       );
   final sub = iapOn ? EntitlementStore.instance.subscription : null;
-  if (sub == null || !sub.active) return confirm();
-  showWithdrawNotice(context, sub, onContinue: confirm);
+  Future<void> ask() async {
+    // 이미 요청한 탈퇴를 다시 보낼 때는 또 묻지 않는다
+    final reason = sync.deletionPending ? '' : await showWithdrawReasonSheet(context);
+    if (reason != null && context.mounted) confirm(reason);
+  }
+
+  if (sub == null || !sub.active) return ask();
+  showWithdrawNotice(context, sub, onContinue: ask);
 }
 
 class BackupScreen extends StatefulWidget {

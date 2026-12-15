@@ -565,8 +565,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// 서버 계정만 삭제한다. 요청 전에 동기화를 영구 중지하고, 진행 중인 쓰기가 끝난 뒤 요청한다
-  Future<void> deleteCloudAccount() async {
+  /// 서버 계정만 삭제한다. 요청 전에 동기화를 영구 중지하고, 진행 중인 쓰기가 끝난 뒤 요청한다.
+  /// reason: 고른 탈퇴 이유(withdraw_reason_sheet.dart의 열쇠, 고르지 않았으면 빈 글자). 서버는 계정 번호 없이 통계로만 남긴다
+  Future<void> deleteCloudAccount({String reason = ''}) async {
     if (_base.isEmpty) throw StateError('서버 주소가 설정되지 않았어요');
     if (_linking) throw StateError('로그인 처리가 끝난 뒤 다시 시도해 주세요');
     _linking = true;
@@ -576,7 +577,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (token == null) throw StateError('삭제할 서버 계정 인증이 없어요');
       await _pauseCloud(deleting: true);
       await _runningDone?.future;
-      await api('DELETE', '/me', token, {'confirmation': 'DELETE'});
+      await api('DELETE', '/me', token, {'confirmation': 'DELETE', if (reason.isNotEmpty) 'reason': reason});
       // 서버 접수 확인을 먼저 기록한다. 이후 정리 도중 종료돼도 삭제 대기 상태로 갇히지 않는다
       await KvStore.set(_pauseKey, '1');
       deletionPending = false;
