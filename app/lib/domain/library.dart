@@ -125,6 +125,7 @@ class MyBook {
     this.tags = const [],
     this.shelfHeightMm,
     this.shelfThickMm,
+    this.memo,
   });
   final String id, editionId, createdAt, updatedAt;
   final ReadStatus status;
@@ -133,6 +134,10 @@ class MyBook {
 
   /// 책장에서 고친 크기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기'): 책장에 그리는 높이 · 두께 mm. 없으면 판형 · 쪽수대로
   final num? shelfHeightMm, shelfThickMm;
+
+  /// 책 메모(2026-12-16 사용자 '평가쪽에도 책 자체에 대한 메모'): 등장인물 · 줄거리 · 궁금한 점처럼 책에 대해 자유롭게 적는 글 하나.
+  /// 문장에 대한 내 생각은 갈피 메모([Bookmark.memo])
+  final String? memo;
 
   /// 내 태그(2026-11-30 사용자 '태그 느낌으로 유저가 추가하고 필터에서 복수 선택'): 붙인 차례, 같은 이름 없이
   final List<String> tags;
@@ -149,6 +154,7 @@ class MyBook {
           List<String>? tags,
           Object? shelfHeightMm = _keep,
           Object? shelfThickMm = _keep,
+          Object? memo = _keep,
           required String updatedAt}) =>
       MyBook(
         id: id,
@@ -165,6 +171,7 @@ class MyBook {
         tags: tags ?? this.tags,
         shelfHeightMm: identical(shelfHeightMm, _keep) ? this.shelfHeightMm : shelfHeightMm as num?,
         shelfThickMm: identical(shelfThickMm, _keep) ? this.shelfThickMm : shelfThickMm as num?,
+        memo: identical(memo, _keep) ? this.memo : memo as String?,
       );
 
   /// 연도 책장에서 그때 값으로 본 사본(숨김 표시는 뺀다, 지금 앱 bookcaseLibrary)
@@ -182,6 +189,7 @@ class MyBook {
         tags: tags,
         shelfHeightMm: shelfHeightMm,
         shelfThickMm: shelfThickMm,
+        memo: memo,
       );
 
   /// 상태·현재 쪽을 바꾼 사본
@@ -200,6 +208,7 @@ class MyBook {
         tags: tags,
         shelfHeightMm: shelfHeightMm,
         shelfThickMm: shelfThickMm,
+        memo: memo,
       );
 
   Json toJson() {
@@ -213,6 +222,7 @@ class MyBook {
     if (tags.isNotEmpty) b['tags'] = tags;
     _put(b, 'shelfHeightMm', shelfHeightMm);
     _put(b, 'shelfThickMm', shelfThickMm);
+    _put(b, 'memo', memo);
     return b;
   }
 }
@@ -450,6 +460,7 @@ const markMemoMax = 2000;
 const essayTitleMax = 100;
 const essayBodyMax = 20000;
 const readingMemoMax = 2000;
+const bookMemoMax = 5000;
 
 /// 책 직접 추가 · 책 정보 고치기의 글 칸(제목 · 저자 · 출판사)
 const bookFieldMax = 200;

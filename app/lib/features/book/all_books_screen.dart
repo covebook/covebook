@@ -701,7 +701,7 @@ class _GridCell extends StatelessWidget {
 Widget _thumb(Library lib, String id) => Center(child: ExcludeSemantics(child: BookVisual(lib: lib, id: id, width: BookRow.coverWidth(BookRowSize.large), uniform: true)));
 
 /// 목록 한 줄(시안, 공용 책 줄 BookRow 크게): 표지 + 제목 한 줄 + 저자·상태 + 한줄평 두 줄(셋째 줄) + 태그 한 줄(2026-12-06).
-/// 메모는 줄에 적지 않고, 있으면 제목 줄 오른쪽 메모 단추를 눌러 작은 상자로 본다(2026-12-06 사용자 '메모는 우측 아이콘 누르면 보이는 거 아니였나':
+/// 메모는 줄에 적지 않고, 있으면 줄 오른쪽 맨 위 메모 단추(표지 위 끝 줄, 2026-12-16)를 눌러 작은 상자로 본다(2026-12-06 사용자 '메모는 우측 아이콘 누르면 보이는 거 아니였나':
 /// 같은 날 넣었던 최근 메모 한 줄을 뺌).
 /// 화면 읽기: 줄은 안쪽 글로 한 번 읽고, 메모 단추는 따로 읽는다(줄 이름으로 덮으면 메모 단추가 빠진다)
 class _BookListRow extends StatelessWidget {
@@ -734,8 +734,9 @@ class _BookListRow extends StatelessWidget {
                   padding: const EdgeInsets.only(top: Space.xs),
                   child: Text([for (final t in tags) '#$t'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookNote.copyWith(color: AppColors.inkSub)),
                 ),
-          // 메모 단추는 제목 줄 오른쪽 끝(한줄평이 줄 폭을 다 쓰게, 2026-11-20 사용자)
-          titleTrailing: memos.isEmpty
+          // 메모 단추는 표지 위 끝 줄 오른쪽에 고정(2026-12-16 사용자 '책 맨 위쪽 라인에 고정'. 한줄평은 줄 폭을 다 쓴다)
+          coverHeight: coverRect(null, null, BookRow.coverWidth(BookRowSize.large), uniform: true).h,
+          topTrailing: memos.isEmpty
               ? null
               : Builder(
                   builder: (ctx) => IconBtn(
@@ -749,7 +750,9 @@ class _BookListRow extends StatelessWidget {
         );
 }
 
-/// 메모 작은 상자: 아이콘 옆에서 뜬다(화면 아래쪽 아이콘이면 위로). 최근 메모 다섯 개, 누르면 그 갈피(독서 기록은 책 정보)로
+/// 메모 작은 상자: 아이콘 옆에서 뜬다(화면 아래쪽 아이콘이면 위로). '책 메모'와 '갈피 메모'를 나눠 보인다(2026-12-16 사용자
+/// '책 목록에서 메모 누르면 책 메모랑 갈피 메모 구분할 수 있게'). 독서 기록에 적은 메모는 책 메모 아래 날짜와 함께.
+/// 갈래마다 최근 다섯 개, 누르면 적은 곳(책 메모는 책 정보 › 평가, 독서 기록은 내 기록, 갈피는 그 갈피)으로
 Future<void> _showMemos(BuildContext iconContext, String bookId, List<BookMemo> memos) {
   final box = iconContext.findRenderObject()! as RenderBox;
   final at = box.localToGlobal(Offset.zero) & box.size;
@@ -758,7 +761,10 @@ Future<void> _showMemos(BuildContext iconContext, String bookId, List<BookMemo> 
   const boxW = 268.0, edge = 16.0, arrow = 12.0;
   final right = math.max(edge, screen.width - at.right);
   final arrowRight = math.max(10.0, screen.width - at.center.dx - right - arrow / 2);
-  final rest = memos.length - 5;
+  final groups = [
+    ('책 메모', [for (final m in memos) if (m.kind != MemoKind.mark) m]),
+    ('갈피 메모', [for (final m in memos) if (m.kind == MemoKind.mark) m]),
+  ];
   return showGeneralDialog<void>(
     context: iconContext,
     barrierDismissible: true,
@@ -794,41 +800,20 @@ Future<void> _showMemos(BuildContext iconContext, String bookId, List<BookMemo> 
                     child: Transform.rotate(angle: math.pi / 4, child: Container(width: arrow, height: arrow, color: AppColors.bg)),
                   ),
                   Container(
-                    constraints: const BoxConstraints(maxHeight: 260),
+                    constraints: BoxConstraints(maxHeight: math.min(360, screen.height * 0.45)),
                     decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(Shape.card), boxShadow: [cssShadow(const Color(0x2E191F28), 0, 6, 20)]),
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        for (final m in memos.take(5))
-                          Semantics(
-                            button: true,
-                            label: '${m.text}, ${dateShort(m.at)} ${m.bookmark ? '갈피' : '독서 기록'}. 눌러서 열기',
-                            excludeSemantics: true,
-                            child: Pressable(
-                              onPress: () => open(() => m.bookmark ? openBookmark(iconContext, m.id) : openBook(iconContext, bookId)),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: Space.s),
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(m.text, maxLines: 4, overflow: TextOverflow.ellipsis, style: AppType.sub.copyWith(color: AppColors.ink)),
-                                  Padding(padding: const EdgeInsets.only(top: 3), child: MetaText([dateShort(m.at), m.bookmark ? '갈피' : '독서 기록'].join(metaSep), style: AppType.caption)),
-                                ]),
-                              ),
-                            ),
+                        for (final (gi, (name, list)) in groups.where((g) => g.$2.isNotEmpty).indexed) ...[
+                          if (gi > 0) const Padding(padding: EdgeInsets.symmetric(vertical: Space.xs), child: AppDivider()),
+                          Padding(
+                            padding: const EdgeInsets.only(top: Space.s),
+                            child: Semantics(header: true, child: Text(name, style: AppType.caption.copyWith(color: AppColors.ink, fontWeight: FontWeight.w600))),
                           ),
-                        if (rest > 0)
-                          Semantics(
-                            button: true,
-                            label: '그 밖에 메모 $rest개, 책 정보에서 모두 보기',
-                            excludeSemantics: true,
-                            onTap: () => open(() => openBook(iconContext, bookId)),
-                            child: Pressable(
-                              onPress: () => open(() => openBook(iconContext, bookId)),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: Space.s),
-                                child: MetaText(['그 밖에 $rest개', '책 정보에서 모두 보기'].join(metaSep), style: AppType.caption),
-                              ),
-                            ),
-                          ),
+                          for (final m in list.take(5)) _memoItem(m, () => open(() => _openMemo(iconContext, bookId, m))),
+                          if (list.length > 5) _memoRest(list.length - 5, () => open(() => openBook(iconContext, bookId))),
+                        ],
                       ]),
                     ),
                   ),
@@ -841,6 +826,48 @@ Future<void> _showMemos(BuildContext iconContext, String bookId, List<BookMemo> 
     },
   );
 }
+
+/// 메모를 적은 곳으로
+void _openMemo(BuildContext context, String bookId, BookMemo m) => switch (m.kind) {
+      MemoKind.book => openBook(context, bookId, view: 'rate'),
+      MemoKind.session => openBook(context, bookId),
+      MemoKind.mark => openBookmark(context, m.id),
+    };
+
+/// 작은 상자의 메모 한 개: 글 네 줄까지, 아래 날짜(책 메모는 날짜가 없다)
+Widget _memoItem(BookMemo m, VoidCallback onPress) {
+  final when = [if (m.at.isNotEmpty) dateShort(m.at), if (m.kind == MemoKind.session) '독서 기록'].join(metaSep);
+  return Semantics(
+    button: true,
+    label: [m.text, if (when.isNotEmpty) when, '눌러서 열기'].join(', '),
+    excludeSemantics: true,
+    onTap: onPress,
+    child: Pressable(
+      onPress: onPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.s),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(m.text, maxLines: 4, overflow: TextOverflow.ellipsis, style: AppType.sub.copyWith(color: AppColors.ink)),
+          if (when.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: MetaText(when, style: AppType.caption)),
+        ]),
+      ),
+    ),
+  );
+}
+
+Widget _memoRest(int rest, VoidCallback onPress) => Semantics(
+      button: true,
+      label: '그 밖에 메모 $rest개, 책 정보에서 모두 보기',
+      excludeSemantics: true,
+      onTap: onPress,
+      child: Pressable(
+        onPress: onPress,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.s),
+          child: MetaText(['그 밖에 $rest개', '책 정보에서 모두 보기'].join(metaSep), style: AppType.caption),
+        ),
+      ),
+    );
 
 /// 고르기 아래 단추 줄이 그리는 것: 고른 책 · 그중 진열할 책(책장에 없는 책) · 고른 책이 모두 보관한 책이라 숨기기만 되는지
 typedef _FooterNow = ({List<String> picked, List<String> chosen, bool hideOnly});

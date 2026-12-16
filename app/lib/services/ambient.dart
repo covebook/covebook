@@ -1,4 +1,5 @@
-// 환경음(ASMR) 재생(지금 앱 services/ambient.ts). 독서 타이머와 따로 움직인다(소리만 들어도 독서 시간은 쌓이지 않는다).
+// 환경음(ASMR) 재생(지금 앱 services/ambient.ts). 언제 무엇을 켤지는 타이머 배경이 정하고(store/timer_scene.dart), 여기는 켜고 끄기만 한다.
+// 켤 때는 서서히 커지고 끌 때는 서서히 작아진다. 크기는 휴대폰 음량으로 맞춘다(앱 안 소리 막대는 2026-12-16 시안에서 없앴다).
 // 음원은 반복용 WAV(assets/sounds/provenance.json): 빗소리는 사용자가 준 반복 음원(2026-12-08, George Papargyris CC BY 4.0, 처음과 끝을 4초 겹친 112.25초.
 // 출처는 [SceneInfo.credit] → 내 정보 › 앱 정보), 벽난로는 사용자가 준 반복 음원(2026-11-23)을 빗소리 크기에 맞춘 것. 실제 재생 여부는 플레이어 상태로만 표시한다.
 // 화면을 꺼도 이어 듣고, 그동안 휴대폰 알림 · 잠금 화면에 재생 카드가 뜬다(audio_service). 카드 글은 앱 틀이 읽는 책 · 시간으로 채운다([Ambient.setCard]).
@@ -17,7 +18,6 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../domain/library.dart' show formatDuration;
-import '../store/settings_store.dart';
 import 'error_text.dart';
 
 const _app = MethodChannel('app.covebook/app');
@@ -41,7 +41,7 @@ Future<void> _initBackground() => () async {
           // 이름은 휴대폰 설정 › 알림에 보이는 글. 등급은 앱이 나중에 올릴 수 없어 새 채널로 옮겼다(2026-12-16, 옛 app.covebook.ambient는 MainActivity가 지운다)
           androidNotificationChannelId: 'app.covebook.reading',
           androidNotificationChannelName: '읽는 중 · 환경음',
-          androidNotificationChannelDescription: '소리를 켜고 읽는 동안 읽는 책 · 읽은 시간 · 멈춤 단추를 보여 줘요',
+          androidNotificationChannelDescription: '읽는 동안 읽는 책 · 읽은 시간 · 멈춤 단추를 보여 줘요',
           // 멈춰도 10분은 앞 서비스로 둔다(그 뒤에는 사본이 내려놓고 알림만 남긴다): 바로 내려오면 멈춘 알림이 시안 색(어두운 바탕)을 잃는다.
           // 밀어 지우기는 알림을 그리는 쪽(NowReadingCard)이 정한다: 재는 동안은 못 지우고 멈추면 지울 수 있다
           androidStopForegroundOnPause: false,
@@ -76,7 +76,7 @@ class _CardHandler extends BaseAudioHandler {
 
   /// 멈춘 카드를 밀어 지우면(Android 13+는 이것이 stop으로 온다) 소리만 놓는다: 독서는 멈춘 그대로, 이어 읽으면 소리도 다시 난다
   @override
-  Future<void> stop() => Ambient.instance.stop(keepWanted: true);
+  Future<void> stop() => Ambient.instance.stop();
 }
 
 const _endAction = 'end';
@@ -133,13 +133,23 @@ const scenes = [
 /// 장면 이름(밤의 창가는 소리 쪽 이름으로 부른다: 머리줄·분위기 줄·시트가 같은 이름)
 String sceneName(String id) => id == 'rain' ? '창가의 빗소리' : scenes.where((s) => s.id == id).firstOrNull?.name ?? '';
 
-/// 실제 출력 음량 = 음소거면 0, 아니면 설정 음량
-double outputVolume(double volume, bool muted) => muted ? 0 : volume.clamp(0.0, 1.0);
+/// 소리 크기(소리 막대가 있을 때의 처음 값 그대로). 더 크고 작게는 휴대폰 음량으로
+const _volume = 0.6;
+
+/// 켤 때 커지는 시간 · 끌 때 작아지는 시간
+const _fadeIn = Duration(milliseconds: 600), _fadeOut = Duration(milliseconds: 240);
+const _fadeStep = Duration(milliseconds: 40);
+
+/// Android 13+: 읽는 중 알림(잠금 화면 조작)을 보이려면 권한이 필요하다. 앱을 켠 뒤 처음 읽기 시작할 때 한 번 묻는다
+bool _askedNotify = false;
+void askNotificationsOnce() {
+  if (_askedNotify || kIsWeb || !Platform.isAndroid) return;
+  _askedNotify = true;
+  _app.invokeMethod<void>('requestNotifications').catchError((_) {});
+}
 
 class Ambient extends ChangeNotifier {
-  Ambient._() {
-    SettingsStore.instance.addListener(_applyVolume);
-  }
+  Ambient._();
   static final instance = Ambient._();
 
   String? scene;
@@ -237,43 +247,32 @@ class Ambient extends ChangeNotifier {
   void _self() => _selfUntil = DateTime.now().add(const Duration(seconds: 1));
   String? error;
   AudioPlayer? _player;
-  static bool _askedNotify = false;
 
-  void _applyVolume() {
-    final s = SettingsStore.instance;
-    _player?.setVolume(outputVolume(s.volume, s.muted));
-  }
+  /// 켜거나 끌 때마다 하나 올린다: 준비하는 사이 다른 소리로 바꾸거나 껐으면 늦게 끝난 쪽은 아무것도 하지 않는다
+  int _turn = 0;
+  bool _starting = false;
 
-  /// 사용자가 켜 둔 소리(앱이 꺼졌다 켜져도 이어 읽을 때 다시 켠다). 설정에 남긴다
-  void _want(bool on) {
-    if (SettingsStore.instance.soundOn != on) SettingsStore.instance.set({'soundOn': on});
-  }
-
-  /// 소리를 켜 둔 채 앱이 꺼졌으면 다시 켠다(이어 읽기)
-  Future<void> resumeIfWanted() async {
-    final s = SettingsStore.instance;
-    await s.load();
-    if (s.soundOn && !playing) await play(s.scene);
-  }
+  /// 소리를 켜 두었다(준비하는 동안도). 재생하지 못했으면 false: 화면의 스피커가 꺼짐으로 보인다
+  bool get on => playing || _starting;
 
   Future<void> play(String id) async {
+    final turn = ++_turn;
     // 장면을 바꾸는 동안(옛 소리 멈춤 → 새 플레이어 준비)의 '멈춤'도 앱이 부른 것: 새 플레이어가 처음 '안 나는 중'을 알려
     // 밖에서 멈춘 것으로 읽혀 독서 타이머가 멈췄다(2026-11-27 에뮬: 장면을 넘기면 일시정지). 다 켤 때까지 넉넉히 막고 켠 뒤 1초로 줄인다
     _selfUntil = DateTime.now().add(const Duration(seconds: 10));
+    _starting = true;
+    error = null;
+    notifyListeners();
     try {
-      _want(true);
       await initAmbientBackground();
-      // Android 13+: 알림(잠금 화면 조작)을 보이려면 권한이 필요하다. 처음 소리를 켤 때 한 번 묻는다
-      if (!_askedNotify && !kIsWeb && Platform.isAndroid) {
-        _askedNotify = true;
-        _app.invokeMethod<void>('requestNotifications').catchError((_) {});
-      }
-      if (scene != id || _player == null) {
-        // 이전 장면 소리를 먼저 멈춘다(두 소리가 겹치지 않게)
+      if (turn != _turn) return;
+      askNotificationsOnce();
+      final fresh = scene != id || _player == null;
+      if (fresh) {
+        // 이전 장면 소리를 먼저 줄여 끈다(두 소리가 겹치지 않게). 그동안 새 소리를 준비한다
         final old = _player;
         _player = null;
-        await old?.stop();
-        await old?.dispose();
+        final faded = old == null ? null : _release(old);
         final info = scenes.firstWhere((s) => s.id == id);
         final p = AudioPlayer();
         _player = p;
@@ -289,50 +288,85 @@ class Ambient extends ChangeNotifier {
         await p.setAudioSource(AudioSource.asset(info.asset));
         await p.setLoopMode(LoopMode.one);
         await _loadArt(id);
+        await faded;
+        if (turn != _turn) return; // 그 사이 끄거나 바꿨다(이 플레이어는 그쪽이 놓았다)
         scene = id;
         notifyListeners(); // 앱 틀이 이 장면 이름으로 카드 글을 고친다
         _publishItem(); // 글이 같아도 그림은 이 장면으로
       }
-      _applyVolume();
+      final p = _player!;
+      await p.setVolume(fresh ? 0 : _volume);
+      if (turn != _turn) return;
       _self();
-      _player!.play();
-      error = null;
+      unawaited(p.play());
+      _starting = false;
       notifyListeners();
+      if (fresh) unawaited(_fade(p, 0, _volume, _fadeIn));
     } catch (e) {
+      if (turn != _turn) return;
       _self();
+      _starting = false;
       error = '소리를 재생하지 못했어요. ${errorText(e)}';
       playing = false;
       notifyListeners();
     }
   }
 
-  void pause() {
-    _want(false);
-    _self();
-    _player?.pause();
+  /// 소리 크기를 서서히. 켜는 쪽(to > 0)은 그 사이 플레이어가 바뀌면 그만둔다(끄는 쪽이 이어받는다)
+  Future<void> _fade(AudioPlayer p, double from, double to, Duration over) async {
+    final steps = over.inMilliseconds ~/ _fadeStep.inMilliseconds;
+    for (var i = 1; i <= steps; i++) {
+      await Future<void>.delayed(_fadeStep);
+      if (to > 0 && !identical(_player, p)) return;
+      await p.setVolume(from + (to - from) * i / steps);
+    }
   }
 
-  /// 독서 타이머를 멈출 때: 소리도 멈추되 켜 둔 설정(soundOn)은 그대로 둔다. 이어 읽으면 resumeIfWanted가 다시 켠다
+  /// 플레이어를 놓는다(나던 소리면 서서히 작아진 뒤)
+  Future<void> _release(AudioPlayer p) async {
+    try {
+      if (p.playing) await _fade(p, p.volume, 0, _fadeOut);
+      await p.stop();
+    } catch (_) {
+      // 줄이지 못해도 놓는다
+    }
+    await p.dispose().catchError((_) {});
+  }
+
+  /// 독서 타이머를 멈출 때: 소리도 멈춘다. 배경은 그대로라 이어 읽으면 다시 난다(store/timer_scene resumeTimerSound)
   /// (2026-11-21 사용자 '타이머 멈출 때 소리도 같이 멈추게')
   void hold() {
     _self();
+    if (_starting) {
+      // 아직 준비하는 중이면 켜지 않고 둔다
+      _turn++;
+      _starting = false;
+      notifyListeners();
+    }
     _player?.pause();
   }
 
-  /// 소리 크기 막대를 끄는 동안: 저장하지 않고 지금 나는 소리에만 바로 반영(손을 떼면 설정에 저장 → _applyVolume)
-  void preview(double volume) => _player?.setVolume(outputVolume(volume, false));
-
-  /// 소리 끄고 나가기: 플레이어를 놓아 재생 카드(알림 · 잠금 화면)도 거둔다.
-  /// keepWanted: 켜 둔 소리 설정은 그대로(멈춘 카드를 밀어 지울 때. 이어 읽으면 소리도 다시 난다)
-  Future<void> stop({bool keepWanted = false}) async {
-    if (!keepWanted) _want(false);
+  /// 끈다: 플레이어를 놓아 재생 카드(알림 · 잠금 화면)도 거두고, 휴대폰에 소리 자리를 돌려준다(듣던 음악이 있으면 그쪽이 쓴다)
+  Future<void> stop() async {
+    final turn = ++_turn;
     final p = _player;
+    final was = p != null || scene != null || playing || _starting;
     _player = null;
     scene = null;
     playing = false;
+    _starting = false;
+    if (!was) return;
     _publishState();
     notifyListeners();
-    await p?.stop();
-    await p?.dispose();
+    if (p == null) return;
+    await _release(p);
+    // 아이폰은 장면 영상과 소리 자리를 같이 써서 내려놓지 않는다(나던 영상이 멈출 수 있다)
+    if (turn == _turn && !kIsWeb && Platform.isAndroid) {
+      try {
+        await (await AudioSession.instance).setActive(false);
+      } catch (_) {
+        // 돌려주지 못해도 소리는 꺼졌다
+      }
+    }
   }
 }

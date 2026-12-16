@@ -258,8 +258,8 @@ abstract final class TypeSpecs {
   static const display = TypeSpec(AppFonts.uiTitle, 48, 58, tabular: true);
   /// 아주 큰 숫자의 단위: t3 Medium
   static const displayUnit = TypeSpec(AppFonts.uiMedium, 22, 31);
-  /// 읽기 장면 시간(표 밖 → 우리 값)
-  static const timer = TypeSpec(AppFonts.ui, 64, 72, tabular: true);
+  /// 타이머 화면 시간(표 밖 → 2026-12-16 시안에서 잰 값: 폭 390에서 '00:22:30' 폭 201, 숫자 높이 34)
+  static const timer = TypeSpec(AppFonts.ui, 48, 56, tabular: true);
   /// 큰 시간(독서 끝 · 접은 읽기 장면, 표 밖 → 우리 값)
   static const clock = TypeSpec(AppFonts.ui, 36, 44, tabular: true);
   /// 큰 점수(독자 평점 평균, 표 밖 → 우리 값)

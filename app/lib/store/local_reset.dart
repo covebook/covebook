@@ -17,6 +17,7 @@ import 'entitlement_store.dart';
 import 'files.dart';
 import 'first_shelf.dart';
 import 'library_model.dart';
+import 'no_book_photo.dart';
 import 'placement_store.dart';
 import 'reading_store.dart';
 
@@ -53,7 +54,8 @@ Future<void> wipeLocalData() async {
   });
   // 3) 기기 값: 설정만 남긴다(동기화 토큰·계정·진행 중 독서·마지막 백업·예시 책장 표시 등은 지운다)
   await KvStore.removeAllExcept(keepKeys);
-  // 4) 사진·표지·책장 시작 사진
+  // 4) 사진·표지·책장 시작 사진(책 없이 읽기 그림도 내 사진이라 함께)
+  await NoBookPhoto.instance.remove();
   await _emptyDir(await imageDir());
   await _emptyDir(Directory('${(await getTemporaryDirectory()).path}/covers'));
   try {

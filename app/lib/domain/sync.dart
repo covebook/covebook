@@ -93,6 +93,8 @@ Wire bookToWire(MyBook b) => _clean({
       // 책장에서 고친 크기(서버 V25부터, 없으면 판형대로)
       'shelfHeightMm': b.shelfHeightMm,
       'shelfThickMm': b.shelfThickMm,
+      // 책 메모(서버 V36부터). 늘 보낸다: 없으면 빈 글(서버는 '안 옴 = 그대로, 빈 글 = 지움'으로 읽는다)
+      'memo': b.memo ?? '',
       'createdAt': b.createdAt,
       'updatedAt': b.updatedAt,
     });
@@ -282,6 +284,8 @@ MyBook bookFromWire(Wire w, [MyBook? local]) => MyBook(
       tags: _tagsOf(w, local),
       shelfHeightMm: _shelfMm(w, 'shelfHeightMm', local?.shelfHeightMm),
       shelfThickMm: _shelfMm(w, 'shelfThickMm', local?.shelfThickMm),
+      // 이 칸을 모르는 옛 서버(V36 전)의 응답에는 칸이 없다: 기기에 적은 글을 지킨다
+      memo: w.containsKey('memo') ? _str(w['memo']) : local?.memo,
       editionId: (w['editionId'] as String?) ?? '',
       status: readStatusOf((w['status'] as String?) ?? 'want'),
       rating: _num(w['rating']),

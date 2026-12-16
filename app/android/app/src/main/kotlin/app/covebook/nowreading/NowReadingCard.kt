@@ -32,6 +32,10 @@ import com.ryanheise.audioservice.AudioService
 // - running: 재는 중인지, since: 재기를 시작한 셈이 되는 시각(ms), elapsed: 멈췄을 때 읽은 시간(ms)
 // - sub: 둘째 줄
 // 시간은 시계(Chronometer)가 스스로 센다: 앱이 매초 깨어나 알림을 고치지 않는다
+// 소리를 켜지 않고 읽을 때는 소리 서비스가 없다: 같은 모양의 알림을 NowReadingQuiet가 직접 띄운다(2026-12-16, 타이머 기본이 무음)
+/** 알림에 보일 값 */
+class NowReading(val reading: Boolean, val running: Boolean, val playing: Boolean, val sub: String, val title: CharSequence?, val since: Long, val elapsed: Long, val art: Bitmap?)
+
 object NowReadingCard : AudioService.NotificationMaker {
   private const val TAG = "NowReading"
 
@@ -43,9 +47,14 @@ object NowReadingCard : AudioService.NotificationMaker {
 
   override fun make(service: AudioService, builder: NotificationCompat.Builder, metadata: MediaMetadataCompat, art: Bitmap?, playing: Boolean, foreground: Boolean): Notification? = try {
     token = service.sessionToken
+    val r = NowReading(
+      reading = metadata.getLong("reading") == 1L, running = metadata.getLong("running") == 1L, playing = playing,
+      sub = metadata.getString("sub").orEmpty(), title = metadata.description.title,
+      since = metadata.getLong("since"), elapsed = metadata.getLong("elapsed"), art = art,
+    )
     builder
-      .setCustomContentView(views(service, metadata, art, playing, foreground))
-      .setCustomBigContentView(views(service, metadata, art, playing, foreground))
+      .setCustomContentView(views(service, r, foreground, "", 0))
+      .setCustomBigContentView(views(service, r, foreground, "", 0))
       .setLargeIcon(null as Bitmap?)
       .setColor(service.getColor(R.color.now_card))
       .setColorized(true)
@@ -71,14 +80,12 @@ object NowReadingCard : AudioService.NotificationMaker {
     else -> 0
   }
 
-  private fun views(ctx: Context, m: MediaMetadataCompat, art: Bitmap?, playing: Boolean, foreground: Boolean): RemoteViews {
+  /** kind: 단추가 갈 곳('' 소리 서비스, 'QUIET_' 소리 없는 알림), codes: 단추 번호가 겹치지 않게 더할 값 */
+  fun views(ctx: Context, r: NowReading, foreground: Boolean, kind: String, codes: Int): RemoteViews {
     val v = RemoteViews(ctx.packageName, R.layout.now_reading_card)
     v.setInt(R.id.now_root, "setBackgroundResource", backdrop(foreground))
-    val reading = m.getLong("reading") == 1L
-    val running = m.getLong("running") == 1L
-    val sub = m.getString("sub").orEmpty()
-    if (reading && running) {
-      val elapsed = (System.currentTimeMillis() - m.getLong("since")).coerceAtLeast(0)
+    if (r.reading && r.running) {
+      val elapsed = (System.currentTimeMillis() - r.since).coerceAtLeast(0)
       v.setViewVisibility(R.id.now_clock, View.VISIBLE)
       v.setViewVisibility(R.id.now_still, View.GONE)
       v.setChronometer(R.id.now_clock, SystemClock.elapsedRealtime() - elapsed, null, true)
@@ -86,17 +93,24 @@ object NowReadingCard : AudioService.NotificationMaker {
       v.setChronometer(R.id.now_clock, SystemClock.elapsedRealtime(), null, false)
       v.setViewVisibility(R.id.now_clock, View.GONE)
       v.setViewVisibility(R.id.now_still, View.VISIBLE)
-      v.setTextViewText(R.id.now_still, if (reading) DateUtils.formatElapsedTime(m.getLong("elapsed") / 1000) else m.description.title)
+      v.setTextViewText(R.id.now_still, if (r.reading) DateUtils.formatElapsedTime(r.elapsed / 1000) else r.title)
     }
-    v.setTextViewText(R.id.now_sub, sub)
-    val round = rounded(ctx, art)
-    if (round == null) v.setViewVisibility(R.id.now_art, View.GONE) else v.setImageViewBitmap(R.id.now_art, round)
-    v.setImageViewResource(R.id.now_toggle_icon, if (playing) R.drawable.now_ic_pause else R.drawable.now_ic_play)
-    v.setContentDescription(R.id.now_toggle, if (playing) "멈추기" else if (reading) "이어 읽기" else "재생")
-    v.setOnClickPendingIntent(R.id.now_toggle, act(ctx, if (playing) PAUSE else PLAY, if (playing) 1 else 2))
-    if (reading) {
+    v.setTextViewText(R.id.now_sub, r.sub)
+    val round = rounded(ctx, r.art)
+    if (round == null) {
+      v.setViewVisibility(R.id.now_art, View.GONE)
+      // 그림이 없으면 글자가 카드 왼쪽 끝에 붙는다(안드로이드 12부터 안쪽 여백 0): 그림 없는 카드만 왼쪽을 띄운다
+      val res = ctx.resources
+      v.setViewPadding(R.id.now_root, (14 * res.displayMetrics.density).toInt(), 0, res.getDimensionPixelSize(R.dimen.now_pad_end), 0)
+    } else {
+      v.setImageViewBitmap(R.id.now_art, round)
+    }
+    v.setImageViewResource(R.id.now_toggle_icon, if (r.playing) R.drawable.now_ic_pause else R.drawable.now_ic_play)
+    v.setContentDescription(R.id.now_toggle, if (r.playing) "멈추기" else if (r.reading) "이어 읽기" else "재생")
+    v.setOnClickPendingIntent(R.id.now_toggle, act(ctx, PRE + kind + if (r.playing) "PAUSE" else "PLAY", codes + if (r.playing) 1 else 2))
+    if (r.reading) {
       v.setContentDescription(R.id.now_end, "독서 끝내기")
-      v.setOnClickPendingIntent(R.id.now_end, act(ctx, END, 3))
+      v.setOnClickPendingIntent(R.id.now_end, act(ctx, PRE + kind + "END", codes + 3))
     } else {
       v.setViewVisibility(R.id.now_end, View.GONE)
     }
@@ -130,24 +144,27 @@ object NowReadingCard : AudioService.NotificationMaker {
   fun send(ctx: Context, action: String?) {
     val controls = MediaControllerCompat(ctx, token ?: return).transportControls
     when (action) {
-      PLAY -> controls.play()
-      PAUSE -> controls.pause()
-      END -> controls.sendCustomAction("end", null)
+      PRE + "PLAY" -> controls.play()
+      PRE + "PAUSE" -> controls.pause()
+      PRE + "END" -> controls.sendCustomAction("end", null)
     }
   }
 
-  private const val PLAY = "app.covebook.now_reading.PLAY"
-  private const val PAUSE = "app.covebook.now_reading.PAUSE"
-  private const val END = "app.covebook.now_reading.END"
+  const val PRE = "app.covebook.now_reading."
 }
 
-/** 알림 단추 → 재생 세션. 앱(ambient.dart)은 이어폰 단추와 같은 길로 받아 타이머를 같이 움직인다 */
+/** 알림 단추 → 재생 세션. 앱(ambient.dart)은 이어폰 단추와 같은 길로 받아 타이머를 같이 움직인다. 소리 없는 알림의 단추는 NowReadingQuiet로 */
 class NowReadingReceiver : BroadcastReceiver() {
   override fun onReceive(ctx: Context, intent: Intent) {
+    val action = intent.action ?: return
     try {
-      NowReadingCard.send(ctx.applicationContext, intent.action)
+      if (action.startsWith(NowReadingQuiet.PRE)) {
+        NowReadingQuiet.act(ctx.applicationContext, action.removePrefix(NowReadingQuiet.PRE).lowercase(), goAsync())
+      } else {
+        NowReadingCard.send(ctx.applicationContext, action)
+      }
     } catch (e: Exception) {
-      Log.e("NowReading", "action ${intent.action}", e)
+      Log.e("NowReading", "action $action", e)
     }
   }
 }

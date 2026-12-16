@@ -17,7 +17,7 @@ int _find(Uint8List b, String tag, [int from = 0]) {
 int _u32(ByteData d, int o) => d.getUint32(o);
 
 void main() {
-  for (final f in ['assets/scenes/rain-window.mp4', 'assets/scenes/fireplace.mp4']) {
+  for (final f in ['assets/scenes/rain-window-blur.mp4', 'assets/scenes/fireplace-blur.mp4']) {
     test('$f: 첫 장면이 NAL로 꼭 맞게 나뉜다', () {
       final b = File(f).readAsBytesSync();
       final d = ByteData.sublistView(b);

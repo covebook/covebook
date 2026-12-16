@@ -165,6 +165,26 @@ object ReadingCard {
   const val ACT_TOGGLE = "app.covebook.reading_widget.TOGGLE"
   const val EXTRA_BOOK = "app.covebook.reading_widget.book"
 
+  /** 앱이 꺼진 채 저장에서 고친 진행 중 독서를 위젯 값에 옮긴다 */
+  private fun putTimer(ctx: Context, a: JSONObject) {
+    val d = data(ctx) ?: return
+    val since = if (a.isNull("runningSince")) null else a.getDouble("runningSince").toLong()
+    d.put("timer", JSONObject().apply {
+      put("id", a.optString("id"))
+      put("book", a.optStringOrNull("myBookId") ?: JSONObject.NULL)
+      put("running", since != null)
+      put("since", since ?: JSONObject.NULL)
+      put("acc", a.optDouble("accumulatedMs", 0.0).toLong())
+    })
+    save(ctx, d.toString())
+  }
+
+  /** 앱이 꺼진 채 알림에서 멈추거나 이어 했다: 읽기 화면을 띄운 위젯을 다시 그린다 */
+  fun timerChanged(ctx: Context, a: JSONObject) {
+    putTimer(ctx, a)
+    app.covebook.shelfwidget.ShelfWidgetProvider.updateReading(ctx)
+  }
+
   /**
    * 재생 · 멈춤: 먼저 위젯의 시계를 바꿔 바로 보이게 하고(redraw), 앱이 떠 있으면 앱 타이머로(앱이 곧 진짜 값을 넘긴다), 없으면 저장을 직접 고친다.
    * 그 책을 재는 중이 아니고 다른 책도 재지 않을 때만 새로 시작한다(다른 책을 재는 중이면 단추가 앱을 연다)
@@ -189,20 +209,12 @@ object ReadingCard {
         // 앱이 꺼져 있다: 앱의 진행 중 독서를 직접 고친다(다음에 앱을 켜면 이어서 보인다)
         Thread {
           val a = ReadingWidgetStore.toggle(ctx, bookId, page)
-          val now2 = data(ctx)
-          if (a != null && now2 != null) {
-            val since = if (a.isNull("runningSince")) null else a.getDouble("runningSince").toLong()
-            now2.put("timer", JSONObject().apply {
-              put("id", a.optString("id"))
-              put("book", a.optStringOrNull("myBookId") ?: JSONObject.NULL)
-              put("running", since != null)
-              put("since", since ?: JSONObject.NULL)
-              put("acc", a.optDouble("accumulatedMs", 0.0).toLong())
-            })
-            save(ctx, now2.toString())
-          } else if (a == null) {
+          if (a != null) {
+            putTimer(ctx, a)
+            app.covebook.nowreading.NowReadingQuiet.timerChanged(ctx, a) // 소리 없는 '읽는 중' 알림도 같이
+          } else {
             // 고치지 못했으면 바꿔 그린 시계를 되돌린다
-            now2?.put("timer", timer ?: JSONObject.NULL)?.let { save(ctx, it.toString()) }
+            data(ctx)?.put("timer", timer ?: JSONObject.NULL)?.let { save(ctx, it.toString()) }
           }
           main.post {
             redraw()

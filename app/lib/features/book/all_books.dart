@@ -57,7 +57,10 @@ List<AllBooksRow> listAllBooks(Library lib, BookMap books, ShelfLayout layout,
 }
 
 /// 책마다 남긴 메모(독서 기록·갈피의 메모, 최근 순)
-typedef BookMemo = ({String id, String text, String at, bool bookmark});
+typedef BookMemo = ({String id, String text, String at, MemoKind kind});
+
+/// 책 메모(평가 칸의 글) · 독서 기록에 적은 메모 · 갈피 메모. 앞 둘은 책에 대한 메모로 함께 보인다
+enum MemoKind { book, session, mark }
 
 Map<String, List<BookMemo>> memosByBook(Library lib) {
   final out = <String, List<BookMemo>>{};
@@ -67,13 +70,18 @@ Map<String, List<BookMemo>> memosByBook(Library lib) {
   }
 
   for (final s in lib.sessions.values) {
-    add(s.myBookId, (id: s.id, text: s.memo?.trim() ?? '', at: sessionDay(s), bookmark: false));
+    add(s.myBookId, (id: s.id, text: s.memo?.trim() ?? '', at: sessionDay(s), kind: MemoKind.session));
   }
   for (final m in lib.bookmarks.values) {
-    add(m.myBookId, (id: m.id, text: m.memo?.trim() ?? '', at: m.createdAt, bookmark: true));
+    add(m.myBookId, (id: m.id, text: m.memo?.trim() ?? '', at: m.createdAt, kind: MemoKind.mark));
   }
   for (final list in out.values) {
     list.sort((a, b) => b.at.compareTo(a.at));
+  }
+  // 책 메모는 책 하나에 하나이고 날짜가 없다: 맨 앞
+  for (final b in lib.books.values) {
+    final t = b.memo?.trim() ?? '';
+    if (t.isNotEmpty) (out[b.id] ??= []).insert(0, (id: b.id, text: t, at: '', kind: MemoKind.book));
   }
   return out;
 }

@@ -69,6 +69,12 @@ String hms(num ms) {
   return '${t ~/ 3600}:${_p2((t % 3600) ~/ 60)}:${_p2(t % 60)}';
 }
 
+/// 타이머 화면의 큰 시계: 시 · 분 · 초 늘 두 자리('00:22:30', 2026-12-16 시안). 다른 자리는 [clock]
+String clockFull(num ms) {
+  final t = math.max(0, (ms / 1000).floor());
+  return '${_p2(t ~/ 3600)}:${_p2((t % 3600) ~/ 60)}:${_p2(t % 60)}';
+}
+
 /// 경과 시계: 한 시간이 안 되면 '분:초'
 String clock(num ms) {
   final t = (ms / 1000).floor();
@@ -301,7 +307,7 @@ num elapsedMs(Active a, num now) => a.accumulatedMs + (a.runningSince != null ? 
 
 /// 저장본을 다시 읽을 때: 달리는 상태로 남아 있으면 앱이 꺼진 것 → 마지막 확인 시각까지만 세고 일시정지로
 /// wall: 홈 화면 '읽는 책' 위젯이 놓여 있다(services/reading_widget.dart). 위젯이 시계를 스스로 보여 주므로 앱이 꺼져 있던 동안도 잰 것으로 본다
-/// (위젯에 보인 시간과 앱 기록이 같게, 2026-12-02 사용자 '앱이랑 동기화해서')
+/// (위젯에 보인 시간과 앱 기록이 같게, 2026-12-02 사용자 '앱이랑 동기화해서'). 소리 없이 읽던 독서도 같다(ReadingStore.wallClock)
 ({Active? active, Interrupted? interrupted}) recoverOnLoad(Active? saved, num now, {bool wall = false}) {
   if (saved == null) return (active: null, interrupted: null);
   if (wall && saved.runningSince != null && saved.interruptedAt == null) return (active: saved.copyWith(lastBeat: now), interrupted: null);

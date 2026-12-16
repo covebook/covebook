@@ -8,12 +8,25 @@
     "from": "사용자가 준 파일 비오는창가_0.85배속.mp4(2026-11-23, 옛 8초 720x1280 영상을 바꿈)",
     "size": "1076x1924",
     "duration": "41.2초, 약 20fps, H.264, 소리 없음(빗소리는 assets/sounds/rain.wav)",
-    "edit": "없음(받은 파일 그대로)"
+    "edit": "없음(받은 파일 그대로)",
+    "kept": "app/tool/scene_art/rain-window.mp4(앱에 담지 않는다)"
   },
   "fireplace.mp4": {
     "from": "사용자가 준 파일 fireplace_loop_1080.mp4(2026-12-08 사용자 '불난로 디자인은 이걸로 바꿔줘', 옛 8초 720x1280 영상을 바꿈)",
     "size": "1080x1916",
     "duration": "4.85초, 20fps, H.264, 소리 없음(장작 소리는 assets/sounds/fire.wav)",
-    "edit": "없음(받은 파일 그대로). 반복 이음매 확인: 끝→처음 장면 차이 1.09, 이웃 장면 차이 중앙 0.85 · 최대 1.34(135x240 회색으로 잼)"
+    "edit": "없음(받은 파일 그대로). 반복 이음매 확인: 끝→처음 장면 차이 1.09, 이웃 장면 차이 중앙 0.85 · 최대 1.34(135x240 회색으로 잼)",
+    "kept": "app/tool/scene_art/fireplace.mp4(앱에 담지 않는다)"
+  },
+  "note_2026-12-16": "타이머 화면 시안(뒷배경을 흐려 은은하게)대로 앱에는 흐린 영상만 담는다. 아래 원본 두 개는 app/tool/scene_art/로 옮겼고, 흐린 것은 그 폴더의 blur_scenes.sh가 만든다",
+  "rain-window-blur.mp4": {
+    "from": "app/tool/scene_art/rain-window.mp4",
+    "size": "360x640",
+    "edit": "폭 360으로 줄이고 가우스 흐림 9, 채도 1.3, H.264, 소리 없음(새로 그리지 않음)"
+  },
+  "fireplace-blur.mp4": {
+    "from": "app/tool/scene_art/fireplace.mp4",
+    "size": "360x640",
+    "edit": "폭 360으로 줄이고 가우스 흐림 9, H.264, 소리 없음(새로 그리지 않음)"
   }
 }

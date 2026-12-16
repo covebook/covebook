@@ -15,6 +15,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -118,6 +119,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
   void dispose() {
     _model.removeListener(_changed);
     _pages?.dispose();
+    _rest.dispose();
     super.dispose();
   }
 
@@ -134,6 +136,17 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     _index = _index.clamp(0, list.length - 1);
     _curId = list[_index].id;
     return _index;
+  }
+
+  /// 갈피마다 카드 아래로 아직 안 보이는 길이(긴 갈피를 다 내리면 0)
+  final _rest = _Rests();
+
+  /// 넘김 점을 아래로 밀어낼 길이: 보이는 갈피의 남은 길이. 넘기는 중에는 두 갈피 사이를 손을 따라 잇는다
+  double _dotsDrop(PageController pages, List<Bookmark> list, int at) {
+    final p = pages.hasClients && pages.position.haveDimensions ? (pages.page ?? at.toDouble()).clamp(0.0, list.length - 1.0) : at.toDouble();
+    final a = p.floor(), b = p.ceil();
+    final ra = _rest.of(list[a].id), rb = _rest.of(list[b].id);
+    return ra + (rb - ra) * (p - a);
   }
 
   void _edit(Bookmark m) => setState(() {
@@ -272,6 +285,8 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     final size = MediaQuery.sizeOf(context);
     final insets = MediaQuery.paddingOf(context);
     final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+    // 넘김 점 칸: 위 틈 6 + 점 10 + 12 + 개수 글 + 아래 여백
+    final dotsH = 6 + 10 + Space.m + MediaQuery.textScalerOf(context).scale(TypeSpecs.sub.line) + size.height * 0.03;
     return Material(
       color: AppColors.bg,
       child: Padding(
@@ -294,34 +309,54 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                 ),
               ),
               Expanded(
-                child: PageView.builder(
-                  controller: _pages,
-                  itemCount: list.length,
-                  onPageChanged: (i) => setState(() {
-                    _index = i;
-                    _curId = list[i].id;
-                  }),
-                  itemBuilder: (context, i) {
-                    final d = cardData(lib, list[i]);
-                    return _CardPage(
-                      top: scale > 1.2 ? 18 : math.max(24, math.min(62, size.height * 0.073 - 4)),
-                      // 넘김 점 · 개수는 카드 바로 아래(긴 갈피는 내리면 보인다, 2026-11-30 사용자 댓글 '펼치면 밑에 갈피 점도 같이 내려가게'.
-                      // 전에는 화면 아래 고정이라 긴 글이 점 위에서 잘렸다). 페이지마다 그 페이지 차례로 그린다
-                      below: list.length < 2
-                          ? null
-                          : Padding(
-                              padding: EdgeInsets.only(top: 6, bottom: size.height * 0.03),
+                // 넘김 점 · 개수는 아래에 붙박이로 두고 갈피만 옆으로 넘어간다(2026-12-16 사용자 '위치는 밑에쪽에 고정시키고 길어지면 밑으로 내려줘,
+                // 짧아졌을 때 올라가지 말고, 옆으로 넘기면 갈피만 넘겨지고 점은 애니메이션으로'). 화면보다 긴 갈피에서는 글을 가리지 않게
+                // 카드 아래로 밀려났다가 끝까지 내리면 제자리에 온다(2026-11-30 '펼치면 밑에 갈피 점도 같이 내려가게')
+                child: ClipRect(
+                  child: Stack(fit: StackFit.expand, children: [
+                    PageView.builder(
+                      controller: _pages,
+                      itemCount: list.length,
+                      onPageChanged: (i) => setState(() {
+                        _index = i;
+                        _curId = list[i].id;
+                      }),
+                      itemBuilder: (context, i) {
+                        final d = cardData(lib, list[i]);
+                        return _CardPage(
+                          key: ValueKey(list[i].id),
+                          top: scale > 1.2 ? 18 : math.max(24, math.min(62, size.height * 0.073 - 4)),
+                          // 카드 아래 그림자 몫(38)과 점 칸 위 틈이 겹치는 만큼 뺀다(조금 긴 갈피에서도 점이 보이게)
+                          bottom: list.length < 2 ? 28 : dotsH - Space.l,
+                          onRest: (rest) => _rest.put(list[i].id, rest),
+                          child: Center(child: d == null ? const SizedBox.shrink() : BookmarkCard(data: d, showMemo: true, width: math.min(size.width, 440), seed: list[i].id, onBook: () => openBook(context, list[i].myBookId))),
+                        );
+                      },
+                    ),
+                    if (list.length > 1)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: dotsH,
+                        child: IgnorePointer(
+                          child: AnimatedBuilder(
+                            animation: Listenable.merge([pages, _rest]),
+                            builder: (context, child) => Transform.translate(offset: Offset(0, _dotsDrop(pages, list, at)), child: child),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
                               child: Column(children: [
                                 // 넘김 점은 이 책의 갈피 색
-                                PageDots(count: list.length, index: i, color: markInk(lib, list[i].myBookId), max: 12, gap: 10),
+                                PageDots(count: list.length, index: at, color: markInk(lib, cur.myBookId), max: 12, gap: 10, pager: pages),
                                 const SizedBox(height: Space.m),
                                 // 공통 규칙: 개수는 '갈피 N개' 어순, 글자는 sub(2026-11-19. 'N개의 갈피' caption이었다)
-                                Text('갈피 ${list.length}개', style: AppType.sub),
+                                Text('갈피 ${list.length}개', maxLines: 1, style: AppType.sub),
                               ]),
                             ),
-                      child: Center(child: d == null ? const SizedBox.shrink() : BookmarkCard(data: d, showMemo: true, width: math.min(size.width, 440), seed: list[i].id, onBook: () => openBook(context, list[i].myBookId))),
-                    );
-                  },
+                          ),
+                        ),
+                      ),
+                  ]),
                 ),
               ),
               // 작은 타이머가 이 줄 위에 뜨게 높이를 알린다(공유 단추를 가렸다)
@@ -616,15 +651,44 @@ class _EditBookmarkState extends State<_EditBookmark> {
   }
 }
 
+/// 갈피마다 아래로 남은 길이. 그리는 중(크기 알림)에 와도 되게 다음 프레임에 알린다
+class _Rests extends ChangeNotifier {
+  final _of = <String, double>{};
+  bool _queued = false, _gone = false;
+
+  double of(String id) => _of[id] ?? 0;
+
+  void put(String id, double rest) {
+    if ((of(id) - rest).abs() < 0.5) return;
+    _of[id] = rest;
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.idle || phase == SchedulerPhase.postFrameCallbacks) return notifyListeners();
+    if (_queued) return;
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _queued = false;
+      if (!_gone) notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+}
+
 /// 갈피 한 장 칸: 카드가 화면보다 길면 내려서 끝까지 본다. 아래에 더 있을 때만 아래 끝을 옅게 흐려 '더 있음'을 보이고
 /// (지금 앱은 긴 카드 아래가 막대에 뚝 잘렸다, 2026-11-14 사용자 '밑에 짤리는 거 고쳐'), 끝까지 내리면 카드 그림자·뒤 종이까지 다 보이게 아래 여백을 둔다
 class _CardPage extends StatefulWidget {
-  const _CardPage({required this.top, required this.child, this.below});
-  final double top;
-  final Widget child;
+  const _CardPage({super.key, required this.top, required this.bottom, required this.onRest, required this.child});
 
-  /// 카드 아래에 이어 그리는 것(넘김 점 · 개수): 카드와 함께 스크롤된다
-  final Widget? below;
+  /// 카드 위 · 아래 여백(아래는 그 위에 얹히는 넘김 점 칸)
+  final double top, bottom;
+
+  /// 아래로 아직 안 보이는 길이가 바뀔 때
+  final ValueChanged<double> onRest;
+  final Widget child;
 
   @override
   State<_CardPage> createState() => _CardPageState();
@@ -635,6 +699,7 @@ class _CardPageState extends State<_CardPage> {
 
   // 처음 그린 뒤(크기 알림)와 내릴 때(움직임 알림) 모두 아래에 남은 길이를 본다
   bool _see(ScrollMetrics m) {
+    widget.onRest(m.extentAfter);
     final more = m.extentAfter > 1;
     if (more != _more) setState(() => _more = more);
     return false;
@@ -647,8 +712,8 @@ class _CardPageState extends State<_CardPage> {
           onNotification: (ScrollNotification n) => _see(n.metrics),
           child: Stack(children: [
             SingleChildScrollView(
-              padding: EdgeInsets.only(top: widget.top, bottom: widget.below == null ? 28 : 0),
-              child: widget.below == null ? widget.child : Column(children: [widget.child, widget.below!]),
+              padding: EdgeInsets.only(top: widget.top, bottom: widget.bottom),
+              child: widget.child,
             ),
             Positioned(
               left: 0,

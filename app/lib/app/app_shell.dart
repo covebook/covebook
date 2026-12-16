@@ -32,13 +32,16 @@ import '../services/cover_colors.dart';
 import '../services/error_text.dart';
 import '../services/sync.dart';
 import '../services/iap.dart';
+import '../services/quiet_card.dart';
 import '../services/warmup.dart';
-import '../store/finish_reading.dart' show resumeReading, saveDraftAsIs, settleLeftoverReading;
+import '../store/finish_reading.dart' show pauseReading, resumeReading, saveDraftAsIs, settleLeftoverReading;
 import '../store/bookcase_store.dart';
 import '../store/library_model.dart';
+import '../store/no_book_photo.dart';
 import '../store/mini_timer_store.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
+import '../store/timer_scene.dart' show soundWantedFor;
 import '../ui/alert.dart';
 import '../ui/feedback.dart' show showToast;
 import '../ui/tab_icons.dart';
@@ -117,6 +120,9 @@ class _AppShellState extends State<AppShell> {
   /// 한 번 연 탭은 살려 둔다(책장 그림·굽기를 다시 하지 않게)
   final _opened = <int>{0};
 
+  /// 소리 없이 읽던 독서를 이만큼 지나 다시 열면 이어 재지 않는다(6시간: 밤새 켜 둔 채 잠든 것)
+  static const _forgotMs = 6 * 60 * 60 * 1000;
+
   /// 시작 덮개(지난 책장 사진이 없을 때 첫 책장이 다 그려질 때까지)
   bool _cover = !startedWithSnapshot;
   Timer? _coverTimer;
@@ -126,11 +132,18 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     // 목표·소리 크기·장면 설정은 앱을 켤 때 읽는다(읽기 탭을 열기 전에 복구 창에서 이어 읽으면 기본값으로 보였다, 2026-11-15 QA 수아 F2)
     SettingsStore.instance.load();
+    NoBookPhoto.instance.load();
     UsageLog.instance.screen(usageTabNames[_index]); // 켜면 보이는 첫 탭
     ReadingStore.instance.onInterrupted = _callCut;
     ReadingStore.instance.watchInterruptions();
-    // 홈 화면 '읽는 책' 위젯: 놓여 있으면 타이머를 실제 시계로 잰다(앱이 꺼져 있던 동안도)
-    ReadingStore.wallClock = ReadingWidget.installed;
+    // 앱이 꺼져 있던 동안도 실제 시계로 잴지: 홈 화면 '읽는 책' 위젯이 놓여 있거나, 소리 없이 읽던 독서일 때(무음은 앱이 꺼진 것을 알 길이 없다).
+    // 소리 없이 [_forgotMs] 넘게 앱을 안 켰으면 끄는 것을 잊은 것으로 보고 예전처럼 마지막 확인 시각까지만 센다
+    ReadingStore.wallClock = (a) async {
+      if (await ReadingWidget.installed().catchError((Object _) => false)) return true;
+      await SettingsStore.instance.load();
+      return !soundWantedFor(a.id) && DateTime.now().millisecondsSinceEpoch - a.lastBeat < _forgotMs;
+    };
+    QuietCard.instance.onAction = _quietAction;
     Ambient.instance.onExternal = _soundToggledOutside;
     // 재생 카드(휴대폰 알림 · 잠금 화면): 읽는 책 · 읽은 시간을 채우고, ■는 독서 끝, 카드를 누르면 읽기 장면
     Ambient.instance.onEnd = _endFromCard;
@@ -138,6 +151,7 @@ class _AppShellState extends State<AppShell> {
     ReadingStore.instance.addListener(_syncCard);
     Ambient.instance.addListener(_syncCard);
     LibraryModel.instance.addListener(_syncCard);
+    NoBookPhoto.instance.addListener(_syncCard);
     if (_cover && shelfReady.value) _cover = false;
     if (_cover) {
       shelfReady.addListener(_shelfChanged);
@@ -224,7 +238,9 @@ class _AppShellState extends State<AppShell> {
   /// 그냥 바로 끊으라고 전화오면 없애고 그냥 해당 책에 끊긴거까지 기록해 자꾸 쳐묻지말고'. 전에는 끝난 뒤 '소리가 멈췄던 동안도 넣을까요?'를 물었다).
   /// 밖에서 소리가 먼저 멈춰 막 같이 멈춘 독서도 끊는다(멈춘 때까지). 읽기 장면은 닫아 시작한 화면으로, 토스트는 앱으로 돌아왔을 때 보인다
   /// (앱이 뒤에 있는 동안은 토스트 시간이 흐르지 않는다). 소리를 켜지 않고 읽으면 통화를 알 수 없어 그대로 잰다
+  /// (소리를 껐으면 다른 앱이 소리를 내도 끊지 않는다: 자기 음악을 틀고 읽는 사람)
   void _callCut(num at, {required bool running}) {
+    if (Ambient.instance.scene == null) return;
     final rs = ReadingStore.instance;
     final a = rs.active;
     if (a == null || !(running || _soundPaused == a.id)) return;
@@ -261,7 +277,9 @@ class _AppShellState extends State<AppShell> {
     ReadingStore.instance.removeListener(_syncCard);
     Ambient.instance.removeListener(_syncCard);
     LibraryModel.instance.removeListener(_syncCard);
+    NoBookPhoto.instance.removeListener(_syncCard);
     Ambient.instance.onEnd = null;
+    QuietCard.instance.onAction = null;
     IdleBars.instance.stop();
     AppNav.instance.removeListener(_nav);
     ReadingStore.instance.onInterrupted = null;
@@ -322,13 +340,18 @@ class _AppShellState extends State<AppShell> {
   StreamSubscription<bool>? _cardTaps;
   Timer? _cardTick;
 
-  /// 재생 카드를 지금 독서에 맞춘다(services/ambient.dart setCard): 소리가 날 때만 카드가 있다.
+  /// 재생 카드를 지금 독서에 맞춘다(services/ambient.dart setCard). 소리가 없으면 안드로이드는 같은 모양의 조용한 알림(services/quiet_card.dart),
+  /// 아이폰은 카드가 없다(휴대폰이 소리가 날 때만 재생 카드를 그린다).
   /// 재는 동안은 읽은 시간이 다음 분으로 넘어갈 때 다시 부른다(화면이 꺼져 있어도 소리 서비스가 앱을 살려 둔다)
   void _syncCard() {
     _cardTick?.cancel();
     final a = Ambient.instance;
-    if (a.scene == null) return;
     final rs = ReadingStore.instance, act = rs.active;
+    if (a.scene == null) {
+      if (!a.on && rs.loaded) unawaited(QuietCard.instance.sync(act, elapsedMs: rs.elapsed));
+      return;
+    }
+    unawaited(QuietCard.instance.hide());
     a.setCard(
       book: act == null ? null : bookTitle(LibraryModel.instance.lib, act.myBookId),
       reading: act != null,
@@ -355,8 +378,24 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
-  /// 재생 카드를 눌러 앱이 열렸다: 재는 독서가 있으면 읽기 장면으로(이미 맨 위에 있으면 그대로)
-  void _openSceneFromCard() {
+  /// 소리 없는 알림의 단추: 멈추기 · 이어 읽기 · 독서 끝내기
+  Future<void> _quietAction(String action) async {
+    await ReadingStore.instance.load();
+    switch (action) {
+      case 'pause':
+        pauseReading();
+      case 'play':
+        final e = await resumeReading();
+        if (e != null && mounted) appAlert(context, '이어 읽지 못했어요', errorText(e));
+      case 'end':
+        _endFromCard();
+    }
+  }
+
+  /// 읽는 중 카드 · 알림을 눌러 앱이 열렸다: 재는 독서가 있으면 읽기 장면으로(이미 맨 위에 있으면 그대로).
+  /// 앱이 꺼져 있다 열렸으면 저장된 독서를 읽은 뒤에 본다
+  Future<void> _openSceneFromCard() async {
+    await ReadingStore.instance.load().catchError((Object _) {});
     if (!mounted || ReadingStore.instance.active == null) return;
     final nav = Navigator.of(context, rootNavigator: true);
     var onTop = false;

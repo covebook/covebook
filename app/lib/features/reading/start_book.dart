@@ -1,5 +1,5 @@
 // 읽기 시작 규칙 하나(읽기 탭 줄 · '이어서 읽기', 책 정보·책 시트의 '읽기 시작'·'이어서 읽기'가 같이 쓴다. 같은 흐름이 세 벌 있었다, 2026-11-19):
-// 끝냈지만 저장하지 않은 기록이 있으면 그것부터(독서 끝), 재는 중이 없으면 새로 시작(소리 함께), 그 책을 재는 중이면 이어서(멈춰 있으면 다시 시작),
+// 끝냈지만 저장하지 않은 기록이 있으면 그것부터(독서 끝), 재는 중이 없으면 새로 시작(소리 없이, 2026-12-16), 그 책을 재는 중이면 이어서(멈춰 있으면 다시 시작),
 // 다른 책을 재는 중이면 책 바꾸기 창(switch_book)을 따른다.
 // 책 정보에서는 그 책으로 타이머를 시작하고 읽기 화면을 연다(2026-11-16 QA 영숙 F2: 읽기 탭 목록에 올리기만 하고 시계가 가지 않아, 표지 위 작은 ▶를 한참 찾았다).
 // 2026-11-24 사용자 4단계: 읽기를 시작한 화면은 그대로 두고 그 위에 장면(또는 독서 끝)을 연다. 뒤로 나오거나 독서를 끝내면 시작한 화면으로 돌아온다
@@ -11,8 +11,6 @@ import 'package:flutter/material.dart';
 import '../../ui/alert.dart';
 import '../../ui/feedback.dart';
 
-
-
 import '../../domain/library.dart' show ReadStatus, currentRound;
 
 import '../../app/app_nav.dart';
@@ -20,16 +18,15 @@ import '../../services/ambient.dart';
 import '../../store/finish_reading.dart';
 import '../../store/library_model.dart';
 import '../../store/reading_store.dart';
-import '../../store/settings_store.dart';
 import 'finish_screen.dart';
 import 'reading_screen.dart' show readingSceneRoute;
 import 'switch_book.dart';
 
-/// 새 독서 시작: 그 책의 지금 쪽에서 타이머 + 지금 분위기 소리
+/// 새 독서 시작: 그 책의 지금 쪽에서 타이머. 배경은 책 표지, 소리는 없다(2026-12-16 사용자 '기본 타이머는 무음', store/timer_scene.dart)
 void startNewReading(String? bookId) {
   final lib = LibraryModel.instance.lib;
   ReadingStore.instance.start(bookId, bookId == null ? null : lib.books[bookId]?.currentPage);
-  Ambient.instance.play(SettingsStore.instance.scene);
+  askNotificationsOnce();
 }
 
 /// 완독한 책을 새로 읽기 시작할 때: '다시 읽기를 시작할까요?'(새 회차). 모든 입구(책 정보 · 책장 시트 · 읽기 탭 · 공유)가 이 한 곳에서 묻는다

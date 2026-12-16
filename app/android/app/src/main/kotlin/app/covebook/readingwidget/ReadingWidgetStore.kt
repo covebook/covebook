@@ -21,7 +21,12 @@ object ReadingWidgetStore {
   private fun dbFile(ctx: Context) = File(ctx.filesDir, "SQLite/ExpoSQLiteStorage")
 
   /** 시작(없으면) · 멈춤(재는 중) · 이어 하기(멈춰 있으면). 바뀐 진행 중 독서(JSON)를 돌려준다. 못 했으면 null */
-  fun toggle(ctx: Context, bookId: String?, page: Double?): JSONObject? {
+  fun toggle(ctx: Context, bookId: String?, page: Double?): JSONObject? = edit(ctx, bookId, page, null)
+
+  /** 재는 중 · 멈춤을 그 상태로(소리 없는 알림의 단추). 이미 그 상태면 그대로, 진행 중 독서가 없으면 null */
+  fun setRunning(ctx: Context, running: Boolean): JSONObject? = edit(ctx, null, null, running)
+
+  private fun edit(ctx: Context, bookId: String?, page: Double?, want: Boolean?): JSONObject? {
     val file = dbFile(ctx)
     if (!file.exists()) return null
     return try {
@@ -32,6 +37,7 @@ object ReadingWidgetStore {
         if (state.optInt("version") != 2) return null
         val now = System.currentTimeMillis()
         val a = state.optJSONObject("active")
+        if (want != null && (a == null || a.isNull("runningSince") != want)) return a
         val next = when {
           a == null -> JSONObject().apply {
             put("id", newId("ss"))

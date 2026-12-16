@@ -9,6 +9,7 @@ import '../domain/reading.dart';
 import 'library_model.dart';
 import 'reading_store.dart';
 import 'settings_store.dart';
+import 'timer_scene.dart';
 
 /// startPage: 이번 독서를 시작한 쪽, pagesRead: 도달한 쪽. 둘 다 있을 때만 화면이 분량을 센다
 Future<void> saveFinishedReading(FinishDraft draft, {num? startPage, num? pagesRead, String? memo}) async {
@@ -83,7 +84,7 @@ Future<List<FinishDraft>> settleLeftoverReading() async {
   return saved;
 }
 
-/// 독서 일시정지: 타이머와 함께 소리도 멈춘다. 켜 둔 소리 설정은 그대로라 이어 읽으면 다시 난다
+/// 독서 일시정지: 타이머와 함께 소리도 멈춘다. 고른 배경은 그대로라 이어 읽으면 소리도 다시 난다
 /// (2026-11-21 사용자 '타이머 멈출 때 소리도 같이 멈추게'). 일시정지 단추(장면 · 작은 타이머)가 모두 이것을 쓴다
 void pauseReading() {
   ReadingStore.instance.pause();
@@ -91,7 +92,7 @@ void pauseReading() {
 }
 
 /// 이어 읽을 때 켜 둔 소리도 다시(소리를 꺼 둔 사람은 그대로 조용하다)
-void _resumeSound() => unawaited(Ambient.instance.resumeIfWanted().catchError((Object _) {}));
+void _resumeSound() => unawaited(resumeTimerSound().catchError((Object _) {}));
 
 /// 멈춰 둔 독서를 이어 읽기. 시작한 날이 오늘이 아니면 지난 몫은 그날(멈춘 때 끝난) 기록으로 저장하고 같은 책으로 오늘 새로 시작한다
 /// (2026-11-19 타이머 점검 B1: 어제 멈춘 독서를 오늘 이어 읽으면 오늘 읽은 시간까지 어제 기록이 되고 읽기 탭은 00:00이었다).
@@ -135,6 +136,7 @@ Future<String?> saveAndStartOther(String? nextBookId) async {
   }
   final page = nextBookId == null ? null : LibraryModel.instance.lib.books[nextBookId]?.currentPage;
   rs.start(nextBookId, page);
+  carryTimerScene(draft.id);
   return draft.id;
 }
 

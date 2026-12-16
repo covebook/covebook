@@ -1,4 +1,5 @@
-// 사용자 설정(기기 로컬, 지금 앱 store/settings-store.ts): 효과음·진동·동작 줄이기·독서 목표·분위기 장면·소리 크기·읽기 탭 목록.
+// 사용자 설정(기기 로컬, 지금 앱 store/settings-store.ts): 효과음·진동·동작 줄이기·독서 목표·타이머 배경·읽기 탭 목록.
+// 소리 크기(volume) · 음소거(muted) · 소리 켬(soundOn)은 2026-12-16부터 쓰지 않는다(타이머는 무음이 기본, 크기는 휴대폰 음량). 저장본에 남은 값은 그대로 둔다
 // 저장본(app-settings:v1)을 그대로 읽고 쓴다: 모르는 키도 지우지 않고 함께 다시 저장한다
 library;
 
@@ -15,12 +16,9 @@ const defaultSettings = <String, Object?>{
   'haptics': true,
   'reduceMotion': 'system',
   'goalMin': null,
+  // 마지막으로 고른 소리 배경(타이머 첫 화면에서 스피커를 누르면 여기로. 처음이면 빗소리)
   'scene': 'rain',
-  'volume': 0.6,
-  'muted': false,
   'readList': <String>[],
-  // 환경음을 켜 둔 채인지(앱이 꺼졌다 켜져 이어 읽을 때 다시 켠다, services/ambient)
-  'soundOn': false,
   // 글씨체: 'app' 책장한켠 글꼴 | 'system' 휴대폰 기본 글꼴 | 'device' · 'file' 글꼴 파일(fontPath · fontName, app/font_choice.dart)
   'font': 'app',
 };
@@ -42,10 +40,10 @@ class SettingsStore extends ChangeNotifier {
   String get reduceMotion => _s['reduceMotion'] as String? ?? 'system';
   num? get goalMin => _s['goalMin'] as num?;
   String get scene => _s['scene'] as String? ?? 'rain';
-  double get volume => (_s['volume'] as num? ?? 0.6).toDouble();
-  bool get muted => _s['muted'] == true;
   List<String> get readList => ((_s['readList'] as List?) ?? const []).cast<String>();
-  bool get soundOn => _s['soundOn'] == true;
+
+  /// 지금 독서의 타이머 배경과 소리 끔({reading, page, muted}). 읽고 쓰는 곳은 store/timer_scene.dart 하나
+  Map<String, Object?>? get timerScene => (_s['timerScene'] as Map?)?.cast<String, Object?>();
   /// 글씨체: 'app' 책장한켠 글꼴 | 'system' 휴대폰 기본 글꼴 | 'device' 휴대폰에 있는 글꼴 파일 | 'file' 넣은 글꼴 파일(fontPath · fontName)
   String get font => switch (_s['font']) { 'system' => 'system', 'device' => 'device', 'file' => 'file', _ => 'app' };
   String? get fontPath => _s['fontPath'] as String?;
@@ -53,6 +51,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 마지막으로 책 없이 읽어 저장한 날(YYYY-MM-DD, 읽기 탭 '책 없이 읽기' 줄, store/finish_reading)
   String? get noBookDay => _s['noBookDay'] as String?;
+
+  /// '책 없이 읽기' 그림의 파일 이름(store/no_book_photo.dart)
+  String? get noBookPhoto => _s['noBookPhoto'] as String?;
 
   Future<void> load() => _loading ??= () async {
         try {

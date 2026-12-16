@@ -30,6 +30,7 @@ import '../stats/session_edit_screen.dart' show openSessionAdd;
 import '../stats/stats_screen.dart';
 import '../stats/stats_widgets.dart';
 import 'finish_screen.dart';
+import 'no_book_photo_edit.dart';
 import 'reading_screen.dart';
 import 'start_book.dart';
 
@@ -157,7 +158,8 @@ class _ReadListState extends State<ReadList> {
 
   String _titleOf(Library lib, String? id) => id != null ? bookTitle(lib, id) ?? '' : NoBookCover.name;
 
-  Widget _coverOf(Library lib, String? id, double w) => id != null ? LinkedCover(lib: lib, id: id, width: w) : NoBookCover(width: w);
+  /// 표지. 책 없이 읽기는 누르면 그림을 넣는다(줄의 나머지는 읽기 시작)
+  Widget _coverOf(Library lib, String? id, double w) => id != null ? LinkedCover(lib: lib, id: id, width: w) : NoBookPhotoTile(width: w);
 
   void _moreOf(Library lib, _Today t, String? id) {
     if (id == null && !_removable(lib, t, noBook)) return;
@@ -181,7 +183,10 @@ class _ReadListState extends State<ReadList> {
       container: true,
       button: true,
       label: '$title${author.isNotEmpty ? ', $author' : ''}${ms > 0 ? ', 오늘 ${formatDuration(ms)}' : ''}${isActive ? (playing ? ', 읽는 중' : ', 일시정지') : ', 읽기'}',
-      customSemanticsActions: {CustomSemanticsAction(label: '$title 더 보기'): () => _moreOf(lib, t, id)},
+      customSemanticsActions: {
+        CustomSemanticsAction(label: '$title 더 보기'): () => _moreOf(lib, t, id),
+        if (id == null) CustomSemanticsAction(label: noBookPhotoLabel): () => editNoBookPhoto(context),
+      },
       excludeSemantics: true,
       onTap: () => _tapRow(id),
       child: GestureDetector(
@@ -261,7 +266,7 @@ class _ReadListState extends State<ReadList> {
     final fDone = featured != null && lib.books[featured]?.status == ReadStatus.read;
     final fLabel = fActive ? (running ? '읽기 화면으로' : '이어서 읽기') : (fDone ? '다시 읽기' : fRead ? '이어서 읽기' : '읽기 시작');
     final title = _titleOf(lib, featured), author = bookAuthor(lib, featured);
-    void open() => featured == null ? null : openBook(context, featured);
+    void open() => openBook(context, featured!);
     return [
       // 카드 위 '최근 읽던 책 · 읽는 중 · 잠깐 멈춘 책' 글자는 없다(2026-11-25 사용자 시안 · '지워'). 재는 중인지는 단추 이름과 시간 글자로 보인다.
       // 오늘 줄 글자 아래 ~ 표지 28(Space.xl): 오늘 줄은 '시간 추가'가 누르는 높이 48이라 글자 아래로 12가 비어 16만 더한다
@@ -272,13 +277,15 @@ class _ReadListState extends State<ReadList> {
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Align(
             alignment: Alignment.topCenter,
-            child: Semantics(
-              button: true,
-              label: '$title 책 정보',
-              excludeSemantics: true,
-              onTap: featured == null ? null : open,
-              child: Pressable(onPress: featured == null ? null : open, child: _coverOf(lib, featured, CoverSize.feature)),
-            ),
+            child: featured == null
+                ? _coverOf(lib, null, CoverSize.feature)
+                : Semantics(
+                    button: true,
+                    label: '$title 책 정보',
+                    excludeSemantics: true,
+                    onTap: open,
+                    child: Pressable(onPress: open, child: _coverOf(lib, featured, CoverSize.feature)),
+                  ),
           ),
           const SizedBox(width: Space.l),
           Expanded(

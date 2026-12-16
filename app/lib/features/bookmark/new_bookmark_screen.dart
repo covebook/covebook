@@ -26,7 +26,7 @@ import '../../services/photos.dart' show PhotoFail, PhotoOk;
 import '../../store/files.dart' show keepImage;
 import '../../store/library_model.dart';
 import '../../ui/alert.dart';
-import '../../ui/feedback.dart' show errorText;
+import '../../ui/feedback.dart' show errorText, showToast;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'book_picker.dart' show pickBook;
@@ -45,11 +45,23 @@ Future<void> openNewBookmark(BuildContext context, {String? book, String? sessio
       builder: (_) => NewBookmarkScreen(book: book, session: session, text: text, page: page, photoOnly: photoOnly, boardX: boardX, boardY: boardY),
     ));
 
+/// 타이머 위에서 아래에서 올라오는 시트로 갈피 남기기(2026-12-16 사용자 '갈피추가 누르면 밑에서 올라오는 느낌으로 갈피 추가할 수 있고').
+/// 내용 · 저장은 화면과 같다. 저장하면 시트만 닫고 토스트를 띄운다: 읽던 타이머로 돌아와 이어 읽는다(화면은 새 갈피를 연다)
+Future<void> openNewBookmarkSheet(BuildContext context, {String? book}) async {
+  final id = await showSheet<String>(context, title: newBookmarkTitle, fit: true, maxHeight: 0.92, closeButton: true, drag: false, builder: (_) => NewBookmarkScreen(book: book, sheet: true));
+  if (id != null && context.mounted) showToast(context, '갈피를 남겼어요.');
+}
+
+const newBookmarkTitle = '갈피 남기기';
+
 class NewBookmarkScreen extends StatefulWidget {
-  const NewBookmarkScreen({super.key, this.book, this.session, this.text, this.page, this.photoOnly = false, this.boardX, this.boardY, this.pickPage, this.repickPage, this.cropPage = cropPagePhoto});
+  const NewBookmarkScreen({super.key, this.sheet = false, this.book, this.session, this.text, this.page, this.photoOnly = false, this.boardX, this.boardY, this.pickPage, this.repickPage, this.cropPage = cropPagePhoto});
   final String? book, session, text, page;
   final bool photoOnly;
   final num? boardX, boardY;
+
+  /// 시트 안에 넣은 모양(제목 줄은 시트가 그린다). 저장하면 새 갈피 id로 닫힌다
+  final bool sheet;
 
   /// 시험용: 페이지 찍기 · 사진 고르기 대신(from: camera · library) · 문장 다시 고르기 대신
   final Future<PagePick?> Function(String from)? pickPage;
@@ -292,6 +304,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         boardY: widget.boardY,
       );
       if (!mounted) return;
+      if (widget.sheet) return Navigator.of(context).pop(id);
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark'), builder: (_) => BookmarkDetailScreen(id: id)));
     } catch (e) {
       // 적은 글·사진은 이 화면에 그대로 있다
@@ -315,88 +328,92 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     final e = b == null ? null : lib.editions[b.editionId];
     final photo = _photo;
     // 공통 규칙: 쓰던 글 지킴은 갈피 수정·감상과 같은 부품(2026-11-19)
+    // 책을 안 골라 저장이 꺼졌으면 단추 바로 위에 이유를 보인다(QA F15, 공통 규칙 9장 NoticeText · 마침표)
+    final footer = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_bookId == null) const Padding(padding: EdgeInsets.only(bottom: Space.s), child: NoticeText('책을 골라야 저장할 수 있어요.', center: true)),
+      Btn(label: '갈피 저장', size: 'xlarge', onPress: _save, busy: _saving, disabled: !_canSave),
+    ]);
+    final children = [
+      if (!widget.sheet) const SizedBox(height: Space.m),
+      SelectField(
+        label: '책',
+        value: e?.title,
+        sub: e != null && e.authors.isNotEmpty ? authorLine(e.authors) : null,
+        placeholder: '책을 골라 주세요',
+        onPress: () async {
+          final r = await pickBook(context, lib, addNew: true, current: (id: _bookId));
+          if (r.picked && r.id != null && mounted) setState(() => _bookId = r.id);
+        },
+      ),
+      if (photo == null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.l),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText('페이지를 찍고 남길 문장을 그으면 아래에 채워요.', style: AppType.sub)),
+            Row(children: [
+              Expanded(child: Btn(label: '페이지 찍기', kind: 'secondary', size: 'medium', onPress: () => _fromPhoto('camera'))),
+              const SizedBox(width: Space.s),
+              Expanded(child: Btn(label: '사진 고르기', kind: 'secondary', size: 'medium', onPress: () => _fromPhoto('library'))),
+            ]),
+            if (_msg case final msg?) NoticeText(msg.text, error: msg.error),
+          ]),
+        )
+      else
+        _photoSection(context, photo),
+      // 사진이 있으면 '문장' 이름 줄 오른쪽에 '사진만 저장'(2026-11-21 갈피 남기기 시안). 사진만 저장이면 문장 칸은 접는다
+      if (photo != null) _textHead(),
+      if (photo != null && !_photoOnly) ..._pickParts(),
+      if (!_asPhoto)
+        // 갈피 수정과 같은 칸(form_parts). 사진이 있으면 이름은 위 줄이 대신한다
+        KeyedSubtree(
+          key: _textKey,
+          child: Field(
+          key: ValueKey(('text', _textVersion)),
+          label: markTextLabel,
+          showLabel: photo == null,
+          value: _text,
+          onChange: (t) {
+            _text = t;
+            setState(() {});
+          },
+          placeholder: markTextHint,
+          multiline: true,
+          // 사진 아래 문장 칸은 흰 바탕 회색 테에 글 높이만큼(시안). 사진 없이 적을 때는 다른 칸과 같은 회색 칸 160
+          outlined: photo != null,
+          minHeight: photo != null ? markTextPickedHeight : markTextHeight,
+          maxLength: markTextMax,
+        ),
+        ),
+      // 줄바꿈 설정: 고른 구절의 줄을 어떻게 이을지(시트에서 고른다. 칸 두 줄을 늘 펼쳐 두지 않는다, 시안)
+      if (photo != null && !_photoOnly && _span != null) ...[
+        ListItem(label: '줄바꿈 설정', value: _lineLabel, chevron: true, onPress: _lineSheet),
+        if (_modeNote && _edited) ...[
+          const NoticeText('고친 글은 그대로 둬요. 고른 방식으로 다시 나누려면 아래 \'다시 나누기\'를 눌러 주세요. 고친 곳은 사라져요.'),
+          TextLink(label: '다시 나누기', onPress: _redo, start: true),
+        ],
+      ],
+      if (photo != null && !_photoOnly) ListItem(label: '원본 사진도 보관', right: Toggle(label: '원본 사진도 보관', value: _keepPhoto, onChange: (v) => setState(() => _keepPhoto = v))),
+      if (photo != null) const SizedBox(height: Space.l),
+      Field(
+        label: '쪽수 (선택)',
+        unit: '쪽',
+        value: _page,
+        onChange: (t) => setState(() => _page = t),
+        number: true,
+        hint: _photoPage != null && _page.trim() == '$_photoPage' ? '사진의 쪽번호를 넣었어요' : null,
+      ),
+      Field(key: _memoKey, label: markMemoLabel, value: _memo, onChange: (t) => setState(() => _memo = t), placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax),
+      if (_saveError != null) NoticeText(_saveError!, error: true),
+    ];
     return DraftGuard(
       dirty: () => _dirty,
-      child: Screen(
-        title: '갈피 남기기',
-        // 책을 안 골라 저장이 꺼졌으면 단추 바로 위에 이유를 보인다(QA F15, 공통 규칙 9장 NoticeText · 마침표)
-        footer: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (_bookId == null) const Padding(padding: EdgeInsets.only(bottom: Space.s), child: NoticeText('책을 골라야 저장할 수 있어요.', center: true)),
-          Btn(label: '갈피 저장', size: 'xlarge', onPress: _save, busy: _saving, disabled: !_canSave),
-        ]),
-        children: [
-          const SizedBox(height: Space.m),
-          SelectField(
-            label: '책',
-            value: e?.title,
-            sub: e != null && e.authors.isNotEmpty ? authorLine(e.authors) : null,
-            placeholder: '책을 골라 주세요',
-            onPress: () async {
-              final r = await pickBook(context, lib, addNew: true, current: (id: _bookId));
-              if (r.picked && r.id != null && mounted) setState(() => _bookId = r.id);
-            },
-          ),
-          if (photo == null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: Space.l),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Padding(padding: const EdgeInsets.only(bottom: Space.s), child: WordText('페이지를 찍고 남길 문장을 그으면 아래에 채워요.', style: AppType.sub)),
-                Row(children: [
-                  Expanded(child: Btn(label: '페이지 찍기', kind: 'secondary', size: 'medium', onPress: () => _fromPhoto('camera'))),
-                  const SizedBox(width: Space.s),
-                  Expanded(child: Btn(label: '사진 고르기', kind: 'secondary', size: 'medium', onPress: () => _fromPhoto('library'))),
-                ]),
-                if (_msg case final msg?) NoticeText(msg.text, error: msg.error),
-              ]),
-            )
-          else
-            _photoSection(context, photo),
-          // 사진이 있으면 '문장' 이름 줄 오른쪽에 '사진만 저장'(2026-11-21 갈피 남기기 시안). 사진만 저장이면 문장 칸은 접는다
-          if (photo != null) _textHead(),
-          if (photo != null && !_photoOnly) ..._pickParts(),
-          if (!_asPhoto)
-            // 갈피 수정과 같은 칸(form_parts). 사진이 있으면 이름은 위 줄이 대신한다
-            KeyedSubtree(
-              key: _textKey,
-              child: Field(
-              key: ValueKey(('text', _textVersion)),
-              label: markTextLabel,
-              showLabel: photo == null,
-              value: _text,
-              onChange: (t) {
-                _text = t;
-                setState(() {});
-              },
-              placeholder: markTextHint,
-              multiline: true,
-              // 사진 아래 문장 칸은 흰 바탕 회색 테에 글 높이만큼(시안). 사진 없이 적을 때는 다른 칸과 같은 회색 칸 160
-              outlined: photo != null,
-              minHeight: photo != null ? markTextPickedHeight : markTextHeight,
-              maxLength: markTextMax,
-            ),
-            ),
-          // 줄바꿈 설정: 고른 구절의 줄을 어떻게 이을지(시트에서 고른다. 칸 두 줄을 늘 펼쳐 두지 않는다, 시안)
-          if (photo != null && !_photoOnly && _span != null) ...[
-            ListItem(label: '줄바꿈 설정', value: _lineLabel, chevron: true, onPress: _lineSheet),
-            if (_modeNote && _edited) ...[
-              const NoticeText('고친 글은 그대로 둬요. 고른 방식으로 다시 나누려면 아래 \'다시 나누기\'를 눌러 주세요. 고친 곳은 사라져요.'),
-              TextLink(label: '다시 나누기', onPress: _redo, start: true),
-            ],
-          ],
-          if (photo != null && !_photoOnly) ListItem(label: '원본 사진도 보관', right: Toggle(label: '원본 사진도 보관', value: _keepPhoto, onChange: (v) => setState(() => _keepPhoto = v))),
-          if (photo != null) const SizedBox(height: Space.l),
-          Field(
-            label: '쪽수 (선택)',
-            unit: '쪽',
-            value: _page,
-            onChange: (t) => setState(() => _page = t),
-            number: true,
-            hint: _photoPage != null && _page.trim() == '$_photoPage' ? '사진의 쪽번호를 넣었어요' : null,
-          ),
-          Field(key: _memoKey, label: markMemoLabel, value: _memo, onChange: (t) => setState(() => _memo = t), placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax),
-          if (_saveError != null) NoticeText(_saveError!, error: true),
-        ],
-      ),
+      child: widget.sheet
+          ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Flexible(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children))),
+              const SizedBox(height: Space.s),
+              footer,
+            ])
+          : Screen(title: newBookmarkTitle, footer: footer, children: children),
     );
   }
 

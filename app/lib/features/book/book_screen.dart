@@ -46,14 +46,14 @@ import 'tag_sheet.dart' show showTagSheet;
 // 내 기록이 먼저(2026-11-24 사용자 2단계: [책 정보 | 평가 | 내 기록]이었고 열면 책 정보였다)
 const _views = [('mine', '내 기록'), ('rate', '평가'), ('info', '책 정보')];
 
-/// 책 정보 화면 열기
-Future<void> openBook(BuildContext context, String id) =>
-    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/book'), builder: (_) => BookScreen(id: id)));
+/// 책 정보 화면 열기. [view]는 먼저 보일 칸('mine' 내 기록 · 'rate' 평가 · 'info' 책 정보)
+Future<void> openBook(BuildContext context, String id, {String view = 'mine'}) =>
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/book'), builder: (_) => BookScreen(id: id, view: view)));
 
 /// 책 정보 화면
 class BookScreen extends StatefulWidget {
-  const BookScreen({super.key, required this.id, this.onRead});
-  final String id;
+  const BookScreen({super.key, required this.id, this.onRead, this.view = 'mine'});
+  final String id, view;
 
   /// '읽기 시작·이어서 읽기'를 대신할 동작(시험용). 없으면 그 책으로 독서를 시작하고 읽기 화면을 연다(start_book)
   final void Function(String id)? onRead;
@@ -64,13 +64,16 @@ class BookScreen extends StatefulWidget {
 
 class _BookScreenState extends State<BookScreen> {
   final _model = LibraryModel.instance;
-  String _tab = 'mine';
+  late String _tab = widget.view;
   bool _pageEdit = false;
   bool _noteEdit = false; // 평가 탭 한줄평을 고치는 중
+  bool _memoEdit = false; // 평가 탭 책 메모를 고치는 중
   bool _roundEdit = false; // 내 기록 탭 읽은 기간 날짜를 고치는 중
   Timer? _noteTimer;
+  Timer? _memoTimer;
   Timer? _pageTimer;
   final _note = TextEditingController();
+  final _memo = TextEditingController();
   final _page = TextEditingController();
   bool _noteLoaded = false;
 
@@ -106,7 +109,11 @@ class _BookScreenState extends State<BookScreen> {
   void dispose() {
     _model.removeListener(_changed);
     ReadingStore.instance.removeListener(_changed);
-    // 화면을 떠나도 적던 한 줄 감상 · 현재 쪽은 남긴다
+    // 화면을 떠나도 적던 한 줄 감상 · 책 메모 · 현재 쪽은 남긴다
+    if (_memoTimer?.isActive ?? false) {
+      _memoTimer!.cancel();
+      _saveMemo();
+    }
     if (_noteTimer?.isActive ?? false) {
       _noteTimer!.cancel();
       _saveNote();
@@ -116,6 +123,7 @@ class _BookScreenState extends State<BookScreen> {
       _savePage();
     }
     _note.dispose();
+    _memo.dispose();
     _page.dispose();
     _reviews?.dispose();
     super.dispose();
@@ -426,6 +434,19 @@ class _BookScreenState extends State<BookScreen> {
     if (!ok && mounted) appAlert(context, '페이지를 열지 못했어요', '잠시 뒤 다시 시도해 주세요.');
   }
 
+  /// 책 메모 저장(비우면 지움). 줄바꿈은 그대로, 앞뒤 빈 줄만 뺀다
+  void _saveMemo() {
+    final t = _memo.text.trim();
+    _model.updateBook(id, memo: t.isEmpty ? null : t);
+  }
+
+  void _endMemo() {
+    _memoTimer?.cancel();
+    _saveMemo();
+    FocusScope.of(context).unfocus();
+    setState(() => _memoEdit = false);
+  }
+
   void _endNote() {
     _noteTimer?.cancel();
     _saveNote();
@@ -433,7 +454,7 @@ class _BookScreenState extends State<BookScreen> {
     setState(() => _noteEdit = false);
   }
 
-  /// 줄 안 입력칸(한줄평 · 현재 쪽): 입력 바탕 · 모서리 · 안쪽 좌우 16 위아래 12 · 높이 ControlSize.field(Field와 같다) · 갈색 커서 · 화면 읽기 이름을 한 곳에서
+  /// 줄 안 입력칸(한줄평 · 책 메모 · 현재 쪽): 입력 바탕 · 모서리 · 안쪽 좌우 16 위아래 12 · 높이 ControlSize.field(Field와 같다) · 갈색 커서 · 화면 읽기 이름을 한 곳에서
   /// (2026-11-19 공통 규칙: 쪽수 칸만 커서 색과 이름이 없었다)
   Widget _inlineInput({
     required String label,
@@ -442,7 +463,9 @@ class _BookScreenState extends State<BookScreen> {
     TextInputType keyboardType = TextInputType.text,
     TextAlign textAlign = TextAlign.start,
     int? maxLength,
+    int minLines = 1,
     int? maxLines = 1,
+    bool newline = false, // 엔터가 줄바꿈(책 메모). 아니면 '완료'
     ValueChanged<String>? onChanged,
     VoidCallback? onEditingComplete,
     ValueChanged<String>? onSubmitted,
@@ -457,11 +480,11 @@ class _BookScreenState extends State<BookScreen> {
             controller: controller,
             autofocus: true,
             maxLength: maxLength,
-            minLines: 1,
+            minLines: minLines,
             maxLines: maxLines,
-            keyboardType: keyboardType,
+            keyboardType: newline ? TextInputType.multiline : keyboardType,
             textAlign: textAlign,
-            textInputAction: TextInputAction.done,
+            textInputAction: newline ? TextInputAction.newline : TextInputAction.done,
             style: AppType.input,
             cursorColor: AppColors.accent,
             decoration: InputDecoration(
@@ -527,11 +550,50 @@ class _BookScreenState extends State<BookScreen> {
       // 비어 있으면 머리 '쓰기'만(DESIGN 11장)
       if (essays.isNotEmpty)
         for (final (i, x) in essays.indexed) ...[if (i > 0) const AppDivider(), EssayRow(key: ValueKey(x.id), lib: lib, essay: x, showBook: false, compact: true)],
+      const SizedBox(height: Space.block),
+      ..._memoBlock(b),
       if (reviews.available) ...[
         const SectionBand(),
         Padding(padding: const EdgeInsets.only(top: Space.xl), child: ReviewsPane(title: e.title, myRating: b.rating, state: reviews)),
       ],
     ]);
+  }
+
+  /// 책 메모(2026-12-16 사용자 '평가 탭: 별점 · 한줄평 · 감상 · 책 메모 — 등장인물, 줄거리 정리, 궁금한 점 등 자유롭게 기록'): 책 하나에 글 하나.
+  /// 한줄평과 같은 방식(글만 두고 '쓰기 · 수정'을 누르면 그 자리에서, 적는 대로 저장)이고, 줄바꿈을 넣을 수 있다.
+  /// 문장에 대한 생각은 갈피 메모에 적는다(내 책 목록의 메모 단추가 둘을 나눠 보인다)
+  List<Widget> _memoBlock(MyBook b) {
+    final memo = (b.memo ?? '').trim();
+    return [
+      SectionHead(
+        title: '책 메모',
+        link: _memoEdit ? '완료' : (memo.isEmpty ? '쓰기' : '수정'),
+        onLink: () {
+          if (_memoEdit) return _endMemo();
+          _memo.text = b.memo ?? '';
+          setState(() => _memoEdit = true);
+        },
+      ),
+      if (_memoEdit)
+        Padding(
+          padding: const EdgeInsets.only(top: Space.s),
+          child: _inlineInput(
+            label: '책 메모',
+            controller: _memo,
+            hint: '등장인물, 줄거리, 궁금한 점을 자유롭게 적어요',
+            maxLength: bookMemoMax,
+            minLines: 4,
+            maxLines: null,
+            newline: true,
+            onChanged: (_) {
+              _memoTimer?.cancel();
+              _memoTimer = Timer(const Duration(milliseconds: 600), _saveMemo);
+            },
+          ),
+        )
+      else if (memo.isNotEmpty)
+        Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(memo, style: AppType.review)),
+    ];
   }
 
   void _pickStatus(MyBook b, Round? last) => showSheet<void>(

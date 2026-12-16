@@ -1,0 +1,6 @@
+<!-- 책장한켠이 만든 그림: Lucide bookmark(1.48.0) 외곽의 오른쪽 위를 비우고 작은 +를 얹음(2026-12-16 타이머 시안 '즐겨찾기 모양은 갈피고') -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M13 4.5H5.5a2 2 0 0 0-2 2V21a1 1 0 0 0 1.5.87l5.5-3.2a1.5 1.5 0 0 1 1.5 0l5.5 3.2A1 1 0 0 0 19 21v-9.5" />
+  <path d="M19 1.5v6.5" />
+  <path d="M15.75 4.75h6.5" />
+</svg>

@@ -80,6 +80,7 @@ MyBook myBookOf(DbRow r) => MyBook(
       tags: tagsOfColumn(r['tags']),
       shelfHeightMm: _n(r['shelf_height_mm']),
       shelfThickMm: _n(r['shelf_thick_mm']),
+      memo: _so(r['memo']),
     );
 
 Binding bindingOf(DbRow r) => Binding(

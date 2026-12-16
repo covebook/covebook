@@ -52,11 +52,12 @@
   --ck-grey800: #333D4B; /* TDS 회색 단계 */
   --ck-grey900: #191F28; /* TDS 회색 단계 */
   /* 어두운 장면 위(NightColors) */
-  --ck-night-ink: #F6EFE6; /* 장면 위 글자 */
-  --ck-night-ink-soft: #F6EFE6C7; /* 장면 위 보조 글자(ink 78%) */
-  --ck-night-line: #F6EFE638; /* 장면 위 선(ink 22%) */
-  --ck-night-shade: #100D0B47; /* 장면 위 글자 그림자(28%) */
-  --ck-night-fade: #100D0B; /* 장면 아래 어둠 */
+  --ck-night-ink: #FFFFFF; /* 타이머 글자 · 아이콘 · 가운데 단추 */
+  --ck-night-ink-soft: #FFFFFFD1; /* 타이머 저자 · 목표(흰색 82%) */
+  --ck-night-dot: #FFFFFF5C; /* 타이머 배경 점, 고르지 않은 것(흰색 36%) */
+  --ck-night-shade: #00000047; /* 타이머 글자 그림자(검정 28%) */
+  --ck-night-lift: #00000073; /* 타이머 표지 아래 그림자(검정 45%) */
+  --ck-night-base: #1B222C; /* 타이머 배경이 그려지기 전 바탕 */
 
   /* 글꼴 */
   --ck-font-ui: 'Pretendard', sans-serif;
@@ -67,7 +68,7 @@
   /* 글자 역할(TypeSpecs): 굵기 크기/줄높이 글꼴. 색 · 숫자 폭은 아래 .ck-type-* class */
   --ck-type-display: 700 48px/58px var(--ck-font-ui);
   --ck-type-display-unit: 500 22px/31px var(--ck-font-ui);
-  --ck-type-timer: 400 64px/72px var(--ck-font-ui);
+  --ck-type-timer: 400 48px/56px var(--ck-font-ui);
   --ck-type-clock: 400 36px/44px var(--ck-font-ui);
   --ck-type-score: 700 36px/44px var(--ck-font-ui);
   --ck-type-figure: 700 24px/33px var(--ck-font-ui);
@@ -199,6 +200,7 @@
   --ck-photo: 88px;
   --ck-shutter: 76px;
   --ck-album: 52px;
+  --ck-timer-play: 60px;
   --ck-segmented-height: 44px; /* 전환 칸 회색 칸 */
   --ck-touch: 48px;
   --ck-icon: 22px;
@@ -222,6 +224,7 @@
   --ck-cover-sheet: 56px;
   --ck-cover-post: 36px;
   --ck-cover-swatch: 22px;
+  --ck-cover-timer-max: 280px;
   --ck-cover-ratio: 0.68;
   --ck-tabbar-height: 56px;
   --ck-tabbar-nav-height: 64px;

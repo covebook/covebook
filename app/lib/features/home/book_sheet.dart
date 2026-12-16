@@ -35,7 +35,7 @@ const _actionsSlack = Space.m;
 /// 표지 폭: 내 책 목록 표지와 같은 80(시안 실측 104였는데 시트가 아래로 너무 길었다, 2026-11-20 사용자 '여기도 밑으로 너무 기네')
 const _coverW = CoverSize.list;
 
-/// 가장 최근 메모(독서 기록·갈피, 적어 둔 것만)
+/// 가장 최근 메모(독서 기록·갈피, 적어 둔 것만). 없으면 책 메모(날짜가 없어 앞뒤를 견줄 수 없다)
 String? latestMemo(Library lib, String bookId) {
   ({String text, String at})? best;
   for (final s in lib.sessions.values) {
@@ -49,7 +49,8 @@ String? latestMemo(Library lib, String bookId) {
     if (m.myBookId != bookId || t.isEmpty) continue;
     if (best == null || m.createdAt.compareTo(best.at) > 0) best = (text: t, at: m.createdAt);
   }
-  return best?.text;
+  final own = lib.books[bookId]?.memo?.trim() ?? '';
+  return best?.text ?? (own.isEmpty ? null : own);
 }
 
 /// view·status·readOnly: 지난 연도 책장(보기 전용)에서 그해 기록(그해 서재·'2025년 | 완독', metaSep으로 이은 것)으로 연다. 읽기·갈피 단추가 없고,

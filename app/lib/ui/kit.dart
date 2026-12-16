@@ -15,6 +15,7 @@ import '../domain/library.dart' show groupDigits, overLimit;
 import '../gen/lucide.g.dart';
 import '../services/cover_cache.dart';
 import '../store/mini_timer_store.dart';
+import '../store/no_book_photo.dart';
 import '../store/reading_store.dart';
 import 'keep_all.dart';
 import 'theme.dart';
@@ -212,12 +213,15 @@ abstract final class ControlSize {
   /// 페이지 찍기 셔터 지름 76(갈색 테 안 갈색 원), 왼쪽 앨범 칸 52(2026-12-01 시안)
   static const shutter = 76.0, album = 52.0;
 
+  /// 타이머 화면 가운데 흰 단추 지름(2026-12-16 시안에서 잰 58.7)
+  static const timerPlay = 60.0;
+
   static const all = <String, double>{
     'buttonL': buttonL, 'buttonM': buttonM, 'buttonS': buttonS, 'field': field, 'fieldMultiline': fieldMultiline, 'search': search, 'choice': choice,
     'segment': segment, 'segmentPad': segmentPad, 'segmentInset': segmentInset,
     'segmentCompact': segmentCompact, 'segmentCompactPad': segmentCompactPad, 'segmentCompactInset': segmentCompactInset, 'toggleWidth': toggleWidth, 'toggleHeight': toggleHeight, 'toggleKnob': toggleKnob,
     'radio': radio, 'choiceBadge': choiceBadge, 'spinner': spinner, 'spinnerStroke': spinnerStroke, 'iconBox': iconBox, 'chip': chip, 'photo': photo,
-    'shutter': shutter, 'album': album,
+    'shutter': shutter, 'album': album, 'timerPlay': timerPlay,
   };
 }
 
@@ -239,7 +243,11 @@ abstract final class IconSize {
   /// 줄 안 작은 표시 아이콘(내 책 목록 메모 · 갈피 카드 사진 표시): 18
   static const small = 18.0;
 
+  /// 타이머 화면 스피커 · 갈피 26, 흐린 배경 위 선 굵기 2(시안에서 잰 값. 1.6은 움직이는 그림 위에서 흐려 보인다)
+  static const night = 26.0, nightStroke = 2.0;
+
   static const all = <String, double>{
+    'night': night, 'nightStroke': nightStroke,
     'base': base, 'chevron': chevron, 'head': head, 'count': count, 'back': back, 'stroke': stroke, 'mark': mark, 'markStroke': markStroke, 'checkStroke': checkStroke, 'small': small,
   };
 }
@@ -263,12 +271,15 @@ abstract final class CoverSize {
   /// 작은 표지: 함께 읽기 글 안 36, 장정 고르기 칸 안 22
   static const post = 36.0, swatch = 22.0;
 
+  /// 타이머 화면 표지의 가장 큰 폭(보통은 화면 폭의 56.8%, 태블릿에서 더 커지지 않게)
+  static const timerMax = 280.0;
+
   /// 표지 가로:세로(대체 표지 · 책 없이 읽기 칸의 높이 = 폭 ÷ ratio)
   static const ratio = 0.68;
 
   static const all = <String, double>{
     'row': row, 'result': result, 'list': list, 'head': head, 'feature': feature, 'confirm': confirm, 'edit': edit, 'editHeight': editHeight,
-    'added': added, 'saved': saved, 'place': place, 'sheet': sheet, 'post': post, 'swatch': swatch, 'ratio': ratio,
+    'added': added, 'saved': saved, 'place': place, 'sheet': sheet, 'post': post, 'swatch': swatch, 'timerMax': timerMax, 'ratio': ratio,
   };
 }
 
@@ -1380,7 +1391,8 @@ class BookRow extends StatelessWidget {
     this.dense = false,
     this.onLongPress,
     this.checked,
-    this.titleTrailing,
+    this.topTrailing,
+    this.coverHeight,
     this.onDark = false,
     this.below,
   });
@@ -1391,9 +1403,12 @@ class BookRow extends StatelessWidget {
   /// 어두운 그림 위(갈피 보드 어두운 하늘): 제목 흰색 · 둘째 · 셋째 줄 흰 80%
   final bool onDark;
 
-  /// 제목 줄 오른쪽 끝 작은 단추(내 책 목록의 메모, 그림 18 · 누르는 칸 48). 오른쪽 칸([trailing])과 달리 둘째 · 셋째 줄은 줄 폭을 다 쓴다
-  /// (2026-11-20 사용자 '메모 제목 라인에 넣어놓고 한줄평이나 이런 거 더 길게 보이게')
-  final Widget? titleTrailing;
+  /// 줄 오른쪽 맨 위 작은 단추(내 책 목록의 메모, 그림 18 · 누르는 칸 48): 그림 위 끝이 표지 위 끝(글이 표지보다 길어 표지가 줄 가운데로
+  /// 내려온 줄에서도. 표지 높이 [coverHeight]를 함께 준다). 글 묶음은 표지 높이의 가운데라 줄마다 제목 높이가
+  /// 다르지만 단추는 늘 같은 자리(2026-12-16 사용자 '제목라인에 따라가는 것보다 책 맨 위쪽 라인에 고정', 전에는 제목 줄).
+  /// 오른쪽 칸([trailing])과 달리 둘째 · 셋째 줄은 줄 폭을 다 쓴다(2026-11-20 사용자 '한줄평이나 이런 거 더 길게 보이게')
+  final Widget? topTrailing;
+  final double? coverHeight;
 
   /// 꾹 누르기(내 책 목록: 고르기 시작)
   final VoidCallback? onLongPress;
@@ -1435,13 +1450,12 @@ class BookRow extends StatelessWidget {
         SizedBox(width: coverWidth(size), child: label != null ? ExcludeSemantics(child: cover) : cover),
         const SizedBox(width: Space.l),
         Expanded(
-          child: Stack(clipBehavior: Clip.none, children: [
-            ExcludeSemantics(
+          child: ExcludeSemantics(
               excluding: label != null,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                // 제목 줄 단추 자리만큼 제목 오른쪽을 비운다(둘째 · 셋째 줄은 줄 폭 그대로)
+                // 오른쪽 위 단추 자리만큼 제목 오른쪽을 비운다(둘째 · 셋째 줄은 줄 폭 그대로)
                 Padding(
-                  padding: EdgeInsets.only(right: titleTrailing != null ? Space.touch - Space.s : 0),
+                  padding: EdgeInsets.only(right: topTrailing != null ? Space.touch - Space.s : 0),
                   child: Text(title, maxLines: titleLines ?? (size == BookRowSize.small ? 1 : 2), overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookTitle.copyWith(color: AppColors.white) : AppType.bookTitle),
                 ),
                 if (meta != null && meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: MetaText(meta!, maxLines: 1, overflow: TextOverflow.ellipsis, style: onDark ? AppType.bookAuthor.copyWith(color: AppColors.onSkySoft) : AppType.bookAuthor, barColor: onDark ? AppColors.skyBar : AppColors.metaBar)),
@@ -1449,19 +1463,31 @@ class BookRow extends StatelessWidget {
                 ?below,
               ]),
             ),
-            // 누르는 칸 48의 가운데가 제목 첫 줄 가운데, 그림 오른쪽 끝이 글 묶음 오른쪽 끝
-            if (titleTrailing != null)
-              Positioned(
-                top: (TypeSpecs.bookTitle.line - Space.hit) / 2,
-                right: -(Space.hit - IconSize.small) / 2,
-                child: SizedBox(width: Space.hit, height: Space.hit, child: Center(child: titleTrailing)),
-              ),
-          ]),
         ),
         if (trailing != null) ...[const SizedBox(width: Space.m), trailing!],
       ]),
     );
-    final tapped = onPress == null ? row : Pressable(onPress: onPress, dim: true, bleed: Space.page, child: row);
+    // 누르는 칸 48의 가운데에 그림 18. 표지처럼 줄의 세로 가운데에 놓인 [표지 높이 + 그림 바깥 여백 15 × 2] 칸의 위 끝에 두면 그림 위 끝이 표지 위 끝이고,
+    // 오른쪽은 그 여백만큼 내밀어 그림 오른쪽 끝이 줄 오른쪽 끝
+    const around = (Space.hit - IconSize.small) / 2;
+    final body = topTrailing == null
+        ? row
+        : Stack(clipBehavior: Clip.none, children: [
+            row,
+            Positioned(
+              top: -around,
+              bottom: -around,
+              right: -around,
+              width: Space.hit,
+              child: Center(
+                child: SizedBox(
+                  height: (coverHeight ?? CoverSize.list / CoverSize.ratio) + around * 2,
+                  child: Align(alignment: Alignment.topCenter, child: SizedBox(width: Space.hit, height: Space.hit, child: Center(child: topTrailing))),
+                ),
+              ),
+            ),
+          ]);
+    final tapped = onPress == null ? body : Pressable(onPress: onPress, dim: true, bleed: Space.page, child: body);
     return Semantics(
       container: true,
       button: onPress != null,
@@ -1475,7 +1501,8 @@ class BookRow extends StatelessWidget {
   }
 }
 
-/// 책 없이 읽은 기록의 표지 자리: 옅은 회색 칸 + 펼친 책 그림(읽기 목록 · 읽기 장면 · 통계가 같은 모양, 이름은 '책 없이 읽기')
+/// 책 없이 읽은 기록의 표지 자리: 옅은 회색 칸 + 펼친 책 그림(읽기 목록 · 읽기 장면 · 통계가 같은 모양, 이름은 '책 없이 읽기').
+/// 사용자가 그림을 넣었으면 어디서나 그 그림(store/no_book_photo.dart, 2026-12-16 사용자)
 class NoBookCover extends StatelessWidget {
   const NoBookCover({super.key, required this.width});
   final double width;
@@ -1484,11 +1511,30 @@ class NoBookCover extends StatelessWidget {
   static const name = '책 없이 읽기';
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: width,
-        height: width / CoverSize.ratio,
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(Shape.cover)),
-        child: Center(child: LucideIcon('BookOpen', size: width * 0.45, color: AppColors.inkFaint)),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: NoBookPhoto.instance,
+        builder: (context, _) {
+          final photo = NoBookPhoto.instance.file;
+          final icon = Center(child: LucideIcon('BookOpen', size: width * 0.45, color: AppColors.inkFaint));
+          return ExcludeSemantics(
+            child: Container(
+              width: width,
+              height: width / CoverSize.ratio,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(Shape.cover)),
+              child: photo == null
+                  ? icon
+                  : Image.file(
+                      photo,
+                      key: ValueKey(photo.path),
+                      fit: BoxFit.cover,
+                      // 작은 칸에 큰 사진을 다 풀지 않는다(세로로 긴 칸이라 높이 기준)
+                      cacheHeight: (width / CoverSize.ratio * MediaQuery.devicePixelRatioOf(context)).round(),
+                      errorBuilder: (_, _, _) => icon,
+                    ),
+            ),
+          );
+        },
       );
 }
 
@@ -1951,11 +1997,13 @@ class AppDivider extends StatelessWidget {
 /// 제목 BottomSheet.Header t4(굵기 · 색은 공식 없음 → Dialog 제목과 같은 Bold grey800) · 부제목 BottomSheet.HeaderDescription t6(grey600).
 /// 딤을 누르거나 뒤로 가면 닫힌다(공식 '권장되는 동작'), 손잡이를 끌어 내려도 닫힌다. 내용과 아래 단추 사이는 지금 앱 값(TDS ctaContentGap 34는 쓰지 않는다),
 /// 아래 여백 max(안전 영역, 20)(BottomCTA와 같게). 닫기 단추는 기본으로 두지 않는다(DESIGN 7장). closeButton을 켠 시트만 머리 오른쪽에 닫기 X가 늘 보인다
-/// (결제 화면: 거절하는 길을 숨기지 않는다, ADR-0003 L2, 2026-12-03). 손잡이 · 모서리 크기는 공식 없음 → 우리 값
-Future<T?> showSheet<T>(BuildContext context, {String? title, String? description, required WidgetBuilder builder, bool scroll = false, double? maxHeight, bool fit = false, bool closeButton = false}) {
+/// (결제 화면: 거절하는 길을 숨기지 않는다, ADR-0003 L2, 2026-12-03). 손잡이 · 모서리 크기는 공식 없음 → 우리 값.
+/// drag: false면 끌어서 닫지 못하고 손잡이도 없다: 글을 적는 시트(갈피 남기기). 끌어 닫기는 '그만 쓸까요?'를 지나지 않아 적던 글이 사라진다
+Future<T?> showSheet<T>(BuildContext context, {String? title, String? description, required WidgetBuilder builder, bool scroll = false, double? maxHeight, bool fit = false, bool closeButton = false, bool drag = true}) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    enableDrag: drag,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: AppColors.scrim,
@@ -2014,14 +2062,17 @@ Future<T?> showSheet<T>(BuildContext context, {String? title, String? descriptio
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  margin: EdgeInsets.only(bottom: title != null ? 4 : 16),
-                  decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
+              if (drag)
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: EdgeInsets.only(bottom: title != null ? 4 : 16),
+                    decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(2)),
+                  ),
+                )
+              else
+                const SizedBox(height: Space.s),
               if (title != null && !headInScroll) head!,
               // fit: 내용이 스스로 스크롤하는 시트(목록+아래 단추): 남은 높이 안에 맞춘다
               if (scroll)
@@ -2521,33 +2572,34 @@ class _ChoiceBoxState extends State<_ChoiceBox> {
       );
 }
 
-/// 밤 장면 위 밝은 색(독서 타이머를 접었을 때)
+/// 타이머 화면 색(흐린 배경 위 흰 글자 · 아이콘, 2026-12-16 시안)
 abstract final class NightColors {
-  static const ink = Color(0xFFF6EFE6);
-  static const inkSoft = Color.fromRGBO(246, 239, 230, 0.78);
-  static const line = Color.fromRGBO(246, 239, 230, 0.22);
-  static const shade = Color.fromRGBO(16, 13, 11, 0.28);
-  static const fade = Color(0xFF100D0B);
+  static const ink = Color(0xFFFFFFFF);
+  static const inkSoft = Color.fromRGBO(255, 255, 255, 0.82);
+  static const dot = Color.fromRGBO(255, 255, 255, 0.36);
+  static const shade = Color.fromRGBO(0, 0, 0, 0.28);
+  static const lift = Color.fromRGBO(0, 0, 0, 0.45);
+  static const base = Color(0xFF1B222C);
 
   static const all = <String, (Color, String)>{
-    'ink': (ink, '장면 위 글자'),
-    'inkSoft': (inkSoft, '장면 위 보조 글자(ink 78%)'),
-    'line': (line, '장면 위 선(ink 22%)'),
-    'shade': (shade, '장면 위 글자 그림자(28%)'),
-    'fade': (fade, '장면 아래 어둠'),
+    'ink': (ink, '타이머 글자 · 아이콘 · 가운데 단추'),
+    'inkSoft': (inkSoft, '타이머 저자 · 목표(흰색 82%)'),
+    'dot': (dot, '타이머 배경 점, 고르지 않은 것(흰색 36%)'),
+    'shade': (shade, '타이머 글자 그림자(검정 28%)'),
+    'lift': (lift, '타이머 표지 아래 그림자(검정 45%)'),
+    'base': (base, '타이머 배경이 그려지기 전 바탕'),
   };
 }
 
-/// 막대 조절(소리 크기): 누른 곳부터 끌어 바꾸고, 손을 떼면 onCommit. dim이면 켜진 쪽·손잡이를 회색으로(값은 지키되 꺼진 상태).
-/// night: 어두운 장면 위(밝은 크림색 막대와 손잡이)
+/// 막대 조절(색 값): 누른 곳부터 끌어 바꾸고, 손을 떼면 onCommit. dim이면 켜진 쪽·손잡이를 회색으로(값은 지키되 꺼진 상태)
 class AppSlider extends StatefulWidget {
-  const AppSlider({super.key, required this.value, required this.onCommit, required this.label, this.onChange, this.valueText, this.dim = false, this.night = false});
+  const AppSlider({super.key, required this.value, required this.onCommit, required this.label, this.onChange, this.valueText, this.dim = false});
   final double value;
   final ValueChanged<double>? onChange;
   final ValueChanged<double> onCommit;
   final String label;
   final String? valueText;
-  final bool dim, night;
+  final bool dim;
 
   @override
   State<AppSlider> createState() => _AppSliderState();
@@ -2565,7 +2617,7 @@ class _AppSliderState extends State<AppSlider> {
   @override
   Widget build(BuildContext context) {
     final pct = (widget.value * 100).round();
-    final fill = widget.night ? (widget.dim ? NightColors.line : NightColors.ink) : widget.dim ? AppColors.inkFaint : AppColors.accent;
+    final fill = widget.dim ? AppColors.inkFaint : AppColors.accent;
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth, span = math.max(0.0, w - _pad * 2);
       return Semantics(
@@ -2588,7 +2640,7 @@ class _AppSliderState extends State<AppSlider> {
             height: Space.hit,
             width: w,
             child: Stack(children: [
-              Positioned(left: _pad, right: _pad, top: Space.hit / 2 - 3, height: 6, child: _bar(widget.night ? const Color.fromRGBO(246, 239, 230, 0.32) : AppColors.track)),
+              Positioned(left: _pad, right: _pad, top: Space.hit / 2 - 3, height: 6, child: _bar(AppColors.track)),
               Positioned(left: _pad, top: Space.hit / 2 - 3, height: 6, width: span * widget.value, child: _bar(fill)),
               Positioned(
                 left: _pad + span * widget.value - 12,
@@ -2598,8 +2650,8 @@ class _AppSliderState extends State<AppSlider> {
                   height: 24,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: widget.night ? NightColors.ink : AppColors.white,
-                    border: widget.night ? null : Border.all(color: fill, width: 2),
+                    color: AppColors.white,
+                    border: Border.all(color: fill, width: 2),
                     boxShadow: const [Shape.floatShadow],
                   ),
                 ),
@@ -3786,15 +3838,29 @@ class _WheelState extends State<_Wheel> {
       );
 }
 
-/// 넘김 점(지금 앱 PageDots): 지금 칸은 크고 진하게, 나머지는 같은 색을 옅게. 많으면 지금 칸 둘레 max개만
+/// 넘김 점(지금 앱 PageDots): 지금 칸은 크고 진하게, 나머지는 같은 색을 옅게. 많으면 지금 칸 둘레 max개만.
+/// [pager]를 주면 넘기는 손을 따라 점이 커지고 옮겨 간다(2026-12-16 사용자 '밑에 . . .은 애니메이션으로'). 많을 때는 점 줄이 함께 밀린다
 class PageDots extends StatelessWidget {
-  const PageDots({super.key, required this.count, required this.index, required this.color, this.max = 7, this.gap = 8});
+  const PageDots({super.key, required this.count, required this.index, required this.color, this.max = 7, this.gap = 8, this.pager});
   final int count, index, max;
   final Color color;
   final double gap;
+  final PageController? pager;
+
+  static const _big = 10.0, _small = 7.0;
 
   @override
   Widget build(BuildContext context) {
+    final p = pager;
+    if (p != null) {
+      final n = math.min(count, max);
+      return ExcludeSemantics(
+        child: CustomPaint(
+          size: Size(n * _small + (n - 1) * gap + (_big - _small), _big),
+          painter: _PageDotsPainter(p, count: count, index: index, max: max, gap: gap, color: color),
+        ),
+      );
+    }
     final from = count <= max ? 0 : math.max(0, math.min(count - max, index - max ~/ 2));
     final to = count <= max ? count : from + max;
     return ExcludeSemantics(
@@ -3802,12 +3868,43 @@ class PageDots extends StatelessWidget {
         for (var i = from; i < to; i++) ...[
           if (i > from) SizedBox(width: gap),
           Container(
-            width: i == index ? 10 : 7,
-            height: i == index ? 10 : 7,
+            width: i == index ? _big : _small,
+            height: i == index ? _big : _small,
             decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: i == index ? 1 : 0.32)),
           ),
         ],
       ]),
     );
   }
+}
+
+/// 넘기는 중인 자리(소수)대로 그리는 넘김 점
+class _PageDotsPainter extends CustomPainter {
+  _PageDotsPainter(this.pager, {required this.count, required this.index, required this.max, required this.gap, required this.color}) : super(repaint: pager);
+  final PageController pager;
+  final int count, index, max;
+  final double gap;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = (pager.hasClients && pager.position.haveDimensions ? pager.page ?? index.toDouble() : index.toDouble()).clamp(0.0, count - 1.0);
+    final pitch = PageDots._small + gap;
+    // 많으면 지금 칸이 가운데에 오게 점 줄을 민다. 창 밖 점은 한 칸에 걸쳐 사라진다
+    final from = count <= max ? 0.0 : (at - max ~/ 2).clamp(0.0, (count - max).toDouble());
+    for (var i = 0; i < count; i++) {
+      final slot = i - from;
+      final edge = math.min(1.0, math.min(slot + 1, max - slot));
+      if (edge <= 0) continue;
+      final near = math.max(0.0, 1 - (i - at).abs());
+      canvas.drawCircle(
+        Offset(PageDots._big / 2 + slot * pitch, size.height / 2),
+        (PageDots._small + (PageDots._big - PageDots._small) * near) / 2 * edge,
+        Paint()..color = color.withValues(alpha: (0.32 + 0.68 * near) * edge),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PageDotsPainter old) => old.pager != pager || old.count != count || old.index != index || old.max != max || old.gap != gap || old.color != color;
 }

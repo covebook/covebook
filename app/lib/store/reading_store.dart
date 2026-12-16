@@ -50,8 +50,10 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
   void Function(num at, {required bool running})? onInterrupted;
   StreamSubscription<AudioInterruptionEvent>? _interruptions;
 
-  /// 홈 화면 '읽는 책' 위젯이 놓여 있는지(services/reading_widget.dart가 채운다). 놓여 있으면 앱이 꺼져 있던 동안도 잰다(recoverOnLoad wall)
-  static Future<bool> Function()? wallClock;
+  /// 앱이 꺼져 있던 동안도 잴지(앱 틀이 채운다, recoverOnLoad wall): 홈 화면 '읽는 책' 위젯이 놓여 있거나, 소리 없이 읽던 독서일 때.
+  /// 소리가 나면 앱이 꺼지는 순간 소리도 멈춰 사용자가 안다. 무음(2026-12-16부터 기본)이면 화면을 끄고 읽는 동안 휴대폰이 앱을 거둬도
+  /// 알 길이 없어, 마지막 확인 시각까지만 세면 읽은 시간이 사라진다. 휴대폰 시계의 스톱워치처럼 끝낼 때까지 잰다
+  static Future<bool> Function(Active active)? wallClock;
 
   bool get running => active?.runningSince != null;
   num get elapsed => active == null ? 0 : elapsedMs(active!, _now());
@@ -111,7 +113,7 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
         }
         var wall = false;
         try {
-          wall = await (wallClock?.call() ?? Future.value(false));
+          if (a != null) wall = await (wallClock?.call(a) ?? Future.value(false));
         } catch (_) {
           // 위젯을 물어보지 못하면 예전처럼 마지막 확인 시각까지
         }
@@ -129,6 +131,7 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
         }
         await _persist(ra, p);
         active = ra;
+        if (ra?.runningSince != null) _startBeat(); // 이어서 재는 중이면 마지막 확인 시각도 이어서 남긴다
         interrupted = r.interrupted;
         pending = p;
         pendingRestored = p != null;

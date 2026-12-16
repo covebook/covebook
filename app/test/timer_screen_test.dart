@@ -1,0 +1,189 @@
+// 타이머 화면(2026-12-16 사용자 시안): 책 표지 + 무음이 기본, 옆으로 넘기면 비 오는 창가 · 벽난로와 그 소리, 스피커로 켜고 끄기,
+// 배경을 누르면 영상 멈춤(2026-12-13), 표지를 누르면 책 바꾸기, 갈피는 아래에서 올라오는 시트
+import 'dart:io';
+
+import 'package:chaekjang/domain/library.dart';
+import 'package:chaekjang/domain/reading.dart';
+import 'package:chaekjang/features/bookmark/new_bookmark_screen.dart';
+import 'package:chaekjang/features/reading/reading_screen.dart';
+import 'package:chaekjang/features/reading/timer_backdrop.dart';
+import 'package:chaekjang/store/library_model.dart';
+import 'package:chaekjang/store/reading_store.dart';
+import 'package:chaekjang/store/settings_store.dart';
+import 'package:chaekjang/store/timer_scene.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite/sqflite.dart';
+
+const t1 = '2026-11-16T01:00:00.000Z';
+
+/// 보이는 쪽 영상이 도는가
+bool playing(WidgetTester t) => t.widgetList<SceneVideo>(find.byType(SceneVideo)).any((v) => v.play);
+
+/// 멈춘 독서로 시작한다(재는 중이면 소리 플레이어를 부른다: 시험에는 없다)
+void begin({bool running = false, int ms = 1350000, String? book = 'bk1'}) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  ReadingStore.instance.active = Active(id: 'ss1', myBookId: book, startedAt: isoOf(now - ms), accumulatedMs: ms, runningSince: running ? now : null, lastBeat: now, startPage: null);
+  SettingsStore.instance.set({'timerScene': null, 'scene': 'rain', 'goalMin': null, 'reduceMotion': 'off'});
+}
+
+Future<void> open(WidgetTester t, {Size size = const Size(390, 844), double text = 1}) async {
+  t.view.physicalSize = size * 3;
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(MaterialApp(
+    builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(text)), child: child!),
+    home: const ReadingScreen(),
+  ));
+  await t.pump();
+}
+
+void main() {
+  setUp(() async {
+    databaseFactory = databaseFactorySqflitePlugin;
+    final msg = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    msg.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
+    msg.setMockMethodCallHandler(const MethodChannel('com.tekartik.sqflite'), (c) async {
+      final sql = ((c.arguments as Map?)?['sql'] as String?) ?? '';
+      return switch (c.method) {
+        'openDatabase' => 1,
+        'query' => sql.contains('user_version') || sql.contains('journal') ? {'columns': ['user_version'], 'rows': [[10]]} : {'columns': <String>[], 'rows': <List<Object?>>[]},
+        _ => null,
+      };
+    });
+    await SettingsStore.instance.load();
+    final m = LibraryModel.instance;
+    m.lib = Library(
+      editions: {
+        'ed1': Edition(id: 'ed1', title: '소년이 온다', authors: const ['한강'], source: 'photo', pageCount: 216, createdAt: t1, updatedAt: t1),
+        'ed2': Edition(id: 'ed2', title: '아주 긴 제목을 가진 책은 두 줄까지 보이고 그 뒤는 줄임표로 줄어들어야 한다 그리고 더 길다', authors: const ['이름이 아주 긴 지은이', '둘째 지은이'], source: 'photo', createdAt: t1, updatedAt: t1),
+      },
+      books: {
+        'bk1': MyBook(id: 'bk1', editionId: 'ed1', status: ReadStatus.reading, createdAt: t1, updatedAt: t1),
+        'bk2': MyBook(id: 'bk2', editionId: 'ed2', status: ReadStatus.reading, createdAt: t1, updatedAt: t1),
+      },
+    );
+    m.loaded = true;
+  });
+  tearDown(() => ReadingStore.instance.active = null);
+
+  testWidgets('처음에는 책 표지 배경과 무음, 시간은 시 · 분 · 초', (t) async {
+    begin();
+    await open(t);
+    expect(find.byType(CoverBackdrop), findsOneWidget);
+    expect(playing(t), isFalse);
+    expect(find.text('00:22:30'), findsOneWidget);
+    expect(find.text('소년이 온다'), findsWidgets);
+    expect(find.bySemanticsLabel('소리 꺼짐, 눌러서 창가의 빗소리 켜기'), findsOneWidget);
+    expect(find.bySemanticsLabel('배경 멈추기'), findsNothing);
+  });
+
+  testWidgets('스피커를 누르면 마지막으로 쓴 소리 배경으로 넘어가고, 다시 누르면 배경은 두고 소리만 끈다', (t) async {
+    begin();
+    await open(t);
+    await t.tap(find.bySemanticsLabel('소리 꺼짐, 눌러서 창가의 빗소리 켜기'));
+    await t.pumpAndSettle();
+    expect(timerScene, (page: 'rain', muted: false));
+    expect(find.byType(SceneBackdrop), findsOneWidget);
+    expect(playing(t), isTrue);
+
+    await t.tap(find.bySemanticsLabel('창가의 빗소리 켜짐, 눌러서 소리 끄기'));
+    await t.pumpAndSettle();
+    expect(timerScene, (page: 'rain', muted: true));
+    expect(find.byType(SceneBackdrop), findsOneWidget);
+    expect(find.bySemanticsLabel('소리 꺼짐, 눌러서 창가의 빗소리 켜기'), findsOneWidget);
+  });
+
+  testWidgets('손으로 넘기면 배경과 소리가 같이 바뀌고(표지 위에서 밀어도), 마지막으로 쓴 배경을 기억한다', (t) async {
+    begin();
+    await open(t);
+    await t.fling(find.text('00:22:30'), const Offset(-300, 0), 1200);
+    await t.pumpAndSettle();
+    expect(timerScene.page, 'rain');
+    await t.fling(find.bySemanticsLabel('책 바꾸기, 소년이 온다'), const Offset(-300, 0), 1200);
+    await t.pumpAndSettle();
+    expect(timerScene, (page: 'fire', muted: false));
+    expect(SettingsStore.instance.scene, 'fire');
+
+    // 책 표지로 돌아오면 무음(지나온 비 오는 창가는 쓴 것으로 치지 않는다), 거기서 스피커를 누르면 마지막으로 쓴 벽난로로
+    await t.fling(find.text('00:22:30'), const Offset(300, 0), 1200);
+    await t.pumpAndSettle();
+    await t.fling(find.text('00:22:30'), const Offset(300, 0), 1200);
+    await t.pumpAndSettle();
+    expect(timerScene.page, coverPage);
+    await t.tap(find.bySemanticsLabel('소리 꺼짐, 눌러서 벽난로 켜기'));
+    await t.pumpAndSettle();
+    expect(timerScene, (page: 'fire', muted: false));
+  });
+
+  testWidgets('새 독서는 다시 책 표지 · 무음, 책을 바꿔 이어 재면 보던 배경 그대로', (t) async {
+    begin();
+    showTimerPage('fire');
+    expect(timerScene.page, 'fire');
+    final a = ReadingStore.instance.active!;
+    ReadingStore.instance.active = Active(id: 'ss2', myBookId: 'bk2', startedAt: a.startedAt, accumulatedMs: 0, runningSince: null, lastBeat: a.lastBeat, startPage: null);
+    expect(timerScene, (page: coverPage, muted: false));
+    expect(soundWantedFor('ss2'), isFalse);
+    carryTimerScene('ss1');
+    expect(timerScene, (page: 'fire', muted: false));
+    expect(soundWantedFor('ss2'), isTrue);
+  });
+
+  testWidgets('소리 배경을 누르면 영상이 멈추고 다시 누르면 움직인다. 단추를 누르는 것은 배경 멈추기가 아니다', (t) async {
+    begin();
+    showTimerPage('rain');
+    await open(t);
+    expect(playing(t), isTrue);
+    await t.tapAt(const Offset(30, 500));
+    await t.pump();
+    expect(playing(t), isFalse);
+    expect(find.bySemanticsLabel('배경 다시 움직이기'), findsOneWidget);
+    await t.tapAt(const Offset(30, 500));
+    await t.pump();
+    expect(playing(t), isTrue);
+    await t.tap(find.bySemanticsLabel('창가의 빗소리 켜짐, 눌러서 소리 끄기'));
+    await t.pump();
+    expect(playing(t), isTrue);
+  });
+
+  testWidgets('갈피 추가는 아래에서 올라오는 시트: 타이머는 그대로, 적던 글이 있으면 바깥을 눌러도 묻는다', (t) async {
+    begin();
+    await open(t);
+    await t.tap(find.bySemanticsLabel('갈피 추가'));
+    await t.pumpAndSettle();
+    expect(find.byType(NewBookmarkScreen), findsOneWidget);
+    expect(find.byType(ReadingScreen), findsOneWidget);
+    expect(find.text('갈피 남기기'), findsOneWidget);
+    expect(t.getTopLeft(find.text('갈피 남기기')).dy, greaterThan(60));
+    await t.enterText(find.byType(TextField).first, '적던 문장');
+    await t.pump();
+    await t.tapAt(const Offset(200, 20));
+    await t.pumpAndSettle();
+    expect(find.text('그만 쓸까요?'), findsOneWidget);
+    await t.tap(find.text('확인'));
+    await t.pumpAndSettle();
+    expect(find.byType(NewBookmarkScreen), findsNothing);
+    expect(find.text('00:22:30'), findsOneWidget);
+  });
+
+  for (final (name, size, text, book) in [
+    ('작은 화면', const Size(320, 568), 1.0, 'bk2'),
+    ('낮은 화면 · 큰 글씨', const Size(360, 640), 2.0, 'bk2'),
+    ('큰 글씨', const Size(390, 844), 2.0, 'bk1'),
+    ('태블릿', const Size(800, 1280), 1.0, 'bk2'),
+    ('가로', const Size(844, 390), 1.0, 'bk1'),
+    ('책 없이', const Size(390, 844), 1.0, null),
+  ]) {
+    testWidgets('$name: 넘치지 않고 정지 · 스피커 · 갈피가 모두 있다', (t) async {
+      begin(book: book);
+      SettingsStore.instance.set({'goalMin': 30});
+      await open(t, size: size, text: text);
+      expect(t.takeException(), isNull);
+      for (final label in ['이어서 읽기', '갈피 추가']) {
+        expect(find.bySemanticsLabel(label), findsOneWidget);
+      }
+      expect(find.text('목표 30분'), findsOneWidget);
+    });
+  }
+}

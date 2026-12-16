@@ -440,14 +440,14 @@ Future<void> showSavedDialog(BuildContext context, {required String? bookId, req
 }
 
 /// 독서를 끝내고 기록한 뒤 알림(2026-11-27 사용자 '타이머를 끝내면 오늘 12분 읽었어요 아래에 달력에서 보기'): 그날 읽은 시간을 모두 더해 알리고,
-/// 아래 줄 '달력에서 보기'는 통계 탭 캘린더의 그날로(위에 밀어 넣은 화면은 닫는다). 달력은 방금 읽은 시간이 남은 곳이라 사용법 안내가 따로 없다.
+/// 오른쪽 '달력에서 보기'(한 줄, 2026-12-16 사용자 '2줄 말고 한 줄로'. 전에는 아래 줄)는 통계 탭 캘린더의 그날로(위에 밀어 넣은 화면은 닫는다). 달력은 방금 읽은 시간이 남은 곳이라 사용법 안내가 따로 없다.
 /// 자정을 넘겨 끝냈으면 시작한 날(세션은 시작한 날 칸에 칠해진다)
 void showReadSaved(NavigatorState nav, FinishDraft d) {
   final day = today(DateTime.parse(d.startedAt).toLocal());
   final total = LibraryModel.instance.loaded ? todayRead(LibraryModel.instance.lib, day).total : d.durationMs;
   final when = day == today() ? '오늘' : '${int.parse(day.substring(5, 7))}월 ${int.parse(day.substring(8, 10))}일에';
   final root = Navigator.of(nav.context, rootNavigator: true);
-  showToast(nav.context, '$when ${formatDurationShort(total)} 읽었어요', action: '달력에서 보기', below: true, onAction: () {
+  showToast(nav.context, '$when ${formatDurationShort(total)} 읽었어요', action: '달력에서 보기', oneLine: true, onAction: () {
     root.popUntil((r) => r.isFirst);
     AppNav.instance.goCalendar(day);
   });

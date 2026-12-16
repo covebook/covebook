@@ -220,9 +220,9 @@ CREATE INDEX IF NOT EXISTS essays_book_idx ON essays (my_book_id, created_at)
 ''';
 
 /// Flutter만 있는 열(2026-11-30): 책 태그(my_books.tags, JSON 글자 배열)와 감상 사진(essays.photos, JSON [{uri, ratio}]),
-/// 책장에서 고친 크기(2026-12-02 my_books.shelf_height_mm · shelf_thick_mm, mm 수). 감상 표처럼 버전 올리기 없이 열 때마다 없으면 붙인다
+/// 책장에서 고친 크기(2026-12-02 my_books.shelf_height_mm · shelf_thick_mm, mm 수), 책 메모(2026-12-16 my_books.memo). 감상 표처럼 버전 올리기 없이 열 때마다 없으면 붙인다
 const flutterColumns = {
-  'my_books': ['tags', 'shelf_height_mm REAL', 'shelf_thick_mm REAL'],
+  'my_books': ['tags', 'shelf_height_mm REAL', 'shelf_thick_mm REAL', 'memo'],
   'essays': ['photos'],
 };
 

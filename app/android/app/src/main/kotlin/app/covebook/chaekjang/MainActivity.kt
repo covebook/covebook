@@ -74,6 +74,8 @@ class MainActivity : AudioServiceActivity() {
     super.configureFlutterEngine(flutterEngine)
     // 읽는 중 알림을 시안 모양으로 그린다(소리 서비스가 알림을 만들 때 부른다)
     com.ryanheise.audioservice.AudioService.notificationMaker = app.covebook.nowreading.NowReadingCard
+    // 소리 없이 읽는 동안의 읽는 중 알림(services/quiet_card.dart)
+    app.covebook.nowreading.NowReadingQuiet.register(this, flutterEngine)
     // 옛 조용한 알림 채널은 지운다(잠금 화면에 안 보여 app.covebook.reading으로 옮겼다, 2026-12-16)
     if (Build.VERSION.SDK_INT >= 26) getSystemService(android.app.NotificationManager::class.java)?.deleteNotificationChannel("app.covebook.ambient")
     // 홈 화면 위젯 칸 넘기기(services/shelf_widget.dart)

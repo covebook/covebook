@@ -1,5 +1,5 @@
 // 첫 안내(2026-11-27 사용자): 꽂기 시트 표지 누르기 · 끌기, 안내 겹(글 · 화살표 자리), 안내 상태(첫 책 → 첫 갈피 → 끝), 첫 갈피 시트,
-// 읽기 탭은 따로 안내 없음, 독서를 끝낸 알림('오늘 N분 읽었어요' · 아래 '달력에서 보기'), 갈피 빈 화면 한 줄
+// 읽기 탭은 따로 안내 없음, 독서를 끝낸 알림('오늘 N분 읽었어요' · 오른쪽 '달력에서 보기'), 갈피 빈 화면 한 줄
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -289,7 +289,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
     }
 
-    testWidgets('오늘 읽은 시간을 모두 더해 알리고, 아래 줄 달력에서 보기는 통계 캘린더의 그날로', (t) async {
+    testWidgets('오늘 읽은 시간을 모두 더해 한 줄로 알리고, 오른쪽 달력에서 보기는 통계 캘린더의 그날로', (t) async {
       // 시작 · 끝을 지금으로 둔다(30분 전으로 두면 0시 ~ 0시 30분에는 어제 기록이 되어 '오늘' 합이 달라졌다, 2026-12-01 CI)
       final now = DateTime.now().toUtc();
       final at = now.toIso8601String(), end = now.toIso8601String();
@@ -303,7 +303,9 @@ void main() {
       final text = find.text('오늘 12분 읽었어요'), action = find.text('달력에서 보기');
       expect(text, findsOneWidget);
       expect(action, findsOneWidget);
-      expect(t.getTopLeft(action).dy, greaterThan(t.getBottomLeft(text).dy - 1), reason: '단추는 글 아래 줄');
+      // 2026-12-16 사용자 '2줄 말고 한 줄로'(전에는 단추가 글 아래 줄)
+      expect((t.getCenter(action).dy - t.getCenter(text).dy).abs(), lessThan(1), reason: '단추는 글과 같은 줄');
+      expect(t.getTopLeft(action).dx, greaterThan(t.getTopRight(text).dx));
       // 폭은 다른 토스트처럼 화면 가득(양옆 TabBarStyle.side)
       final box = t.getRect(find.ancestor(of: text, matching: find.byType(DecoratedBox)).first);
       expect(box.width, greaterThan(300));

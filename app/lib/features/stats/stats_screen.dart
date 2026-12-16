@@ -15,6 +15,7 @@ import '../../app/app_nav.dart' show AppNav;
 import '../../domain/library.dart';
 import '../../services/qa_probe.dart';
 import '../../store/library_model.dart';
+import '../../store/mini_timer_store.dart' show MiniTimerPlace;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../book/book_screen.dart' show openBook;
@@ -67,16 +68,50 @@ class _StatsScreenState extends State<StatsScreen> {
     _book = widget.initialBook;
     _model.addListener(_changed);
     _model.load();
+    _resume = AppLifecycleListener(onResume: _followToday);
     if (widget.tab) {
       AppNav.instance.addListener(_navDay);
+      MiniTimerPlace.instance.addListener(_tabChanged);
       _navDay();
     }
+  }
+
+  late final AppLifecycleListener _resume;
+
+  /// 오늘로 알고 있던 날: 켜 둔 채 날이 바뀌면 새 오늘로 옮긴다
+  String _seenDay = today();
+
+  /// 이번 달 · 오늘로. 고른 날을 놓으면 이번 달은 늘 오늘이 골라진다(2026-12-16 사용자 '통계의 날짜가 오늘을 따라오는 게 아니라 마지막 기록한 날을 따라가네')
+  void _toToday() {
+    final now = DateTime.now();
+    _seenDay = today(now);
+    _y = now.year;
+    _m = now.month;
+    _picked = null;
+  }
+
+  void _followToday() {
+    if (mounted && _seenDay != today()) setState(_toToday);
+  }
+
+  /// 다른 탭에 갔다 오면 다시 오늘(읽기 탭과 같게)
+  String _lastTab = MiniTimerPlace.instance.tab;
+  void _tabChanged() {
+    final tab = MiniTimerPlace.instance.tab;
+    if (tab == _lastTab) return;
+    final left = _lastTab == '/stats';
+    _lastTab = tab;
+    if (mounted && (left || _seenDay != today())) setState(_toToday);
   }
 
   @override
   void dispose() {
     _model.removeListener(_changed);
-    if (widget.tab) AppNav.instance.removeListener(_navDay);
+    _resume.dispose();
+    if (widget.tab) {
+      AppNav.instance.removeListener(_navDay);
+      MiniTimerPlace.instance.removeListener(_tabChanged);
+    }
     super.dispose();
   }
 
@@ -85,6 +120,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final day = AppNav.instance.calendarDay;
     if (day == null || !mounted) return;
     AppNav.instance.calendarDay = null;
+    _seenDay = today();
     final p = day.split('-');
     setState(() {
       _view = 'calendar';
@@ -126,14 +162,18 @@ class _StatsScreenState extends State<StatsScreen> {
     final sessions = st0.sessions;
     final bars = monthBars(sessions, _y, _m);
     final days = booksByDay(sessions);
-    final lastKey = bars.reversed.where((b) => b.ms > 0).firstOrNull?.key;
-    // 고른 날: 캘린더는 기록 없는 날도 고를 수 있다(그날 '독서 기록 추가', 2026-11-23). 분석 그래프는 기록 있는 날만
-    final selected = _picked != null && bars.any((b) => b.key == _picked && (b.ms > 0 || _view == 'calendar')) ? _picked : lastKey;
+    final thisPeriod = _y == now.year && _m == now.month;
+    final todayDay = today(now);
+    // 고른 날: 캘린더는 기록 없는 날도 고를 수 있다(그날 '독서 기록 추가', 2026-11-23). 분석 그래프는 기록 있는 날만.
+    // 고르지 않았으면 이번 달은 오늘(기록이 없어도), 지난 달은 마지막으로 읽은 날
+    final selected = _picked != null && bars.any((b) => b.key == _picked && (b.ms > 0 || _view == 'calendar'))
+        ? _picked
+        : thisPeriod
+            ? todayDay
+            : bars.reversed.where((b) => b.ms > 0).firstOrNull?.key;
     final selMs = bars.where((b) => b.key == selected).firstOrNull?.ms ?? 0;
     final activeDays = sessions.map(sessionDay).toSet().length;
-    final thisPeriod = _y == now.year && _m == now.month;
     final periodName = thisPeriod ? '이번 달' : '$_m월';
-    final todayDay = today(now);
     final bookName = bookTitle(lib, book);
 
     // 책 고르는 칸: 폭 가득 '표지 + 책 이름  저자'(누르면 책 고르기 시트, 2026-11-21 사용자 '좌우 꽉 찬 썸네일이랑 이름 넣는 박스').
@@ -183,7 +223,7 @@ class _StatsScreenState extends State<StatsScreen> {
           Empty(
             title: '$periodName에는 독서 기록이 없어요',
             // 책 이름은 ‘…’로 감싼다(공통 규칙 9장)
-            body: bookName != null ? '‘$bookName’ 기준이에요.' : thisPeriod ? '책을 읽으면 그날이 달력에 칠해져요.' : null,
+            body: bookName != null ? '‘$bookName’ 기준이에요.' : null,
           ),
       ] else ...[
         // 달 숫자는 늘 달 · 책 칸 바로 아래(달 고르기와 붙어 있어야 그 달 숫자로 읽힌다). 책 한 권이면 '이 책 전체'는 맨 아래 따로
