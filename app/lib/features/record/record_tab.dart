@@ -345,12 +345,14 @@ class _RecordTabState extends State<RecordTab> {
           : null,
       children: [
         // 갈피 | 감상: 같은 크기 글자, 고른 것만 진하게 + 짧고 얇은 밑줄(회색 상자 없이 왼쪽 정렬). 오른쪽 끝 검색 · ＋(검색 중에는 없다)
-        Row(children: [
-          Tabs<RecordSection>(items: _sections, value: section, onChange: (v) => setState(() => _section = v), gap: Space.xl),
-          const Spacer(),
+        Tabs<RecordSection>(
+          items: _sections,
+          value: section,
+          onChange: (v) => setState(() => _section = v),
+          gap: Space.xl,
           // 마지막 아이콘 오른쪽 여백을 개수 줄 아이콘과 맞춘다
-          if (!searching) Transform.translate(offset: const Offset(10, 0), child: icons),
-        ]),
+          trailing: searching ? const SizedBox.shrink() : Transform.translate(offset: const Offset(10, 0), child: icons),
+        ),
         ...marks ? _marksBody(context) : _essaysBody(context),
       ],
     ));

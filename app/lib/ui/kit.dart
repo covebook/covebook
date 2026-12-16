@@ -2098,7 +2098,7 @@ Future<T?> showSheet<T>(BuildContext context, {String? title, String? descriptio
 /// 밑줄 모양 · 두께 · 색, fluid 칸 사이는 공식 글에 없음 → 지금 앱 값(2026-11-05 시안: 글자 폭 갈색 밑줄 3, 둥근 끝 · 칸 사이 28).
 /// fill: 칸을 똑같이 나눠 화면 끝까지, 고른 칸은 굵은 본문색 + 칸 폭 밑줄(2), 아래 얇은 선
 class Tabs<T> extends StatelessWidget {
-  const Tabs({super.key, required this.items, required this.value, required this.onChange, this.fill = false, this.gap, this.line = true});
+  const Tabs({super.key, required this.items, required this.value, required this.onChange, this.fill = false, this.gap, this.line = true, this.trailing});
   final List<({T id, String label})> items;
   final T value;
   final ValueChanged<T> onChange;
@@ -2108,6 +2108,9 @@ class Tabs<T> extends StatelessWidget {
   final bool line;
   /// 탭 사이(없으면 양 끝에 맞춰 벌린다)
   final double? gap;
+
+  /// 같은 줄 오른쪽 끝(기록 탭의 검색 · ＋). 탭 4개까지만. 아래 옅은 선은 여기까지 화면 폭으로 이어진다(밖에서 Row로 묶으면 글자 폭에서 끊겼다, 2026-12-17)
+  final Widget? trailing;
 
   /// 고정 탭 최대 개수(TDS Tab fluid false '최대 4개 권장')
   static const fixedMax = 4;
@@ -2166,12 +2169,15 @@ class Tabs<T> extends StatelessWidget {
       );
     }
     // 탭 줄 아래 옅은 선: 밑줄과 같은 바닥에 화면 폭(양옆 화면 여백까지)으로 깐다
-    Widget lined(Widget row) => !line
-        ? row
-        : Stack(clipBehavior: Clip.none, children: [
-            const Positioned(left: -Space.page, right: -Space.page, bottom: 0, child: Hairline(color: AppColors.divider)),
-            row,
-          ]);
+    Widget lined(Widget tabs) {
+      final row = trailing == null ? tabs : Row(children: [tabs, const Spacer(), trailing!]);
+      if (!line) return row;
+      return Stack(clipBehavior: Clip.none, children: [
+        const Positioned(left: -Space.page, right: -Space.page, bottom: 0, child: Hairline(color: AppColors.divider)),
+        row,
+      ]);
+    }
+
     // TDS Tab fluid: 5개부터 글자 폭 칸 + 가로 스크롤(칸 사이는 반씩 나눠 누르는 자리)
     if (items.length > fixedMax) {
       final g = gap ?? fluidGap;

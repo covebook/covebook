@@ -2,6 +2,7 @@
 // 탭 다섯 화면 왼쪽 위 큰 제목 없애기(화면 읽기 머리는 남김, 첫 줄은 위 여백 4 바로 아래). 내 책: 맨 위 상태 탭, 둘째 줄 '책 N권' · 검색 · 보기 · 필터 · ＋,
 // '선택' 글자 단추 없음(길게 눌러 고르면 둘째 줄이 'N권 선택' · '취소'), 검색은 맨 위 한 줄. 기록: '갈피 | 감상' 줄 오른쪽에 검색 · ＋
 import 'package:chaekjang/app/app_shell.dart' show TabBarItem;
+import 'package:chaekjang/app/app_nav.dart' show RecordSection;
 import 'package:chaekjang/db/library_write.dart';
 import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/types.dart';
@@ -134,6 +135,10 @@ void main() {
     for (final l in ['갈피 검색', '갈피 추가']) {
       expect((t.getRect(find.bySemanticsLabel(l)).center.dy - tabs.center.dy).abs(), lessThan(6), reason: '$l 은 갈피 | 감상 줄');
     }
+    // 탭 줄 아래 옅은 선은 화면 폭(DESIGN 7장. 아이콘과 한 줄로 묶으면서 글자 폭에서 끊겨 있었다, 2026-12-17)
+    final line = t.getRect(find.descendant(of: find.byType(Tabs<RecordSection>), matching: find.byType(Hairline)));
+    expect(line.left, 0);
+    expect(line.width, t.getSize(find.byType(RecordTab)).width);
     await t.tap(find.bySemanticsLabel('갈피 검색'));
     await t.pumpAndSettle();
     expect(find.byType(SearchField), findsOneWidget);
