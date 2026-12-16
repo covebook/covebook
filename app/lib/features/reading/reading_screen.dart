@@ -37,7 +37,7 @@ import '../bookmark/new_bookmark_screen.dart' show openNewBookmarkSheet;
 import '../stats/stats_widgets.dart';
 import 'finish_screen.dart';
 import 'play_icons.dart';
-import 'start_book.dart' show confirmReread, resumeReadingOrTell;
+import 'start_book.dart' show beginReading, confirmReread, resumeReadingOrTell;
 import 'switch_book.dart';
 import 'timer_backdrop.dart';
 
@@ -122,8 +122,11 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     _closeIfOver(); // 위에 있던 시트가 닫히면 ModalRoute가 바뀌어 불린다
   }
 
+  /// 책을 고르는 중: 다 고를 때까지 닫지 않는다
+  bool _picking = false;
+
   void _closeIfOver() {
-    if (!_over) return;
+    if (!_over || _picking) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _over && (ModalRoute.of(context)?.isCurrent ?? false)) {
         _over = false;
@@ -280,11 +283,23 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   void _toggleStill() => setState(() => _still = !_still);
 
   Future<void> _pickBook() async {
+    _picking = true;
+    try {
+      await _changeBook();
+    } finally {
+      _picking = false;
+      _closeIfOver();
+    }
+  }
+
+  Future<void> _changeBook() async {
     // 지금 책(없으면 책 없이 읽기)은 고르는 원으로 보인다(DESIGN 13장 current).
     // 책을 기록에 잇는 고르기는 모두 '+ 새 책 등록'(2026-11-21 사용자 '여기는 왜 책 추가 없어')
     final r = await pickBook(context, lib, allowNone: true, addNew: true, current: (id: _bookId));
     if (!r.picked || !mounted) return;
     final id = r.id;
+    // 고르는 사이에 전화로 독서가 끝났으면 고른 책으로 새로 읽는다(2026-12-17 QA: 골라도 화면만 닫혔다)
+    if (_over) return beginReading(context, id, show: ({required bool finish}) => _over = finish);
     // 완독한 책이면 다시 읽기부터 묻는다(다른 입구와 같다, start_book confirmReread. 2026-12-17 QA: 여기서만 끝난 회차에 기록이 붙었다)
     if (id != null && id != _bookId && !await confirmReread(context, id)) return;
     if (!mounted) return;

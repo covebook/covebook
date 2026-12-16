@@ -100,6 +100,38 @@ void main() {
     expect(find.text('시작한 화면'), findsOneWidget);
   });
 
+  testWidgets('책을 고르는 사이에 전화로 독서가 끝나면 고른 책으로 새로 읽고, 고르지 않으면 닫힌다', (t) async {
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(MaterialApp(navigatorKey: nav, home: const Text('시작한 화면')));
+    for (final pick in [true, false]) {
+      begin();
+      nav.currentState!.push(readingSceneRoute());
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel(RegExp('^책 바꾸기, 소년이 온다')));
+      await t.pumpAndSettle();
+      ReadingStore.instance.active = null;
+      closeReadingScene(nav.currentState!);
+      await t.pumpAndSettle();
+      expect(find.text('책 고르기'), findsOneWidget);
+      if (pick) {
+        await t.tap(find.textContaining('아주 긴 제목을 가진 책은').last);
+      } else {
+        nav.currentState!.pop();
+      }
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 500)); // 재는 중이면 끝없이 도는 것이 있어 pumpAndSettle 대신
+      }
+      expect(ReadingStore.instance.active?.myBookId, pick ? 'bk2' : null);
+      expect(find.byType(ReadingScreen), pick ? findsOneWidget : findsNothing);
+      if (pick) {
+        ReadingStore.instance.finish(); // 시계(주기 타이머)를 멈춘다
+        ReadingStore.instance.pending = null;
+        closeReadingScene(nav.currentState!);
+        await t.pumpAndSettle();
+      }
+    }
+  });
+
   testWidgets('타이머 화면이 맨 위일 때 밖에서 끝나면 그 화면만 닫힌다', (t) async {
     begin();
     final nav = GlobalKey<NavigatorState>();
