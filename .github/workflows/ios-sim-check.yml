@@ -12,9 +12,9 @@ on:
         options: [qa, none]
         default: qa
       open:
-        description: '화면: home = 책장, store = 결제 화면을 차례로(가짜 상품, 2026-12-16)'
+        description: '화면: home = 책장, store = 결제 화면을 차례로(가짜 상품, 2026-12-16), timer = 타이머 세 배경과 갈피 시트(2026-12-16)'
         type: choice
-        options: [home, store]
+        options: [home, store, timer]
         default: home
 permissions:
   contents: read
@@ -42,6 +42,9 @@ jobs:
       - name: Open store screens in turn
         if: inputs.open == 'store'
         run: python3 ../.github/qa/ios_store_harness.py .
+      - name: Open timer screens in turn
+        if: inputs.open == 'timer'
+        run: python3 ../.github/qa/ios_timer_harness.py .
       - name: Build for simulator
         run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.seed == 'none' && 'false' || 'true' }} --dart-define=QA_FRAMES=true --dart-define=IAP=${{ inputs.open == 'store' && 'true' || 'false' }}
       - name: Boot simulator
@@ -63,7 +66,7 @@ jobs:
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console "$UDID" app.covebook > "$OUT/console.log" 2>&1 &
           t=0
-          for at in ${{ inputs.open == 'store' && '40 70 80 90 100 110 120 130 140 150 160 170 180 190 200 210 220 240 260 280 300 320 340 360 380 400 420' || '10 25 45 75 120' }}; do
+          for at in ${{ inputs.open != 'home' && '40 70 80 90 100 110 120 130 140 150 160 170 180 190 200 210 220 240 260 280 300 320 340 360 380 400 420' || '10 25 45 75 120' }}; do
             sleep $((at - t)); t=$at
             xcrun simctl io "$UDID" screenshot "$OUT/shot-${at}s.png" || xcrun simctl io "$UDID" screenshot --display=1 "$OUT/shot-${at}s.png" || true
             # 오래 멈춰 있으면 어디서 멈췄는지 본다(시뮬레이터 앱은 맥의 프로세스라 sample로 볼 수 있다)
