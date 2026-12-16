@@ -91,7 +91,7 @@ func TestAdminInquiries(t *testing.T) {
 	if err = Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	h := New(db).Handler()
 	call := func(method, path, token string, body any, admin bool) (int, map[string]any) {
 		var buf bytes.Buffer
@@ -103,7 +103,7 @@ func TestAdminInquiries(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -223,12 +223,12 @@ func TestAdminOverview(t *testing.T) {
 	if err = Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	h := New(db).Handler()
 	get := func(admin bool) (int, map[string]any) {
 		req := httptest.NewRequest("GET", "/admin/overview", nil)
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

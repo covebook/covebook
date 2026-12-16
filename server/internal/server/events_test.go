@@ -27,7 +27,7 @@ func TestEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	resetAdminLogin()
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	if _, err = db.Exec(ctx, "DELETE FROM events"); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestEvents(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

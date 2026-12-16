@@ -9,12 +9,12 @@ import (
 // 사용자 행동 집계: 날짜별 활성 사용자, 화면별 사람 수, 재방문, 결제 화면
 func TestAdminUsage(t *testing.T) {
 	db, ctx := auditTestDB(t)
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	h := New(db).Handler()
 	get := func(path string, admin bool) (int, map[string]any) {
 		req := httptest.NewRequest("GET", path, nil)
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

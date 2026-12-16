@@ -221,9 +221,12 @@ func (s *Server) requestDeletion(ctx context.Context, user int64, tokenHash stri
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var locked int64
-	if err = tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", user).Scan(&locked); err != nil {
+	var role string
+	if err = tx.QueryRow(ctx, "SELECT role FROM users WHERE id=$1 FOR UPDATE", user).Scan(&role); err != nil {
 		return err
+	}
+	if exit.via == churnViaAdmin && role == "admin" {
+		return adminIsOperator // 줄을 잠근 채로 본다: 확인과 삭제 사이에 운영자가 된 계정을 지우지 않게
 	}
 	rows, err := tx.Query(ctx, "SELECT source_id FROM account_predecessors WHERE target_id=$1", user)
 	if err != nil {
@@ -265,7 +268,7 @@ func (s *Server) requestDeletion(ctx context.Context, user int64, tokenHash stri
 			e.TokenHash = tokenHash
 		}
 		// 처음 받은 탈퇴 요청이면 이탈 기록을 사용자 번호 없이 한 줄 남긴다(admin_churn.go). 다시 보낸 요청은 세지 않는다
-		if id == user && !exists {
+		if id == user && !exists && exit.via != churnViaAdmin {
 			if err = recordChurnExit(ctx, tx, user, exit); err != nil {
 				return err
 			}
@@ -538,7 +541,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusAccepted)
 		return nil
 	}
-	user, err := s.user(r)
+	user, err := s.userAny(r) // 정지된 계정도 스스로 지울 수 있다
 	if err != nil {
 		return err
 	}

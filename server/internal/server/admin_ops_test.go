@@ -128,25 +128,24 @@ func TestCompareVersion(t *testing.T) {
 
 // opsEnv는 운영 지표 시험의 DB와 요청 도우미다
 type opsEnv struct {
-	t   *testing.T
-	db  *pgxpool.Pool
-	ctx context.Context
-	h   http.Handler
-	day time.Time // 오늘 한국 0시
+	session string
+	t       *testing.T
+	db      *pgxpool.Pool
+	ctx     context.Context
+	h       http.Handler
+	day     time.Time // 오늘 한국 0시
 }
 
 func newOpsEnv(t *testing.T) *opsEnv {
 	db, ctx := auditTestDB(t)
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
-	t.Setenv("ADMIN_TOKENS", "")
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
 	for _, q := range []string{"DELETE FROM events", "DELETE FROM client_errors", "DELETE FROM client_error_groups", "DELETE FROM users"} {
 		if _, err := db.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return &opsEnv{t: t, db: db, ctx: ctx, h: New(db).Handler(), day: kstMidnight(time.Now())}
+	return &opsEnv{t: t, db: db, ctx: ctx, h: New(db).Handler(), session: adminTestSession(t, "ops"), day: kstMidnight(time.Now())}
 }
 
 func (e *opsEnv) call(method, path string, admin bool, body any) (int, map[string]any) {
@@ -157,7 +156,7 @@ func (e *opsEnv) call(method, path string, admin bool, body any) (int, map[strin
 	}
 	req := httptest.NewRequest(method, path, &buf)
 	if admin {
-		req.Header.Set("X-Admin-Token", "admin-secret")
+		req.Header.Set("X-Admin-Session", e.session)
 	}
 	w := httptest.NewRecorder()
 	e.h.ServeHTTP(w, req)
@@ -574,7 +573,7 @@ func TestAdminErrorStatus(t *testing.T) {
 	}
 	code, res := e.call("POST", path, true, map[string]any{"status": "resolved"})
 	st := res["state"].(map[string]any)
-	if code != 200 || st["status"] != "resolved" || st["resolvedVersion"] != "0.2.0" || st["regressed"] != false || st["updatedBy"] != "admin" {
+	if code != 200 || st["status"] != "resolved" || st["resolvedVersion"] != "0.2.0" || st["regressed"] != false || st["updatedBy"] != "ops" {
 		t.Fatalf("해결 %d %v", code, res)
 	}
 	// 메모만 바꿔도 상태는 그대로
@@ -608,7 +607,7 @@ func TestAdminErrorStatus(t *testing.T) {
 	// 조작 기록: 누가, 경로, 바꾼 것(메모 글은 남기지 않는다)
 	var n int
 	var detail string
-	if err := e.db.QueryRow(e.ctx, "SELECT count(*), string_agg(detail, '|' ORDER BY id) FROM admin_audit WHERE path=$1 AND status=200 AND actor='admin'", path).Scan(&n, &detail); err != nil {
+	if err := e.db.QueryRow(e.ctx, "SELECT count(*), string_agg(detail, '|' ORDER BY id) FROM admin_audit WHERE path=$1 AND status=200 AND actor='ops'", path).Scan(&n, &detail); err != nil {
 		t.Fatal(err)
 	}
 	if n != 3 || detail != "status=resolved|note|status=open" || strings.Contains(detail, "고침") {

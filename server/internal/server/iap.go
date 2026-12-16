@@ -59,7 +59,7 @@ func (s *Server) newIAPKit() (*iapkit.Kit, error) {
 // wireIAPKit은 키트에 책장한켠의 로그인 · 운영자 확인 · 경보를 붙인다(시험이 가짜 스토어로 만든 키트에도 같은 연결을 쓴다).
 func (s *Server) wireIAPKit(k *iapkit.Kit) {
 	k.Auth = func(w http.ResponseWriter, r *http.Request) (int64, bool) {
-		user, err := s.user(r)
+		user, err := s.userAny(r) // 정지 중에도 이미 낸 돈의 확인과 환불은 멈추지 않는다
 		if err != nil {
 			fail(w, err)
 			return 0, false
@@ -68,8 +68,8 @@ func (s *Server) wireIAPKit(k *iapkit.Kit) {
 	}
 	k.Admin = adminOK
 	// 장부의 마감 · 다시 열기 · 검토 · 조정 분개 · 대사 처리에 누가 했는지 남긴다. 조작 기록(admin_audit)의 actor와 같은 이름이다:
-	// 토큰 이름(ADMIN_TOKENS의 이름), 이름 · 비밀번호 세션의 이름, 등급 세션은 "user:<번호>". 이메일 같은 개인정보는 들어가지 않는다.
-	// ADMIN_TOKEN(이름 없는 토큰)은 "admin"이라 키트가 이름 없는 것으로 보고, 검토의 "마감한 사람과 다른 사람" 조건을 보지 못한다(separationChecked=false)
+	// 등급 세션은 "user:<번호>", 이름 · 비밀번호 세션은 그 이름. 이메일 같은 개인정보는 들어가지 않는다.
+	// 이름이 "admin"인 비밀번호 세션은 키트가 이름 없는 것으로 보고, 검토의 "마감한 사람과 다른 사람" 조건을 보지 못한다(separationChecked=false)
 	k.AdminName = func(r *http.Request) string {
 		name, _ := adminWho(r)
 		return name

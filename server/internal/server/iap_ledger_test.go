@@ -163,16 +163,14 @@ func TestAccountingConfigErrorStopsServer(t *testing.T) {
 func TestIAPKitAdminName(t *testing.T) {
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
-	t.Setenv("ADMIN_TOKEN", "")
-	t.Setenv("ADMIN_TOKENS", "ops-a:token-a,ops-b:token-b")
 	s := New(nil)
 	if s.IAP.AdminName == nil {
 		t.Fatal("AdminName이 연결되지 않았어요")
 	}
 	req := httptest.NewRequest("GET", "/admin/iap/ledger/periods", nil)
-	req.Header.Set("X-Admin-Token", "token-b")
+	req.Header.Set("X-Admin-Session", adminTestSession(t, "ops-b"))
 	if got := s.IAP.AdminName(req); got != "ops-b" {
-		t.Fatalf("토큰 이름: %q", got)
+		t.Fatalf("세션 이름: %q", got)
 	}
 	session, err := adminNewSession("ops-login", 0, time.Now())
 	if err != nil {
@@ -184,9 +182,9 @@ func TestIAPKitAdminName(t *testing.T) {
 		t.Fatalf("세션 이름: %q", got)
 	}
 	req = httptest.NewRequest("GET", "/admin/iap/ledger/periods", nil)
-	req.Header.Set("X-Admin-Token", "wrong")
+	req.Header.Set("X-Admin-Session", "wrong")
 	if got := s.IAP.AdminName(req); got != "" {
-		t.Fatalf("틀린 토큰인데 이름: %q", got)
+		t.Fatalf("틀린 세션인데 이름: %q", got)
 	}
 }
 
@@ -250,8 +248,7 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
-	t.Setenv("ADMIN_TOKEN", "")
-	t.Setenv("ADMIN_TOKENS", "ops-a:token-a,ops-b:token-b")
+	opsA, opsB := adminTestSession(t, "ops-a"), adminTestSession(t, "ops-b")
 	t.Setenv("IAP_VAT_RATES", "KR:10")
 	t.Setenv("IAP_FEE_RATES", "apple:15,google:15")
 	t.Setenv("IAP_JOURNAL_KEEP_YEARS", "")
@@ -271,10 +268,10 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	h := s.Handler()
 	started := time.Now().Add(-time.Second)
 
-	do := func(method, path, token string, body []byte) (int, map[string]any) {
+	do := func(method, path, session string, body []byte) (int, map[string]any) {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
-		if token != "" {
-			req.Header.Set("X-Admin-Token", token)
+		if session != "" {
+			req.Header.Set("X-Admin-Session", session)
 		}
 		if body != nil && !strings.Contains(path, "/recon/reports") {
 			req.Header.Set("Content-Type", "application/json")
@@ -291,7 +288,7 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	if code, _ := do("GET", "/admin/iap/ledger/health", "", nil); code != 404 {
 		t.Fatalf("운영자 아닌데 health %d", code)
 	}
-	code, health := do("GET", "/admin/iap/ledger/health", "token-a", nil)
+	code, health := do("GET", "/admin/iap/ledger/health", opsA, nil)
 	if code != 200 {
 		t.Fatalf("health %d %v", code, health)
 	}
@@ -299,26 +296,26 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	if cfg["timezone"] != "Asia/Seoul" || cfg["fee"] != true || fmt.Sprint(cfg["vatRates"]) != "map[KR:1000]" || cfg["problem"] != nil {
 		t.Fatalf("키트가 받은 회계 설정: %v", cfg)
 	}
-	if code, p := do("GET", "/admin/iap/ledger/periods", "token-a", nil); code != 200 || p["timezone"] != "Asia/Seoul" {
+	if code, p := do("GET", "/admin/iap/ledger/periods", opsA, nil); code != 200 || p["timezone"] != "Asia/Seoul" {
 		t.Fatalf("periods %d %v", code, p)
 	}
 
 	// 조정 분개: 사유는 분개의 메모로 가지만 조작 기록에는 가지 않는다. 적은 사람은 ops-a
 	const bodyMarker = "audit-body-marker-7f3a"
-	code, adj := do("POST", "/admin/iap/ledger/adjustments", "token-a", js(map[string]any{
+	code, adj := do("POST", "/admin/iap/ledger/adjustments", opsA, js(map[string]any{
 		"currency": "KRW", "reason": "시험 조정 " + bodyMarker, "requestId": "cove-test-1",
 		"lines": []map[string]any{{"account": "adjustment", "debitMilli": 1000000}, {"account": "cash", "creditMilli": 1000000}},
 	}))
 	if code != 201 || adj["posted"] != true {
 		t.Fatalf("adjustment %d %v", code, adj)
 	}
-	code, list := do("GET", "/admin/iap/ledger/journal?kind=adjustment", "token-a", nil)
+	code, list := do("GET", "/admin/iap/ledger/journal?kind=adjustment", opsA, nil)
 	items, _ := list["items"].([]any)
 	if code != 200 || len(items) != 1 || items[0].(map[string]any)["actor"] != "ops-a" {
 		t.Fatalf("조정 분개를 적은 사람: %d %v", code, list)
 	}
 	// 합이 0이 아니면 거절(화면도 먼저 보지만 서버가 최종)
-	if code, _ := do("POST", "/admin/iap/ledger/adjustments", "token-a", js(map[string]any{
+	if code, _ := do("POST", "/admin/iap/ledger/adjustments", opsA, js(map[string]any{
 		"currency": "KRW", "reason": "합이 안 맞음",
 		"lines": []map[string]any{{"account": "adjustment", "debitMilli": 1000}, {"account": "cash", "creditMilli": 900}},
 	})); code != 400 {
@@ -326,7 +323,7 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	}
 	// 시산표: 차변 = 대변
 	period := time.Now().In(time.FixedZone("KST", 9*3600)).Format("2006-01")
-	code, tb := do("GET", "/admin/iap/ledger/trial-balance?period="+period, "token-a", nil)
+	code, tb := do("GET", "/admin/iap/ledger/trial-balance?period="+period, opsA, nil)
 	if code != 200 || tb["balanced"] != true {
 		t.Fatalf("trial-balance %d %v", code, tb)
 	}
@@ -334,7 +331,7 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	if code, _ := do("GET", accountPath, "", nil); code != 404 {
 		t.Fatalf("로그인 없는 원장 조회: %d", code)
 	}
-	code, account := do("GET", accountPath, "token-a", nil)
+	code, account := do("GET", accountPath, opsA, nil)
 	if code != 200 || account["closingMilli"] != float64(1000000) {
 		t.Fatalf("계정별 원장: %d %v", code, account)
 	}
@@ -348,7 +345,7 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	if trialClosing != account["closingMilli"] {
 		t.Fatalf("시산표와 계정별 원장이 다름: %v != %v", trialClosing, account["closingMilli"])
 	}
-	code, general := do("GET", "/admin/iap/ledger/general?year="+period[:4]+"&currency=KRW", "token-a", nil)
+	code, general := do("GET", "/admin/iap/ledger/general?year="+period[:4]+"&currency=KRW", opsA, nil)
 	if code != 200 {
 		t.Fatalf("총계정원장: %d %v", code, general)
 	}
@@ -370,29 +367,29 @@ func TestLedgerRoutesWithKit(t *testing.T) {
 	}
 
 	// 마감 · 검토 · 다시 열기: 마감한 사람은 검토할 수 없고 다른 사람은 된다(이름이 있어 separationChecked=true)
-	if code, c := do("POST", "/admin/iap/ledger/periods/2020-01/close", "token-a", js(map[string]string{"reason": "시험 마감"})); code != 200 || c["closedBy"] != "ops-a" {
+	if code, c := do("POST", "/admin/iap/ledger/periods/2020-01/close", opsA, js(map[string]string{"reason": "시험 마감"})); code != 200 || c["closedBy"] != "ops-a" {
 		t.Fatalf("close %d %v", code, c)
 	}
-	if code, r := do("POST", "/admin/iap/ledger/periods/2020-01/review", "token-a", nil); code != 409 {
+	if code, r := do("POST", "/admin/iap/ledger/periods/2020-01/review", opsA, nil); code != 409 {
 		t.Fatalf("마감한 사람이 검토했어요: %d %v", code, r)
 	}
-	if code, r := do("POST", "/admin/iap/ledger/periods/2020-01/review", "token-b", nil); code != 200 || r["separationChecked"] != true || r["reviewedBy"] != "ops-b" {
+	if code, r := do("POST", "/admin/iap/ledger/periods/2020-01/review", opsB, nil); code != 200 || r["separationChecked"] != true || r["reviewedBy"] != "ops-b" {
 		t.Fatalf("review %d %v", code, r)
 	}
-	if code, _ := do("POST", "/admin/iap/ledger/periods/2020-01/reopen", "token-b", js(map[string]string{"reason": " "})); code != 400 {
+	if code, _ := do("POST", "/admin/iap/ledger/periods/2020-01/reopen", opsB, js(map[string]string{"reason": " "})); code != 400 {
 		t.Fatalf("사유 없이 다시 열었어요 %d", code)
 	}
-	if code, r := do("POST", "/admin/iap/ledger/periods/2020-01/reopen", "token-b", js(map[string]string{"reason": "시험으로 다시 엶"})); code != 200 {
+	if code, r := do("POST", "/admin/iap/ledger/periods/2020-01/reopen", opsB, js(map[string]string{"reason": "시험으로 다시 엶"})); code != 200 {
 		t.Fatalf("reopen %d %v", code, r)
 	}
 
 	// 보고서 올리기: 칸이 없는 파일이라 400이지만 조작 기록에는 남는다. 파일 본문과 이름은 남지 않고 종류와 달만 남는다
 	const fileMarker = "file-body-marker-91c2"
-	if code, r := do("POST", "/admin/iap/recon/reports?kind=google_earnings&period=2026-11&name=earnings_202611-"+fileMarker+".csv", "token-a",
+	if code, r := do("POST", "/admin/iap/recon/reports?kind=google_earnings&period=2026-11&name=earnings_202611-"+fileMarker+".csv", opsA,
 		[]byte("Not,A,Report\n"+fileMarker+",1,2\n")); code != 400 {
 		t.Fatalf("칸 없는 보고서 %d %v", code, r)
 	}
-	if code, _ := do("GET", "/admin/iap/recon/reports", "token-a", nil); code != 200 {
+	if code, _ := do("GET", "/admin/iap/recon/reports", opsA, nil); code != 200 {
 		t.Fatalf("reports %d", code)
 	}
 

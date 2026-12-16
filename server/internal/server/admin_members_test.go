@@ -29,7 +29,7 @@ func TestAdminMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	resetAdminLogin()
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	h := New(db).Handler()
 	call := func(method, path, token string, admin bool, body any) (int, map[string]any, string) {
 		var buf bytes.Buffer
@@ -41,7 +41,7 @@ func TestAdminMembers(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

@@ -9,8 +9,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"os"
@@ -850,44 +848,16 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// 운영자: 환경 변수의 토큰과 같은 X-Admin-Token. 없으면 운영 경로는 없다(404)
-//   - ADMIN_TOKENS: "이름:토큰,이름:토큰". 운영자마다 토큰을 따로 주면 누가 했는지가 조작 기록(adminAudit)에 남는다
-//   - ADMIN_TOKEN: 토큰 하나(전부터 쓰던 값). 이름은 "admin"으로 남는다
+// 운영자: 로그인한 세션(X-Admin-Session, admin_login.go)만 받는다. 없거나 틀리면 운영 경로는 없다(404).
+// 환경 변수의 토큰(ADMIN_TOKEN · ADMIN_TOKENS)으로 들어오던 길은 2026-12-16에 없앴다: 2단계 인증을 거치지 않고, 새면 바꿀 때까지 누구나 쓸 수 있었다
 func adminOK(r *http.Request) bool {
 	_, ok := adminWho(r)
 	return ok
 }
 
-// adminWho는 요청의 토큰이 누구 것인지 준다. 맞는 토큰이 없으면 ok가 false다.
-// 양쪽을 SHA-256으로 줄여 비교한다. 길이가 다른 값을 바로 거절하면 응답 시간으로 토큰 길이가 드러나기 때문이다.
-// 맞는 것을 찾아도 끝까지 다 비교한다(몇 번째에서 맞았는지가 시간으로 드러나지 않게)
+// adminWho는 요청을 보낸 운영자의 이름을 준다. 로그인하지 않았으면 ok가 false다
 func adminWho(r *http.Request) (name string, ok bool) {
-	// 로그인한 운영자(admin_login.go): 관리자 페이지는 이쪽으로 온다
-	if who, ok := adminSessionWho(r.Header.Get("X-Admin-Session")); ok {
-		return who, true
-	}
-	got := r.Header.Get("X-Admin-Token")
-	if got == "" {
-		return "", false
-	}
-	sum := sha256.Sum256([]byte(got))
-	check := func(who, token string) {
-		if who == "" || token == "" {
-			return
-		}
-		want := sha256.Sum256([]byte(token))
-		if subtle.ConstantTimeCompare(sum[:], want[:]) == 1 && !ok {
-			name, ok = who, true
-		}
-	}
-	for _, pair := range strings.Split(os.Getenv("ADMIN_TOKENS"), ",") {
-		who, token, found := strings.Cut(strings.TrimSpace(pair), ":")
-		if found {
-			check(strings.TrimSpace(who), strings.TrimSpace(token))
-		}
-	}
-	check("admin", os.Getenv("ADMIN_TOKEN"))
-	return name, ok
+	return adminSessionWho(r.Header.Get("X-Admin-Session"))
 }
 
 // statusWriter는 응답 상태 코드를 기억한다

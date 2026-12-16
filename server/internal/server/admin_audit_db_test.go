@@ -36,8 +36,7 @@ func TestAdminAuditDB(t *testing.T) {
 	db, ctx := auditTestDB(t)
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
-	t.Setenv("ADMIN_TOKEN", "")
-	t.Setenv("ADMIN_TOKENS", "jeonghwan:token-j")
+	sess := adminTestSession(t, "jeonghwan")
 	t.Setenv("ADMIN_USERS", "beomsu:"+adminHash(t, "correct horse", adminMinIters))
 	if _, err := db.Exec(ctx, "DELETE FROM admin_audit"); err != nil {
 		t.Fatal(err)
@@ -59,7 +58,7 @@ func TestAdminAuditDB(t *testing.T) {
 		return w.Code, out
 	}
 	rowsOf := func() []map[string]any {
-		_, out := do("GET", "/admin/audit?limit=500", map[string]string{"X-Admin-Token": "token-j"}, nil)
+		_, out := do("GET", "/admin/audit?limit=500", map[string]string{"X-Admin-Session": sess}, nil)
 		var rows []map[string]any
 		for _, it := range out["items"].([]any) {
 			rows = append(rows, it.(map[string]any))
@@ -71,16 +70,16 @@ func TestAdminAuditDB(t *testing.T) {
 	if err := db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&target); err != nil {
 		t.Fatal(err)
 	}
-	tok := map[string]string{"X-Admin-Token": "token-j"}
+	tok := map[string]string{"X-Admin-Session": sess}
 	if code, _ := do("POST", "/admin/users/"+itoa(int(target))+"/role", tok, map[string]string{"role": "user"}); code != 200 {
 		t.Fatalf("role %d", code)
 	}
 	if code, _ := do("POST", "/admin/users/"+itoa(int(target))+"/totp/reset", tok, nil); code != 200 {
 		t.Fatalf("reset %d", code)
 	}
-	// 읽기와 토큰이 틀린 요청은 남지 않는다
+	// 읽기와 세션이 틀린 요청은 남지 않는다
 	do("GET", "/admin/overview", tok, nil)
-	do("POST", "/admin/users/1/role", map[string]string{"X-Admin-Token": "wrong"}, map[string]string{"role": "admin"})
+	do("POST", "/admin/users/1/role", map[string]string{"X-Admin-Session": "wrong"}, map[string]string{"role": "admin"})
 	// 로그인: 틀린 비밀번호(이름이 설정에 있음) · 모르는 이름 · 성공, 그리고 로그아웃
 	if code, _ := do("POST", "/admin/login", nil, map[string]string{"name": "beomsu", "password": "SECRET-WRONG-PW"}); code != 401 {
 		t.Fatalf("bad login %d", code)
@@ -120,7 +119,7 @@ func TestAdminAuditDB(t *testing.T) {
 		}
 	}
 	raw, _ := json.Marshal(rows)
-	for _, secret := range []string{"SECRET-WRONG-PW", "correct horse", "token-j", "typed-password-here", session} {
+	for _, secret := range []string{"SECRET-WRONG-PW", "correct horse", sess, "typed-password-here", session} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("secret %q in audit rows", secret)
 		}
@@ -175,8 +174,9 @@ func TestAdminAuditDB(t *testing.T) {
 // DB에 못 써도 원래 요청은 그대로 처리된다
 func TestAdminAuditSurvivesDBFailure(t *testing.T) {
 	db, ctx := auditTestDB(t)
-	t.Setenv("ADMIN_TOKEN", "")
-	t.Setenv("ADMIN_TOKENS", "jeonghwan:token-j")
+	resetAdminLogin()
+	t.Cleanup(resetAdminLogin)
+	sess := adminTestSession(t, "jeonghwan")
 	s := New(db)
 	h := s.Handler()
 	var target int64
@@ -188,7 +188,7 @@ func TestAdminAuditSurvivesDBFailure(t *testing.T) {
 	}
 	defer db.Exec(ctx, "ALTER TABLE admin_audit_off RENAME TO admin_audit")
 	req := httptest.NewRequest("POST", "/admin/users/"+itoa(int(target))+"/totp/reset", nil)
-	req.Header.Set("X-Admin-Token", "token-j")
+	req.Header.Set("X-Admin-Session", sess)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != 200 {

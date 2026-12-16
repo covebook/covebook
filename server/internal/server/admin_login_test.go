@@ -33,6 +33,16 @@ func adminHash(t *testing.T, password string, iters int) string {
 	return "pbkdf2." + itoa(iters) + "." + hex.EncodeToString(salt) + "." + hex.EncodeToString(key)
 }
 
+// adminTestSession은 시험에서 쓸 운영자 세션을 바로 만든다(로그인 화면을 거치지 않는다). resetAdminLogin을 부르면 사라진다
+func adminTestSession(t *testing.T, name string) string {
+	t.Helper()
+	session, err := adminNewSession(name, 0, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session
+}
+
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 // 운영자 로그인: 이름과 비밀번호 → 세션. 세션으로 운영 경로에 들어가고, 나가면 못 들어간다
@@ -40,8 +50,8 @@ func TestAdminLogin(t *testing.T) {
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
 	t.Setenv("ADMIN_USERS", "beomsu:"+adminHash(t, "correct horse", adminMinIters)+", weak:"+adminHash(t, "pw", 1000)+",broken:pbkdf2.x.y.z")
-	t.Setenv("ADMIN_TOKENS", "jeonghwan:token-j")
-	t.Setenv("ADMIN_TOKEN", "")
+	t.Setenv("ADMIN_TOKENS", "jeonghwan:token-j,beomsu:token-b") // 남아 있어도 읽지 않는다
+	t.Setenv("ADMIN_TOKEN", "token-x")
 	h := New(nil).Handler()
 	post := func(path, session string, body any) (int, map[string]any) {
 		var buf bytes.Buffer
@@ -71,7 +81,7 @@ func TestAdminLogin(t *testing.T) {
 	for name, c := range map[string][2]string{
 		"wrong password": {"beomsu", "nope"}, "unknown name": {"nobody", "correct horse"}, "empty": {"beomsu", ""},
 		"other's password": {"jeonghwan", "correct horse"}, "weak iterations refused": {"weak", "pw"}, "broken spec": {"broken", "x"},
-		"token under wrong name": {"beomsu", "token-j"},
+		"old token as password": {"jeonghwan", "token-j"}, "old token of a real name": {"beomsu", "token-b"}, "old single token": {"admin", "token-x"},
 	} {
 		if code, s := login(c[0], c[1]); code != 401 || s != "" {
 			t.Fatalf("%s: %d %q", name, code, s)
@@ -87,12 +97,6 @@ func TestAdminLogin(t *testing.T) {
 	}
 	if _, ok := who("not-a-session"); ok {
 		t.Fatal("made-up session accepted")
-	}
-	// 옮기는 동안: 전에 쓰던 토큰이 그 이름의 비밀번호다
-	if code, s := login("jeonghwan", "token-j"); code != 200 {
-		t.Fatalf("token as password %d", code)
-	} else if name, _ := who(s); name != "jeonghwan" {
-		t.Fatalf("token login is %q", name)
 	}
 	// 나가면 그 세션은 끝난다
 	if code, _ := post("/admin/logout", session, nil); code != 200 {
@@ -119,7 +123,6 @@ func TestAdminLoginLimit(t *testing.T) {
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
 	t.Setenv("ADMIN_USERS", "beomsu:"+adminHash(t, "correct horse", adminMinIters)+",other:"+adminHash(t, "pw2", adminMinIters))
-	t.Setenv("ADMIN_TOKENS", "beomsu:long-random-token")
 	h := New(nil).Handler()
 	login := func(from, name, password string) int {
 		var buf bytes.Buffer
@@ -160,7 +163,7 @@ func TestAdminLoginLimit(t *testing.T) {
 		t.Fatalf("after window %d", code)
 	}
 
-	// 주소를 바꿔 가며 맞히면 이름 상한에 닿는다: 그 이름의 비밀번호 로그인은 멈추지만 토큰으로는 들어간다
+	// 주소를 바꿔 가며 맞히면 이름 상한에 닿는다: 그 이름의 비밀번호 로그인은 멈춘다(구글 · 카카오 로그인은 이 제한과 상관없다)
 	resetAdminLogin()
 	for i := 0; i < adminNameFailLimit; i++ {
 		if code := login("203.0.114."+itoa(i), "beomsu", "guess"); code != 401 {
@@ -170,14 +173,11 @@ func TestAdminLoginLimit(t *testing.T) {
 	if code := login(office, "beomsu", "correct horse"); code != 429 {
 		t.Fatalf("name cap answered %d", code)
 	}
-	if code := login(office, "beomsu", "long-random-token"); code != 200 {
-		t.Fatalf("token while capped %d", code)
-	}
 	if code := login(office, "other", "pw2"); code != 200 {
 		t.Fatalf("other name while capped %d", code)
 	}
 
-	// 서버 전체: 해시 계산은 1분에 정해진 횟수까지만. 토큰은 계산이 가벼워 받는다
+	// 서버 전체: 해시 계산은 1분에 정해진 횟수까지만
 	resetAdminLogin()
 	for i := 0; i < adminHashesPerMin; i++ {
 		login("203.0.115."+itoa(i), "n"+itoa(i), "x")
@@ -185,20 +185,36 @@ func TestAdminLoginLimit(t *testing.T) {
 	if code := login(office, "beomsu", "correct horse"); code != 429 {
 		t.Fatalf("hash budget answered %d", code)
 	}
-	if code := login(office, "beomsu", "long-random-token"); code != 200 {
-		t.Fatalf("token over budget %d", code)
-	}
 }
 
-// 운영자 설정이 없으면 로그인 경로도 없다
+// ADMIN_USERS가 없으면 이름 · 비밀번호 로그인은 없다. 전에 쓰던 토큰만 남아 있어도 마찬가지다
 func TestAdminLoginOff(t *testing.T) {
 	resetAdminLogin()
 	t.Setenv("ADMIN_USERS", "")
-	t.Setenv("ADMIN_TOKENS", "")
+	t.Setenv("ADMIN_TOKENS", "a:b")
+	h := New(nil).Handler()
 	w := httptest.NewRecorder()
-	New(nil).Handler().ServeHTTP(w, httptest.NewRequest("POST", "/admin/login", bytes.NewBufferString(`{"name":"a","password":"b"}`)))
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/admin/login", bytes.NewBufferString(`{"name":"a","password":"b"}`)))
 	if w.Code != 404 {
 		t.Fatalf("off %d", w.Code)
+	}
+	// 로그인 화면은 되는 로그인만 보이려고 먼저 묻는다
+	password := func() any {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/login/methods", nil))
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if w.Code != 200 || len(out) != 3 {
+			t.Fatalf("methods %d %v", w.Code, out)
+		}
+		return out["password"]
+	}
+	if password() != false {
+		t.Fatal("password login offered without ADMIN_USERS")
+	}
+	t.Setenv("ADMIN_USERS", "a:"+adminHash(t, "pw", adminMinIters))
+	if password() != true {
+		t.Fatal("password login hidden with ADMIN_USERS")
 	}
 }
 

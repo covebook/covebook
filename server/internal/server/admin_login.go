@@ -22,17 +22,17 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 운영자 로그인: 이름과 비밀번호로 들어가고, 서버가 준 세션 값으로 요청한다(2026-12-02, 토큰을 직접 붙여 넣던 화면을 바꿈).
+// 운영자 로그인: 앱에서 쓰는 구글 · 카카오 계정과 인증 앱 코드로 들어가고(아래 adminOAuthFinish), 서버가 준 세션 값으로 요청한다.
+// 이름과 비밀번호는 ADMIN_USERS를 넣어 둔 서버에서만 되는 비상용이다. 토큰 로그인은 없다(2026-12-16에 없앰).
 //   - ADMIN_USERS: "이름:pbkdf2.반복수.소금(hex).해시(hex),이름:..." 비밀번호는 저장하지 않고 PBKDF2-HMAC-SHA256 해시만 둔다
 //     만드는 법은 server/README.md. 값에 쉼표 · 콜론 · 달러 기호가 없어 환경 변수에 그대로 넣을 수 있다
-//   - ADMIN_TOKENS의 "이름:토큰"도 이름과 비밀번호로 받는다(옮기는 동안 잠기지 않게). 스크립트는 전처럼 X-Admin-Token을 쓸 수 있다
 //   - 세션은 서버 메모리에만 둔다(12시간). 서버가 다시 뜨면 다시 로그인한다. 쿠키를 쓰지 않고 헤더(X-Admin-Session)로 보내
 //     다른 사이트가 운영자 브라우저로 요청을 보내게 하는 공격(CSRF)이 닿지 않는다
 //   - 비밀번호 맞히기를 막는다. 남이 일부러 틀려서 운영자를 잠그지 못하게 접속한 곳마다 따로 센다:
 //     같은 곳에서 같은 이름으로 15분 안에 5번 틀리면 그곳만 15분 동안 받지 않는다.
 //     접속 주소를 속여 가며 맞히는 것은 이름마다의 상한(15분에 20번)이 막는다. 이때 그 이름의 비밀번호 로그인은 잠시 멈춘다
 //   - 해시 계산이 무거워 서버 전체로 1분에 60번까지만 계산한다(요청 폭주 방지)
-//   - 잠겨도 들어갈 길: ADMIN_TOKENS의 토큰은 위 제한을 받지 않는다(길고 무작위라 맞힐 수 없고 비교가 가볍다)
+//   - 이 제한은 이름 · 비밀번호에만 걸린다. 잠겨도 구글 · 카카오 로그인으로 들어갈 수 있다
 const (
 	adminSessionTTL     = 12 * time.Hour
 	adminMaxSessions    = 100
@@ -170,31 +170,12 @@ func adminPasswordOK(name, password string) bool {
 	return ok && name != "" && password != ""
 }
 
-// adminTokenLoginOK는 비밀번호 칸에 든 값이 ADMIN_TOKENS에 있는 그 이름의 토큰인지 본다(옮기는 동안, 그리고 잠겼을 때 들어갈 길)
-func adminTokenLoginOK(name, password string) bool {
-	ok := false
-	sum := sha256.Sum256([]byte(password))
-	for _, pair := range strings.Split(os.Getenv("ADMIN_TOKENS"), ",") {
-		who, token, found := strings.Cut(strings.TrimSpace(pair), ":")
-		if !found || strings.TrimSpace(token) == "" {
-			continue
-		}
-		want := sha256.Sum256([]byte(strings.TrimSpace(token)))
-		if subtle.ConstantTimeCompare(sum[:], want[:]) == 1 && strings.TrimSpace(who) == name {
-			ok = true
-		}
-	}
-	return ok && name != "" && password != ""
-}
-
 // adminAuditName은 로그인에 실패한 이름을 조작 기록에 적어도 되는지 가른다. 설정에 있는 운영자 이름만 적는다
 // (이름 칸에 비밀번호를 잘못 넣은 경우나 아무 글을 넣은 요청이 기록에 남지 않게)
 func adminAuditName(name string) string {
-	for _, list := range []string{os.Getenv("ADMIN_USERS"), os.Getenv("ADMIN_TOKENS")} {
-		for _, pair := range strings.Split(list, ",") {
-			if who, _, found := strings.Cut(strings.TrimSpace(pair), ":"); found && name != "" && strings.TrimSpace(who) == name {
-				return name
-			}
+	for _, pair := range strings.Split(os.Getenv("ADMIN_USERS"), ",") {
+		if who, _, found := strings.Cut(strings.TrimSpace(pair), ":"); found && name != "" && strings.TrimSpace(who) == name {
+			return name
 		}
 	}
 	return "(unknown)"
@@ -283,10 +264,21 @@ func adminLoginFailed(client, name string, now time.Time) {
 	}
 }
 
+// adminPasswordEnabled는 이름 · 비밀번호 로그인을 켠 서버인지 본다
+func adminPasswordEnabled() bool { return strings.TrimSpace(os.Getenv("ADMIN_USERS")) != "" }
+
+// adminLoginMethods는 이 서버에서 되는 로그인이 무엇인지 준다. GET /admin/login/methods
+// 로그인 화면이 안 되는 로그인 칸을 보이지 않으려고 묻는다(로그인 전이라 누구나 볼 수 있다. 이름이나 개수는 주지 않는다)
+func (s *Server) adminLoginMethods(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"google": googleEnabled(), "kakao": kakaoEnabled(), "password": adminPasswordEnabled()})
+	return nil
+}
+
 // adminLoginHandler는 이름과 비밀번호를 받아 세션 값을 준다. POST /admin/login {"name":"...","password":"..."}
-// 운영자 설정이 하나도 없으면 없는 경로다(404)
+// ADMIN_USERS가 비어 있으면 없는 경로다(404)
 func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error {
-	if os.Getenv("ADMIN_USERS") == "" && os.Getenv("ADMIN_TOKENS") == "" {
+	if !adminPasswordEnabled() {
 		return notFound
 	}
 	var in struct {
@@ -302,19 +294,17 @@ func (s *Server) adminLoginHandler(w http.ResponseWriter, r *http.Request) error
 	}
 	now := time.Now()
 	client := adminClient(r)
-	// 토큰은 제한을 받지 않는다(잠겼을 때 들어갈 길). 그 밖에는 제한을 먼저 보고 해시를 계산한다
-	if !adminTokenLoginOK(name, in.Password) {
-		if !adminLoginAllowed(client, name, now) {
-			log.Printf("admin login: who=%q ok=false (limited)", name)
-			// 막힌 요청은 DB에 적지 않는다(남이 일부러 많이 보내 기록 표를 키우지 못하게). 로그에만 남는다
-			return adminLoginBusy
-		}
-		if !adminPasswordOK(name, in.Password) {
-			adminLoginFailed(client, name, now)
-			log.Printf("admin login: who=%q ok=false", name)
-			s.auditLogin(adminAuditName(name), 0, "/admin/login", adminBadLogin.status, "password")
-			return adminBadLogin
-		}
+	// 제한을 먼저 보고 해시를 계산한다
+	if !adminLoginAllowed(client, name, now) {
+		log.Printf("admin login: who=%q ok=false (limited)", name)
+		// 막힌 요청은 DB에 적지 않는다(남이 일부러 많이 보내 기록 표를 키우지 못하게). 로그에만 남는다
+		return adminLoginBusy
+	}
+	if !adminPasswordOK(name, in.Password) {
+		adminLoginFailed(client, name, now)
+		log.Printf("admin login: who=%q ok=false", name)
+		s.auditLogin(adminAuditName(name), 0, "/admin/login", adminBadLogin.status, "password")
+		return adminBadLogin
 	}
 	session, err := adminNewSession(name, 0, now)
 	if err != nil {
@@ -630,11 +620,19 @@ func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) error {
 			return apiError{409, "admin_needs_google", "구글이나 카카오 로그인이 연결된 계정만 운영자로 올릴 수 있어요."}
 		}
 	}
-	tag, err := s.DB.Exec(r.Context(), "UPDATE users SET role=$2 WHERE id=$1", id, in.Role)
+	// 정지된 계정은 운영자로 올리지 않는다(정지를 먼저 푼다)
+	tag, err := s.DB.Exec(r.Context(), "UPDATE users SET role=$2 WHERE id=$1 AND (suspended_at IS NULL OR $2='user')", id, in.Role)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
+		var found bool
+		if err := s.DB.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)", id).Scan(&found); err != nil {
+			return err
+		}
+		if found {
+			return apiError{409, "admin_suspended", "정지된 계정이에요. 정지를 풀고 나서 올려 주세요."}
+		}
 		return notFound
 	}
 	if in.Role != "admin" {

@@ -9,46 +9,39 @@ import (
 	"testing"
 )
 
+// 운영자는 로그인한 세션으로만 들어온다. 전에 쓰던 토큰(환경 변수 · X-Admin-Token)은 값이 맞아도 받지 않는다
 func TestAdminWho(t *testing.T) {
-	req := func(token string) *http.Request {
+	resetAdminLogin()
+	t.Cleanup(resetAdminLogin)
+	t.Setenv("ADMIN_TOKEN", "old-secret")
+	t.Setenv("ADMIN_TOKENS", "beomsu:b-secret")
+	req := func(header, value string) *http.Request {
 		r := httptest.NewRequest("GET", "/admin/reports", nil)
-		if token != "" {
-			r.Header.Set("X-Admin-Token", token)
+		if value != "" {
+			r.Header.Set(header, value)
 		}
 		return r
 	}
-	// 아무 값도 없으면 빈 토큰을 포함해 누구도 운영자가 아니다
-	t.Setenv("ADMIN_TOKEN", "")
-	t.Setenv("ADMIN_TOKENS", "")
-	for _, token := range []string{"", "x", ":"} {
-		if _, ok := adminWho(req(token)); ok {
-			t.Fatalf("no tokens configured but %q passed", token)
+	for _, v := range []string{"", "old-secret", "b-secret", "beomsu:b-secret"} {
+		for _, h := range []string{"X-Admin-Token", "X-Admin-Session"} {
+			if who, ok := adminWho(req(h, v)); ok {
+				t.Fatalf("%s %q passed as %q", h, v, who)
+			}
 		}
 	}
-	t.Setenv("ADMIN_TOKEN", "old-secret")
-	t.Setenv("ADMIN_TOKENS", " beomsu:b-secret , jeonghwan:j-secret,broken,:no-name,no-token:, dup:b-secret")
-	for token, want := range map[string]string{
-		"old-secret": "admin",
-		"b-secret":   "beomsu", // 같은 토큰이 두 번 적혀 있으면 먼저 적힌 이름이다
-		"j-secret":   "jeonghwan",
-	} {
-		if who, ok := adminWho(req(token)); !ok || who != want {
-			t.Fatalf("%s: who=%q ok=%v", token, who, ok)
-		}
+	session := adminTestSession(t, "beomsu")
+	if who, ok := adminWho(req("X-Admin-Session", session)); !ok || who != "beomsu" {
+		t.Fatalf("session: who=%q ok=%v", who, ok)
 	}
-	for _, token := range []string{"", "broken", "no-name", "beomsu", "beomsu:b-secret", "b-secret ", "B-SECRET", "b-secre"} {
-		if who, ok := adminWho(req(token)); ok {
-			t.Fatalf("%q passed as %q", token, who)
-		}
-	}
-	if !adminOK(req("j-secret")) || adminOK(req("nope")) {
-		t.Fatalf("adminOK disagrees with adminWho")
+	if adminOK(req("X-Admin-Token", session)) || !adminOK(req("X-Admin-Session", session)) {
+		t.Fatal("adminOK disagrees with adminWho")
 	}
 }
 
 func TestAdminAudit(t *testing.T) {
-	t.Setenv("ADMIN_TOKEN", "")
-	t.Setenv("ADMIN_TOKENS", "beomsu:b-secret")
+	resetAdminLogin()
+	t.Cleanup(resetAdminLogin)
+	sess := adminTestSession(t, "beomsu")
 	var buf bytes.Buffer
 	old := log.Writer()
 	log.SetOutput(&buf)
@@ -61,25 +54,25 @@ func TestAdminAudit(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("ok")) // WriteHeader 없이 쓰면 200이다
 	}))
-	call := func(method, path, token string) string {
+	call := func(method, path, session string) string {
 		buf.Reset()
 		r := httptest.NewRequest(method, path, strings.NewReader(`{"reply":"secret body"}`))
-		if token != "" {
-			r.Header.Set("X-Admin-Token", token)
+		if session != "" {
+			r.Header.Set("X-Admin-Session", session)
 		}
 		h.ServeHTTP(httptest.NewRecorder(), r)
 		return buf.String()
 	}
-	if got := call("POST", "/admin/inquiries/7/reply", "b-secret"); !strings.Contains(got, `admin action: who="beomsu" method=POST path="/admin/inquiries/7/reply" status=200`) {
+	if got := call("POST", "/admin/inquiries/7/reply", sess); !strings.Contains(got, `admin action: who="beomsu" method=POST path="/admin/inquiries/7/reply" status=200`) {
 		t.Fatalf("log %q", got)
 	}
-	if got := call("POST", "/admin/reports/9/missing", "b-secret"); !strings.Contains(got, "status=404") {
+	if got := call("POST", "/admin/reports/9/missing", sess); !strings.Contains(got, "status=404") {
 		t.Fatalf("log %q", got)
 	}
-	// 적지 않는 것: 읽기, 운영 경로가 아닌 요청, 토큰이 틀린 요청
+	// 적지 않는 것: 읽기, 운영 경로가 아닌 요청, 세션이 틀린 요청
 	for _, c := range [][3]string{
-		{"GET", "/admin/reports", "b-secret"},
-		{"POST", "/me/inquiries", "b-secret"},
+		{"GET", "/admin/reports", sess},
+		{"POST", "/me/inquiries", sess},
 		{"POST", "/admin/inquiries/7/reply", "wrong"},
 		{"POST", "/admin/inquiries/7/reply", ""},
 	} {
@@ -87,8 +80,8 @@ func TestAdminAudit(t *testing.T) {
 			t.Fatalf("%v logged %q", c, got)
 		}
 	}
-	// 토큰과 본문은 로그에 없다
-	if got := call("POST", "/admin/x", "b-secret"); strings.Contains(got, "b-secret") || strings.Contains(got, "secret body") {
+	// 세션 값과 본문은 로그에 없다
+	if got := call("POST", "/admin/x", sess); strings.Contains(got, sess) || strings.Contains(got, "secret body") {
 		t.Fatalf("secret in log: %q", got)
 	}
 }

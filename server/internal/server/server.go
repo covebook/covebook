@@ -131,6 +131,8 @@ func random(n int) (string, error) {
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
+
+// auth는 로그인 토큰이 누구 것인지 준다. 정지된 계정이면 번호와 함께 accountSuspended를 준다(받아 줄 곳은 userAny가 가린다)
 func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	if !strings.HasPrefix(header, "Bearer ") {
 		return 0, unauthorized
@@ -141,8 +143,8 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	}
 	var user int64
 	var created time.Time
-	var stale bool
-	err := s.DB.QueryRow(ctx, "SELECT u.id,u.created_at,t.last_used_at < now()-interval '1 hour' FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1", hash(token)).Scan(&user, &created, &stale)
+	var stale, stopped bool
+	err := s.DB.QueryRow(ctx, "SELECT u.id,u.created_at,t.last_used_at < now()-interval '1 hour',u.suspended_at IS NOT NULL FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1", hash(token)).Scan(&user, &created, &stale, &stopped)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, unauthorized
 	}
@@ -151,6 +153,9 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	}
 	if s.deletionBlocked(user, created) {
 		return 0, unauthorized
+	}
+	if stopped {
+		return user, accountSuspended
 	}
 	// 요청마다 쓰지 않게 마지막 사용 시각은 한 시간에 한 번만 고친다(그 사이 요청은 위의 읽기 한 번)
 	if !stale {
@@ -164,6 +169,15 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 }
 func (s *Server) user(r *http.Request) (int64, error) {
 	return s.auth(r.Context(), r.Header.Get("Authorization"))
+}
+
+// userAny는 정지된 계정도 받는다. 정지 중에도 막지 않는 곳에서만 쓴다: 내 정보, 문의, 회원탈퇴, 결제(admin_moderation.go)
+func (s *Server) userAny(r *http.Request) (int64, error) {
+	user, err := s.user(r)
+	if errors.Is(err, accountSuspended) {
+		return user, nil
+	}
+	return user, err
 }
 func issueToken(ctx context.Context, tx pgx.Tx, user int64) (string, error) {
 	v, err := random(32)
@@ -199,7 +213,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.userAny(r)
 	if err != nil {
 		return err
 	}
@@ -246,6 +260,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin", adminPage())
 	m.HandleFunc("GET /admin/font/{name}", adminFont)
 	m.HandleFunc("POST /admin/login", wrap(s.adminLoginHandler))
+	m.HandleFunc("GET /admin/login/methods", wrap(s.adminLoginMethods))
 	m.HandleFunc("POST /admin/logout", wrap(s.adminLogoutHandler))
 	m.HandleFunc("GET /admin/login/google", wrap(s.adminGoogleStart))
 	m.HandleFunc("GET /admin/login/kakao", wrap(s.adminKakaoStart))
@@ -270,6 +285,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /admin/users/{id}/role", wrap(s.adminSetRole))
 	m.HandleFunc("GET /admin/users", wrap(s.adminUsers))
 	m.HandleFunc("GET /admin/users/{id}", wrap(s.adminUserDetail))
+	m.HandleFunc("DELETE /admin/users/{id}", wrap(s.adminDeleteUser))
+	m.HandleFunc("POST /admin/users/{id}/suspension", wrap(s.adminSuspension))
 	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
 	m.HandleFunc("GET /admin/inquiries", wrap(s.adminInquiries))

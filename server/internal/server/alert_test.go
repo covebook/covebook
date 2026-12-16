@@ -119,13 +119,13 @@ func TestAlerterSend(t *testing.T) {
 
 // 시험 경로: 운영자만, 설정이 없으면 409
 func TestAdminAlertTest(t *testing.T) {
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	t.Setenv("ALERT_DISCORD_WEBHOOK", "")
 	h := New(nil).Handler()
 	call := func(admin bool) int {
 		req := httptest.NewRequest("POST", "/admin/alert/test", nil)
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

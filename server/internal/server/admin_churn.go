@@ -26,8 +26,10 @@ var churnReasonKeys = []string{"rarely", "missing", "hard", "bugs", "price", "ot
 // churnExit는 탈퇴 요청 하나의 이탈 기록에 넣을 값이다
 type churnExit struct {
 	reason string // 앱에서 고른 이유 키(churnReasonKeys 밖이면 버린다)
-	via    string // app | apple
+	via    string // app | apple | churnViaAdmin(운영자가 지움: 스스로 떠난 사람이 아니라 이탈 기록을 남기지 않는다)
 }
+
+const churnViaAdmin = "admin"
 
 // churnAccountScreens는 탈퇴 직전 마지막 화면에서 빼는 화면이다(탈퇴하러 들어온 길이라 늘 같다)
 var churnAccountScreens = []string{"/me", "/backup"}

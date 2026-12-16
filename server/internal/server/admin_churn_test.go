@@ -13,7 +13,7 @@ func TestAdminChurn(t *testing.T) {
 	db, ctx := auditTestDB(t)
 	resetAdminLogin()
 	t.Cleanup(resetAdminLogin)
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	t.Setenv("FILE_DIR", t.TempDir())
 	t.Setenv("S3_BUCKET", "")
 	for _, q := range []string{"DELETE FROM events", "DELETE FROM churn_exits", "DELETE FROM users"} {
@@ -36,7 +36,7 @@ func TestAdminChurn(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

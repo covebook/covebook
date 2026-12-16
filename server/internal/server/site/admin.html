@@ -245,6 +245,8 @@ button.tile:hover{background:var(--hover)}
 .panel>h3{margin:0 0 8px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin:0 0 18px}
 .cols .panel{margin:0}
+/* 두 칸씩: 칸마다 이름과 값이 같은 자리에서 시작하게 폭을 똑같이 나눈다 */
+.cols.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
 .pick{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
 .churn3 .meta{margin:0 0 8px}
@@ -274,6 +276,7 @@ th:last-child,td:last-child{padding-right:18px}
 th{height:38px;font-size:12px;color:var(--faint);font-weight:500;background:var(--surface);position:sticky;top:0;z-index:1}
 th button{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 th button::after{content:"↕";opacity:0;font-size:11px}
+th.num button{flex-direction:row-reverse}
 th button:hover::after{opacity:.5}
 th[aria-sort=ascending] button::after{content:"↑";opacity:1;color:var(--accent)}
 th[aria-sort=descending] button::after{content:"↓";opacity:1;color:var(--accent)}
@@ -348,6 +351,8 @@ dialog.ask{width:460px}
 dialog.ask .in2{padding:24px 24px 8px}
 dialog.ask h3{font-size:17px;line-height:26px;font-weight:600;margin:0 0 6px}
 dialog.ask .kv{margin:14px 0 4px;padding:12px 14px;background:var(--hover);border-radius:4px;grid-template-columns:96px 1fr}
+dialog.ask .need{margin:16px 0 4px}
+dialog.ask .need .in{width:100%}
 dialog.ask .foot{display:flex;justify-content:flex-end;gap:8px;padding:16px 24px 22px}
 dialog.drawer{margin:0 0 0 auto;height:100vh;height:100dvh;max-height:none;width:min(680px,100vw);max-width:100vw;border-radius:0;border:0;border-left:1px solid var(--edge);overflow:auto;overscroll-behavior:contain}
 dialog.drawer .dhead{position:sticky;top:0;background:var(--surface);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 26px 14px;border-bottom:1px solid var(--line);z-index:2}
@@ -542,7 +547,7 @@ div.wrow{cursor:default}
 .tile .v{font-size:22px;line-height:30px}
 .tile .sp{width:56px;height:24px}
 .panel{padding:16px}
-.cols{grid-template-columns:minmax(0,1fr);gap:14px}
+.cols,.cols.two{grid-template-columns:minmax(0,1fr);gap:14px}
 .gridtop{padding:8px 10px 8px 14px}
 th:first-child,td:first-child{padding-left:14px}
 th:last-child,td:last-child{padding-right:14px}
@@ -587,7 +592,7 @@ dialog.ask .foot .btn{flex:1;height:42px}
   <h1>책장한켠 관리자</h1>
   <p class="meta">운영자 등급인 계정으로 들어갑니다. 앱에서 쓰는 그 계정이에요. 이 탭을 닫으면 다시 로그인합니다.</p>
   <div class="stack"><button id="google" class="btn main">Google로 로그인</button><button id="kakao" class="btn">카카오로 로그인</button></div>
-  <div class="or">
+  <div id="spare" class="or hide">
     <p class="meta">구글 · 카카오 로그인을 쓸 수 없을 때만 이름과 비밀번호로 들어갑니다.</p>
     <div class="stack">
       <input id="name" class="in" type="text" autocomplete="username" spellcheck="false" autocapitalize="off" placeholder="이름" aria-label="운영자 이름">
@@ -767,23 +772,30 @@ function toast(text, bad) {
 }
 
 // 확인 창: 무엇에 무엇을 하는지 적어 보여 준다. 되돌리기 어려운 일은 '취소'에 먼저 초점을 둔다
+// need: { label, hint, node 글 칸, ok(글) 눌러도 되는지 }를 주면 그 칸을 채워야 눌리고, 참 대신 적은 글을 준다
 function ask(o) {
   return new Promise(function (done) {
     var kv = el('dl', { cls: 'kv' });
     (o.facts || []).forEach(function (p) { kv.appendChild(el('dt', { text: p[0] })); kv.appendChild(el('dd', { text: p[1] })); });
     var ok = el('button', { cls: 'btn ' + (o.danger ? 'danger' : 'main'), text: o.ok || '확인' });
-    var no = el('button', { cls: 'btn', text: '취소' });
+    var no = el('button', { cls: 'btn', text: '취소' }), need = o.need;
+    if (need) {
+      var check = function () { ok.disabled = !need.ok(need.node.value.trim()); };
+      need.node.addEventListener('input', check);
+      check();
+    }
     var d = el('dialog', { cls: 'ask' }, [
-      el('div', { cls: 'in2' }, [el('h3', { text: o.title }), o.body ? el('p', { cls: 'meta', text: o.body }) : null, (o.facts || []).length ? kv : null]),
+      el('div', { cls: 'in2' }, [el('h3', { text: o.title }), o.body ? el('p', { cls: 'meta', text: o.body }) : null, (o.facts || []).length ? kv : null,
+        need ? el('div', { cls: 'need' }, [field(need.label, need.node, need.hint)]) : null]),
       el('div', { cls: 'foot' }, [no, ok])
     ]);
     var answer = false;
-    ok.addEventListener('click', function () { answer = true; d.close(); });
+    ok.addEventListener('click', function () { answer = need ? need.node.value.trim() : true; d.close(); });
     no.addEventListener('click', function () { d.close(); });
     d.addEventListener('close', function () { d.remove(); done(answer); });
     document.body.appendChild(d);
     d.showModal();
-    (o.danger ? no : ok).focus();
+    (need ? need.node : o.danger ? no : ok).focus();
   });
 }
 
@@ -2341,6 +2353,7 @@ var auditRules = [
   [/^POST \/admin\/inquiries\/(\d+)\/reply$/, '문의 $1번에 답변'],
   [/^POST \/admin\/users\/(\d+)\/role$/, '사용자 $1번의 등급 바꿈'],
   [/^POST \/admin\/users\/(\d+)\/totp\/reset$/, '사용자 $1번의 2단계 인증 초기화'],
+  [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
   [/^POST \/admin\/iap\/purchases\/(\d+)\/resync$/, '거래 $1번을 스토어에 다시 물음'],
   [/^GET \/admin\/iap\/users\/(\d+)$/, '사용자 $1번의 결제 조회'],
   [/^GET \/admin\/iap\/lookup$/, '주문 번호로 사용자 찾기'],
@@ -2362,7 +2375,7 @@ var auditRules = [
   [/^POST \/admin\/iap\/recon\/reconcile$/, '정산 대사 다시 맞춤'], [/^POST \/admin\/iap\/recon\/items\/(\d+)\/resolve$/, '대사 결과 $1번 처리'], [/^GET \/admin\/iap\/recon\/confirm$/, '수수료 차액 봄'], [/^POST \/admin\/iap\/recon\/confirm$/, '수수료 차액 확정'],
   [/^LOGIN \/admin\/login\/totp$/, '로그인(인증 코드)'], [/^LOGIN \/admin\/login\/google.*$/, '구글 로그인'], [/^LOGIN \/admin\/login\/kakao.*$/, '카카오 로그인'], [/^LOGIN \/admin\/login$/, '이름과 비밀번호로 로그인']
 ];
-var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
+var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^suspended=true$/, '정지함'], [/^suspended=false$/, '정지를 풂'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
   [/^password$/, '비밀번호'], [/^google\+totp$/, '인증 코드 맞음'], [/^totp: wrong code$/, '인증 코드 틀림'], [/ok, waiting for code$/, '인증 코드를 기다림'], [/: not admin$/, '운영자 등급이 아님'], [/: no app account$/, '앱 계정이 없음'],
 ];
 var auditWords = { action: '한 일 적음', acked: '회신 표시', closed: '끝냄', reopened: '다시 엶' };
@@ -2652,54 +2665,94 @@ function notifs(f) {
 
 // ───── 회원: 목록에서 찾고, 한 사람을 열어 본다 ─────
 var loginNames = { google: '구글', kakao: '카카오', apple: '애플' };
+function loginList(list) { return (list || []).length ? list.map(function (p) { return label(loginNames, p); }).join(', ') : '기기 계정'; }
+function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : tag('good', '이용 중'); }
 function members(f) {
   clear();
-  f = f || { q: '', role: '', login: '', sort: 'new' };
+  f = f || { q: '', status: '', role: '', login: '', sort: 'new' };
   var v = $('view');
   function again(k) { return function (x) { f[k] = x; members(f); }; }
   var q = input({ label: '찾기', placeholder: '사용자 번호, 닉네임, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
   v.appendChild(el('div', { cls: 'bar' }, [
-    field('찾기', q, '이메일은 주소 전체가 맞아야 찾아요'), 
-    field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '연결 안 함(기기 계정)']] })),
+    field('찾기', q),
+    field('상태', choose({ label: '상태', value: f.status, change: again('status'), options: [['', '모두'], ['active', '이용 중'], ['suspended', '정지']] })),
     field('등급', choose({ label: '등급', value: f.role, change: again('role'), options: [['', '모두'], ['user', '일반'], ['admin', '운영자']] })),
+    field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '연결 안 함(기기 계정)']] })),
     field('순서', seg({ label: '순서', value: f.sort, change: again('sort'), options: [['new', '가입 늦은 순'], ['seen', '최근에 쓴 순']] }))
   ]));
   var total = 0;
   v.appendChild(paged({ title: '회원', csv: '회원', total: function () { return total; },
-    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (next ? '&before=' + next : '')); },
+    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.status ? '&status=' + f.status : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (next ? '&before=' + next : '')); },
     got: function (d) { total = d.total || 0; },
     open: function (u) { go('member', u.id); }, sort: null,
     empty: empty('조건에 맞는 회원이 없어요', '닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
-      { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return (u.logins || []).length ? u.logins.map(function (p) { return label(loginNames, p); }).join(', ') : '기기 계정'; } },
-      { k: 'role', name: '등급', node: function (u) { return u.role === 'admin' ? tag('info', '운영자') : '일반'; }, csv: function (u) { return u.role; } },
+      { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '이용 중'; } },
+      { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
+      { k: 'email', name: '이메일' },
+      { k: 'plus', name: '구독', desc: true, text: function (u) { return u.plus ? '구독 중' : '-'; } },
       { k: 'books', name: '책', num: true }, { k: 'sessions', name: '독서 기록', num: true },
-      { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt); } },
+      { k: 'readMinutes', name: '독서 시간', num: true, text: function (u) { return minutes(u.readMinutes); }, csv: function (u) { return u.readMinutes; } },
+      { k: 'bookmarks', name: '갈피', num: true }, { k: 'essays', name: '감상', num: true },
+      { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt).slice(0, 10); } },
       { k: 'lastSeenAt', name: '마지막 이용', desc: true, node: function (u) { return agoEl(u.lastSeenAt); }, csv: function (u) { return when(u.lastSeenAt); } }
     ] }));
-  v.appendChild(el('p', { cls: 'note', text: f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요.' : '줄을 누르면 그 사람의 기록, 문의, 오류, 결제를 한 화면에서 봐요.' }));
+  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 이메일은 가려서 보여요.' }));
+}
+// 이용 정지 · 풀기. 정지하면 앱 요청이 막히고, 문의 · 회원탈퇴 · 결제 확인은 그대로 된다
+function suspend(u, done) {
+  var why = area({ label: '정지하는 까닭', placeholder: '예: 다른 사람의 계정을 씀', max: 300 });
+  ask({ title: '이용을 정지할까요?', body: '바로 동기화와 사진 저장이 멈춰요. 기록은 지우지 않고, 풀면 이어서 쓸 수 있어요. 정지 중에도 문의와 회원탈퇴는 할 수 있어요.', facts: [['대상', '사용자 ' + u.id + '번 ' + (u.nickname || '')]], ok: '이용 정지', danger: true,
+    need: { label: '정지하는 까닭', hint: '운영자만 볼 수 있어요.', node: why, ok: function (t) { return t.length > 0; } } }).then(function (reason) {
+    if (!reason) return;
+    api('POST', '/admin/users/' + u.id + '/suspension', { suspended: true, reason: reason }).then(function () { toast(u.id + '번의 이용을 정지했어요.'); done(); }).catch(function (e) { failed(e); });
+  });
+}
+function unsuspend(u, done) {
+  ask({ title: '정지를 풀까요?', body: '바로 다시 쓸 수 있어요. 적어 둔 까닭은 지워져요.', facts: [['대상', '사용자 ' + u.id + '번 ' + (u.nickname || '')], ['정지한 때', when(u.suspendedAt)], ['까닭', u.suspendedReason || '-']], ok: '정지 풀기' }).then(function (yes) {
+    if (!yes) return;
+    api('POST', '/admin/users/' + u.id + '/suspension', { suspended: false }).then(function () { toast(u.id + '번의 정지를 풀었어요.'); done(); }).catch(function (e) { failed(e); });
+  });
+}
+// 계정 삭제: 되돌릴 수 없어서 사용자 번호를 그대로 적어야 눌린다. 구독은 스토어가 관리해서 여기서 끊기지 않는다는 것도 알린다
+function removeMember(u) {
+  var no = input({ label: '사용자 번호 확인', placeholder: String(u.id), inputmode: 'numeric' });
+  ask({ title: '계정을 지울까요?', body: '책, 독서 기록, 갈피, 감상, 사진이 모두 지워지고 되돌릴 수 없어요.' + (u.plus ? ' 이용 중인 구독이 있어요. 스토어 구독은 계정을 지워도 해지되지 않고 본인이 스토어에서 해지해야 해요.' : ''),
+    facts: [['대상', '사용자 ' + u.id + '번 ' + (u.nickname || '')], ['책', num(u.books) + '권'], ['독서 기록', num(u.sessions) + '개'], ['구독', u.plus ? '구독 중' : '없음']], ok: '계정 삭제', danger: true,
+    need: { label: '지우려면 사용자 번호(' + u.id + ')를 그대로 적어 주세요', node: no, ok: function (t) { return t === String(u.id); } } }).then(function (typed) {
+    if (!typed) return;
+    api('DELETE', '/admin/users/' + u.id).then(function () { toast(u.id + '번 계정을 지우기 시작했어요.'); go('members'); }).catch(function (e) { failed(e); });
+  });
 }
 function member(id) {
   clear();
   var v = $('view');
   if (!id) { go('members'); return; }
-  v.appendChild(el('div', { cls: 'bar' }, [btn('회원 목록으로', function () { go('members'); }, 'quiet')]));
+  var acts = el('div', { cls: 'rowend' });
+  v.appendChild(el('div', { cls: 'bar' }, [btn('회원 목록으로', function () { go('members'); }), el('span', { cls: 'grow' }), acts]));
   var hold = loading();
   v.appendChild(hold);
   api('GET', '/admin/users/' + id).then(function (d) {
     hold.remove();
-    var u = d.user;
+    var u = d.user, again = function () { member(id); }, admin = u.role === 'admin';
     $('title').textContent = '사용자 ' + u.id + '번' + (u.nickname ? ' ' + u.nickname : '');
+    if (admin) acts.appendChild(btn('운영자 등급 관리', function () { go('roles'); }));
+    else fill(acts, [u.suspendedAt ? btn('정지 풀기', function () { unsuspend(u, again); }) : btn('이용 정지', function () { suspend(u, again); }), btn('계정 삭제', function () { removeMember(u); }, 'danger')]);
     v.appendChild(el('div', { cls: 'tiles' }, [
-      tile({ label: '가입', value: when(u.createdAt).slice(0, 10), note: ago(u.createdAt) + ', ' + (u.role === 'admin' ? '운영자' : '일반 회원') }),
-      tile({ label: '마지막 이용', value: ago(u.lastSeenAt), note: when(u.lastSeenAt) + ', 로그인한 기기 ' + num(u.devices) + '대' }),
+      tile({ label: '상태', value: u.suspendedAt ? '정지' : admin ? '운영자' : '이용 중', note: u.suspendedAt ? when(u.suspendedAt) + '부터' : '가입 ' + when(u.createdAt).slice(0, 10), bad: !!u.suspendedAt }),
+      tile({ label: '마지막 이용', value: ago(u.lastSeenAt), note: when(u.lastSeenAt) }),
       tile({ label: '최근 30일', value: num(u.activeDays30d) + '일 씀', note: '화면 열람 ' + num(u.screenViews30d) + '번' }),
       tile({ label: '독서 시간', value: minutes(u.readMinutes), note: u.lastReadAt ? '마지막 독서 ' + ago(u.lastReadAt) : '독서 기록 없음' })
     ]));
-    v.appendChild(el('div', { cls: 'cols' }, [
-      panel('쌓은 기록', '', [facts([['책', num(u.books)], ['독서 기록', num(u.sessions)], ['갈피', num(u.bookmarks)], ['감상', num(u.essays)]])]),
-      panel('로그인 수단', '이메일은 앞 글자와 도메인만 보여요.', [(d.logins || []).length ? kv(d.logins.map(function (l) { return [label(loginNames, l.provider), (l.email || '이메일 없음') + ', 연결 ' + when(l.createdAt).slice(0, 10)]; })) : el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })])
+    v.appendChild(el('div', { cls: 'cols two' }, [
+      panel('기본 정보', '', [kv([['사용자 번호', String(u.id)], ['닉네임', u.nickname || '(없음)'], ['상태', memberState(u)], ['정지한 때', u.suspendedAt ? when(u.suspendedAt) : ''], ['정지한 까닭', u.suspendedReason],
+        ['등급', admin ? '운영자' : '일반'], ['구독', u.plus ? '구독 중' : '없음'], ['가입', when(u.createdAt)]])]),
+      panel('로그인 수단', '', [(d.logins || []).length ? kv(d.logins.reduce(function (o, l) { var n = label(loginNames, l.provider); return o.concat([[n, l.email || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, [])) : el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })]),
+      panel('이용', '', [kv([['마지막 이용', when(u.lastSeenAt)], ['마지막 화면', u.lastScreen ? (screenNames[u.lastScreen] || u.lastScreen) : '-'], ['마지막 독서', when(u.lastReadAt)],
+        ['로그인한 기기', num(u.devices) + '대'], ['최근 30일', num(u.activeDays30d) + '일, 화면 ' + num(u.screenViews30d) + '번'], ['보낸 문의', num(u.inquiryCount) + '건']])]),
+      panel('쌓은 기록', '', [kv([['책', num(u.books) + '권'], ['책 상태', '읽기 전 ' + num(u.booksWant) + ', 읽는 중 ' + num(u.booksReading) + ', 완독 ' + num(u.booksRead) + ', 보류 ' + num(u.booksPaused)],
+        ['독서 기록', num(u.sessions) + '개'], ['갈피', num(u.bookmarks) + '개'], ['감상', num(u.essays) + '개'], ['사진', num(u.photos) + '장' + (u.photos ? ', ' + bytes(u.photoBytes) : '')], ['지난 해 책장', num(u.pastBookcases) + '개']])])
     ]));
     // 결제는 따로 묻는다. 결제가 꺼져 있거나 기록이 없어도 나머지는 보인다
     var pay = panel('결제', '', [el('div', { cls: 'skel w60' })]);
@@ -2826,7 +2879,7 @@ function finGuide() {
     ['수수료를 확정해요', '처리 안 한 줄이 없으면 보고서의 수수료와 장부의 추정 수수료 차액을 확정 분개로 적어요.'],
     ['점검해요', '월 마감 화면의 점검표에서 빠진 분개, 차변과 대변, 대사 처리를 봐요.'],
     ['닫아요', '닫은 달에는 분개가 더 들어가지 않고 그때의 시산표가 남아요. 늦게 온 일은 다음 열린 달에 원래 달과 함께 적혀요.'],
-    ['다른 사람이 검토해요', '닫은 사람이 아닌 운영자가 검토를 눌러요. 이름 없는 토큰(ADMIN_TOKEN)으로 들어오면 같은 사람인지 알 수 없어요.'],
+    ['다른 사람이 검토해요', '닫은 사람이 아닌 운영자가 검토를 눌러요. 이름이 admin인 비상용 로그인으로 들어오면 같은 사람인지 알 수 없어요.'],
     ['CSV로 내보내요', '계정 합계와 분개 줄 CSV를 받아 회계 프로그램이나 세무사에게 넘겨요.']
   ];
   return fold('월 마감 하는 법(달마다 이 순서로)', el('ol', { cls: 'steps' }, steps.map(function (s) { return el('li', {}, [el('b', { text: s[0] }), ' ', el('span', { cls: 'meta', text: s[1] })]); })));
@@ -3303,7 +3356,7 @@ function periodDetail(p) {
         if (!yes) return;
         rv.disabled = true;
         api('POST', '/admin/iap/ledger/periods/' + p.period + '/review', memo.value.trim() ? { reason: memo.value.trim() } : {}).then(function (x) {
-          toast(x.separationChecked ? p.period + ' 검토를 남겼어요.' : p.period + ' 검토를 남겼어요. 다만 운영자 이름을 몰라(이름 없는 토큰) 닫은 사람과 다른지 확인하지 못했어요.', !x.separationChecked);
+          toast(x.separationChecked ? p.period + ' 검토를 남겼어요.' : p.period + ' 검토를 남겼어요. 다만 누가 들어왔는지 몰라(이름이 admin인 비상용 로그인) 닫은 사람과 다른지 확인하지 못했어요.', !x.separationChecked);
           dr.close(); closing();
         }).catch(function (e) { rv.disabled = false; toast(e.message || '검토를 남기지 못했어요.', true); });
       });
@@ -4497,6 +4550,13 @@ function enter() {
 }
 $('enter').addEventListener('click', enter);
 ['name', 'password'].forEach(function (id) { $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') enter(); }); });
+// 되는 로그인만 보인다. 이름 · 비밀번호(비상용)는 서버에 ADMIN_USERS를 넣었을 때만 칸이 나온다
+fetch('/admin/login/methods', { credentials: 'omit', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (m) {
+  $('spare').classList.toggle('hide', !m.password);
+  $('google').classList.toggle('hide', m.google === false);
+  $('kakao').classList.toggle('hide', m.kakao === false);
+  if (m.google === false && m.kakao === false && !m.password) loginSay('운영자 로그인이 설정되지 않았어요.');
+}).catch(function () {});
 $('google').addEventListener('click', function () { location.href = '/admin/login/google'; });
 $('kakao').addEventListener('click', function () { location.href = '/admin/login/kakao'; });
 // 구글·카카오 로그인에서 돌아왔다: 주소의 # 뒤에 결과가 있다. 읽은 뒤 바로 지운다(주소창 · 방문 기록에 남지 않게)

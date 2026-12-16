@@ -12,9 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 운영 화면의 회원 조회와 서버 상태. 읽기만 한다.
-//   - GET /admin/users        회원 목록(찾기, 등급 · 로그인 수단 조건, 다음 쪽)
-//   - GET /admin/users/{id}   한 사람(가입 · 마지막 이용 · 로그인 수단 · 기록 수 · 문의 · 결제 문의 기록 · 최근 오류)
+// 운영 화면의 회원 조회와 서버 상태. 읽기만 한다(정지 · 삭제는 admin_moderation.go).
+//   - GET /admin/users        회원 목록(찾기, 상태 · 등급 · 로그인 수단 조건, 다음 쪽)
+//   - GET /admin/users/{id}   한 사람(상태 · 가입 · 마지막 이용 · 로그인 수단 · 기록 수 · 문의 · 결제 문의 기록 · 최근 오류)
+// 남긴 글과 사진, 어떤 책을 읽었는지는 내보내지 않는다. 수와 크기만 센다.
 //   - GET /admin/system       서버 상태(버전, DB 크기와 테이블별 줄 수, 마이그레이션, 켜진 기능, 보관 기간)
 // 이메일은 가린 모양(a***@example.com)으로만 나간다. 찾을 때는 전체 주소가 정확히 맞아야 한다(목록을 훑어 주소를 모을 수 없게).
 // 결제 기록은 여기 없다. 화면이 /admin/iap/users/{id}를 따로 부른다.
@@ -40,14 +41,45 @@ type adminUserRow struct {
 	CreatedAt time.Time `json:"createdAt"`
 	LastSeen  time.Time `json:"lastSeenAt"`
 	Logins    []string  `json:"logins"`
-	Books     int64     `json:"books"`
-	Sessions  int64     `json:"sessions"`
+	// 먼저 연결한 로그인의 이메일. 가린 모양이다
+	Email       string     `json:"email"`
+	SuspendedAt *time.Time `json:"suspendedAt"`
+	Plus        bool       `json:"plus"`
+	Books       int64      `json:"books"`
+	Sessions    int64      `json:"sessions"`
+	ReadMinutes int64      `json:"readMinutes"`
+	Bookmarks   int64      `json:"bookmarks"`
+	Essays      int64      `json:"essays"`
 }
 
-// adminUsers는 회원 목록이다. GET /admin/users?[q=&role=&login=&sort=&before=&limit=]
+// 마지막 이용: 화면을 연 시각과 로그인 토큰을 쓴 시각 중 늦은 쪽(admin_churn.go와 같은 기준. 화면 기록을 안 보내는 옛 앱도 쓰고 있으면 온 것이다)
+const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id=u.id))"
+
+// memberColsSQL은 목록과 상세가 함께 쓰는 칸이다(memberScan이 같은 순서로 읽는다)
+func memberColsSQL(hasIAP bool) string {
+	plus := "false"
+	if hasIAP {
+		plus = "EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now())"
+	}
+	return `u.id, COALESCE(u.nickname,''), u.role, u.created_at, ` + memberSeenSQL + `,
+			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
+			COALESCE((SELECT i.email FROM auth_identities i WHERE i.user_id=u.id AND i.email IS NOT NULL ORDER BY i.created_at LIMIT 1), ''),
+			u.suspended_at, ` + plus + `,
+			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
+			(SELECT count(*) FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
+			(SELECT floor(COALESCE(sum(x.duration_ms),0)/60000)::bigint FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
+			(SELECT count(*) FROM bookmarks m WHERE m.user_id=u.id AND m.deleted_at IS NULL),
+			(SELECT count(*) FROM essays e WHERE e.user_id=u.id AND e.deleted_at IS NULL)`
+}
+
+func memberScan(o *adminUserRow) []any {
+	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Email, &o.SuspendedAt, &o.Plus, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
+}
+
+// adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]
 //
 //	q: 숫자면 사용자 번호, @가 있으면 이메일(정확히 일치), 그 밖에는 닉네임에 든 글자
-//	role: user | admin. login: google | kakao | apple | device(연결한 로그인이 없는 기기 계정)
+//	status: active | suspended(이용 정지). role: user | admin. login: google | kakao | apple | device(연결한 로그인이 없는 기기 계정)
 //	sort: new(가입 늦은 순, 기본) | seen(마지막 이용이 늦은 순). 쪽 넘김(before)은 new에서만 된다
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
@@ -70,6 +102,15 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			add("u.nickname ILIKE '%' || ? || '%'", strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(find))
 		}
+	}
+	switch q.Get("status") {
+	case "":
+	case "active":
+		where = append(where, "u.suspended_at IS NULL")
+	case "suspended":
+		where = append(where, "u.suspended_at IS NOT NULL")
+	default:
+		return bad
 	}
 	switch v := q.Get("role"); v {
 	case "":
@@ -111,22 +152,24 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 			add("u.id < ?", n)
 		}
 	case "seen":
-		order = "u.last_seen_at DESC, u.id DESC"
+		order = memberSeenSQL + " DESC, u.id DESC"
 	default:
 		return bad
 	}
 	args = append(args, limit+1)
-	rows, err := s.DB.Query(ctx, `SELECT u.id, COALESCE(u.nickname,''), u.role, u.created_at, u.last_seen_at,
-			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
-			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
-			(SELECT count(*) FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL)
+	hasIAP, err := hasIAPTable(ctx, s.DB)
+	if err != nil {
+		return err
+	}
+	rows, err := s.DB.Query(ctx, `SELECT `+memberColsSQL(hasIAP)+`
 		FROM users u WHERE `+strings.Join(where, " AND ")+` ORDER BY `+order+` LIMIT $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminUserRow, error) {
 		var o adminUserRow
-		err := row.Scan(&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Books, &o.Sessions)
+		err := row.Scan(memberScan(&o)...)
+		o.Email = maskEmail(o.Email)
 		return o, err
 	})
 	if err != nil {
@@ -158,28 +201,46 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	var u struct {
 		adminUserRow
-		Bookmarks   int64      `json:"bookmarks"`
-		Essays      int64      `json:"essays"`
-		ReadMinutes int64      `json:"readMinutes"`
-		LastRead    *time.Time `json:"lastReadAt"`
-		Tokens      int64      `json:"devices"`
-		LastToken   *time.Time `json:"lastTokenUsedAt"`
-		Events30    int64      `json:"screenViews30d"`
-		ActiveDays  int64      `json:"activeDays30d"`
+		SuspendedReason string `json:"suspendedReason"`
+		// 책의 읽기 상태별 수
+		Want    int64 `json:"booksWant"`
+		Reading int64 `json:"booksReading"`
+		Read    int64 `json:"booksRead"`
+		Paused  int64 `json:"booksPaused"`
+		// 책장은 해마다 하나. 지난해 책장의 수다(올해 책장은 세지 않는다)
+		Bookcases  int64      `json:"pastBookcases"`
+		Photos     int64      `json:"photos"`
+		PhotoBytes int64      `json:"photoBytes"`
+		Inquiries  int64      `json:"inquiryCount"`
+		LastScreen string     `json:"lastScreen"`
+		LastRead   *time.Time `json:"lastReadAt"`
+		Tokens     int64      `json:"devices"`
+		LastToken  *time.Time `json:"lastTokenUsedAt"`
+		Events30   int64      `json:"screenViews30d"`
+		ActiveDays int64      `json:"activeDays30d"`
 	}
-	err = s.DB.QueryRow(ctx, `SELECT u.id, COALESCE(u.nickname,''), u.role, u.created_at, u.last_seen_at,
-			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL),
-			(SELECT count(*) FROM sessions WHERE user_id=u.id AND deleted_at IS NULL),
-			(SELECT count(*) FROM bookmarks WHERE user_id=u.id AND deleted_at IS NULL),
-			(SELECT count(*) FROM essays WHERE user_id=u.id AND deleted_at IS NULL),
-			(SELECT floor(COALESCE(sum(duration_ms),0)/60000)::bigint FROM sessions WHERE user_id=u.id AND deleted_at IS NULL),
+	hasIAP, err := hasIAPTable(ctx, s.DB)
+	if err != nil {
+		return err
+	}
+	err = s.DB.QueryRow(ctx, `SELECT `+memberColsSQL(hasIAP)+`, COALESCE(u.suspended_reason,''),
+			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='want'),
+			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='reading'),
+			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='read'),
+			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='paused'),
+			(SELECT count(*) FROM bookcases WHERE user_id=u.id),
+			(SELECT count(*) FROM files WHERE user_id=u.id),
+			(SELECT COALESCE(sum(size_bytes),0)::bigint FROM files WHERE user_id=u.id),
+			(SELECT count(*) FROM inquiries WHERE user_id=u.id),
+			COALESCE(u.last_screen,''),
 			(SELECT max(started_at) FROM sessions WHERE user_id=u.id AND deleted_at IS NULL),
 			(SELECT count(*) FROM api_tokens WHERE user_id=u.id),
 			(SELECT max(last_used_at) FROM api_tokens WHERE user_id=u.id),
 			(SELECT count(*) FROM events WHERE user_id=u.id AND at > now()-interval '30 days'),
 			(SELECT count(DISTINCT (at AT TIME ZONE 'Asia/Seoul')::date) FROM events WHERE user_id=u.id AND at > now()-interval '30 days')
 		FROM users u WHERE u.id=$1`, id).
-		Scan(&u.ID, &u.Nickname, &u.Role, &u.CreatedAt, &u.LastSeen, &u.Books, &u.Sessions, &u.Bookmarks, &u.Essays, &u.ReadMinutes, &u.LastRead, &u.Tokens, &u.LastToken, &u.Events30, &u.ActiveDays)
+		Scan(append(memberScan(&u.adminUserRow), &u.SuspendedReason, &u.Want, &u.Reading, &u.Read, &u.Paused, &u.Bookcases, &u.Photos, &u.PhotoBytes, &u.Inquiries, &u.LastScreen,
+			&u.LastRead, &u.Tokens, &u.LastToken, &u.Events30, &u.ActiveDays)...)
 	if err == pgx.ErrNoRows {
 		return notFound
 	}
@@ -204,10 +265,7 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u.Logins = []string{}
-	for _, l := range logins {
-		u.Logins = append(u.Logins, l.Provider)
-	}
+	u.Email = maskEmail(u.Email)
 	list := func(sql string) ([]map[string]any, error) {
 		rows, err := s.DB.Query(ctx, sql, id)
 		if err != nil {

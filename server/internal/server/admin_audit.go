@@ -15,7 +15,7 @@ import (
 )
 
 // 운영자 조작 기록(V29 admin_audit): 누가, 언제, 무엇을(method, path, 상태 코드).
-//   - 남기는 것: 세션(토큰) 이름, 등급 세션이면 사용자 번호, 시각, method, path(쿼리 없이), 상태 코드, 짧은 설명(detail)
+//   - 남기는 것: 세션 이름, 등급 세션이면 사용자 번호, 시각, method, path(쿼리 없이), 상태 코드, 짧은 설명(detail)
 //   - 남기지 않는 것: 요청 본문, 토큰, 인증 코드, 비밀번호, IP. 처리방침에 없는 값이라 받지 않는다
 //   - 로그인 성공 · 실패와 로그아웃도 남는다. 로그인 경로는 세션이 없어 미들웨어를 못 타므로 각 핸들러가 auditLogin으로 직접 적는다
 //   - 3년 지난 줄은 지운다(adminAuditCleanup, 계정 삭제 작업이 도는 김에 한 시간에 한 번)
@@ -103,7 +103,7 @@ func auditedRead(path string) bool {
 
 // adminAudit는 운영자가 무언가를 바꾸는 요청(/admin/ 아래의 GET이 아닌 요청)을 한곳에서 기록한다: 누가, 무엇을, 결과.
 // 경로마다 따로 적지 않는 이유: 새 운영자 경로를 만들 때 기록을 빠뜨릴 수 없게 하려는 것이다.
-// 토큰이 틀린 요청은 적지 않는다(없는 경로처럼 답하는 요청이라 누구인지도 모른다). 본문은 적지 않는다(문의 답변, 사용자 글)
+// 세션이 없거나 틀린 요청은 적지 않는다(없는 경로처럼 답하는 요청이라 누구인지도 모른다). 본문은 적지 않는다(문의 답변, 사용자 글)
 func (s *Server) adminAudit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (r.Method == http.MethodGet && !auditedRead(r.URL.Path)) || !strings.HasPrefix(r.URL.Path, "/admin/") {

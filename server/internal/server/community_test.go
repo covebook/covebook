@@ -28,7 +28,7 @@ func TestCommunity(t *testing.T) {
 	if err = Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	t.Setenv("COMMUNITY_ENABLED", "1")
 	h := New(db).Handler()
 	call := func(method, path, token string, body any, header ...string) (int, map[string]any) {
@@ -196,13 +196,13 @@ func TestCommunity(t *testing.T) {
 	if code, _ := call("GET", "/admin/reports", "", nil); code != 404 {
 		t.Fatalf("admin without token %d", code)
 	}
-	_, reps := call("GET", "/admin/reports", "", nil, "X-Admin-Token", "admin-secret")
+	_, reps := call("GET", "/admin/reports", "", nil, "X-Admin-Session", adminSess)
 	items := reps["items"].([]any)
 	if len(items) != 1 {
 		t.Fatalf("reports %v", reps)
 	}
 	rid := int64(items[0].(map[string]any)["id"].(float64))
-	if code, _ := call("POST", fmt.Sprintf("/admin/reports/%d/resolve", rid), "", map[string]any{"action": "hide"}, "X-Admin-Token", "admin-secret"); code != 200 {
+	if code, _ := call("POST", fmt.Sprintf("/admin/reports/%d/resolve", rid), "", map[string]any{"action": "hide"}, "X-Admin-Session", adminSess); code != 200 {
 		t.Fatalf("resolve %d", code)
 	}
 	if code, _ := call("GET", fmt.Sprintf("/community/posts/%d", pid), b.token, nil); code != 404 {

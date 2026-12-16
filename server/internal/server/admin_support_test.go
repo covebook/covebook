@@ -33,7 +33,7 @@ func TestAdminSupportCases(t *testing.T) {
 	if _, err = db.Exec(ctx, "DELETE FROM support_cases"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ADMIN_TOKEN", "admin-secret")
+	adminSess := adminTestSession(t, "ops")
 	srv := New(db)
 	h := srv.Handler()
 	call := func(method, path string, body any, admin bool) (int, map[string]any) {
@@ -43,7 +43,7 @@ func TestAdminSupportCases(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, &buf)
 		if admin {
-			req.Header.Set("X-Admin-Token", "admin-secret")
+			req.Header.Set("X-Admin-Session", adminSess)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

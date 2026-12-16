@@ -85,7 +85,7 @@ func inquiriesToday(ctx context.Context, q interface {
 
 // GET /inquiries/today: 오늘 보낸 수 · 하루 한도 · 다시 채워지는 때(앱이 남은 수를 보이고 단추를 끈다)
 func (s *Server) inquiryToday(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.userAny(r)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func (s *Server) inquiryToday(w http.ResponseWriter, r *http.Request) error {
 
 // POST /inquiries: 문의 하나를 남긴다. 같은 사람의 문의는 사용자 행을 잠가 차례로 세어(동시에 눌러도) 하루 3개를 넘지 않는다
 func (s *Server) postInquiry(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.userAny(r)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (s *Server) postInquiry(w http.ResponseWriter, r *http.Request) error {
 
 // GET /inquiries: 내 문의(최근 50개)와 답, 아직 안 읽은 답 수(앱 내 정보 '새 답변 N' · 문의하기 '내 문의')
 func (s *Server) myInquiries(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.userAny(r)
 	if err != nil {
 		return err
 	}
@@ -183,7 +183,7 @@ func (s *Server) myInquiries(w http.ResponseWriter, r *http.Request) error {
 
 // POST /inquiries/read: 받은 답을 모두 읽음으로(문의하기 화면을 열면)
 func (s *Server) readInquiryReplies(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.userAny(r)
 	if err != nil {
 		return err
 	}
