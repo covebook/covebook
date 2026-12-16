@@ -187,11 +187,10 @@ class _BookShareScreenState extends State<BookShareScreen> {
     // 미리보기는 화면에 맞춰 줄인 같은 카드(옵션이 보이게 화면 폭의 3/4 정도)
     final previewW = [width - Space.page * 2, math.max(240.0, width * 0.66), 340.0].reduce(math.min);
     final hair = Hairline.of(context);
-    // 비어 있는 것이 생기는 법(한 줄씩, 낱말 단위로 줄바꿈: '완/독일'처럼 낱말이 갈리지 않게). 안내 문장이라 마침표(docs/design/DESIGN.md 9장)
+    // 비어 있는 항목이 하나라도 있으면 한 문장으로(낱말 단위로 줄바꿈). 안내 문장이라 마침표(docs/design/DESIGN.md 9장).
+    // 2026-12-16 QA: 항목마다 세 문장이라 길었다
     final missing = [
-      if (!has['note']! || !has['rating']!) '비어 있는 한줄평, 별점을 누르면 평가에서 적을 수 있어요.',
-      if (!has['time']!) '독서 시간을 누르면 이 책으로 타이머를 켜요.',
-      if (!has['period']!) '읽은 기간을 누르면 내 기록에서 날짜를 적어요.',
+      if (!has['note']! || !has['rating']! || !has['time']! || !has['period']!) '비어 있는 항목을 누르면 바로 적을 수 있어요.',
     ];
     return Screen(
       title: '책 공유',

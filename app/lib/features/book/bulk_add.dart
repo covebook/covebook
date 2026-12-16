@@ -201,8 +201,8 @@ Future<String?> showBulkDone(BuildContext context, BulkResult r) {
   final added = r.ids.length;
   final lines = [
     if (r.placed > 0) '책장에 ${r.placed}권 진열했어요.',
-    // 꽉 차서 보관했으면 사실대로(2026-11-15 QA 정우 F1)
-    if (r.kept > 0) r.full ? '${r.kept}권은 책장이 꽉 차서 내 책에 보관했어요.' : '${r.kept}권은 내 책에만 보관했어요.',
+    // 꽉 차서 보관했으면 사실대로(2026-11-15 QA 정우 F1), 할 일까지(2026-12-16 QA 정우: 꽉 찬 순간 이유와 다음 행동이 없었다)
+    if (r.kept > 0) r.full ? '${r.kept}권은 책장이 꽉 차서 내 책에 보관했어요. ${keptNote(full: true)}' : '${r.kept}권은 내 책에만 보관했어요.',
     // 책 이름은 ‘제목’, 실패 까닭은 사람 문장으로(DESIGN 9장 '실패 알림')
     if (r.failed.isNotEmpty) '${r.failed.length}권은 추가하지 못했어요: ${r.failed.take(3).map((t) => '‘$t’').join(', ')}${r.failed.length > 3 ? ' 외' : ''}.',
     if (r.failed.isNotEmpty && r.error != null) r.error!,

@@ -14,7 +14,7 @@ import '../../store/placement_store.dart';
 import '../../ui/book_visual.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
-import '../home/locked_rows.dart' show allowedShelfSlots, freeShelfSlots, openableShelfCount;
+import '../home/locked_rows.dart' show allowedShelfSlots, openableShelfCount;
 import '../../services/iap.dart' show IapService;
 import '../../store/entitlement_store.dart';
 
@@ -67,8 +67,10 @@ Future<({int placed, int kept, bool full, bool blocked})> placeWithChoice(BuildC
 
 /// 책장에 못 놓고 보관했을 때 결과 제목·설명(책 추가 결과·전체 책 진열이 같이 쓴다)
 String keptTitle({required bool full}) => full ? '책장이 꽉 차서 내 책에 보관했어요' : '내 책에만 보관했어요';
-String keptNote({required bool full}) =>
-    full ? '선반 $freeShelfSlots칸이 다 찼어요. 책장에서 책을 빼면 그 자리에 진열할 수 있어요.' : '책장에는 아직 없어요. 내 책에서 진열할 수 있어요.';
+/// 꽉 찼을 때 칸 수는 지금 쓸 수 있는 칸(무료 칸 + 산 칸, '꽉 참' 판단과 같은 값). 2026-12-16 전에는 무료 세 칸으로 고정이었다
+String keptNote({required bool full}) => full
+    ? '선반 ${allowedShelfSlots(iapOn ? EntitlementStore.instance.shelves : 0)}칸이 다 찼어요. 책장에서 책을 빼면 그 자리에 진열할 수 있어요.'
+    : '책장에는 아직 없어요. 내 책에서 진열할 수 있어요.';
 
 /// 자리가 없을 때 전용 시트: 진열하려던 책이 선반 판 위에 서 있고, 아래에서 선반을 열거나 보관한다. true = 선반 열기. free: 더 열 수 있는 칸 수
 Future<bool?> _askNoRoom(BuildContext context, List<String> ids, int free) {

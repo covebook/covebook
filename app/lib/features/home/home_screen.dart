@@ -88,7 +88,7 @@ import '../../ui/theme.dart';
 import '../../ui/a11y_text.dart';
 import '../book/add_book_screen.dart' show openAddBook;
 import '../book/binding_screen.dart' show openBindingEditor;
-import '../book/place_books.dart' show keptTitle, placeWithChoice;
+import '../book/place_books.dart' show keptNote, keptTitle, placeWithChoice;
 import '../bookmark/book_picker.dart' show pickBook;
 import '../../store/onboarding_store.dart';
 import '../../store/reading_store.dart' show ReadingStore;
@@ -471,8 +471,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       final r = await placeWithChoice(context, [id]);
       if (!mounted) return;
       if (r.placed == 0) {
-        // 무료 칸이 다 차 보관했다(고른 것이 아니라 알린다). '보관만 하기'를 골랐으면 그대로 시트에 남는다
-        if (r.full) showToast(context, '${keptTitle(full: true)}.');
+        // 쓸 수 있는 칸이 다 차 보관했다(고른 것이 아니라 알린다): 책 정보의 진열처럼 까닭과 할 일을 확인창으로(2026-12-16 QA: 꽉 찬 순간 이유와 다음 행동이 없었다).
+        // '보관만 하기'를 골랐거나 빈 자리가 있는데 놓지 못했으면(blocked, 꽉 찬 것이 아니다) 그대로 시트에 남는다
+        if (r.full) appAlert(context, keptTitle(full: true), keptNote(full: true));
         return;
       }
       // 놓은 책은 바로 보이게(끌어 놓을 때와 같다): 새로 굽기가 끝날 때까지 확정 배치로 미리 그린다
@@ -890,7 +891,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   /// 세운 책 돌리기(0° 책등이 앞 ~ 90° 표지가 앞, layout_engine setStandTurn)
-  void _editTurn(double deg) => _edit((l, b, id) => setStandTurn(l, b, id, deg));
+  /// 돌릴 자리가 없으면 '공간이 부족해요' 대신 할 일을 알린다(2026-12-16 QA: 책 사이에서 돌리면 무엇을 하면 되는지 몰랐다. 'no-space' 문구는 끌어 놓기도 써서 그대로)
+  void _editTurn(double deg) => _edit((l, b, id) {
+        final r = setStandTurn(l, b, id, deg);
+        return !r.ok && r.reason == 'no-space' ? const EditResult.fail('no-turn-room') : r;
+      });
 
   void _editSpin(double deg) => _edit((l, b, id) {
         if (placementOf(l, id)?.pose != Pose.front) return setSpin(l, b, id, deg);
@@ -2057,6 +2062,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 앱이 앞으로 오면 받지 못한 표지를 다시 받아 본다. 뒤로 가면 다시 받기를 멈춘다
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 끄는 중에 앱이 뒤로 가면 끌기를 그만둔다(책은 제자리로, 꾸미기는 그대로). 기기 뒤로와 같은 모양
+    // (2026-12-16 QA: 끌다 홈으로 나갔다 오면 책이 공중에 뜬 채 남았다)
+    if (state != AppLifecycleState.resumed && (_drag != null || _grab != null)) {
+      if (_grab != null) setState(() => _grab = null);
+      _lpDrag = false;
+      if (_drag != null) _cancelDrag();
+    }
     if (state == AppLifecycleState.resumed) {
       _retryCovers(reset: true);
     } else if (state == AppLifecycleState.paused) {
