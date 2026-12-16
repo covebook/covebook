@@ -108,6 +108,10 @@ void main() {
       final other = _c('데미안', authors: ['Hermann Hesse'], publisher: '문학동네');
       final right = _c('데미안 (세계문학전집 44)', authors: ['헤르만 헤세'], publisher: '민음사');
       expect(matchCandidate(row, [other, right]), right);
+      // 괄호 속까지 같은 판이 먼저(2026-12-17 QA: '아몬드'에 청소년판이 골라졌다)
+      final teen = _c('아몬드 (청소년판)', authors: ['손원평']), plain = _c('아몬드', authors: ['손원평']);
+      expect(matchCandidate(const ImportRow(line: 5, title: '아몬드', author: '손원평'), [teen, plain]), plain);
+      expect(matchCandidate(const ImportRow(line: 5, title: '아몬드(청소년판)'), [plain, teen]), teen);
       expect(matchCandidate(const ImportRow(line: 4, title: '없는 책'), [other]), isNull);
     });
 

@@ -78,11 +78,13 @@ class PlacementStore {
     final since = _rev;
     adopt(await loadLibrary(), since: since);
     if (l == null) return 0;
-    if (remote || !_resized(l, before, books)) {
+    final kept = _present(l);
+    // 크기만 받고 배치는 이 기기 것이 더 새로워 받지 않았으면 여기서 맞춘다(안 맞으면 그 뒤 편집이 모두 거절된다)
+    if (!_resized(kept, before, books) || (remote && checkSpace(_present(layout ?? l), books) == null)) {
       shelfRefresh.value++;
       return 0;
     }
-    final fit = fitToShelf(keepGaps(l, before, books), books);
+    final fit = fitToShelf(keepGaps(kept, before, books), books);
     final next = resolveLeans(fit.layout, books);
     layout = l;
     // 새 크기의 책은 이미 서재에 있으니 저장하지 못해도 화면은 새 크기에 맞춘 배치로 둔다
@@ -101,6 +103,7 @@ class PlacementStore {
         _rev++;
         clearHistory();
         adopt(await loadLibrary());
+        _remote++; // 읽는 사이 옛 배치로 한 편집도 버린다
         _rev++;
         shelfRefresh.value++;
         return true;
@@ -218,6 +221,11 @@ class PlacementStore {
 
   /// 책장에 놓기(서랍에 있든 처음이든). 뺀 책이면 뺄 때 자리부터, 그다음 선반마다 끝, 줄 안의 빈 틈(fitCandidates). 놓았으면 true, 자리가 없으면 false
   Future<bool> placeOnShelf(String bookId) async {
+    // 서버에서 막 받아 아직 책장이 모르는 책(여러 쪽을 받는 동안 내 책에는 먼저 보인다, 2026-12-17 QA: 꽂으면 멈췄다)
+    if (!books.containsKey(bookId)) {
+      adopt(await loadLibrary(), since: _rev);
+      if (!books.containsKey(bookId)) return false;
+    }
     final l = layout;
     lastBlocked = false;
     if (l == null || placementOf(l, bookId) != null) return l != null;
@@ -290,6 +298,12 @@ class PlacementStore {
     return l != null && await commit(addShelfTo(l, 'shelf-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}'));
   }
 
+  /// 지금 서재에 있는 책만 남긴 배치. 다른 기기가 지운 책은 화면 배치 · 되돌리기 차례에 잠깐 남아 있을 수 있다(2026-12-17 QA: 크기를 고치거나 다른 책을 지우면 멈췄다)
+  ShelfLayout _present(ShelfLayout x) {
+    if (x.placements.every((p) => books.containsKey(p.bookId)) && x.drawer.every(books.containsKey)) return x;
+    return normalize(ShelfLayout(x.shelves, [for (final p in x.placements) if (books.containsKey(p.bookId)) p], [for (final id in x.drawer) if (books.containsKey(id)) id]));
+  }
+
   /// 지우거나 숨긴 책을 배치에서 뺀다(지금 앱 syncBooks: 서재에 없는 책은 배치에서 빠진다)
   Future<void> forget(Iterable<String> ids) async {
     final l = layout;
@@ -297,9 +311,8 @@ class PlacementStore {
     if (l == null || gone.isEmpty) return;
     books = {for (final e in books.entries) if (!gone.contains(e.key)) e.key: e.value};
     _spots.removeWhere((id, _) => gone.contains(id));
-    ShelfLayout without(ShelfLayout x) => resolveLeans(
-        normalize(ShelfLayout(x.shelves, [for (final p in x.placements) if (!gone.contains(p.bookId)) p], [for (final id in x.drawer) if (!gone.contains(id)) id])), books);
-    // 되돌리기 차례에서도 그 책만 뺀다(앞서 옮긴 것은 계속 되돌릴 수 있게)
+    ShelfLayout without(ShelfLayout x) => resolveLeans(_present(x), books);
+    // 되돌리기 차례에서도 그 책(과 그사이 다른 기기가 지운 책)만 뺀다(앞서 옮긴 것은 계속 되돌릴 수 있게)
     for (var i = 0; i < _undo.length; i++) {
       _undo[i] = (layout: without(_undo[i].layout), books: _undo[i].books);
     }
@@ -310,7 +323,7 @@ class PlacementStore {
   Future<bool> undo() async {
     if (_undo.isEmpty || layout == null) return false;
     final was = _undo.removeLast();
-    var prev = was.layout;
+    var prev = _present(was.layout);
     // 그 뒤로 책 크기가 바뀌었으면 지금 크기에 맞춰 놓는다(2026-12-17 QA: 크기를 바꾸면 앞서 옮긴 것을 되돌릴 수 없는데 단추는 켜져 있었다)
     if (_resized(prev, was.books, books)) prev = resolveLeans(fitToShelf(keepGaps(prev, was.books, books), books).layout, books);
     try {

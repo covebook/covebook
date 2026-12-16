@@ -1,4 +1,5 @@
 // 2026-12-17 전체 QA(코드 검토 · 페르소나)에서 찾은 화면 쪽 버그가 다시 나오지 않게 하는 시험
+import 'dart:async';
 import 'dart:io';
 
 import 'package:chaekjang/domain/book_list_import.dart';
@@ -8,6 +9,7 @@ import 'package:chaekjang/domain/session_edit.dart';
 import 'package:chaekjang/domain/types.dart' show Book;
 import 'package:chaekjang/features/book/all_books.dart';
 import 'package:chaekjang/features/book/book_match.dart' show sameBookKey;
+import 'package:chaekjang/features/book/book_screen.dart';
 import 'package:chaekjang/features/book/book_share.dart' show readPeriod;
 import 'package:chaekjang/features/book/book_widgets.dart' show isbnError;
 import 'package:chaekjang/features/book/tag_sheet.dart';
@@ -66,13 +68,16 @@ void main() {
 
   group('책 목록 가져오기', () {
     test('미완독 · 완독 예정은 읽기 전, 완료는 완독', () {
-      for (final s in ['미완독', '완독 예정', 'unfinished', '읽을 책', '미완료']) {
+      for (final s in ['미완독', '완독 예정', 'unfinished', '읽을 책', '미완료', '읽기 예정', 'Incomplete', '다 읽지 못함', '못 다 읽음']) {
         expect(statusOf(s), ReadStatus.want, reason: s);
       }
-      for (final s in ['완료', '읽기 완료', '독서 완료', '완독', '읽은 책', 'Finished', 'Completed']) {
+      for (final s in ['완료', '읽기 완료', '독서 완료', '완독', '읽은 책', 'Finished', 'Completed', '완독(재독 예정)']) {
         expect(statusOf(s), ReadStatus.read, reason: s);
       }
-      for (final s in ['읽는 중', '독서 중', 'Currently Reading']) {
+      for (final s in ['포기', '중단', 'DNF']) {
+        expect(statusOf(s), ReadStatus.paused, reason: s);
+      }
+      for (final s in ['읽는 중', '읽기 중', '독서 중', 'Currently Reading']) {
         expect(statusOf(s), ReadStatus.reading, reason: s);
       }
     });
@@ -89,7 +94,8 @@ void main() {
 
     test('같은 책 열쇠: 10자리와 13자리 ISBN, ISBN이 없으면 제목 + 첫 저자', () {
       expect(sameBookKey('8936434128', '다른 제목', const []), sameBookKey('9788936434120', '소년이 온다', const ['한강']));
-      expect(sameBookKey(null, '소년이 온다 (특별판)', const ['한 강']), sameBookKey(null, '소년이온다', const ['한강']));
+      expect(sameBookKey(null, '소년이 온다', const ['한 강']), sameBookKey(null, '소년이온다', const ['한강']));
+      expect(sameBookKey(null, '토지 (1)', const ['박경리']), isNot(sameBookKey(null, '토지 (2)', const ['박경리'])));
       expect(sameBookKey(null, '데미안', const ['헤세']), isNot(sameBookKey(null, '데미안', const ['다른 사람'])));
     });
   });
@@ -182,6 +188,52 @@ void main() {
       // 책까지 지워졌으면 알린다(저장된 척하지 않는다)
       final gone = Bookmark(id: 'm2', myBookId: '없는 책', text: '전', createdAt: t1, updatedAt: t1);
       expect(() => LibraryModel.instance.updateBookmark('m2', text: '고침', was: gone), throwsStateError);
+    });
+  });
+
+  group('책 정보의 책 메모', () {
+    final m = LibraryModel.instance;
+    setUp(() {
+      fakeDb();
+      final l = _lib();
+      m
+        ..useForTest(l.copy(books: {...l.books, 'b1': l.books['b1']!.patch(memo: '옛 메모', updatedAt: t1)}))
+        ..writeChanges = (_) async {};
+    });
+    Future<void> openMemo(WidgetTester t) async {
+      t.view
+        ..physicalSize = const Size(1080, 5400)
+        ..devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(home: BookScreen(id: 'b1', onRead: (_) {})));
+      await t.pump();
+      await t.tap(find.text('평가'));
+      await t.pump(const Duration(milliseconds: 400));
+      final edit = find.text('수정').last;
+      await t.ensureVisible(edit);
+      await t.tap(edit);
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.widgetWithText(TextField, '옛 메모'), findsOneWidget);
+    }
+
+    testWidgets('칸만 열어 두고 나가면 그사이 다른 기기에서 고친 메모를 덮지 않는다', (t) async {
+      await openMemo(t);
+      unawaited(m.commitLib(m.lib.copy(books: {...m.lib.books, 'b1': m.lib.books['b1']!.patch(memo: '태블릿에서 고친 메모', updatedAt: t2)})));
+      await t.pump();
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+      expect(m.lib.books['b1']!.memo, '태블릿에서 고친 메모');
+    });
+
+    testWidgets('고쳤다가 처음 글로 되돌려 적어도 처음 글이 남는다', (t) async {
+      await openMemo(t);
+      await t.enterText(find.widgetWithText(TextField, '옛 메모'), '새 메모');
+      await t.pump(const Duration(seconds: 1));
+      expect(m.lib.books['b1']!.memo, '새 메모');
+      await t.enterText(find.widgetWithText(TextField, '새 메모'), '옛 메모');
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+      expect(m.lib.books['b1']!.memo, '옛 메모');
     });
   });
 

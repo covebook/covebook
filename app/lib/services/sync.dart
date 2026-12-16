@@ -16,7 +16,7 @@ import 'package:flutter/widgets.dart';
 import '../db/kv_store.dart';
 import '../db/library_write.dart';
 import '../domain/bookcase.dart';
-import '../domain/library.dart' show Binding, Edition;
+import '../domain/library.dart' show Binding, Edition, MyBook;
 import '../domain/sync.dart';
 import '../store/bookcase_store.dart';
 import '../store/files.dart' show imageDir, photosArrived;
@@ -528,7 +528,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final rejected = <String, ApiError>{};
     // 서버가 받은 항목만 확인한다. 걸린 항목은 올릴 표시를 남겨 다음에 다시 올린다
     Future<void> ack(Iterable<MapEntry<String, ({bool deleted, String at, int revision})>> rows, {bool rest = true}) async {
-      await acknowledgePending({for (final e in rows) if (!rejected.containsKey(e.key)) e.key: e.value}, rest && !rejected.containsKey('layout') ? layoutRevision : null);
+      // 책이 걸렸으면 서버 책장에는 그 책 자리가 빠져 있다: 배치도 다음에 다시 올린다
+      final shelfDone = !rejected.keys.any((k) => k == 'layout' || k.startsWith('books:'));
+      await acknowledgePending({for (final e in rows) if (!rejected.containsKey(e.key)) e.key: e.value}, rest && shelfDone ? layoutRevision : null);
       if (rest) await markBookcasesSynced([for (final c in cases) if (!rejected.containsKey('bookcases:${c.id}')) c.id]);
     }
 
@@ -558,7 +560,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     return rejected;
   }
 
-  Future<void> _pullAll(String token) async {
+  /// 지워질 뻔한 책을 되살렸으면 true(바로 다시 올려야 한다)
+  Future<bool> _pullAll(String token) async {
     var since = int.tryParse((await KvStore.get(_revKey)) ?? '0') ?? 0;
     var epoch = int.tryParse((await KvStore.get(_epochKey)) ?? '0') ?? 0;
     // 처음부터 받는 동안은 연도 책장을 남기지 않는다. 끝까지 받으면 지운다
@@ -566,7 +569,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final model = LibraryModel.instance;
     await model.load();
     final dir = await _imageDir();
-    var booksChanged = false;
+    var booksChanged = false, revived = false;
     try {
       for (var guard = 0; guard < 200; guard++) {
         final p = (await api('GET', '/sync/pull?since=$since&limit=500', token, null, const Duration(seconds: 45)))! as Map<String, Object?>;
@@ -596,14 +599,15 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             continue; // 받는 동안 바뀐 로컬 기록을 다시 비교한다
           }
           if (m.writes.isNotEmpty || m.erases.isNotEmpty) {
-            await model.applyRemote(m.writes, m.erases);
+            await model.applyRemote(m.writes, m.erases, seen: pendingRows.values.fold<int>(0, (a, p) => p.revision > a ? p.revision : a));
             booksChanged = true;
           }
           if (m.revives.isNotEmpty) {
+            revived = true;
             final at = nowIso();
             await model.revive([
               for (final r in m.revives)
-                (kind: r.kind, id: r.id, item: switch (r.item) { final Edition e => e.renewed(at), final Binding b => b.renewed(at), final x => x }),
+                (kind: r.kind, id: r.id, item: switch (r.item) { final Edition e => e.renewed(at), final Binding b => b.renewed(at), final MyBook b => b.patch(updatedAt: at), final x => x }),
             ]);
           }
           applied = true;
@@ -638,6 +642,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // 받는 동안 이 기기에서 꽂은 책은 받은 책장의 빈자리에 다시 꽂는다
     await PlacementStore.instance.placeStrays();
     await _downloadWanted(token);
+    return revived;
   }
 
   Future<void> _requireSafeServer(String token) async {
@@ -696,7 +701,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             return null;
           });
         }
-        await tolerate(() async {
+        Future<void> push() => tolerate(() async {
           for (var attempt = 0; attempt < 2; attempt++) {
             try {
               rejected = await _pushOnce(token);
@@ -712,7 +717,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             await queueAllChanges(fullDirty(LibraryModel.instance.lib)); // 부모가 서버에 없다 → 전부 올려 참조를 채운다
           }
         });
-        await tolerate(() => _pullAll(token));
+        await push();
+        var revived = false;
+        await tolerate(() async => revived = await _pullAll(token));
+        // 되살린 책의 책 정보 · 장정은 바로 올린다: 늦으면 다른 기기에 제목도 표지도 없는 책으로 보인다(2026-12-17 QA)
+        if (revived && failed == null) await push();
       } on ApiError catch (e) {
         if (e.status == 401) {
           if (!deletionPending) await _pauseCloud();
@@ -832,7 +841,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await _loadPause();
     if (deletionPending) throw StateError('계정 삭제 요청을 먼저 완료해 주세요.');
     if (_linking || _running) throw StateError('진행 중인 작업이 끝난 뒤 다시 시도해 주세요.');
-    for (final k in [_tokenKey, _revKey, _filesKey, _pauseKey]) {
+    // 중지 표시를 먼저 지운다: 토큰만 지우고 꺼지면 다음에 켤 때 탈퇴한 폰으로 보고 기록을 비운다(loadLocalState)
+    for (final k in [_pauseKey, _tokenKey, _revKey, _filesKey]) {
       await KvStore.remove(k);
     }
     paused = false;

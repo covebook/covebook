@@ -91,7 +91,8 @@ class BookcaseStore extends ChangeNotifier with WidgetsBindingObserver {
     final skip = {..._pureSamples(full), if (!all) for (final b in full.books.values) if (addedAfter(b, year)) b.id};
     final r = snapshotBookcase(full, await loadLayout(), year, now.toUtc().toIso8601String(), skip);
     if (r.bookcase.books.isEmpty) return null;
-    await model.commitLib(full.copy(bindings: {...full.bindings, for (final b in r.bindings) b.id: b}));
+    // 배치를 읽는 사이 바뀐 서재에 얹는다(앞에 잡아 둔 서재로 저장하면 그사이 넣은 책 · 기록이 지워진다, 2026-12-17 QA)
+    await model.commitLib(model.lib.copy(bindings: {...model.lib.bindings, for (final b in r.bindings) b.id: b}));
     await writeBookcase(r.bookcase);
     bookcases = [...bookcases.where((c) => c.year != year), r.bookcase]..sort((a, b) => a.year - b.year);
     notifyListeners();

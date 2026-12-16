@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -101,17 +102,30 @@ class IdleBars extends ChangeNotifier {
 
 /// 아래가 내려간 동안은 누르기를 받지 않는다: 그동안의 첫 누르기는 아래(하단 탭)만 올린다([IdleBarsListener]가 받는다).
 /// 손가락이 닿을 때 정하므로, 누르는 사이 아래가 올라와도 그 누르기는 받지 않는다.
-/// 2026-12-16 QA: 하단 탭이 내려간 자리 바로 밑이 잠긴 선반이라, 탭을 누르려던 손가락이 스토어(선반 구매)를 열었다
-class IdleTapGuard extends StatelessWidget {
-  const IdleTapGuard({super.key, required this.child});
-  final Widget child;
+/// 2026-12-16 QA: 하단 탭이 내려간 자리 바로 밑이 잠긴 선반이라, 탭을 누르려던 손가락이 스토어(선반 구매)를 열었다.
+/// 하단 탭이 있던 자리만 막는다: 그 위를 누르면 바로 열린다(2026-12-17 QA: 책장을 밀고 자물쇠를 누르면 늘 두 번 눌러야 했다)
+class IdleTapGuard extends SingleChildRenderObjectWidget {
+  const IdleTapGuard({super.key, required this.bar, required super.child});
+
+  /// 화면 아래에서부터 하단 탭이 차지하던 높이
+  final double bar;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: IdleBars.instance,
-        builder: (context, child) => IgnorePointer(ignoring: IdleBars.instance.down, child: child),
-        child: child,
-      );
+  RenderObject createRenderObject(BuildContext context) => _TapGuardBox(bar, MediaQuery.sizeOf(context).height);
+
+  @override
+  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) => (renderObject as _TapGuardBox)
+    ..bar = bar
+    ..screen = MediaQuery.sizeOf(context).height;
+}
+
+class _TapGuardBox extends RenderProxyBox {
+  _TapGuardBox(this.bar, this.screen);
+  double bar, screen;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      IdleBars.instance.down && localToGlobal(position).dy > screen - bar ? false : super.hitTest(result, position: position);
 }
 
 /// 책장 화면 전체를 감싸 누르기와 밀기를 가린다(아래 위젯의 누르기 · 스크롤은 그대로 받는다).

@@ -1491,8 +1491,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   Future<void> _undoRemove(String id, int mark) async {
     final s = PlacementStore.instance;
     if (mark == s.editMark && (_decoUndo.isEmpty || _decoUndo.last == _placeUndo)) return _undo();
+    final popped = mark == s.editMark && s.canUndo; // 배치 되돌리기 하나를 쓴다(그 뒤에 바꾼 것은 스킨뿐)
     if (!await s.undoShelving(id, out: true, mark: mark)) return;
-    if (_decorating) _decoUndo.add(_placeUndo);
+    if (popped) {
+      final i = _decoUndo.lastIndexOf(_placeUndo);
+      if (i >= 0) _decoUndo.removeAt(i);
+    } else if (_decorating) {
+      _decoUndo.add(_placeUndo);
+    }
     if (mounted) _computePanel();
   }
 
@@ -2720,8 +2726,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                     label: '잠긴 선반, 눌러서 열기',
                                     onTap: _openLocked,
                                     excludeSemantics: true,
-                                    // 하단 탭이 내려간 동안은 누르기를 받지 않는다: 첫 누르기는 탭만 올린다(탭 자리 밑이 잠긴 칸, 2026-12-16 QA)
+                                    // 하단 탭이 내려간 동안 그 자리의 첫 누르기는 탭만 올린다(탭 자리 밑이 잠긴 칸, 2026-12-16 QA)
                                     child: IdleTapGuard(
+                                      bar: pad.bottom + TabBarStyle.navHeight,
                                       child: Pressable(
                                         onPress: _openLocked,
                                         child: const Center(child: LockIcon()),

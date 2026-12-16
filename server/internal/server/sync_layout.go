@@ -267,7 +267,7 @@ func pushLayout(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage,
 	if l.Version != nil {
 		version = *l.Version
 	}
-	tag, e := tx.Exec(ctx, `INSERT INTO shelf_layouts(user_id,version,client_updated_at,updated_at,rev) VALUES($1,$2,$3,now(),nextval('sync_rev_seq')) ON CONFLICT(user_id) DO UPDATE SET version=EXCLUDED.version,client_updated_at=EXCLUDED.client_updated_at,updated_at=now(),rev=EXCLUDED.rev WHERE shelf_layouts.client_updated_at <= EXCLUDED.client_updated_at`, user, version, at)
+	tag, e := tx.Exec(ctx, `INSERT INTO shelf_layouts(user_id,version,client_updated_at,updated_at,rev) VALUES($1,$2,$3,now(),nextval('sync_rev_seq')) ON CONFLICT(user_id) DO UPDATE SET version=EXCLUDED.version,client_updated_at=EXCLUDED.client_updated_at,updated_at=now(),rev=EXCLUDED.rev WHERE shelf_layouts.client_updated_at <= EXCLUDED.client_updated_at OR shelf_layouts.client_updated_at > now() + interval '5 minutes'`, user, version, at)
 	if e != nil {
 		return false, e
 	}

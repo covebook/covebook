@@ -183,7 +183,7 @@ Future<void> queueAllChanges(Map<String, ({bool deleted, String at})> all) async
 }
 
 /// 서버에서 받은 항목: 올릴 변경으로 표시하지 않는다
-Future<void> applyRemoteChanges(List<LocalChange> changes) async {
+Future<void> applyRemoteChanges(List<LocalChange> changes, {int? seen}) async {
   if (changes.isEmpty) return;
   final db = await openLibrary();
   await db.transaction((tx) async {
@@ -194,7 +194,7 @@ Future<void> applyRemoteChanges(List<LocalChange> changes) async {
         await _writeItem(tx, c.kind, c.item!);
       }
       // 받은 쪽이 더 새로우니 이 항목의 올릴 표시는 뜻이 없다(2026-12-17 QA: 다른 기기가 지운 항목의 표시가 남아 동기화가 계속 실패했다)
-      await tx.rawDelete('DELETE FROM sync_outbox WHERE kind=? AND id=?', [c.kind.name, c.id]);
+      await tx.rawDelete('DELETE FROM sync_outbox WHERE kind=? AND id=?${seen == null ? '' : ' AND revision<=?'}', [c.kind.name, c.id, ?seen]);
     }
   });
 }

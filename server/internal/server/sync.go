@@ -291,7 +291,7 @@ var upsertSQL = func() map[string]string {
 		cols = append(cols, "rev", "deleted_at")
 		params = append(params, "nextval('sync_rev_seq')", "NULL")
 		updates = append(updates, "rev=EXCLUDED.rev", "deleted_at=NULL")
-		out[k.name] = "INSERT INTO " + k.table + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.Join(params, ",") + ") ON CONFLICT(user_id,id) DO UPDATE SET " + strings.Join(updates, ",") + " WHERE " + k.table + ".updated_at <= EXCLUDED.updated_at"
+		out[k.name] = "INSERT INTO " + k.table + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.Join(params, ",") + ") ON CONFLICT(user_id,id) DO UPDATE SET " + strings.Join(updates, ",") + " WHERE " + k.table + ".updated_at <= EXCLUDED.updated_at OR " + k.table + ".updated_at > now() + interval '5 minutes'"
 	}
 	return out
 }()

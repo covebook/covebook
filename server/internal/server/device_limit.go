@@ -48,7 +48,8 @@ var deviceRule = limitRule{deviceClientMax, deviceClientWindow, deviceGlobalMax,
 
 // 책 검색(GET /books/search): 캐시에 없는 검색어마다 YES24를 부른다. 로그인 없이 부를 수 있어, 스크립트가 YES24 호출 한도를 채우면
 // 모든 사람의 검색이 막힌다. 치는 동안 몇 번씩 부르고 통신사 주소를 여럿이 함께 쓰므로 넉넉히 잡는다
-var searchRule = limitRule{240, time.Minute, 1500, time.Minute}
+// 책 목록 가져오기는 한 번에 세 줄씩 쉬지 않고 찾아 1분에 수백 번이 된다: 그보다 위로 둔다
+var searchRule = limitRule{900, time.Minute, 3000, time.Minute}
 
 var errDeviceBusy = apiError{429, "too_many_requests", "요청이 많아요. 잠시 뒤 다시 시도해 주세요."}
 

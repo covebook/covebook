@@ -202,6 +202,41 @@ func TestPushKeepsGoodRows(t *testing.T) {
 		t.Fatalf("rounds %+v", r)
 	}
 
+	// 시계가 앞섰던 폰이 미래 시각으로 남긴 줄(고치기 전에 저장된 것)도 지금 고친 것이 이긴다
+	if _, e = db.Exec(ctx, "UPDATE editions SET updated_at=now()+interval '3 days' WHERE id='e4'"); e != nil {
+		t.Fatal(e)
+	}
+	if out = push(map[string]any{"editions": []any{edition("e4", map[string]any{"title": "고친 제목", "updatedAt": at(60)})}}); out["applied"] != float64(1) {
+		t.Fatalf("future row kept %+v", out)
+	}
+	if got := pull("editions")["e4"]["title"]; got != "고친 제목" {
+		t.Fatalf("future row title %v", got)
+	}
+
+	// 한 폰이 책을 지웠는데 다른 폰이 그 책을 더 늦게 고쳤다: 책이 살아남으니 책 정보 · 장정도 남고, 지운 폰이 다시 받게 skipped로 알린다
+	b5 := book("b5", "e5")
+	b5["bindingId"] = "d5"
+	push(map[string]any{"editions": []any{edition("e5", nil)}, "books": []any{b5}, "bindings": []any{map[string]any{"id": "d5", "myBookId": "b5", "spineColor": "#111111", "motif": "none", "source": "default", "status": "ready", "seed": 0, "updatedAt": at(1)}}})
+	b5["note"], b5["updatedAt"] = "더 늦게 고침", at(20)
+	push(map[string]any{"books": []any{b5}})
+	gone := func(id string, min int) map[string]any {
+		return map[string]any{"id": id, "deleted": true, "updatedAt": at(min)}
+	}
+	erase := func(min int) map[string]any {
+		return push(map[string]any{"editions": []any{gone("e5", min)}, "books": []any{gone("b5", min)}, "bindings": []any{gone("d5", min)}})
+	}
+	if out = erase(10); fmt.Sprint(out["skipped"]) != "[editions:e5 books:b5 bindings:d5]" {
+		t.Fatalf("skipped %+v", out)
+	}
+	if e, d := pull("editions")["e5"], pull("bindings")["d5"]; e["deleted"] == true || d["deleted"] == true {
+		t.Fatalf("living book lost its edition %+v %+v", e, d)
+	}
+	// 그 뒤에 지운 것은 그대로 다 지워진다
+	erase(30)
+	if e, b, d := pull("editions")["e5"], pull("books")["b5"], pull("bindings")["d5"]; e["deleted"] != true || b["deleted"] != true || d["deleted"] != true {
+		t.Fatalf("not deleted %+v %+v %+v", e, b, d)
+	}
+
 	// 부모가 없다: 옛 앱에는 요청을 거절해 서재 전체를 다시 올리게 하고, rejected를 아는 앱에는 그 줄만 알린다
 	orphan := map[string]any{"books": []any{book("b9", "nope")}}
 	if status, out := request("POST", "/sync/push", token, orphan); status != 409 || out["error"].(map[string]any)["code"] != "missing_reference" {

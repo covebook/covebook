@@ -101,8 +101,8 @@ ReadStatus? statusOf(String s) {
   // '안 읽은 책'·'아직 안 읽음'·'unread'가 '읽은'·'읽음'에 걸리지 않게 아직 안 읽은 것도 먼저
   // '미완독' · '완독 예정' · 'unfinished'가 '완독' · 'finished'에 걸리지 않게(2026-12-17 QA: 오늘 완독한 책으로 들어갔다)
   if (RegExp('읽는중|독서중|읽기중|읽고있|reading|current').hasMatch(t)) return ReadStatus.reading;
-  if (RegExp('읽고싶|찜|want|toread|wish|안읽|못읽|아직|예정|읽을|unread|미완|unfinished|notfinished').hasMatch(t)) return ReadStatus.want;
-  if (RegExp('멈춤|중단|쉬는|보류|paused|abandon|dnf').hasMatch(t)) return ReadStatus.paused;
+  if (RegExp('읽고싶|찜|want|toread|wish|안읽|못읽|못다읽|읽지못|읽지않|아직|읽을|unread|미완|unfinished|notfinished|incomplete|(완독|읽기|독서|구매|구입)예정|^예정').hasMatch(t)) return ReadStatus.want;
+  if (RegExp('멈춤|중단|쉬는|보류|포기|하차|paused|abandon|dnf').hasMatch(t)) return ReadStatus.paused;
   // '읽은 책'(가져오기 안내 · 예시 파일에 쓰는 말): 2026-11-19 '읽은'이 없어 예시 파일 첫 줄이 '읽기 전'으로 들어갔다
   if (RegExp(r'다읽|읽었|읽음|읽은|완독|완료|^read$|finished|done|complete').hasMatch(t)) return ReadStatus.read;
   return null;

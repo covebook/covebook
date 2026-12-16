@@ -88,7 +88,8 @@ class LibraryModel extends ChangeNotifier {
 
   /// 서버에서 받은 변경을 지금 서재에 얹는다(올릴 변경으로 표시하지 않는다, 지금 앱 applyRemote).
   /// 합친 뒤 저장 사이에 바뀐 다른 항목을 잃지 않게, 받은 항목만 지금 서재에 덮어쓴다
-  Future<void> applyRemote(List<({LibKind kind, Object item, String id})> writes, List<({LibKind kind, String id})> erases) async {
+  /// seen: 견줄 때 본 올릴 표시의 마지막 차례. 그 뒤에 이 기기에서 또 바꾼 표시는 지우지 않는다
+  Future<void> applyRemote(List<({LibKind kind, Object item, String id})> writes, List<({LibKind kind, String id})> erases, {int? seen}) async {
     if (writes.isEmpty && erases.isEmpty) return;
     final ed = {...lib.editions}, bk = {...lib.books}, rd = {...lib.rounds}, ss = {...lib.sessions}, bm = {...lib.bookmarks}, bd = {...lib.bindings}, es = {...lib.essays};
     Map<String, Object> table(LibKind k) => switch (k) {
@@ -112,7 +113,7 @@ class LibraryModel extends ChangeNotifier {
       for (final w in writes) LocalChange.put(w.kind, w.id, w.item, ''),
       for (final e in erases) LocalChange.delete(e.kind, e.id, ''),
     ];
-    final done = _writes.catchError((_) {}).then((_) => applyRemoteChanges(changes)).then((_) {
+    final done = _writes.catchError((_) {}).then((_) => applyRemoteChanges(changes, seen: seen)).then((_) {
       _saved = _applied(_saved, changes);
     }, onError: (Object e) {
       // 받은 항목을 쓰지 못했으면 화면도 DB 값으로(다음 동기화가 다시 받는다)
@@ -124,9 +125,10 @@ class LibraryModel extends ChangeNotifier {
     await done;
   }
 
-  /// 다른 기기가 지웠지만 이 기기에서 더 늦게 고쳐 살아남은 책의 책 정보 · 장정을 올릴 변경으로 다시 저장한다(동기화, domain/sync Merge.revives)
+  /// 다른 기기가 지웠지만 이 기기에서 더 늦게 고쳐 살아남은 책과 그 책 정보 · 장정을 올릴 변경으로 다시 저장한다(동기화, domain/sync Merge.revives)
   Future<void> revive(List<({LibKind kind, Object item, String id})> items) => commitLib(lib.copy(
         editions: {...lib.editions, for (final r in items) if (r.item case final Edition e) r.id: e},
+        books: {...lib.books, for (final r in items) if (r.item case final MyBook b) r.id: b},
         bindings: {...lib.bindings, for (final r in items) if (r.item case final Binding b) r.id: b},
       ));
 

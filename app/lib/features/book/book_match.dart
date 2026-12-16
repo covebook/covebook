@@ -8,7 +8,7 @@ import '../../services/book_search.dart' show BookCandidate;
 /// 제목 비교용: 괄호 속 부제·띄어쓰기·문장 부호를 뺀 소문자
 String normTitle(String s) => s.toLowerCase().replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), '').replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '');
 
-String _normName(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s\p{P}]', unicode: true), '');
+String _normName(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '');
 
 /// 같은 책으로 볼 서재 책 id(숨긴 책은 빼고): 둘 다 ISBN이 있으면 ISBN이 같은 책(다른 ISBN은 다른 판),
 /// 어느 한쪽이라도 ISBN이 없으면 제목·첫 저자가 같은 책. 2026-11-20 QA: ISBN 없이 넣은 책(사진 · 직접 입력)이 ISBN이 있는 검색 결과와
@@ -36,9 +36,9 @@ String? ownedBookId(Library lib, BookCandidate c) {
   return byTitle;
 }
 
-/// 같은 책인지 견주는 이름(ISBN, 없으면 제목 + 첫 저자)
+/// 같은 책인지 견주는 이름(ISBN, 없으면 제목 + 첫 저자). 괄호 속은 남긴다: '토지 (1)'과 '토지 (2)'는 다른 책이다
 String sameBookKey(String? isbn, String title, List<String> authors) =>
-    (isbn == null ? null : isbn13Of(isbn)) ?? '${normTitle(title)}|${authors.isEmpty ? '' : _normName(authors.first)}';
+    (isbn == null ? null : isbn13Of(isbn)) ?? '${_normName(title)}|${authors.isEmpty ? '' : _normName(authors.first)}';
 
 /// 가져오기 한 줄에 맞는 검색 결과: ISBN이 있으면 같은 ISBN(검색 결과가 한 권뿐이면 그 책), 없으면 제목이 같거나 겹치는 책 중 저자·출판사가 맞는 쪽
 BookCandidate? matchCandidate(ImportRow row, List<BookCandidate> items) {
@@ -49,7 +49,7 @@ BookCandidate? matchCandidate(ImportRow row, List<BookCandidate> items) {
     }
     return items.length == 1 ? items.first : null;
   }
-  final t = normTitle(row.title);
+  final t = normTitle(row.title), full = _normName(row.title);
   if (t.isEmpty) return null;
   final a = _normName(row.author);
   final p = _normName(row.publisher);
@@ -61,6 +61,8 @@ BookCandidate? matchCandidate(ImportRow row, List<BookCandidate> items) {
     if (score == 0) continue;
     if (a.isNotEmpty && c.authors.any((x) => _normName(x).contains(a) || a.contains(_normName(x)))) score += 2;
     if (p.isNotEmpty && c.publisher != null && _normName(c.publisher!).contains(p)) score += 1;
+    // 괄호 속까지 같은 판이 먼저(2026-12-17 QA: '아몬드'를 찾으면 '아몬드 (청소년판)'이 골라졌다)
+    score = score * 2 + (_normName(c.title) == full ? 1 : 0);
     if (score > bestScore) (best, bestScore) = (c, score);
   }
   return best;

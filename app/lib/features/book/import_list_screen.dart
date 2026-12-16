@@ -474,7 +474,8 @@ class _LineRow extends StatelessWidget {
             : l.fail != null
                 ? '검색하지 못했어요'
                 : ['${r.line}번째 줄', if (r.isbn != null && r.title.isNotEmpty) 'ISBN ${r.isbn}'].join(metaSep))
-        : [?publisherLine(b), if (r.status != null) statusLabel[r.status]!].join(metaSep);
+        // 이미 있는 책은 파일이 아니라 내 책의 상태(가져와도 바뀌지 않는다, 2026-12-17 QA)
+        : [?publisherLine(b), ?statusLabel[LibraryModel.instance.lib.books[l.ownedId]?.status ?? r.status]].join(metaSep);
     final selectable = b != null && l.ownedId == null && !l.added;
     return BookRow(
       cover: RealCover(uri: b?.coverUrl, title: b?.title ?? r.title, width: BookRow.coverWidth(BookRowSize.small), ratio: 0.72),

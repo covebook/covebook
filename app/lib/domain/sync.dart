@@ -229,6 +229,14 @@ Dirty fullDirty(Library lib) => {
     };
 
 // ---------- 서버 → 앱 ----------
+/// 받은 시각을 앱이 쓰는 모양(UTC, 소수 세 자리)으로. 서버는 '…:41.1Z'나 '…+09:00'로 줄 수 있는데 앱은 시각을 글자로 견줘 차례를 세우는 곳이 많다
+/// (2026-12-17 QA: 두 모양이 섞이면 최근 기록 · 최근 추가 순서가 어긋난다). 날짜만 있는 값은 그대로
+Wire _utcTimes(Wire w) => {
+      for (final e in w.entries)
+        e.key: _timeKeys.contains(e.key) && e.value is String && (e.value! as String).length > 10 ? DateTime.tryParse(e.value! as String)?.toUtc().toIso8601String() ?? e.value : e.value,
+    };
+const _timeKeys = {'createdAt', 'updatedAt', 'startedAt', 'endedAt', 'hiddenAt', 'savedAt'};
+
 String _created(Wire w) => _str(w['createdAt']) ?? w['updatedAt']! as String;
 
 Edition editionFromWire(Wire w, String imageDir) {
@@ -386,7 +394,8 @@ Essay essayFromWire(Wire w, String imageDir, [Essay? local]) => Essay(
       updatedAt: w['updatedAt']! as String,
     );
 
-/// revives: 다른 기기가 책을 지웠는데 이 기기에서 그 책을 더 늦게 고쳐 책이 살아남을 때, 함께 지워질 뻔한 그 책의 책 정보 · 장정(다시 올려 책을 통째로 살린다)
+/// revives: 다른 기기가 책을 지웠는데 이 기기에서 그 책을 더 늦게 고쳤거나 그 책에 갈피 · 감상을 더 늦게 남겨 책이 살아남을 때,
+/// 함께 지워질 뻔한 책 · 책 정보 · 장정(다시 올려 책을 통째로 살린다)
 typedef Merge = ({
   Library lib,
   List<({LibKind kind, Object item, String id})> writes,
@@ -396,7 +405,8 @@ typedef Merge = ({
 });
 
 /// 받은 변경을 서재에 합친다. 더 새로운 쪽이 이긴다. 받아 와야 할 사진 파일 id도 돌려준다.
-/// 살아남은 책의 책 정보 · 장정은 지우지 않는다(2026-12-17 QA: 책 줄만 되살아나 제목도 표지도 없는 책이 남았다)
+/// 살아남은 책의 책 정보 · 장정은 지우지 않는다(2026-12-17 QA: 책 줄만 되살아나 제목도 표지도 없는 책이 남았다).
+/// 지운 때보다 늦게 쓴 갈피 · 감상이 이 기기에 있으면 책도 지우지 않는다(2026-12-17 QA: 쓴 글이 책 없이 남아 어디에도 안 보였다)
 Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirty dirty = const {}]) {
   final next = Library(
     editions: {...lib.editions},
@@ -412,7 +422,7 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
   final erasedAt = <String, num>{};
   void apply<T extends Object>(LibKind kind, Map<String, T> table, T Function(Wire w) convert, String Function(T) updatedOf) {
     for (final raw in (pull[kind.name] as List?) ?? const []) {
-      final w = (raw as Map).cast<String, Object?>();
+      final w = _utcTimes((raw as Map).cast<String, Object?>());
       final id = w['id']! as String;
       final pending = dirty[dirtyKey(kind, id)];
       // 로컬에서 삭제했지만 아직 올리지 않은 기록을 오래된 서버 값으로 되살리지 않는다
@@ -442,10 +452,20 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
   apply<Essay>(LibKind.essays, next.essays, (w) => essayFromWire(w, imageDir, lib.essays[w['id']]), (x) => x.updatedAt);
   // 살아남은 책이 쓰는 책 정보 · 장정은 되살린다. 지운 때보다 늦게 고친 책만: 책의 삭제는 다음 쪽(500개씩)에 올 수도 있다
   final revives = <({LibKind kind, Object item, String id})>[];
+  /// 이 기기에서 at보다 늦게 쓴 글이 있는 책(삭제는 책 정보 · 책 · 갈피 순서로 오므로 지금 서재의 갈피 · 감상으로 본다)
+  bool wroteAfter(String bookId, num at) =>
+      next.bookmarks.values.any((m) => m.myBookId == bookId && _ms(m.updatedAt) > at) || next.essays.values.any((m) => m.myBookId == bookId && _ms(m.updatedAt) > at);
+  erases.removeWhere((e) {
+    if (e.kind != LibKind.books) return false;
+    final at = erasedAt[dirtyKey(e.kind, e.id)]!;
+    if (!wroteAfter(e.id, at)) return false;
+    revives.add((kind: e.kind, item: next.books[e.id] = lib.books[e.id]!, id: e.id));
+    return true;
+  });
   erases.removeWhere((e) {
     if (e.kind != LibKind.editions && e.kind != LibKind.bindings) return false;
     final at = erasedAt[dirtyKey(e.kind, e.id)]!;
-    if (!next.books.values.any((b) => (e.kind == LibKind.editions ? b.editionId : b.bindingId) == e.id && _ms(b.updatedAt) > at)) return false;
+    if (!next.books.values.any((b) => (e.kind == LibKind.editions ? b.editionId : b.bindingId) == e.id && (_ms(b.updatedAt) > at || wroteAfter(b.id, at)))) return false;
     final item = e.kind == LibKind.editions ? next.editions[e.id] = lib.editions[e.id]! : next.bindings[e.id] = lib.bindings[e.id]!;
     revives.add((kind: e.kind, item: item, id: e.id));
     return true;

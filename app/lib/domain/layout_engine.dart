@@ -1253,7 +1253,8 @@ Iterable<ShelfLayout> fitCandidates(ShelfLayout layout, BookMap books, String bo
     final items = shelfItems(base, shelf.id);
     // 남은 폭 합이 책 두께보다 좁은 선반은 자리를 하나하나 재 보지 않는다(꽉 찬 책장에 여러 권을 넣을 때 느려지지 않게)
     final used = itemPositions(items, base, books).fold(0.0, (a, q) => a + q.width);
-    if (b.hi - b.lo - used < need - 0.01) continue;
+    // 줄을 채울 때 책마다 0.01씩 겹쳐 서므로(checkSpace 허용 오차) 권수만큼 너그럽게 본다(2026-12-17 QA: 한 권 뺀 자리가 보이는데 꽉 찼다고 했다)
+    if (b.hi - b.lo - used < need - 0.02 * (items.length + 1)) continue;
     final ids = [for (final it in items) ...it.bookIds];
     for (final at in [items.length, for (var i = 0; i < items.length; i++) i]) {
       final next = settle(_insertItem(base, BookPlacement(bookId: bookId, shelfId: '', order: 0), shelf.id, at), books, xs, shelf.id);

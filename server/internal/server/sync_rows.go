@@ -200,6 +200,13 @@ type pushRow struct {
 	uses    []fileUse // 이 줄이 쓰는 사진(files_gc.go)
 }
 
+// 책을 지운 때보다 늦게 다른 기기에서 그 책을 고쳤으면 책은 살아남는다: 그 책의 책 정보 · 장정도 지우지 않는다
+// (지우면 다른 기기가 다시 올려 줄 때까지 제목도 표지도 없는 책이 된다). 지우지 않은 것은 skipped로 알려 앱이 다시 받는다
+var stillUsed = map[string]string{
+	"editions": " AND NOT EXISTS (SELECT 1 FROM my_books b WHERE b.user_id=$1 AND b.edition_id=$2 AND b.deleted_at IS NULL AND b.updated_at > $3)",
+	"bindings": " AND NOT EXISTS (SELECT 1 FROM my_books b WHERE b.user_id=$1 AND b.binding_id=$2 AND b.deleted_at IS NULL AND b.updated_at > $3)",
+}
+
 // parseRow는 받은 항목 하나를 쓸 값으로 바꾼다
 func parseRow(user int64, k kind, id string, item map[string]any, now time.Time) (pushRow, error) {
 	p := pushRow{id: id}
@@ -210,7 +217,7 @@ func parseRow(user int64, k kind, id string, item map[string]any, now time.Time)
 	at := notFuture(v.(time.Time), now)
 	p.deleted, _ = item["deleted"].(bool)
 	if p.deleted {
-		p.sql = "UPDATE " + k.table + " SET deleted_at=$3, updated_at=$3, rev=nextval('sync_rev_seq') WHERE user_id=$1 AND id=$2 AND updated_at <= $3"
+		p.sql = "UPDATE " + k.table + " SET deleted_at=$3, updated_at=$3, rev=nextval('sync_rev_seq') WHERE user_id=$1 AND id=$2 AND (updated_at <= $3 OR updated_at > now() + interval '5 minutes')" + stillUsed[k.name]
 		p.args = []any{user, id, at}
 		return p, nil
 	}

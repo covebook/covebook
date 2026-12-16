@@ -6,6 +6,7 @@ import 'package:chaekjang/domain/library.dart' hide Library;
 import 'package:chaekjang/domain/library.dart' as full show Library;
 import 'package:chaekjang/domain/reading.dart';
 import 'package:chaekjang/domain/session_edit.dart';
+import 'package:chaekjang/domain/shelf_scene.dart' show resolveLeans;
 import 'package:chaekjang/domain/sync.dart';
 import 'package:chaekjang/domain/types.dart';
 import 'package:chaekjang/scene_config/skin.dart';
@@ -69,6 +70,17 @@ void main() {
       expect(m.erases, isEmpty);
       expect({for (final r in m.revives) r.id}, {'e', 'bd'});
     });
+    test('다른 기기가 지운 책에 이 기기에서 더 늦게 갈피 · 감상을 남겼으면 책도 살린다(쓴 글이 책 없이 남아 안 보였다)', () {
+      final l = _lib()..bookmarks['m'] = Bookmark(id: 'm', myBookId: 'b', text: '나중에 쓴 글', createdAt: t3, updatedAt: t3);
+      final m = mergeRemote(l, gone(t2), 'file:///x/images/');
+      expect([m.lib.books.keys, m.lib.editions.keys, m.lib.bindings.keys], [['b'], ['e'], ['bd']]);
+      expect(m.erases, isEmpty);
+      expect({for (final r in m.revives) r.id}, {'b', 'e', 'bd'});
+      // 지우기 전에 쓴 글이면 책은 지워진다
+      final old = mergeRemote(_lib()..essays['es'] = Essay(id: 'es', myBookId: 'b', body: '전에 쓴 글', createdAt: t1, updatedAt: t1), gone(t2), 'file:///x/images/');
+      expect(old.lib.books, isEmpty);
+      expect(old.revives, isEmpty);
+    });
     test('고치지 않은 책은 지워진다. 책의 삭제가 다음 쪽에 와도 책 정보를 되살리지 않는다', () {
       final m = mergeRemote(_lib(), gone(t2), 'file:///x/images/');
       expect([m.lib.books, m.lib.editions, m.lib.bindings], [isEmpty, isEmpty, isEmpty]);
@@ -105,6 +117,22 @@ void main() {
       // 잠긴 것을 하나 더 눌러 본 것뿐이면 그대로
       if (paidWall != null) expect(keepFree(free, shown, shown.copyWith(wall: paidWall)), free);
     });
+  });
+
+  test('꽉 찬 줄에서 한 권을 빼면 그 자리에 같은 두께의 책이 들어간다(0.01씩 겹친 만큼 모자란다고 보고 꽉 찼다고 했다)', () {
+    Book b(String id, double t) => Book(id: id, title: id, dims: BookDims(180, t, 120));
+    final books = {for (var i = 0; i < 13; i++) 'b$i': b('b$i', i == 11 ? 30.02 : 28)};
+    var l = ensureShelves(const ShelfLayout([], []));
+    for (final id in books.keys) {
+      l = resolveLeans(fitCandidates(l, books, id).first, books);
+    }
+    final row = l.shelves.first.id;
+    expect(l.placements.every((p) => p.shelfId == row), isTrue, reason: '첫 칸에 열세 권이 꼭 찬다');
+    final out = moveToDrawer(l, 'b6', books).layout!;
+    books['new'] = b('new', 28);
+    final back = fitCandidates(out, books, 'new').first;
+    expect(placementOf(back, 'new')!.shelfId, row);
+    expect(checkSpace(back, books), isNull);
   });
 
   group('책장 되돌리기', () {
@@ -163,6 +191,18 @@ void main() {
       expect(await s.undo(), isTrue);
       expect(placed(), {'a'});
       expect(checkSpace(s.layout!, s.books), isNull);
+    });
+
+    test('다른 기기가 지운 책이 되돌리기 차례에 남아 있어도 다른 책을 지우고 되돌릴 수 있다(널 오류로 멈췄다)', () async {
+      await s.placeOnShelf('a');
+      await s.placeOnShelf('b');
+      await s.placeOnShelf('c');
+      // 받기로 a가 사라졌다(배치는 이 기기 것이 더 새롭다)
+      s.adopt(Library([b('b'), b('c')], normalize(ShelfLayout(s.layout!.shelves, [for (final p in s.layout!.placements) if (p.bookId != 'a') p], const []))));
+      await s.forget(['c']);
+      expect(placed(), {'b'});
+      expect(await s.undo(), isTrue);
+      expect(placed(), {'b'});
     });
 
     test('앱이 닫은 선반은 되돌리기로 다시 열리지 않는다', () async {

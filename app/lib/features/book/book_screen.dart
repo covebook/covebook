@@ -179,8 +179,19 @@ class _BookScreenState extends State<BookScreen> {
     }
   }
 
+  /// 칸을 열 때(또는 마지막으로 저장한) 글. 그대로면 저장하지 않는다: 열어 둔 사이 다른 기기에서 고친 글을 옛 글로 덮었다(2026-12-17 QA)
+  String? _noteWas, _memoWas;
+
   Future<bool> _saveNote({bool leaving = false}) => _saveText(_note, _noteMax, (t) async {
-        if (t != _model.lib.books[id]?.note) await _model.updateBook(id, note: t);
+        final was = _noteWas;
+        if (t == was) return;
+        _noteWas = t; // 저장을 기다리는 사이 또 고칠 수 있다
+        try {
+          if (t != _model.lib.books[id]?.note) await _model.updateBook(id, note: t);
+        } catch (_) {
+          _noteWas = was;
+          rethrow;
+        }
       }, leaving: leaving);
 
   /// 현재 쪽 저장(0 · 빈 값은 없음). 한줄평처럼 적는 대로 잠깐 뒤 저장한다(2026-11-19 공통 규칙 12장: 한 칸짜리 값은 바로 저장. 키보드 '완료'를 눌러야만 저장됐다)
@@ -345,6 +356,7 @@ class _BookScreenState extends State<BookScreen> {
     }
     if (!_noteLoaded) {
       _note.text = b.note ?? '';
+      _noteWas = (b.note ?? '').trim().isEmpty ? null : b.note!.trim();
       _noteLoaded = true;
     }
     final rounds = roundsOf(lib, id);
@@ -456,7 +468,15 @@ class _BookScreenState extends State<BookScreen> {
 
   /// 책 메모 저장(비우면 지움). 줄바꿈은 그대로, 앞뒤 빈 줄만 뺀다
   Future<bool> _saveMemo({bool leaving = false}) => _saveText(_memo, bookMemoMax, (t) async {
-        if (t != _model.lib.books[id]?.memo) await _model.updateBook(id, memo: t);
+        final was = _memoWas;
+        if (t == was) return;
+        _memoWas = t;
+        try {
+          if (t != _model.lib.books[id]?.memo) await _model.updateBook(id, memo: t);
+        } catch (_) {
+          _memoWas = was;
+          rethrow;
+        }
       }, leaving: leaving);
 
   Future<void> _endMemo() async {
@@ -554,6 +574,7 @@ class _BookScreenState extends State<BookScreen> {
             _endNote();
           } else {
             _note.text = b.note ?? '';
+            _noteWas = note.isEmpty ? null : note;
             setState(() => _noteEdit = true);
           }
         },
@@ -611,6 +632,7 @@ class _BookScreenState extends State<BookScreen> {
             return;
           }
           _memo.text = b.memo ?? '';
+          _memoWas = memo.isEmpty ? null : memo;
           setState(() => _memoEdit = true);
         },
       ),

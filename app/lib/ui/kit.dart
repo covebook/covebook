@@ -9,7 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show TextEditingValue, TextInputFormatter;
+import 'package:flutter/services.dart' show SystemChannels, TextEditingValue, TextInputFormatter;
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../domain/library.dart' show groupDigits, overLimit;
@@ -2367,6 +2367,12 @@ class _SearchFieldState extends State<SearchField> {
     }
   }
 
+  /// 지우기(X): 비우고 바로 이어서 칠 수 있게 키보드를 띄운다(2026-12-17 QA: 검색을 마친 뒤 지우면 칸을 한 번 더 눌러야 했다)
+  void _clear() {
+    widget.onChange('');
+    _focus.hasFocus ? SystemChannels.textInput.invokeMethod<void>('TextInput.show').ignore() : _focus.requestFocus();
+  }
+
   @override
   // 높이 ControlSize.search(2026-11-18 사용자 '검색창 두께 좀 줄이고', 예전 52)
   Widget build(BuildContext context) => Container(
@@ -2419,10 +2425,10 @@ class _SearchFieldState extends State<SearchField> {
               container: true,
               button: true,
               label: '검색어 지우기',
-              onTap: () => widget.onChange(''),
+              onTap: _clear,
               excludeSemantics: true,
               child: Pressable(
-                onPress: () => widget.onChange(''),
+                onPress: _clear,
                 child: SizedBox(
                   width: Space.hit,
                   height: Space.hit,

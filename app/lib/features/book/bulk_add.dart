@@ -61,7 +61,12 @@ Future<BookArtParams> recommendedArt({
 }
 
 /// 고른 판본 하나를 추천 장정으로 서재에 더한다(책장에는 아직 놓지 않는다). 새 책 id
-Future<String> addCandidateBook(BookCandidate picked, {ReadStatus status = ReadStatus.want}) async {
+Future<String> addCandidateBook(BookCandidate picked, {ReadStatus status = ReadStatus.want}) async => _addReady(await _prepare(picked), status);
+
+typedef _Ready = ({BookCandidate c, BookArtParams art});
+
+/// 상세(쪽수 · 판형)와 표지 색을 읽어 장정까지 정한다(서재는 아직 그대로). 시간이 걸리는 부분이라 여러 권은 몇 권씩 앞서 한다
+Future<_Ready> _prepare(BookCandidate picked) async {
   final c = await candidateDetails(picked);
   final art = await recommendedArt(
     title: c.title,
@@ -75,6 +80,11 @@ Future<String> addCandidateBook(BookCandidate picked, {ReadStatus status = ReadS
     coverUri: c.coverUrl,
     apiCover: c.coverUrl != null,
   );
+  return (c: c, art: art);
+}
+
+Future<String> _addReady(_Ready r, ReadStatus status) {
+  final (:c, :art) = r;
   final isbn = cleanIsbn(c.isbn13);
   return LibraryModel.instance.addBook(
     title: c.title.trim(),
@@ -116,6 +126,9 @@ Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
   String? error;
   final nav = Navigator.of(context, rootNavigator: true);
   var open = true;
+  // 세 권씩 앞서 읽고 더하는 것은 고른 차례대로(2026-12-17 QA: 26권에 50초, 그동안 다른 일을 할 수 없었다)
+  final ready = <int, Future<_Ready>>{};
+  Future<_Ready> prepared(int i) => ready[i] ??= _prepare(picks[i].book)..ignore();
   showGeneralDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -127,7 +140,10 @@ Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
     for (final (i, p) in picks.indexed) {
       if (stop.value) break;
       try {
-        ids.add(await addCandidateBook(p.book, status: p.status));
+        for (var k = i; k < picks.length && k < i + 3; k++) {
+          prepared(k);
+        }
+        ids.add(await _addReady(await prepared(i), p.status));
         added.add(i);
       } catch (e) {
         failed.add(p.book.title);

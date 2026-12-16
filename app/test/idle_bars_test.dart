@@ -99,11 +99,19 @@ void main() {
     var opened = 0;
     await t.pumpWidget(MaterialApp(
       home: IdleBarsListener(
-        child: Center(
+        child: Align(
+          alignment: Alignment.bottomCenter,
           child: SizedBox(
             width: 200,
-            height: 120,
-            child: IdleTapGuard(child: GestureDetector(onTap: () => opened++, child: const ColoredBox(color: Colors.grey, child: Text('잠긴 선반')))),
+            height: 400,
+            child: IdleTapGuard(
+              bar: 64,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => opened++,
+                child: const Stack(children: [Positioned(top: 100, left: 40, child: Text('자물쇠')), Positioned(bottom: 10, left: 40, child: Text('잠긴 선반'))]),
+              ),
+            ),
           ),
         ),
       ),
@@ -118,6 +126,12 @@ void main() {
     await t.tap(find.text('잠긴 선반'));
     await t.pump();
     expect(opened, 1, reason: '올라온 뒤에는 그대로 열린다');
+    // 하단 탭 자리 위에 있는 자물쇠는 내려간 동안에도 한 번에 열린다(2026-12-17 QA: 두 번 눌러야 했다)
+    await t.pump(const Duration(milliseconds: 3100));
+    expect(bars.down, isTrue);
+    await t.tap(find.text('자물쇠'));
+    await t.pump();
+    expect(opened, 2);
     bars.stop();
   });
 

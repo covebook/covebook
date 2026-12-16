@@ -292,9 +292,10 @@ Future<ShelfLayout> loadLayout([String? bookcaseId]) async {
 /// 앞 배치에 없던 책(숨긴 책 등)의 행은 건드리지 않는다.
 /// auto: 서재를 읽으며 앱이 스스로 고친 것. 고친 때와 올릴 표시를 그대로 둔다(2026-12-17 QA: 자동 고치기가 '마지막으로 손댄 해'를 새해로 바꿔
 /// 지난해 책장이 안 남았고, 다른 기기에서 막 정리한 책장보다 새것이 되어 그것을 덮었다).
-/// 첫 받기를 기다리는 동안([layoutWaitKey])도 때를 남기지 않는다: 서버의 진짜 책장이 이긴다([endLayoutWait]가 정한다)
+/// 첫 받기를 기다리는 동안([layoutWaitKey])도 때를 남기지 않는다: 서버의 진짜 책장이 이긴다([endLayoutWait]가 정한다).
+/// 서버 책장을 이미 받은 뒤(책 · 사진을 마저 받는 동안) 손댄 것은 적어 두었다가 다 받으면 올린다
 Future<void> saveLayout(ShelfLayout prev, ShelfLayout next, {bool auto = false}) async {
-  final quiet = auto || await layoutWaiting();
+  final waiting = await layoutWaiting(), quiet = auto || waiting;
   final a = _layoutRows(prev), b = _layoutRows(next);
   bool same(Map<String, Object?>? x, Map<String, Object?> y) => x != null && y.entries.every((e) => x[e.key] == e.value);
   final db = await openLibrary();
@@ -315,7 +316,11 @@ Future<void> saveLayout(ShelfLayout prev, ShelfLayout next, {bool auto = false})
     if (!quiet) await _touchLayout(t);
   });
   if (!quiet) localDataChanged.value++;
+  if (waiting && !auto && _realLayoutAt(await layoutChangedAt())) await KvStore.set(layoutWaitKey, _waitEdited);
 }
+
+/// 사람이 정리했거나 서버에서 받은 책장의 때인지(빈 책장 · 예시 책장이 아니라)
+bool _realLayoutAt(Object? at) => at != null && at != exampleLayoutAt;
 
 /// 배치를 지금 고친 것으로(올릴 변경 표시)
 Future<void> _touchLayout(DatabaseExecutor t) async {
@@ -327,6 +332,7 @@ Future<void> _touchLayout(DatabaseExecutor t) async {
 /// 새 폰 · 다시 로그인: 서버의 책장을 아직 끝까지 받지 않았다는 표시. 빈 서재로 로그인할 때 켜고 첫 받기가 끝나면 끈다(services/sync).
 /// 그동안 이 기기에서 꽂은 책은 때를 남기지 않아(1970) 서버 책장을 덮지 않는다(2026-12-17 QA: 받기 전에 한 권을 꽂으면 서버의 책장이 통째로 그 한 권만 남았다)
 const layoutWaitKey = 'layout-wait:v1';
+const _waitEdited = 'edited'; // 받은 책장을 그사이 이 기기에서 또 정리했다
 bool? _waiting;
 
 /// 첫 받기를 기다리는 중인지
@@ -347,12 +353,13 @@ Future<void> beginLayoutWait() async {
 /// 첫 받기가 끝났다. 서버에 책장이 없었으면(새 계정) 그동안 이 기기에서 정리한 책장을 올릴 것으로 표시한다
 Future<void> endLayoutWait() async {
   if (!await layoutWaiting()) return;
+  final edited = await KvStore.get(layoutWaitKey) == _waitEdited;
   final db = await openLibrary();
   final touched = await db.transaction((t) async {
     final at = (await t.rawQuery('SELECT layout_at FROM sync_meta WHERE id = 1')).firstOrNull?['layout_at'];
     final placed = ((await t.rawQuery('SELECT COUNT(*) c FROM shelf_placements WHERE shelf_id IS NOT NULL')).first['c'] as int?) ?? 0;
     final shelves = ((await t.rawQuery('SELECT COUNT(*) c FROM shelves')).first['c'] as int?) ?? 0;
-    if ((at != null && at != exampleLayoutAt) || (placed == 0 && shelves <= homeShelfCount)) return false;
+    if (!edited && (_realLayoutAt(at) || (placed == 0 && shelves <= homeShelfCount))) return false;
     await _touchLayout(t);
     return true;
   });
