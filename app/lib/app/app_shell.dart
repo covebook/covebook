@@ -20,12 +20,14 @@ import '../store/entitlement_store.dart' show EntitlementStore;
 import '../domain/reading.dart' show FinishDraft, withJosa;
 import '../features/book/my_books_tab.dart' show MyBooksTab;
 import '../features/community/community_screens.dart' show watchCommunityOpen;
+import '../features/home/home_popup.dart';
 import '../features/home/home_screen.dart';
 import '../features/iap/store_screen.dart' show openStore;
 import '../features/reading/finish_screen.dart' show showReadSaved;
 import '../features/reading/read_list.dart';
 import '../features/reading/reading_screen.dart' show closeReadingScene, readingSceneRoute;
 import '../features/record/record_tab.dart' show RecordTab;
+import '../features/settings/inquiry_screen.dart' show openInquiry;
 import '../features/stats/stats_screen.dart';
 import '../features/stats/stats_widgets.dart' show bookTitle;
 import '../services/ambient.dart';
@@ -44,7 +46,7 @@ import '../store/reading_store.dart';
 import '../store/settings_store.dart';
 import '../store/timer_scene.dart' show soundWantedFor;
 import '../ui/alert.dart';
-import '../ui/feedback.dart' show showToast;
+import '../ui/feedback.dart' show openExternal, showToast;
 import '../ui/tab_icons.dart';
 import '../ui/kit.dart' show Pressable;
 import '../ui/theme.dart';
@@ -211,6 +213,65 @@ class _AppShellState extends State<AppShell> {
     reading.load().then((_) {
       if (mounted) WidgetsBinding.instance.addPostFrameCallback((_) => _settleLeftover().whenComplete(_settled.complete));
     }, onError: (_) => _settled.complete());
+    // 홈 팝업: 첫 책장이 다 뜨고 지난 독서를 정리한 뒤, 그리고 한참 떠나 있다 돌아왔을 때 묻는다
+    if (shelfReady.value) {
+      _settled.future.then((_) => _offerPopup());
+    } else {
+      shelfReady.addListener(_popupWhenReady);
+    }
+    _lifecycle = AppLifecycleListener(
+      onHide: _popups.left,
+      onResume: () {
+        _popups.back();
+        _offerPopup();
+      },
+    );
+  }
+
+  /// 운영자가 띄우는 홈 팝업(features/home/home_popup.dart)
+  late final _popups = HomePopups(free: _popupFree, open: _openPopupLink);
+  late final AppLifecycleListener _lifecycle;
+
+  void _popupWhenReady() {
+    if (!shelfReady.value) return;
+    shelfReady.removeListener(_popupWhenReady);
+    _settled.future.then((_) => _offerPopup());
+  }
+
+  void _offerPopup() {
+    if (mounted) unawaited(_popups.offer(context));
+  }
+
+  /// 책장 탭이 맨 위에 다 떠 있고, 꾸미기 · 읽기 중이 아니고, 책이 있을 때
+  bool _popupFree() =>
+      mounted &&
+      !_cover &&
+      shelfReady.value &&
+      _index == AppTab.shelf &&
+      !tabBarHidden.value &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed &&
+      ReadingStore.instance.active == null &&
+      LibraryModel.instance.lib.books.isNotEmpty;
+
+  void _openPopupLink(String link) {
+    if (!mounted) return;
+    switch (link) {
+      case 'books':
+        _select(AppTab.books);
+      case 'read':
+        _select(AppTab.read);
+      case 'records':
+        _select(AppTab.records);
+      case 'stats':
+        _select(AppTab.stats);
+      case 'store':
+        openStore(context);
+      case 'inquiry':
+        openInquiry(context);
+      default:
+        openExternal(context, link);
+    }
   }
 
   void _renewal() {
@@ -240,6 +301,7 @@ class _AppShellState extends State<AppShell> {
     UsageLog.instance.screen(usageTabNames[i]);
     // 가만히 있으면 아래를 비우는 건 책장 탭만(다른 탭으로 가면 올리고 재지 않는다)
     i == AppTab.shelf ? IdleBars.instance.poke() : IdleBars.instance.stop();
+    if (i == AppTab.shelf) _offerPopup();
   }
 
   void _shelfChanged() {
@@ -293,6 +355,8 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    shelfReady.removeListener(_popupWhenReady);
     _cardTaps?.cancel();
     _cardTick?.cancel();
     ReadingStore.instance.removeListener(_syncCard);

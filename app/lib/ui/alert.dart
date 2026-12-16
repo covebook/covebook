@@ -46,8 +46,34 @@ Future<void> appAlert(BuildContext context, String title, [String? message, List
   (picked ?? dismissTo)?.onPress?.call();
 }
 
+/// 운영자가 띄우는 안내(홈 팝업, features/home/home_popup.dart): 확인창과 같은 판에 맨 위 그림(판 폭 가득)과 맨 아래 회색 글자 단추('다시 보지 않기')를 더할 수 있다.
+/// action이 없으면 '확인' 하나, 있으면 왼쪽 '닫기' · 오른쪽 action. 바깥 누르기 · 뒤로 가기는 늘 닫기다(sub로 치지 않는다)
+Future<void> appNotice(BuildContext context, {required String title, String? message, ImageProvider? image, AlertButton? action, AlertButton? sub}) async {
+  final dismiss = action == null ? const AlertButton('확인') : const AlertButton('닫기', style: AlertStyle.cancel);
+  final picked = await showGeneralDialog<AlertButton>(
+    context: context,
+    barrierDismissible: false,
+    barrierLabel: dismiss.text,
+    barrierColor: AppColors.scrim,
+    transitionDuration: const Duration(milliseconds: 180),
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+    pageBuilder: (ctx, _, _) => _AlertPage(
+      title: title,
+      message: message,
+      list: [dismiss, ?action],
+      cancel: action == null ? null : dismiss,
+      dismissTo: dismiss,
+      closable: true,
+      stacked: false,
+      image: image,
+      sub: sub,
+    ),
+  );
+  picked?.onPress?.call();
+}
+
 class _AlertPage extends StatefulWidget {
-  const _AlertPage({required this.title, required this.message, required this.list, required this.cancel, required this.dismissTo, required this.closable, required this.stacked, this.top});
+  const _AlertPage({required this.title, required this.message, required this.list, required this.cancel, required this.dismissTo, required this.closable, required this.stacked, this.top, this.image, this.sub});
   final String title;
   final String? message;
   final List<AlertButton> list;
@@ -55,9 +81,18 @@ class _AlertPage extends StatefulWidget {
   final bool closable, stacked;
   final Widget? top;
 
+  /// 맨 위 그림(판 폭 가득, 길면 잘라 [_imageMax]까지)
+  final ImageProvider? image;
+
+  /// 단추 아래 회색 글자 단추
+  final AlertButton? sub;
+
   @override
   State<_AlertPage> createState() => _AlertPageState();
 }
+
+/// 안내 그림의 가장 큰 높이
+const _imageMax = 260.0;
 
 class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMixin {
   late final _wiggle = AnimationController(vsync: this, duration: Motion.wiggle);
@@ -93,7 +128,7 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
 
   @override
   Widget build(BuildContext context) {
-    final list = widget.list, cancel = widget.cancel;
+    final list = widget.list, cancel = widget.cancel, sub = widget.sub;
     final actions = list.where((b) => b != cancel).toList();
     // ConfirmDialog 단추 크기 large(CancelButton · ConfirmButton 기본값). 지우기 확인도 테마색 채움(primary):
     // 2026-11-21 사용자 '이런 거 테마색으로 하라고!!!'(감상 삭제 창의 빨간 채움 단추). 삭제 시트(61)와 같다. 하는 일은 단추 이름('삭제')이 말한다
@@ -102,7 +137,7 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
     String leftKind(AlertButton b) => b.style == AlertStyle.destructive ? 'primary' : 'secondary';
 
     // 아래 끝이 글자 단추('취소'만 아래에 따로 있는 창)인지: 행동 둘 + 취소, 또는 늘 쌓는 창의 취소. 단추 하나 · 둘(좌우)은 칠한 단추
-    final endsWithText = cancel != null && (actions.length >= 2 || widget.stacked);
+    final endsWithText = sub != null || cancel != null && (actions.length >= 2 || widget.stacked);
 
     Widget body(double width) {
       // 단추 하나: 폭 가득 채운 단추(large). 오른쪽 끝 글자 단추는 자리가 어색하고 창 아래가 비어 보였다(2026-11-20 사용자 '확인 위치가 이상하고 밑으로 너무 길지 않나')
@@ -157,26 +192,41 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
     final card = Material(
       color: AppColors.bg,
       borderRadius: BorderRadius.circular(Shape.dialog),
-      child: Padding(
-        // 맨 아래가 글자 단추면 누르는 자리(48) 안 빈 곳만큼 아래 여백을 줄여, 보이는 글자 아래도 다른 창처럼 Space.page
-        padding: EdgeInsets.fromLTRB(Space.page, Space.page + 2, Space.page, Space.page - (endsWithText ? textButtonInset : 0)),
-        child: LayoutBuilder(
-          builder: (context, box) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            // 설명이 길면 스크롤(AlertDialog · ConfirmDialog '긴 설명 사용하기')
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(crossAxisAlignment: widget.top != null ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
-                  if (widget.top != null) Padding(padding: const EdgeInsets.only(bottom: Space.item), child: ExcludeSemantics(child: widget.top)),
-                  Semantics(header: true, child: WordText(widget.title, style: AppType.heading, textAlign: widget.top != null ? TextAlign.center : null)),
-                  if (widget.message != null && widget.message!.isNotEmpty)
-                    Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(widget.message!, style: AppType.dialogBody, textAlign: widget.top != null ? TextAlign.center : null)),
-                ]),
-              ),
+      clipBehavior: widget.image != null ? Clip.antiAlias : Clip.none,
+      child: LayoutBuilder(
+        builder: (context, box) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // 설명이 길면 스크롤(AlertDialog · ConfirmDialog '긴 설명 사용하기')
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (widget.image != null)
+                  ExcludeSemantics(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: _imageMax),
+                      child: Image(image: widget.image!, width: double.infinity, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.page, Space.page + 2, Space.page, 0),
+                  child: Column(crossAxisAlignment: widget.top != null ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
+                    if (widget.top != null) Padding(padding: const EdgeInsets.only(bottom: Space.item), child: ExcludeSemantics(child: widget.top)),
+                    Semantics(header: true, child: WordText(widget.title, style: AppType.heading, textAlign: widget.top != null ? TextAlign.center : null)),
+                    if (widget.message != null && widget.message!.isNotEmpty)
+                      Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(widget.message!, style: AppType.dialogBody, textAlign: widget.top != null ? TextAlign.center : null)),
+                  ]),
+                ),
+              ]),
             ),
-            const SizedBox(height: Space.page),
-            body(box.maxWidth),
-          ]),
-        ),
+          ),
+          Padding(
+            // 맨 아래가 글자 단추면 누르는 자리(48) 안 빈 곳만큼 아래 여백을 줄여, 보이는 글자 아래도 다른 창처럼 Space.page
+            padding: EdgeInsets.fromLTRB(Space.page, Space.page, Space.page, Space.page - (endsWithText ? textButtonInset : 0)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              body(box.maxWidth - Space.page * 2),
+              if (sub != null) SubAction(label: sub.text, onPress: () => Navigator.pop(context, sub)),
+            ]),
+          ),
+        ]),
       ),
     );
 

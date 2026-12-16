@@ -7,17 +7,36 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/inquiry.dart';
 import '../../ui/draft_guard.dart';
+import '../../ui/alert.dart';
 import '../../ui/feedback.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../book/labels.dart' show dateShort;
 
-/// 문의하기 열기. mail: 메일로 보내기(서버에 닿지 못할 때 · 사진을 붙이고 싶을 때)
-Future<void> openInquiry(BuildContext context, {required VoidCallback mail}) => Navigator.of(context, rootNavigator: true)
-    .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/inquiry'), builder: (_) => InquiryScreen(mail: mail)));
+const _mail = 'yuntyu01@gmail.com';
+
+/// 메일로 보내기. 메일 앱이 없으면 주소를 알려 준다
+Future<void> mailToUs(BuildContext context) async {
+  final ok = await launchUrl(Uri.parse('mailto:$_mail')).catchError((_) => false);
+  if (ok || !context.mounted) return;
+  // '…com로'처럼 주소 끝 조사가 틀려 주소 뒤에 '주소로'를 붙인다(2026-11-20)
+  appAlert(context, '메일 앱을 열 수 없어요', '$_mail 주소로 보내 주세요.', [
+    const AlertButton('확인', style: AlertStyle.cancel),
+    AlertButton('주소 복사', onPress: () {
+      Clipboard.setData(const ClipboardData(text: _mail));
+      showToast(context, '메일 주소를 복사했어요.');
+    }),
+  ]);
+}
+
+/// 문의하기 열기(내 정보 · 홈 팝업). 서버에 닿지 못할 때 · 사진을 붙이고 싶을 때는 화면 안에서 메일로 보낸다
+Future<void> openInquiry(BuildContext context) => Navigator.of(context, rootNavigator: true)
+    .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/inquiry'), builder: (c) => InquiryScreen(mail: () => mailToUs(c))));
 
 class InquiryScreen extends StatefulWidget {
   const InquiryScreen({super.key, required this.mail});

@@ -1,0 +1,330 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// 홈 팝업: 켜기 전에는 안 보이고, 정한 횟수 · 사이 · 대상 · 기간 · '다시 보지 않기'를 지키고, 본 사람 수를 센다
+func TestPopups(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "DELETE FROM popups"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(ctx, "DELETE FROM popups; DELETE FROM popup_images") })
+	admin := adminTestSession(t, "ops")
+	h := New(db).Handler()
+	do := func(method, path, token, session string, body io.Reader) (int, []byte, string) {
+		req := httptest.NewRequest(method, path, body)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if session != "" {
+			req.Header.Set("X-Admin-Session", session)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code, w.Body.Bytes(), w.Header().Get("Content-Type")
+	}
+	js := func(method, path, token, session string, body any) (int, map[string]any) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		code, raw, _ := do(method, path, token, session, &buf)
+		out := map[string]any{}
+		_ = json.Unmarshal(raw, &out)
+		return code, out
+	}
+	join := func() (int64, string) {
+		code, out := js("POST", "/auth/device", "", "", nil)
+		if code != 201 && code != 200 {
+			t.Fatalf("device %d %v", code, out)
+		}
+		return int64(out["userId"].(float64)), out["token"].(string)
+	}
+	user, tok := join()
+	_, other := join()
+	next := func(token, platform string) map[string]any {
+		t.Helper()
+		code, out := js("GET", "/popups/next?platform="+platform, token, "", nil)
+		if code != 200 {
+			t.Fatalf("next %d %v", code, out)
+		}
+		p, _ := out["popup"].(map[string]any)
+		return p
+	}
+	base := func(over map[string]any) map[string]any {
+		m := map[string]any{"title": "새 기능이 나왔어요", "body": "위젯이 세 가지로 늘었어요.", "audience": "all", "platform": "all", "maxShows": 2, "every": "open"}
+		for k, v := range over {
+			m[k] = v
+		}
+		return m
+	}
+	create := func(over map[string]any) string {
+		t.Helper()
+		code, out := js("POST", "/admin/popups", "", admin, base(over))
+		if code != 201 {
+			t.Fatalf("create %d %v", code, out)
+		}
+		return jsonNumber(int64(out["id"].(float64)))
+	}
+	enable := func(id string, on bool) {
+		t.Helper()
+		if code, out := js("POST", "/admin/popups/"+id+"/enabled", "", admin, map[string]any{"enabled": on}); code != 204 {
+			t.Fatalf("enabled %d %v", code, out)
+		}
+	}
+	event := func(id, token, name string) {
+		t.Helper()
+		if code, out := js("POST", "/popups/"+id+"/events", token, "", map[string]any{"event": name}); code != 204 {
+			t.Fatalf("event %s %d %v", name, code, out)
+		}
+	}
+	gone := func(id string) {
+		t.Helper()
+		if code, _ := js("DELETE", "/admin/popups/"+id, "", admin, nil); code != 204 {
+			t.Fatalf("delete %d", code)
+		}
+	}
+
+	// 운영자가 아니면 없는 경로처럼 답한다. 앱 경로는 로그인이 있어야 한다
+	for _, c := range []struct{ method, path string }{{"GET", "/admin/popups"}, {"POST", "/admin/popups"}, {"POST", "/admin/popups/images"}, {"POST", "/admin/popups/1"}, {"POST", "/admin/popups/1/enabled"}, {"DELETE", "/admin/popups/1"}} {
+		if code, _ := js(c.method, c.path, tok, "", base(nil)); code != 404 {
+			t.Fatalf("%s %s without admin: %d", c.method, c.path, code)
+		}
+	}
+	if code, _ := js("GET", "/popups/next?platform=ios", "", "", nil); code != 401 {
+		t.Fatalf("next without login %d", code)
+	}
+	if code, _ := js("GET", "/popups/next?platform=web", tok, "", nil); code != 400 {
+		t.Fatalf("unknown platform %d", code)
+	}
+
+	// 틀린 값
+	now := time.Now()
+	for name, over := range map[string]map[string]any{
+		"no title":          {"title": "  "},
+		"long title":        {"title": strings.Repeat("가", popupTitleMax+1)},
+		"long body":         {"body": strings.Repeat("가", popupBodyMax+1)},
+		"button only":       {"button": "보기"},
+		"link only":         {"link": "books"},
+		"http link":         {"button": "보기", "link": "http://example.com"},
+		"unknown screen":    {"button": "보기", "link": "secret"},
+		"script link":       {"button": "보기", "link": "javascript:alert(1)"},
+		"unknown audience":  {"audience": "everyone"},
+		"too many":          {"maxShows": 101},
+		"negative":          {"maxShows": -1},
+		"unknown every":     {"every": "hour"},
+		"ends before start": {"startsAt": now, "endsAt": now.Add(-time.Hour)},
+		"missing image":     {"image": strings.Repeat("a", 32)},
+		"store twice":       {"button": "보기", "link": "store", "maxShows": 2},
+		"store unlimited":   {"button": "보기", "link": "store", "maxShows": 0},
+	} {
+		if code, _ := js("POST", "/admin/popups", "", admin, base(over)); code != 400 {
+			t.Fatalf("%s: %d", name, code)
+		}
+	}
+
+	// 만들면 꺼져 있다 → 켜면 보인다 → 두 번 보면 끝. 다른 사람에게는 그대로 보인다
+	id := create(map[string]any{"title": strings.Repeat("가", popupTitleMax)})
+	if p := next(tok, "ios"); p != nil {
+		t.Fatalf("off popup shown %v", p)
+	}
+	enable(id, true)
+	if p := next(tok, "ios"); p == nil || p["again"] != true || p["body"] != "위젯이 세 가지로 늘었어요." || p["image"] != "" {
+		t.Fatalf("first %v", p)
+	}
+	event(id, tok, "shown")
+	if p := next(tok, "ios"); p == nil || p["again"] != false {
+		t.Fatalf("last time %v", p)
+	}
+	event(id, tok, "shown")
+	if p := next(tok, "ios"); p != nil {
+		t.Fatalf("shown more than maxShows %v", p)
+	}
+	if next(other, "ios") == nil {
+		t.Fatal("another user should still see it")
+	}
+	// 횟수를 늘리면 이미 본 사람에게 다시 보인다
+	if code, _ := js("POST", "/admin/popups/"+id, "", admin, base(map[string]any{"maxShows": 3})); code != 204 {
+		t.Fatalf("update %d", code)
+	}
+	if next(tok, "ios") == nil {
+		t.Fatal("raised maxShows should show again")
+	}
+	// '다시 보지 않기'는 남은 횟수가 있어도 끝
+	event(id, tok, "hide")
+	if p := next(tok, "ios"); p != nil {
+		t.Fatalf("hidden popup shown %v", p)
+	}
+	event(id, other, "shown")
+	event(id, other, "click")
+	code, out := js("GET", "/admin/popups", "", admin, nil)
+	row := out["items"].([]any)[0].(map[string]any)
+	if code != 200 || row["people"].(float64) != 2 || row["shows"].(float64) != 3 || row["clicked"].(float64) != 1 || row["hidden"].(float64) != 1 || row["enabled"] != true || row["createdBy"] == "" {
+		t.Fatalf("list %d %v", code, row)
+	}
+	// 끄면 바로 안 보인다
+	enable(id, false)
+	if p := next(other, "ios"); p != nil {
+		t.Fatalf("turned off popup shown %v", p)
+	}
+	if code, _ = js("POST", "/popups/"+id+"/events", tok, "", map[string]any{"event": "bought"}); code != 400 {
+		t.Fatalf("unknown event %d", code)
+	}
+	gone(id)
+	if code, _ = js("POST", "/popups/"+id+"/events", tok, "", map[string]any{"event": "shown"}); code != 404 {
+		t.Fatalf("event of a deleted popup %d", code)
+	}
+
+	// 제한 없음(0) · 하루에 한 번: 오늘 봤으면 안 보이고, 어제 봤으면(한국 시간 자정이 지나면) 보인다
+	id = create(map[string]any{"maxShows": 0, "every": "day"})
+	enable(id, true)
+	event(id, tok, "shown")
+	if p := next(tok, "android"); p != nil {
+		t.Fatalf("daily popup twice a day %v", p)
+	}
+	back := func(d string) {
+		t.Helper()
+		if _, err := db.Exec(ctx, "UPDATE popup_views SET last_at = now() - $2::interval WHERE user_id=$1", user, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	back("24 hours")
+	if p := next(tok, "android"); p == nil || p["again"] != true {
+		t.Fatalf("daily popup next day %v", p)
+	}
+	// 일주일에 한 번
+	if code, _ = js("POST", "/admin/popups/"+id, "", admin, base(map[string]any{"maxShows": 0, "every": "week"})); code != 204 {
+		t.Fatalf("update %d", code)
+	}
+	back("6 days")
+	if p := next(tok, "android"); p != nil {
+		t.Fatalf("weekly popup after 6 days %v", p)
+	}
+	back("8 days")
+	if next(tok, "android") == nil {
+		t.Fatal("weekly popup after 8 days")
+	}
+	gone(id)
+
+	// 기간 · 기기 · 대상
+	for _, c := range []struct {
+		name string
+		over map[string]any
+		want bool
+	}{
+		{"not started", map[string]any{"startsAt": now.Add(time.Hour)}, false},
+		{"ended", map[string]any{"endsAt": now.Add(-time.Minute)}, false},
+		{"in period", map[string]any{"startsAt": now.Add(-time.Hour), "endsAt": now.Add(time.Hour)}, true},
+		{"android only", map[string]any{"platform": "android"}, false},
+		{"ios only", map[string]any{"platform": "ios"}, true},
+		{"free", map[string]any{"audience": "free"}, true},
+		{"plus", map[string]any{"audience": "plus"}, false},
+		{"admin", map[string]any{"audience": "admin"}, false},
+		{"store once", map[string]any{"button": "보기", "link": "store", "maxShows": 1}, true},
+	} {
+		id = create(c.over)
+		enable(id, true)
+		if got := next(tok, "ios") != nil; got != c.want {
+			t.Fatalf("%s: shown=%v", c.name, got)
+		}
+		gone(id)
+	}
+	// 운영자 계정에만 보이는 확인용
+	id = create(map[string]any{"audience": "admin"})
+	enable(id, true)
+	if _, err = db.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	if next(tok, "ios") == nil || next(other, "ios") != nil {
+		t.Fatal("admin popup should reach only admins")
+	}
+	// 여럿이면 최근에 만든 것부터
+	newer := create(map[string]any{"title": "나중에 만든 것"})
+	enable(newer, true)
+	if p := next(tok, "ios"); p == nil || p["title"] != "나중에 만든 것" {
+		t.Fatalf("newest first %v", p)
+	}
+	gone(id)
+	gone(newer)
+
+	// 그림: 종류는 내용으로 보고, 로그인 없이 받고, 안 쓰는 그림은 하루 뒤에 지운다
+	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 64)...)
+	upload := func(data []byte) (int, string) {
+		code, raw, _ := do("POST", "/admin/popups/images", "", admin, bytes.NewReader(data))
+		var out struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(raw, &out)
+		return code, out.ID
+	}
+	if code, _ := upload([]byte("<svg onload=alert(1)>")); code != 400 {
+		t.Fatalf("svg %d", code)
+	}
+	if code, _ := upload(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, popupImageMax)...)); code != 413 {
+		t.Fatalf("big image %d", code)
+	}
+	code, img := upload(png)
+	if code != 201 || img == "" {
+		t.Fatalf("upload %d %q", code, img)
+	}
+	if code, again := upload(png); code != 201 || again != img {
+		t.Fatalf("same image again %d %q", code, again)
+	}
+	if code, raw, typ := do("GET", "/popups/images/"+img, "", "", nil); code != 200 || typ != "image/png" || !bytes.Equal(raw, png) {
+		t.Fatalf("get image %d %s", code, typ)
+	}
+	id = create(map[string]any{"image": img})
+	enable(id, true)
+	if p := next(tok, "ios"); p == nil || p["image"] != img {
+		t.Fatalf("popup with image %v", p)
+	}
+	if _, err = db.Exec(ctx, "UPDATE popup_images SET created_at = now() - interval '2 days'"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ = js("POST", "/admin/popups/"+id, "", admin, base(map[string]any{"image": img})); code != 204 {
+		t.Fatalf("update with image %d", code)
+	}
+	if code, _, _ = do("GET", "/popups/images/"+img, "", "", nil); code != 200 {
+		t.Fatalf("image in use was removed %d", code)
+	}
+	gone(id)
+	if code, _, _ = do("GET", "/popups/images/"+img, "", "", nil); code != 404 {
+		t.Fatalf("unused image kept %d", code)
+	}
+
+	// 탈퇴하면 본 기록도 지워진다(계정을 지울 때 막히지 않는다)
+	id = create(nil)
+	enable(id, true)
+	event(id, tok, "shown")
+	if _, err = db.Exec(ctx, "DELETE FROM users WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM popup_views WHERE user_id=$1", user).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("views left %d %v", left, err)
+	}
+}

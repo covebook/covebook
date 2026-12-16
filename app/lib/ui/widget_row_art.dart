@@ -203,6 +203,9 @@ class _Places {
 /// 뒷벽 밖에서 책 그늘이 사라지는 폭(px)
 const _fade = 40;
 
+/// 뒷벽 양 끝에서 모서리 곡면이 시작되는 폭(px). 책이 있으면 이 곡면만 조금 어두워져, 벽을 넓히면 그 자리가 세로 띠로 남는다
+const _corner = 26;
+
 double _smooth(double t) {
   final x = t.clamp(0.0, 1.0);
   return x * x * (3 - 2 * x);
@@ -230,6 +233,17 @@ double _smooth(double t) {
     return false;
   }
 
+  // 그늘을 읽을 왼쪽 · 오른쪽 끝: 모서리 곡면에 책이 없으면 곡면은 빼고 읽는다(책이 있으면 그 책 옆 그늘이라 그대로 둔다)
+  bool bookIn(int a, int b) {
+    for (var y = y0; y < y1; y++) {
+      for (var x = a; x < b; x++) {
+        if (i.books[(y * w + x) * 4 + 3] != 0) return true;
+      }
+    }
+    return false;
+  }
+
+  final s0 = bookIn(x0, x0 + _corner + 2) ? x0 : x0 + _corner, s1 = bookIn(x1 - _corner - 2, x1) ? x1 : x1 - _corner;
   final ok = Uint8List(w);
   for (var y = y0; y < y1; y++) {
     for (var x = x0; x < x1; x++) {
@@ -261,7 +275,7 @@ double _smooth(double t) {
       x = e;
     }
     // 뒷벽 밖으로는 끝 값에서 서서히 없앤다: 판 끝에 붙은 책 바깥쪽에도 그늘이 이어지고, 끊긴 자국이 남지 않는다
-    for (final (from, step) in [(x0, -1), (x1 - 1, 1)]) {
+    for (final (from, step) in [(s0, -1), (s1 - 1, 1)]) {
       for (var d = 1; d <= _fade; d++) {
         final j = from + step * d;
         if (j < 0 || j >= w) break;

@@ -1,0 +1,98 @@
+// 홈 팝업(화면 목록 411): 운영자가 관리자 화면에서 켠 안내를 책장 탭에 띄운다(2026-12-17 사용자 '홈 화면에 팝업창을 백엔드로 띄울 수 있게').
+//  - 앱을 켰을 때와 30분 넘게 떠나 있다 돌아왔을 때 한 번만 서버에 묻고, 한 번에 하나만 띄운다(services/popup.dart)
+//  - 책장이 다 뜨고 다른 창 · 꾸미기 · 읽는 중이 아닐 때만. 책이 한 권도 없으면 첫 책 꽂기 안내가 먼저라 띄우지 않는다
+//  - 늘 닫을 수 있고(닫기 · 바깥 · 뒤로), 또 보일 수 있는 팝업이면 '다시 보지 않기'를 둔다(전자상거래법 다크패턴 규제, AGENTS.md 결제 절)
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../services/popup.dart';
+import '../../ui/alert.dart';
+
+/// 단추가 여는 앱 안 화면 이름(서버 popups.go popupLinks와 같다). 인터넷 주소는 https만.
+/// 이 앱이 모르는 이름이면(새 서버 · 옛 앱) 단추를 두지 않는다
+const popupScreens = {'books', 'read', 'records', 'stats', 'store', 'inquiry'};
+
+bool popupLinkKnown(String link) => popupScreens.contains(link) || link.startsWith('https://');
+
+/// 팝업 하나를 띄운다. 닫힐 때까지 기다린다
+Future<void> showHomePopup(BuildContext context, HomePopup p, {ImageProvider? image, required void Function(String link) open, Future<void> Function(int id, String event) log = logPopup}) {
+  unawaited(log(p.id, 'shown'));
+  return appNotice(
+    context,
+    title: p.title,
+    message: p.body.isEmpty ? null : p.body,
+    image: image,
+    action: p.button.isEmpty || !popupLinkKnown(p.link)
+        ? null
+        : AlertButton(p.button, onPress: () {
+            unawaited(log(p.id, 'click'));
+            open(p.link);
+          }),
+    sub: p.again ? AlertButton('다시 보지 않기', onPress: () => unawaited(log(p.id, 'hide'))) : null,
+  );
+}
+
+class HomePopups {
+  HomePopups({required this.free, required this.open, this.fetch = nextPopup, this.log = logPopup, this.now = DateTime.now, this.imageOf = _networkImage});
+
+  /// 지금 책장 탭에 창을 띄워도 되는지(앱 틀이 본다)
+  final bool Function() free;
+  final void Function(String link) open;
+  final Future<HomePopup?> Function() fetch;
+  final Future<void> Function(int id, String event) log;
+  final DateTime Function() now;
+  final ImageProvider Function(String id) imageOf;
+
+  static ImageProvider _networkImage(String id) => NetworkImage(popupImageUrl(id));
+
+  /// 이만큼 떠나 있다 돌아오면 앱을 새로 연 것으로 친다(휴대폰은 앱을 며칠씩 켜 두어, 켤 때만 물으면 거의 안 보인다)
+  static const reopen = Duration(minutes: 30);
+
+  bool _asked = false, _busy = false;
+  DateTime? _leftAt;
+
+  /// 받아 두었지만 그사이 다른 화면으로 가서 아직 못 띄운 팝업
+  HomePopup? _held;
+
+  void left() => _leftAt ??= now();
+
+  void back() {
+    final at = _leftAt;
+    _leftAt = null;
+    if (at == null || now().difference(at) < reopen) return;
+    _asked = false;
+    _held = null;
+  }
+
+  /// 띄울 것이 있고 띄워도 되는 때면 띄운다. 켰을 때 · 돌아왔을 때 · 책장 탭을 열 때 부른다
+  Future<void> offer(BuildContext context) async {
+    if (_busy || (_asked && _held == null) || !free()) return;
+    _busy = true;
+    try {
+      if (!_asked) {
+        _held = await fetch();
+        _asked = true;
+      }
+      final p = _held;
+      if (p == null || !context.mounted) return;
+      ImageProvider? image;
+      if (p.image.isNotEmpty) {
+        // 그림을 다 받은 뒤 띄운다(창이 뜬 뒤 그림만큼 커지지 않게). 못 받으면 글만
+        final img = imageOf(p.image);
+        var ok = true;
+        await precacheImage(img, context, onError: (_, _) => ok = false).timeout(const Duration(seconds: 10), onTimeout: () => ok = false);
+        if (ok) image = img;
+      }
+      if (!context.mounted || !free()) return;
+      _held = null;
+      await showHomePopup(context, p, image: image, open: open, log: log);
+    } catch (_) {
+      // 인터넷이 없거나 서버가 쉬는 때: 다음에 책장 탭을 열 때 다시 묻는다
+    } finally {
+      _busy = false;
+    }
+  }
+}

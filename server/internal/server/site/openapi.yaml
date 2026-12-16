@@ -45,6 +45,8 @@ tags:
     description: 애플·구글이 서버로 보내는 결제 알림 수신(서버 간 경로)
   - name: 이용 기록
     description: 앱이 연 화면 이름 수집
+  - name: 홈 팝업
+    description: 운영자가 관리자 화면에서 켠 안내를 앱 홈(책장 탭)에 띄운다
   - name: 문의
     description: 앱 안 문의하기
   - name: 커뮤니티
@@ -952,6 +954,73 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/InquiryQuota" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /popups/next:
+    get:
+      tags: [홈 팝업]
+      operationId: nextPopup
+      summary: 지금 띄울 홈 팝업
+      description: 앱이 책장 탭을 열 때 한 번 묻는다. 켜져 있고 · 기간 안이고 · 대상이 맞고 · 정한 횟수를 다 보지 않았고 · '다시 보지 않기'를 누르지 않은 팝업 가운데 최근에 만든 것 하나. 없으면 `popup`이 null이다.
+      parameters:
+        - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
+      responses:
+        "200":
+          description: 띄울 팝업
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  popup:
+                    type: [object, "null"]
+                    properties:
+                      id: { type: integer, format: int64 }
+                      title: { type: string }
+                      body: { type: string }
+                      image: { type: string, description: "`GET /popups/images/{id}`의 번호. 없으면 빈 글" }
+                      button: { type: string, description: 비었으면 '확인'만 둔다 }
+                      link: { type: string, description: 앱 안 화면 이름 또는 https 주소. 모르는 이름이면 단추를 두지 않는다 }
+                      again: { type: boolean, description: 닫아도 또 보일 수 있는 팝업인지('다시 보지 않기'를 둔다) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  "/popups/{id}/events":
+    post:
+      tags: [홈 팝업]
+      operationId: postPopupEvent
+      summary: 팝업에서 일어난 일
+      description: "`shown`은 띄웠다(본 횟수를 센다), `click`은 단추를 눌렀다, `hide`는 '다시 보지 않기'를 눌렀다."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event: { type: string, enum: [shown, click, hide] }
+      responses:
+        "204": { description: 적었다 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/popups/images/{id}":
+    get:
+      tags: [홈 팝업]
+      operationId: getPopupImage
+      summary: 팝업 그림
+      description: 로그인 없이 받는다. 번호가 내용의 해시라 바뀌지 않는다(1년 캐시).
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 그림
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/NotFound" }
   /inquiries:
     post:
       tags: [문의]
@@ -2603,6 +2672,187 @@ paths:
           description: 경보 받을 곳이 설정되지 않음
         "502":
           description: 디스코드로 보내지 못함
+  /admin/popups:
+    get:
+      tags: [관리자]
+      operationId: adminListPopups
+      summary: 홈 팝업 목록
+      description: 최근에 만든 것부터 200개. 본 사람 · 보인 횟수 · 누른 사람 · '다시 보지 않기'를 누른 사람 수를 함께 준다.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 팝업 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        title: { type: string, maxLength: 60 }
+                        body: { type: string, maxLength: 500 }
+                        image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
+                        button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
+                        link: { type: string, maxLength: 500, description: "단추가 여는 곳: 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                        audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
+                        platform: { type: string, enum: [all, android, ios] }
+                        maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
+                        every: { type: string, enum: [open, day, week], description: 다시 보일 때까지의 사이. 앱을 열 때마다 · 하루(한국 시간)에 한 번 · 일주일에 한 번 }
+                        startsAt: { type: [string, "null"], format: date-time }
+                        endsAt: { type: [string, "null"], format: date-time }
+                        enabled: { type: boolean }
+                        createdBy: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        updatedBy: { type: string }
+                        updatedAt: { type: string, format: date-time }
+                        people: { type: integer, description: 한 번이라도 본 사람 }
+                        shows: { type: integer, description: 보인 횟수 }
+                        clicked: { type: integer, description: 단추를 누른 사람 }
+                        hidden: { type: integer, description: "'다시 보지 않기'를 누른 사람" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [관리자]
+      operationId: adminCreatePopup
+      summary: 홈 팝업 만들기
+      description: 만든 팝업은 꺼져 있다. `POST /admin/popups/{id}/enabled`로 켜야 앱에 보인다.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, audience, platform, maxShows, every]
+              properties:
+                title: { type: string, maxLength: 60 }
+                body: { type: string, maxLength: 500 }
+                image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
+                button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
+                link: { type: string, maxLength: 500, description: "단추가 여는 곳: 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
+                platform: { type: string, enum: [all, android, ios] }
+                maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
+                every: { type: string, enum: [open, day, week], description: 다시 보일 때까지의 사이. 앱을 열 때마다 · 하루(한국 시간)에 한 번 · 일주일에 한 번 }
+                startsAt: { type: [string, "null"], format: date-time }
+                endsAt: { type: [string, "null"], format: date-time }
+      responses:
+        "201":
+          description: 만들었다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer, format: int64 }
+        "400":
+          description: 값이 틀렸다(`invalid_popup`). `message`에 무엇을 고칠지 적혀 있다
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/popups/images:
+    post:
+      tags: [관리자]
+      operationId: adminUploadPopupImage
+      summary: 팝업 그림 올리기
+      description: 본문이 그림 그대로다. JPEG · PNG · WebP, 1MB까지. 하루가 지나도록 어느 팝업도 쓰지 않는 그림은 지운다.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "201":
+          description: 올렸다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: 1MB를 넘었다(`too_large`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  "/admin/popups/{id}":
+    post:
+      tags: [관리자]
+      operationId: adminUpdatePopup
+      summary: 홈 팝업 고치기
+      description: 내용을 통째로 바꾼다. 켜짐과 사람마다 본 횟수는 그대로다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, audience, platform, maxShows, every]
+              properties:
+                title: { type: string, maxLength: 60 }
+                body: { type: string, maxLength: 500 }
+                image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
+                button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
+                link: { type: string, maxLength: 500, description: "단추가 여는 곳: 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
+                platform: { type: string, enum: [all, android, ios] }
+                maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
+                every: { type: string, enum: [open, day, week], description: 다시 보일 때까지의 사이. 앱을 열 때마다 · 하루(한국 시간)에 한 번 · 일주일에 한 번 }
+                startsAt: { type: [string, "null"], format: date-time }
+                endsAt: { type: [string, "null"], format: date-time }
+      responses:
+        "204": { description: 고쳤다 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [관리자]
+      operationId: adminDeletePopup
+      summary: 홈 팝업 지우기
+      description: 누가 몇 번 봤는지도 함께 지운다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        "204": { description: 지웠다 }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/popups/{id}/enabled":
+    post:
+      tags: [관리자]
+      operationId: adminSetPopupEnabled
+      summary: 홈 팝업 켜고 끄기
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "204": { description: 바꿨다 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /admin/support:
     get:
       tags: [관리자]

@@ -4,20 +4,17 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/ambient.dart' show scenes;
 import '../../services/sync.dart';
 import '../../store/settings_store.dart';
-import '../../ui/alert.dart';
 import '../../ui/kit.dart';
 import '../book/import_list_screen.dart' show openImportList;
 import '../community/community_screens.dart' show communityOpen, openCommunityProfile;
 import 'backup_screen.dart' show openBackup;
 import 'font_sheet.dart' show fontRowValue, showFontSheet;
-import 'inquiry_screen.dart' show openInquiry;
+import 'inquiry_screen.dart' show mailToUs, openInquiry;
 import '../../services/inquiry.dart' show fetchMyInquiries;
 import '../../store/entitlement_store.dart' show EntitlementStore, iapOn;
 import '../iap/notices_screen.dart' show openNotices;
@@ -29,7 +26,6 @@ import '../../ui/feedback.dart';
 
 /// 개인정보 처리방침 전문: 우리 서버(server/internal/server/site/privacy.html). 2026-11-18 Notion에서 옮겼다(Google 브랜딩 인증은 우리 도메인이어야 한다)
 const privacyUrl = 'https://covebook.kodeploy.com/privacy';
-const _mail = 'yuntyu01@gmail.com';
 const _motion = [
   (id: 'system', label: '기기 설정 따르기', short: '기기 설정'),
   (id: 'on', label: '켜기', short: '켬'),
@@ -114,20 +110,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // 실제 동작과 맞춘 안내(2026-11-16 QA 현우 F3): 글자 인식·바코드는 기기 안, 검색은 책장한켠 서버 → Google Books → Open Library,
   // 백업은 다운로드/책장한켠에 바로 저장하거나 공유로 보낸다, 계정 삭제는 서버를 쓰는 빌드에서만, 공개되는 것이 있는지.
   // 웹 전문(노션)에 맞출 문구 초안은 docs/legal/privacy-draft-2026-11-16.md
-  Future<void> _mailTo() async {
-    final ok = await launchUrl(Uri.parse('mailto:$_mail')).catchError((_) => false);
-    if (!ok && mounted) {
-      // '…com로'처럼 주소 끝 조사가 틀려 주소 뒤에 '주소로'를 붙인다(2026-11-20)
-      appAlert(context, '메일 앱을 열 수 없어요', '$_mail 주소로 보내 주세요.', [
-        const AlertButton('확인', style: AlertStyle.cancel),
-        AlertButton('주소 복사', onPress: () {
-          Clipboard.setData(const ClipboardData(text: _mail));
-          showToast(context, '메일 주소를 복사했어요.');
-        }),
-      ]);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Screen(
@@ -165,8 +147,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: _newReplies > 0 ? '새 답변 $_newReplies' : null,
             chevron: true,
             onPress: () async {
-              if (!_syncAvailable) return _mailTo();
-              await openInquiry(context, mail: _mailTo);
+              if (!_syncAvailable) return mailToUs(context);
+              await openInquiry(context);
               // 문의하기에서 답을 읽었으면 표시를 지운다
               _checkReplies();
             },
