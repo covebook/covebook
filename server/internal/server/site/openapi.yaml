@@ -3123,8 +3123,20 @@ paths:
                     properties:
                       timezone: { type: string }
                       vatRates: { type: object, additionalProperties: { type: integer }, description: 나라마다 만분율(10% = 1000) }
-                      fee: { type: boolean }
-                      feeOnNet: { type: boolean }
+                      fee: { type: boolean, description: 한 스토어라도 수수료 분개를 적는지 }
+                      feeOnNet: { type: boolean, description: 옛 설정(FeeOnNet)의 값. 이 서버는 스토어별 설정(fees)만 쓰므로 늘 false다 }
+                      fees:
+                        type: object
+                        description: 스토어(apple, google)마다 수수료 설정(키트 v0.9.0). 설정이 없는 스토어는 없다. 서버 환경 변수 IAP_FEE_RATES · IAP_FEE_ON_NET · IAP_FEE_VAT에서 온다
+                        additionalProperties:
+                          type: object
+                          properties:
+                            rateBP: { type: integer, description: 수수료율(만분율). 거래마다 함수로 정하면 0 }
+                            rateFunc: { type: boolean, description: 거래마다 함수로 정한다(이 서버는 쓰지 않는다) }
+                            onNet: { type: boolean, description: 소비자가에서 부가세를 뺀 금액에 매긴다 }
+                            vatOnFeeBP: { type: integer, description: 수수료에 얹는 부가세율(만분율). 0이면 없다 }
+                      feeSource: { type: string, enum: [stores, legacy, ""], description: "stores는 스토어별 설정(Fees), legacy는 옛 FeeRate, 빈 값은 수수료 설정 없음" }
+                      feeLegacyIgnored: { type: boolean, description: Fees와 옛 FeeRate를 함께 줘서 옛 설정을 보지 않았다(false면 빠진다) }
                       productRecognition: { type: string, enum: [immediate, deferred] }
                       keepYears: { type: integer }
                       problem: { type: string }
@@ -3141,7 +3153,7 @@ paths:
       parameters:
         - { name: period, in: query, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }, description: 적힌 달 }
         - { name: kind, in: query, schema: { type: string, enum: [purchase, fee, recognition, refund, settlement, adjustment, reversal] } }
-        - { name: account, in: query, schema: { type: string, enum: [store_receivable, deferred_revenue, vat_payable, revenue, refunds, store_fee, cash, fx_difference, adjustment] }, description: 그 계정의 줄이 있는 분개 }
+        - { name: account, in: query, schema: { type: string, enum: [store_receivable, deferred_revenue, vat_payable, revenue, refunds, store_fee, cash, fx_difference, adjustment, input_vat] }, description: 그 계정의 줄이 있는 분개 }
         - { name: route, in: query, schema: { type: string, enum: [apple, google] } }
         - { name: product, in: query, schema: { type: string, maxLength: 200 } }
         - { name: purchase, in: query, schema: { type: integer, format: int64 }, description: 원장 줄 번호(`/admin/iap/purchases`의 id). 그 거래의 분개만 }
@@ -3321,7 +3333,9 @@ paths:
       tags: [관리자]
       operationId: adminIapLedgerSummary
       summary: 달마다의 요약(총액 방식과 순액 방식)
-      description: 분개의 적힌 달 기준. 기본은 지금 달까지 12달, 최대 120달. 어느 방식으로 신고할지는 세무사 확인 항목이라 둘 다 준다.
+      description: |
+        분개의 적힌 달 기준. 기본은 지금 달까지 12달, 최대 120달. 어느 방식으로 신고할지는 세무사 확인 항목이라 둘 다 준다.
+        수수료 부가세(`inputVatMilli`, 계정 `input_vat`)는 `feeMilli`에 들지 않는다(공제받는 매입세액이라 자산). `basis`는 같은 금액 칸을 추정과 확정으로 나눈 것이고 두 칸의 합이 위의 값이다(키트 v0.9.0).
       x-feature: iap
       security:
         - adminSession: []
@@ -3350,6 +3364,7 @@ paths:
                         refunds: { type: integer }
                         billingsMilli: { type: integer, format: int64, description: 결제 총액(부가세 포함 소비자가) }
                         vatMilli: { type: integer, format: int64 }
+                        inputVatMilli: { type: integer, format: int64, description: 수수료 부가세(input_vat)의 증감. feeMilli에 들지 않는다 }
                         feeMilli: { type: integer, format: int64 }
                         revenueMilli: { type: integer, format: int64, description: 인식한 매출 }
                         refundsMilli: { type: integer, format: int64, description: 인식한 매출의 환불 }
@@ -3358,6 +3373,12 @@ paths:
                         receivableEndMilli: { type: integer, format: int64 }
                         gross: { type: object, properties: { revenueMilli: { type: integer, format: int64 }, feeMilli: { type: integer, format: int64 }, resultMilli: { type: integer, format: int64 } } }
                         net: { type: object, properties: { revenueMilli: { type: integer, format: int64 } } }
+                        basis:
+                          type: object
+                          description: estimated는 서버 값으로 적은 분개, confirmed는 정산 보고서로 확인해 적은 분개(수수료 확정, basis=confirmed 조정)의 몫
+                          properties:
+                            estimated: { $ref: "#/components/schemas/IapSummaryAmounts" }
+                            confirmed: { $ref: "#/components/schemas/IapSummaryAmounts" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/iap/ledger/deferred:
@@ -3427,6 +3448,7 @@ paths:
                         reviewedBy: { type: string, nullable: true }
                         journals: { type: integer }
                         hasSnapshot: { type: boolean }
+                        holdUntil: { type: string, format: date, nullable: true, description: 보관 삭제 보류 날짜(그 날 포함, UTC 날짜). 없으면 null }
                   log:
                     type: array
                     items:
@@ -3434,10 +3456,28 @@ paths:
                       properties:
                         id: { type: integer, format: int64 }
                         period: { type: string }
-                        action: { type: string, enum: [close, reopen, review] }
+                        action: { type: string, enum: [close, reopen, review, hold] }
                         actor: { type: string }
                         reason: { type: string, nullable: true }
+                        holdUntil: { type: string, format: date, nullable: true, description: hold 기록에서 그때 건 날짜(푼 기록은 null) }
                         at: { type: string, format: date-time }
+                  closeCheck:
+                    type: object
+                    nullable: true
+                    description: |
+                      다음에 닫을 달의 마감 점검(키트 v0.9.0). period는 가장 이른 열린 달(열린 달이 없으면 가장 늦은 닫힌 달의 다음 달), 달 줄이 하나도 없으면 null.
+                      missing은 그 달 끝까지 일어난 일 가운데 아직 적히지 않은 분개 수로, 마감이 같은 수로 막는다(건강 점검의 missing*는 지금까지 전체라 다르다). 아직 안 끝난 달이면 null
+                    properties:
+                      period: { type: string }
+                      ended: { type: boolean, description: 그 달이 끝났는지(회계 시간대) }
+                      missing:
+                        type: object
+                        nullable: true
+                        properties:
+                          purchases: { type: integer }
+                          refunds: { type: integer }
+                          reversals: { type: integer }
+                          recognitions: { type: integer }
         "404": { $ref: "#/components/responses/NotFound" }
   "/admin/iap/ledger/periods/{period}/close":
     post:
@@ -3540,6 +3580,42 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: "`ledger_period_open`(닫힌 달이 아님), `ledger_already_reviewed`, `ledger_same_reviewer`(마감한 사람과 같음)" }
+  "/admin/iap/ledger/periods/{period}/hold":
+    post:
+      tags: [관리자]
+      operationId: adminIapLedgerHold
+      summary: 달의 보관 삭제 보류 걸기 · 풀기(사유 필수)
+      description: |
+        세무조사나 분쟁으로 보관 기간이 지난 달의 기록을 더 남겨야 할 때 쓴다(키트 v0.9.0). `until`까지(그 날 포함, UTC 날짜) 그 달의 분개와
+        정산 보고서 · 대사 결과는 정기 처리의 보관 삭제에서 빠진다. `until`이 null이면 보류를 푼다. 걸고 푼 기록이 마감 기록에 `action: hold`로 남는다.
+        보류는 지우기를 늦추기만 한다(보관 삭제 함수의 5년 하한과 닫힌 달만 지우는 조건은 그대로).
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: period, in: path, required: true, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                until: { type: string, format: date, nullable: true, description: 오늘(UTC)보다 늦은 날짜. null이면 푼다 }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: 걸었거나 풀었다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period: { type: string }
+                  holdUntil: { type: string, format: date, nullable: true }
+        "400": { description: "사유가 없다(`ledger_reason_required`) 또는 모양이 틀림(날짜가 오늘이나 그 전)" }
+        "404": { description: 달 줄이 없는 달(분개가 한 번도 없던 달)이거나 운영자가 아니다 }
   /admin/iap/ledger/export:
     get:
       tags: [관리자]
@@ -3572,6 +3648,7 @@ paths:
       summary: 조정 분개 적기(되돌릴 수 없음)
       description: |
         사유 필수, 줄 2~50개, 줄마다 차변이나 대변 한쪽만 양수, 차변 합 = 대변 합. 열린 달에만 적고(닫힌 달이면 409, 다른 달로 옮기지 않는다) 앞으로의 달은 안 된다.
+        `period`는 필수다(키트 v0.9.0부터. 전에는 없으면 지금 달에 적었다). 금액은 그 통화의 최소 단위의 배수여야 한다(1/1000 단위로 KRW · JPY는 1000, 대부분 통화는 10의 배수. 아니면 400 `ledger_amount_unit`).
         거래에 묶이지 않는다. 적은 분개는 고칠 수 없고 반대 분개로만 바로잡는다. 같은 `requestId`로 다시 보내면 새로 적지 않는다(200, posted=false).
       x-feature: iap
       security:
@@ -3582,9 +3659,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [currency, reason, lines]
+              required: [period, currency, reason, lines]
               properties:
-                period: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$", description: 없으면 지금 달 }
+                period: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$", description: 적을 달. 없거나 틀리면 400 bad_request }
                 currency: { type: string, pattern: "^[A-Z]{3}$" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
                 basis: { type: string, enum: [estimated, confirmed], default: estimated }
@@ -3597,7 +3674,7 @@ paths:
                     type: object
                     required: [account]
                     properties:
-                      account: { type: string, enum: [store_receivable, deferred_revenue, vat_payable, revenue, refunds, store_fee, cash, fx_difference, adjustment] }
+                      account: { type: string, enum: [store_receivable, deferred_revenue, vat_payable, revenue, refunds, store_fee, cash, fx_difference, adjustment, input_vat] }
                       debitMilli: { type: integer, format: int64, minimum: 0 }
                       creditMilli: { type: integer, format: int64, minimum: 0 }
       responses:
@@ -3611,7 +3688,7 @@ paths:
           content:
             application/json:
               schema: { type: object, properties: { id: { type: integer, format: int64 }, period: { type: string }, posted: { type: boolean } } }
-        "400": { description: "모양이 틀림, `ledger_reason_required`, `ledger_unbalanced`(차변 합 ≠ 대변 합)" }
+        "400": { description: "모양이 틀림(period 없음 포함), `ledger_reason_required`, `ledger_unbalanced`(차변 합 ≠ 대변 합), `ledger_amount_unit`(금액이 통화의 최소 단위의 배수가 아님)" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: 닫힌 달이다(`ledger_period_closed`) }
 
@@ -3799,8 +3876,9 @@ paths:
     get:
       tags: [관리자]
       operationId: adminIapReconConfirmView
-      summary: 수수료 차액 보기(보고서 수수료 − 장부 추정 − 앞서 확정)
+      summary: 수수료 차액 보기(보고서 수수료 − 장부 추정 − 장부 수수료 부가세 − 앞서 확정)
       description: |
+        장부 쪽은 `store_fee`와 수수료 부가세(`input_vat`, `ledgerFeeVatMilli`)를 더해 견주고 차액은 `store_fee`에만 적는다(보고서의 수수료가 부가세를 포함한 금액이라고 본다. 키트 v0.9.0).
         구글 Earnings와 애플 재무 보고서만(400 `recon_no_fee`). 구매 통화와 정산 통화가 다르면 환산이 필요해 `skipped.crossCurrency`로만 보인다.
         애플의 보고서 수수료는 Customer Price 합 − Extended Partner Share 합이라 애플이 걷어 낸 세금이 섞여 있을 수 있다.
       x-feature: iap
@@ -3828,9 +3906,10 @@ paths:
                         currency: { type: string }
                         items: { type: integer }
                         reportFeeMilli: { type: integer, format: int64 }
-                        ledgerFeeMilli: { type: integer, format: int64 }
+                        ledgerFeeMilli: { type: integer, format: int64, description: 장부의 수수료 추정(store_fee) }
+                        ledgerFeeVatMilli: { type: integer, format: int64, description: 장부의 수수료 부가세 추정(input_vat). 수수료 부가세를 설정하지 않았으면 0 }
                         confirmedMilli: { type: integer, format: int64 }
-                        diffMilli: { type: integer, format: int64, description: 양수면 수수료를 더 적어야 한다 }
+                        diffMilli: { type: integer, format: int64, description: reportFee − ledgerFee − ledgerFeeVat − confirmed. 양수면 수수료를 더 적어야 한다 }
                         lines: { type: array, items: { type: object, additionalProperties: true }, description: "적게 될 줄(account, debitMilli, creditMilli)" }
                   skipped:
                     type: object
@@ -4537,6 +4616,16 @@ components:
               account: { type: string }
               debitMilli: { type: integer, format: int64 }
               creditMilli: { type: integer, format: int64 }
+    IapSummaryAmounts:
+      type: object
+      description: 월 요약의 금액 칸을 분개의 basis 하나로 센 것(1/1000 단위)
+      properties:
+        vatMilli: { type: integer, format: int64 }
+        inputVatMilli: { type: integer, format: int64 }
+        feeMilli: { type: integer, format: int64 }
+        revenueMilli: { type: integer, format: int64 }
+        refundsMilli: { type: integer, format: int64 }
+        deferredChangeMilli: { type: integer, format: int64 }
     IapTrialBalance:
       type: object
       properties:
