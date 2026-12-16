@@ -81,21 +81,27 @@ Future<ui.Image> assetImage(String path) async {
 Future<ShareSceneAssets>? _assets;
 
 /// 바탕·오버레이·셰이더(한 번 불러 둔다). 표지는 책마다 withCover로 붙인다
-Future<ShareSceneAssets> loadShareAssets() => _assets ??= () async {
-      Future<ui.Image> img(String n) => assetImage('assets/share/$n.png');
-      final r = await Future.wait([img('plate'), img('book-mul'), img('book-add'), img('book-pages'), img('shelf-right'), img('shelf-front'), img('book-shade')]);
-      return ShareSceneAssets(
-        plate: r[0],
-        mul: r[1],
-        add: r[2],
-        pages: r[3],
-        shelfRight: r[4],
-        shelfFront: r[5],
-        shade: r[6],
-        coverFx: await ui.FragmentProgram.fromAsset('shaders/share_cover.frag'),
-        shadeFx: await ui.FragmentProgram.fromAsset('shaders/share_shade.frag'),
-      );
-    }();
+/// 한 번 못 읽었으면 비워 두고 다음에 다시 읽는다(앱을 다시 켤 때까지 공유 카드가 안 나왔다, 2026-12-17 QA)
+Future<ShareSceneAssets> loadShareAssets() => _assets ??= _loadAssets().onError((Object e, StackTrace st) {
+      _assets = null;
+      Error.throwWithStackTrace(e, st);
+    });
+
+Future<ShareSceneAssets> _loadAssets() async {
+  Future<ui.Image> img(String n) => assetImage('assets/share/$n.png');
+  final r = await Future.wait([img('plate'), img('book-mul'), img('book-add'), img('book-pages'), img('shelf-right'), img('shelf-front'), img('book-shade')]);
+  return ShareSceneAssets(
+    plate: r[0],
+    mul: r[1],
+    add: r[2],
+    pages: r[3],
+    shelfRight: r[4],
+    shelfFront: r[5],
+    shade: r[6],
+    coverFx: await ui.FragmentProgram.fromAsset('shaders/share_cover.frag'),
+    shadeFx: await ui.FragmentProgram.fromAsset('shaders/share_shade.frag'),
+  );
+}
 
 class ShareSceneInput {
   const ShareSceneInput({required this.title, this.author, this.note, this.rating, this.extra = const [], required this.coverAspect, this.thicknessRatio, this.coverColor});

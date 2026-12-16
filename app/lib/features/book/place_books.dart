@@ -16,7 +16,7 @@ import '../../ui/book_visual.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../home/locked_rows.dart' show allowedShelfSlots, openableShelfCount;
-import '../../services/iap.dart' show IapService;
+import '../../services/iap.dart' show IapKit, IapService;
 import '../../store/entitlement_store.dart';
 
 /// 놓을 수 있는 만큼 놓는다(놓은 책, 자리가 없어 남은 책, 빈 자리를 찾고도 확정에서 거절된 책이 있었는지)
@@ -130,5 +130,26 @@ Future<int> enforceShelfLimit() async {
   if (s.layout!.shelves.length <= allowed()) return 0;
   // 새해: 지난해 책장을 남기기 전에 닫으면 산 선반과 그 책이 빠진 모습이 지난해로 남는다. 남긴 뒤 홈이 다시 부른다(2026-12-17 QA)
   if (await BookcaseStore.instance.dueYear() != null) return 0;
-  return s.closeShelvesBeyondLimit(allowed());
+  // 이번 실행에 받은 값도 몇 시간 전 것일 수 있다: 다른 기기에서 방금 산 선반을 낡은 값으로 닫지 않게, 닫기 바로 앞에서 새로 받아 견준다.
+  // 서버에 닿지 못하면 닫지 않는다(다음에 상태를 받을 때 다시 부른다). 받은 값을 넣으면 알림이 이 함수를 또 부르므로 한 번에 하나만(2026-12-17 QA)
+  if (_checkingLimit) return 0;
+  _checkingLimit = true;
+  try {
+    final account = e.accountToken;
+    final Object? me;
+    try {
+      me = await IapKit.call('GET', '/iap/me');
+    } catch (_) {
+      return 0;
+    }
+    // 기다리는 사이 로그아웃했거나 계정이 바뀌었으면 앞 계정의 답이다
+    if (me is! Map<String, dynamic> || !IapService.instance.synced || e.accountToken != account) return 0;
+    e.apply(me);
+    if (s.layout!.shelves.length <= allowed()) return 0;
+    return await s.closeShelvesBeyondLimit(allowed());
+  } finally {
+    _checkingLimit = false;
+  }
 }
+
+bool _checkingLimit = false;

@@ -3584,6 +3584,7 @@ class DateField extends StatelessWidget {
 Future<String?> showDatePickerSheet(BuildContext context, {required String title, required String value, String? min, String? max, bool clearable = false}) => showSheet<String>(
       context,
       title: title,
+      scroll: true, // 여섯 주짜리 달은 작은 화면 · 큰 글씨에서 화면보다 길다
       builder: (ctx) => _DateBody(value: value, min: min, max: max, clearable: clearable),
     );
 

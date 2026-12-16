@@ -120,7 +120,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
     }
     final lib = _model.lib;
     final patch = sessionEditPatch(s, initial, _f);
-    final minutesBad = _f.minutes != initial.minutes && !((num.tryParse(_f.minutes) ?? 0) > 0);
+    final minutesBad = _f.minutes != initial.minutes && manualDurationMs(_f.minutes) == null;
     // 쪽 검증은 독서 끝과 같게: 전체 쪽수를 넘거나 도달한 쪽이 시작 쪽보다 앞이면 칸 아래 오류.
     // 저장 단추는 누를 수 있게 두고 누르면 쪽 칸을 보인다(DESIGN 12장, 독서 끝과 같음)
     final e = _f.bookId == null ? null : lib.editions[lib.books[_f.bookId]?.editionId ?? ''];
@@ -180,7 +180,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
             digits: 4,
             onChange: (v) => _set(minutes: v),
             hint: _f.minutes == initial.minutes ? '고치지 않으면 저장된 시간(초 단위)이 그대로 남아요.' : null,
-            error: minutesBad ? '1분 이상으로 적어 주세요' : null,
+            error: minutesBad ? manualMinutesError : null,
           ),
           // 쪽 칸은 독서 끝과 같게: 단위 '쪽', 칸 사이 12, 숫자만, 같은 오류 한 마디
           Row(key: _pagesKey, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -397,7 +397,7 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
               if (minutesBad)
                 Padding(
                   padding: const EdgeInsets.only(top: Space.s),
-                  child: WordText('1분에서 ${manualMaxMinutes ~/ 60}시간까지 적어 주세요', style: AppType.caption.copyWith(color: AppColors.danger)),
+                  child: WordText(manualMinutesError, style: AppType.caption.copyWith(color: AppColors.danger)),
                 ),
             ]),
           ),

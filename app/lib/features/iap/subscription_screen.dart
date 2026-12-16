@@ -56,6 +56,13 @@ String? iapPriceOf(IapService iap, IapSubscription sub) {
   return plans.where((p) => p.planId == sub.planId).firstOrNull?.price;
 }
 
+/// 내 구독의 요금제 이름. 어느 요금제인지 모르면 스토어 상품 이름
+String iapPlanNameOf(IapService iap, IapSubscription sub) {
+  final plans = [for (final p in iap.plans) if (p.details.id == sub.productId) p];
+  final plan = sub.planId.isEmpty ? (plans.length == 1 ? plans.first : null) : plans.where((p) => p.planId == sub.planId).firstOrNull;
+  return plan != null ? '책장한켠 플러스 ${plan.name}' : iap.details[sub.productId]?.title ?? '책장한켠 플러스';
+}
+
 /// 날짜 표시: 기기 시간대의 날짜만. 스토어가 준 시각을 그대로 옮긴다
 String iapDate(DateTime t) {
   final d = t.toLocal();
@@ -183,7 +190,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
           )
         else ...[
           ListGroup(children: [
-            ListItem(label: '요금제', value: _iap.details[sub.productId]?.title ?? '책장한켠 플러스'),
+            // 구글의 상품 이름은 월간 · 연간이 같다: 스토어가 준 요금제로 앱의 이름을 쓴다
+            ListItem(label: '요금제', value: iapPlanNameOf(_iap, sub)),
             ListItem(label: '상태', value: sub.statusLabel),
             // 자동 갱신이면 다음 결제일, 해지 예약이면 이용이 끝나는 날, 결제 실패 유예 중이면 유예가 끝나는 날. 스토어가 준 날짜 그대로
             ListItem(label: inGrace ? '이용 가능 기한' : sub.autoRenew ? '다음 결제일' : '이용 종료일', value: iapDate(inGrace ? grace : sub.expiresAt)),

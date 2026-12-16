@@ -98,6 +98,10 @@ class _AddBookScreenState extends State<AddBookScreen> {
   /// 추가 · 장정 미리보기를 하지 못했을 때 화면 안 알림(적은 내용은 그대로)
   String? _saveError;
   bool _saving = false, _more = false;
+
+  /// 추가를 누른 뒤에는 덜 적은 ISBN도 알린다
+  bool _isbnTried = false;
+  final _isbnKey = GlobalKey();
   final _find = _FindMemory();
   final _titleKey = GlobalKey(), _authorsKey = GlobalKey(), _publisherKey = GlobalKey(); // 글 칸 한도를 넘으면 추가를 누를 때 그 칸으로
 
@@ -150,6 +154,15 @@ class _AddBookScreenState extends State<AddBookScreen> {
   void _confirmDuplicate(VoidCallback go) {
     final d = _draft;
     if (revealOverLimit(context, [(key: _titleKey, text: d.title, max: bookFieldMax), (key: _authorsKey, text: d.authors, max: bookFieldMax), (key: _publisherKey, text: d.publisher, max: bookFieldMax)])) return;
+    // 덜 적거나 틀린 ISBN은 저장하지 않고 칸을 보인다(책 정보 수정과 같은 규칙. 접힌 '추가 정보' 안에 있어 펼친다, 2026-12-17 QA)
+    if (isbnError(d.isbn) != null) {
+      setState(() => _more = _isbnTried = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = _isbnKey.currentContext;
+        if (c != null) Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 200), alignment: 0.2);
+      });
+      return;
+    }
     final code = cleanIsbn(d.isbn);
     final dup = ownedBookId(LibraryModel.instance.lib, BookCandidate(key: '', title: d.title.trim(), authors: d.authorList, sourceName: '', isbn13: code.isEmpty ? null : code));
     if (dup == null) return go();
@@ -489,7 +502,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
               padding: const EdgeInsets.only(top: Space.s),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Field(key: _publisherKey, label: '출판사', value: d.publisher, onChange: (t) => setState(() => d.publisher = t), maxLength: bookFieldMax),
-                Field(label: 'ISBN', value: d.isbn, onChange: (t) => setState(() => d.isbn = t), number: true, error: isbnError(d.isbn, typing: true)),
+                Field(key: _isbnKey, label: 'ISBN', value: d.isbn, onChange: (t) => setState(() => d.isbn = t), number: true, error: isbnError(d.isbn, typing: !_isbnTried)),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: Field(label: '판형 가로(mm)', value: d.width, onChange: (t) => setState(() => d.width = t), number: true, digits: 3)),
                   const SizedBox(width: Space.m),

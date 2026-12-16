@@ -38,6 +38,9 @@ void main() {
     expect(p['endedAt'], local(2026, 11, 3, 22, 10, 10));
     expect(sessionEditPatch(s, f, (bookId: f.bookId, day: '2026-1-3', time: f.time, minutes: f.minutes, startPage: '', pages: '', memo: f.memo)), isNull);
     expect(sessionEditPatch(s, f, (bookId: f.bookId, day: f.day, time: f.time, minutes: '0', startPage: '', pages: '', memo: f.memo)), isNull);
+    // 기록 추가와 같은 하루 상한(2026-12-17 QA)
+    expect(sessionEditPatch(s, f, (bookId: f.bookId, day: f.day, time: f.time, minutes: '1441', startPage: '', pages: '', memo: f.memo)), isNull);
+    expect(sessionEditPatch(s, f, (bookId: f.bookId, day: f.day, time: f.time, minutes: '1440', startPage: '', pages: '', memo: f.memo)), isNotNull);
   });
 
   test('독서 시간을 늘리면 끝은 시작 + 새 시간이 기존 끝보다 늦을 때만 늦춘다', () {

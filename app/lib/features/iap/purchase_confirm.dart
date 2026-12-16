@@ -251,6 +251,8 @@ bool planPurchaseDone(IapResult? result, {required bool bought}) => result == Ia
 Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice skin, required String doneBack, bool replace = false}) async {
   final e = EntitlementStore.instance, iap = IapService.instance;
   if (e.subscription?.active ?? false) return false;
+  // 화면을 오래 열어 둔 사이 다른 기기에서 구독했을 수 있다: 확인 시트를 읽는 동안 다시 받고, 구독 중이면 시트가 스스로 닫힌다(두 번 결제하지 않게)
+  unawaited(iap.refresh());
   final nav = Navigator.of(context, rootNavigator: true);
   final store = storeName(iapRoute);
   var bought = false, closed = false;

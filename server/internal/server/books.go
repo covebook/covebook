@@ -284,6 +284,15 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, 200, b)
 		return nil
 	}
+	// 캐시에 없거나 오래된 책만 YES24를 부른다: 책 검색과 같은 상한을 함께 센다(여기로도 호출 한도를 채울 수 있었다, 2026-12-17 QA)
+	if e := s.searchLimit.allowed(w, r); e != nil {
+		if cached {
+			w.Header().Del("Retry-After")
+			writeJSON(w, 200, b)
+			return nil
+		}
+		return e
+	}
 	found, e := s.searchBooks(isbn, true)
 	if e != nil || len(found) == 0 {
 		if cached {

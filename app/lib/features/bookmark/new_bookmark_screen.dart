@@ -133,6 +133,19 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
 
   /// 페이지 찍기 → 문장 고르기, 또는 사진 고르기 → 문장 고르기(2026-12-01 시안: 자르기 단계 없음). 사진만 저장이면 문장 고르기를 건너뛴다
   Future<void> _fromPhoto(String from) async {
+    // 빠르게 두 번 누르면 사진 고르기 창이 이미 떠 있다는 오류 글이 떴다(2026-12-17 QA)
+    if (_picking) return;
+    _picking = true;
+    try {
+      await _pickFrom(from);
+    } finally {
+      _picking = false;
+    }
+  }
+
+  bool _picking = false;
+
+  Future<void> _pickFrom(String from) async {
     final pick = widget.pickPage;
     PagePick? r;
     if (pick != null) {

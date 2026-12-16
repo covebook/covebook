@@ -38,6 +38,9 @@ class NetStatus extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool>? _checking;
   bool _started = false;
 
+  /// 앱이 뒤에 있는 동안. 확인이 도는 중에 뒤로 가면 그 확인이 끝나며 다음 확인을 다시 걸어 뒤에서도 계속 돌았다(2026-12-17 QA)
+  bool _resting = false;
+
   /// 앱을 시작할 때 한 번(첫 화면보다 먼저: 기기 뒤로를 앱 화면보다 먼저 받는다)
   void start() {
     if (_started || !enabled) return;
@@ -53,6 +56,7 @@ class NetStatus extends ChangeNotifier with WidgetsBindingObserver {
     _timer = null;
     if (_started) WidgetsBinding.instance.removeObserver(this);
     _started = false;
+    _resting = false;
     _online = true;
     _checking = null;
     probe = _probe;
@@ -61,7 +65,7 @@ class NetStatus extends ChangeNotifier with WidgetsBindingObserver {
 
   void _schedule() {
     _timer?.cancel();
-    if (!_started) return;
+    if (!_started || _resting) return;
     _timer = Timer(_online ? onlineEvery : offlineEvery, () => check().whenComplete(_schedule));
   }
 
@@ -100,8 +104,10 @@ class NetStatus extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _resting = false;
       check().whenComplete(_schedule);
     } else if (state == AppLifecycleState.paused) {
+      _resting = true;
       _timer?.cancel();
     }
   }

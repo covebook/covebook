@@ -1,10 +1,11 @@
 // 결제: 거래를 끝내도 되는 때, 선반 칸 수 계산, 서버 응답 반영, 구독 관리 화면, 스토어와 구매 확인 시트.
 // IAP_SHOTS=1로 돌리면 화면을 docs/screenshots/2026-11-19-iap/ 에 PNG로 남긴다(PR에 붙이는 그림).
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:chaekjang/domain/layout.dart';
-import 'package:chaekjang/domain/layout_engine.dart' show closeShelvesBeyond;
+import 'package:chaekjang/domain/layout_engine.dart' show addShelfTo, closeShelvesBeyond;
 import 'package:chaekjang/domain/types.dart' show BookPlacement, Shelf;
 import 'package:chaekjang/features/home/locked_rows.dart';
 import 'package:chaekjang/features/iap/consent_screen.dart';
@@ -22,14 +23,21 @@ import 'package:chaekjang/scene_config/skin.dart' show skinChoice;
 import 'package:chaekjang/services/iap.dart';
 import 'package:chaekjang/services/renewal_reminder.dart';
 import 'package:chaekjang/features/book/place_books.dart' show enforceShelfLimit;
+import 'package:chaekjang/store/bookcase_store.dart';
 import 'package:chaekjang/store/entitlement_store.dart';
+import 'package:chaekjang/store/library_model.dart';
+import 'package:chaekjang/store/library_store.dart' show saveLayout;
+import 'package:chaekjang/store/placement_store.dart';
 import 'package:chaekjang/ui/kit.dart';
 import 'package:chaekjang/ui/theme.dart' show AppType;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iap_kit/iap_kit.dart' show IapStorage;
 import 'package:in_app_purchase/in_app_purchase.dart';
+
+import 'all_books_select_toast_test.dart' show fakeDb;
 
 final _shots = Platform.environment['IAP_SHOTS'] == '1';
 final _shotDir = Platform.environment['IAP_SHOT_DIR'] ?? '../docs/screenshots/2026-11-19-iap';
@@ -1118,5 +1126,66 @@ void _resetAfterLogout() {
     expect(s.lastMessage, isNull);
     // synced가 false면 칸 수가 비어 있어도 선반을 닫지 않는다
     expect(await enforceShelfLimit(), 0);
+  }, skip: !iapOn);
+
+  testWidgets('선반을 닫기 바로 앞에서 새로 받는다: 다른 기기에서 방금 산 선반은 두고, 닿지 못하면 닫지 않고, 정말 줄었으면 닫는다(2026-12-17 QA)', (t) async {
+    fakeDb();
+    LibraryModel.instance.useForTest(LibraryModel.instance.lib.copy(books: {}));
+    BookcaseStore.instance.loaded = true;
+    final year = '${liveShelfYear()}';
+    Object? answer;
+    var asked = 0;
+    final kept = IapKit.enabled;
+    IapKit.configure(
+      enabled: true,
+      api: (method, path, [body]) async {
+        asked++;
+        if (answer == null) throw StateError('끊김');
+        return answer;
+      },
+      storage: IapStorage(get: (_) async => null, set: (_, _) async {}, remove: (_) async {}),
+    );
+    final place = PlacementStore.instance;
+    final e = EntitlementStore.instance;
+    place.writeLayout = (_, _) async {};
+    place.books = {};
+    var l = ensureShelves(const ShelfLayout([], []));
+    while (l.shelves.length < allowedShelfSlots(0) + 1) {
+      l = addShelfTo(l, 'extra-${l.shelves.length}');
+    }
+    place.layout = l;
+    final n = l.shelves.length;
+    IapService.instance.synced = true;
+    e.apply({'unitsByTarget': <String, Object?>{}}, save: false); // 몇 시간 전에 받은 값: 산 선반 없음
+    addTearDown(() {
+      IapService.instance.reset();
+      configureIap();
+      IapKit.enabled = kept;
+      place
+        ..writeLayout = saveLayout
+        ..layout = null;
+    });
+
+    Future<void> close() async {
+      var done = false;
+      unawaited(enforceShelfLimit().whenComplete(() => done = true));
+      for (var i = 0; i < 50 && !done; i++) {
+        await t.pump(const Duration(milliseconds: 10));
+      }
+      expect(done, isTrue);
+    }
+
+    await close();
+    expect((asked, place.layout!.shelves.length), (1, n), reason: '서버에 닿지 못했다');
+
+    answer = {'unitsByTarget': {year: 1}};
+    await close();
+    expect((asked, place.layout!.shelves.length), (2, n), reason: '그사이 다른 기기에서 샀다');
+    expect(e.shelvesFor(liveShelfYear()), 1);
+
+    e.apply({'unitsByTarget': <String, Object?>{}}, save: false);
+    answer = {'unitsByTarget': <String, Object?>{}};
+    await close();
+    expect(place.layout!.shelves.length, n - 1, reason: '환불로 정말 줄었다');
   }, skip: !iapOn);
 }

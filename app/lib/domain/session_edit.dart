@@ -47,6 +47,9 @@ int? _positive(String v) {
 /// 직접 추가하는 기록의 독서 시간 최대(분): 그날 안에 들어야 한다
 const manualMaxMinutes = 24 * 60;
 
+/// 독서 시간 칸 오류(기록 추가 · 수정 같은 말)
+const manualMinutesError = '1분에서 ${manualMaxMinutes ~/ 60}시간까지 적어 주세요';
+
 /// 직접 추가하는 기록의 독서 시간(분 칸 값 → ms). 비었거나 0 이하 · 하루보다 길면 null
 int? manualDurationMs(String minutes) {
   final m = num.tryParse(minutes.trim());
@@ -85,7 +88,8 @@ SessionPatch? sessionEditPatch(Session s, SessionForm initial, SessionForm form)
   }
   if (form.minutes.trim() != initial.minutes.trim()) {
     final m = num.tryParse(form.minutes.trim());
-    if (m == null || !m.isFinite || m <= 0) return null;
+    // 기록 추가와 같은 하루 상한(9,999분도 저장됐다, 2026-12-17 QA). 이미 더 긴 기록은 시간을 고치지 않으면 그대로 둔다
+    if (m == null || !m.isFinite || m <= 0 || m > manualMaxMinutes) return null;
     final durationMs = (m * 60000).round();
     if (durationMs != s.durationMs) {
       patch['durationMs'] = durationMs;

@@ -102,7 +102,6 @@ class _EditBookScreenState extends State<EditBookScreen> {
     final w = numOf(_f['width']!), h = numOf(_f['height']!);
     final isbn = isbn13Of(_f['isbn']!) ?? cleanIsbn(_f['isbn']);
     String? opt(String k) => _f[k]!.trim().isEmpty ? null : _f[k]!.trim();
-    final int moved;
     try {
       await _model.updateEdition(
         e.id,
@@ -117,8 +116,6 @@ class _EditBookScreenState extends State<EditBookScreen> {
         coverUri: coverUri,
         coverSource: coverUri != null ? _f['coverSource'] : null,
       );
-      // 크기가 바뀌었으면 책장에서도 맞춘다(안 들어가면 끝 책이 빠진다)
-      moved = await PlacementStore.instance.reload();
     } catch (err) {
       // 쓰던 칸이 있는 화면의 저장 실패는 화면 안 글로(고친 내용은 그대로, docs/design/DESIGN.md 11장)
       if (mounted) {
@@ -128,6 +125,13 @@ class _EditBookScreenState extends State<EditBookScreen> {
         });
       }
       return;
+    }
+    // 크기가 바뀌었으면 책장에서도 맞춘다(안 들어가면 끝 책이 빠진다). 책 정보는 이미 저장됐으니 여기서 실패해도 '저장하지 못했어요'가 아니다
+    var moved = 0;
+    try {
+      moved = await PlacementStore.instance.reload();
+    } catch (err) {
+      debugPrint('[edit] 책장을 맞추지 못함 $err');
     }
     if (!mounted) return;
     // 책 크기가 바뀌어 책장에서 빠진 책이 있으면 토스트로(2026-11-19 공통 규칙: 두 문장이 확인창 제목이었다)

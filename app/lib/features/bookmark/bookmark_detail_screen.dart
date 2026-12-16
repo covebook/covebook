@@ -9,14 +9,12 @@
 // 공유 그림(화면 뒤 카드와 서명)의 글자·색 숫자는 옛 앱 화소 값 그대로(docs/design/DESIGN.md 16장 예외)
 library;
 
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../domain/color.dart';
@@ -24,6 +22,7 @@ import '../../domain/library.dart';
 import '../../domain/photo_crop.dart' show PageSource;
 import '../../services/photo_crop_file.dart';
 import '../../services/photos.dart' show PhotoFail, PhotoOk;
+import '../../services/share_image.dart' show tempPng;
 import '../../store/files.dart';
 import '../../store/library_model.dart';
 import '../../ui/alert.dart';
@@ -215,9 +214,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
       final png = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       if (png == null) throw StateError('카드 이미지를 뜨지 못했어요');
-      final dir = await getTemporaryDirectory();
-      final f = File('${dir.path}/gallpi_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}.png');
-      await f.writeAsBytes(png.buffer.asUint8List());
+      final f = await tempPng(png.buffer.asUint8List(), 'gallpi');
       imageReady = true;
       await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'image/png')], title: '갈피 공유'));
     } catch (e) {

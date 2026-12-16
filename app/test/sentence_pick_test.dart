@@ -1,5 +1,6 @@
 // 페이지 찍기 → 문장 고르기 → 갈피 남기기(2026-12-01 사용자 시안): 그어 고르기(여러 줄) · 손잡이로 범위 고치기 · 두 손가락 확대 뒤에도 손가락 자리 = 글자 ·
 // 이 문장 쓰기 · 사진만 저장 · 직접 적기 · 고른 구절로 문장 칸 채우고 고쳐 저장 · 카메라를 못 켜도 앨범
+import 'dart:async';
 import 'dart:io';
 
 import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
@@ -441,6 +442,27 @@ void main() {
       expect(find.text('나는 창가에 앉아 빗소리가 멎기를 기다렸다.'), findsNothing);
       expect(find.text('32'), findsNothing);
       expect(t.takeException(), isNull);
+    });
+
+    testWidgets('사진 고르기를 빠르게 두 번 눌러도 한 번만 연다(2026-12-17 QA)', (t) async {
+      phone(t);
+      var n = 0;
+      final wait = Completer<PagePick?>();
+      await t.pumpWidget(MaterialApp(
+        home: NewBookmarkScreen(book: 'bk1', pickPage: (from) {
+          n++;
+          return wait.future;
+        }),
+      ));
+      await t.pump();
+      await t.tap(find.text('사진 고르기'));
+      await t.tap(find.text('사진 고르기'));
+      await t.pump();
+      expect(n, 1);
+      wait.complete(null); // 고르지 않고 닫음
+      await t.pumpAndSettle();
+      await t.tap(find.text('사진 고르기'));
+      expect(n, 2);
     });
 
     testWidgets('직접 적기로 오면 빈 문장 칸과 사진에서 문장 고르기', (t) async {
