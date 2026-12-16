@@ -218,7 +218,7 @@ class SkinSheet extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (tab == DecorateTab.shelf) ...[
                   _section('선반', plankSkins, paidPlanks, choice.plank, (k) => choice.copyWith(plank: k)),
-                  _section('벽', frameSkins, paidFrames, choice.frame, (k) => choice.copyWith(frame: k)),
+                  _section('벽', frameSkinsOn(choice.wall), paidFrames, choice.frame, (k) => choice.copyWith(frame: k)),
                 ] else
                   _section('벽지', wallSkins, paidWalls, choice.wall, (k) => choice.copyWith(wall: k)),
               ]),

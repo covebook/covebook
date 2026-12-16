@@ -24,9 +24,10 @@ const plankSkins = <String, SkinPart>{
 };
 
 const frameSkins = <String, SkinPart?>{
-  // 흰 벽 틀 = 벽지 흰 벽과 같은 칠(2026-11-15 사용자 '벽이 이어진 느낌이 안 나', 예전 0xECE7E4)
+  // 책장 옆면과 천장. 이 칸은 벽지를 따라간다(frameSkinsOn): 구멍은 같은 벽을 판 것이라 고른 벽지와 같은 색 · 같은 재질이다
+  // (2026-12-16 사용자 '선반 측면 벽이나 천장쪽이 적용이 안 되는데 거기도 적용해'. 전에는 벽지와 상관없이 흰색). 저장 글자는 예전 그대로 'white'
   // 이름에 '벽'을 붙이지 않는다: 묶음 이름이 이미 '벽'(2026-11-20 사용자 '호두나무 벽 말고 호두나무')
-  'white': SkinPart('흰색', wallColor, SkinMat.paint),
+  'white': SkinPart('벽지 색', wallColor, SkinMat.paint),
   'pine': SkinPart('밝은 나무', 0xF2D7BC, SkinMat.wood),
   'walnut': SkinPart('호두나무', 0x8F6950, SkinMat.wood),
   'none': null,
@@ -41,6 +42,12 @@ const wallSkins = <String, SkinPart>{
   'cream': SkinPart('크림', 0xF5EEE1, SkinMat.paint),
   'sage': SkinPart('세이지', 0xE3E8DD, SkinMat.paint),
 };
+
+/// 벽지 [wall]을 골랐을 때의 벽(옆면 · 천장) 고르기 표: 'white' 칸은 그 벽지의 색과 재질이다
+Map<String, SkinPart?> frameSkinsOn(String wall) {
+  final w = wallSkins[wall]!;
+  return {...frameSkins, 'white': SkinPart(frameSkins['white']!.name, w.color, w.mat)};
+}
 
 class SkinChoice {
   const SkinChoice({required this.plank, required this.frame, required this.wall});
@@ -101,7 +108,7 @@ bool setSkin(SkinChoice c) {
 }
 
 SkinPart get skinPlank => plankSkins[skinChoice.plank]!;
-SkinPart? get skinFrame => frameSkins[skinChoice.frame];
+SkinPart? get skinFrame => frameSkinsOn(skinChoice.wall)[skinChoice.frame];
 SkinPart get skinWall => wallSkins[skinChoice.wall]!;
 
 /// 움푹 파인 책장(틀이 있는 책장)인지. Flutter는 늘 그렇다(틀 없는 스킨은 고를 수 없다)

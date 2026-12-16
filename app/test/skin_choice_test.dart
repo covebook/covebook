@@ -14,6 +14,18 @@ void main() {
   test('벽 있는 조합 48가지가 표에 다 있다', () {
     expect(skinLights.length, plankSkins.length * (frameSkins.length - 1) * wallSkins.length);
   });
+  test('벽을 벽지 색으로 두면 옆면 · 천장이 고른 벽지와 같은 칠이다(2026-12-16). 나무 벽은 벽지와 상관없이 그대로', () {
+    for (final p in plankSkins.keys) {
+      for (final w in wallSkins.keys) {
+        final l = skinLights['$p,white,$w']!;
+        expect(l.frame.color, wallSkins[w]!.color, reason: '$p $w');
+        expect(l.frame.albedo.list, l.wall.albedo.list, reason: '$p $w');
+        expect(l.frame.mat.grain, l.wall.mat.grain, reason: '$p $w');
+        expect(skinLights['$p,pine,$w']!.frame.color, frameSkins['pine']!.color);
+        expect(frameSkinsOn(w)['white']!.color, wallSkins[w]!.color);
+      }
+    }
+  });
   test('바꾸면 맞추기 값도 바뀌고, 되돌리면 그대로', () {
     final ecam = cal.ECAM;
     expect(setSkin(const SkinChoice(plank: 'walnut', frame: 'walnut', wall: 'sage')), isTrue);
