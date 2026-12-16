@@ -15,6 +15,7 @@ class SkinPart {
   final SkinMat mat;
 }
 
+// 고르기 칸은 적은 차례대로 보인다. 무료를 앞에, 구독 모양(paidPlanks 등)을 뒤에 적는다(2026-12-16 사용자 '무료분들이 다 앞으로 오게')
 const plankSkins = <String, SkinPart>{
   'pine': SkinPart('밝은 나무', 0xF2DCC1, SkinMat.wood),
   'oak': SkinPart('오크', 0xD6B48C, SkinMat.wood),
@@ -69,9 +70,10 @@ class SkinChoice {
 
 const defaultSkin = SkinChoice(plank: 'pine', frame: 'white', wall: 'white');
 
-// 구독(플러스)으로 쓰는 모양. 여기 적힌 것만 잠긴다(2026-12-02 결정 '보고 예쁜 것을 유료로'). 기본 모양(defaultSkin)은 늘 무료다.
+// 구독(플러스)으로 쓰는 모양. 여기 적힌 것만 잠긴다(2026-12-02 결정 '보고 예쁜 것을 유료로',
+// 2026-12-16 선반은 흰색을 유료로, 오크를 무료로). 기본 모양(defaultSkin)은 늘 무료다.
 // 결제를 끈 빌드에서는 전부 무료다(잠금은 store/skin_store의 skinLocked가 정한다)
-const paidPlanks = {'oak', 'walnut'};
+const paidPlanks = {'walnut', 'white'};
 const paidFrames = {'walnut'};
 const paidWalls = {'cream', 'sage'};
 

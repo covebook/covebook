@@ -22,6 +22,18 @@ void main() {
     expect(frameSkins.entries.where((e) => e.value != null && !paidFrames.contains(e.key)), isNotEmpty);
   });
 
+  test('고르기 칸은 무료가 앞, 구독 모양이 뒤', () {
+    void freeFirst(Iterable<String> keys, Set<String> paid) {
+      final locked = [for (final k in keys) paid.contains(k)];
+      expect(locked, [...locked.where((x) => !x), ...locked.where((x) => x)], reason: '$keys');
+    }
+
+    freeFirst(plankSkins.keys, paidPlanks);
+    freeFirst(frameSkins.entries.where((e) => e.value != null).map((e) => e.key), paidFrames);
+    freeFirst(wallSkins.keys, paidWalls);
+    expect(paidPlanks, {'walnut', 'white'}); // 2026-12-16: 흰색은 유료, 오크는 무료
+  });
+
   test('구독이 끝났을 때 보이는 모양: 구독 부분만 기본으로, 고를 수 있는 조합이고 무료다', () {
     for (final key in skinLights.keys) {
       final c = SkinChoice.parse(key)!;
@@ -35,7 +47,7 @@ void main() {
   });
 
   test('잠금: 결제를 끈 빌드는 전부 무료, 켠 빌드는 구독하지 않은 사람의 구독 모양만', () {
-    const paid = SkinChoice(plank: 'oak', frame: 'white', wall: 'sage');
+    const paid = SkinChoice(plank: 'white', frame: 'white', wall: 'sage');
     expect(skinLocked(paid, on: false, plus: false), isFalse);
     expect(skinLocked(paid, on: true, plus: false), isTrue);
     expect(skinLocked(paid, on: true, plus: true), isFalse);
@@ -98,8 +110,8 @@ void main() {
 void planCopyTests() {
   test('플러스 혜택: 안드로이드만 투명 위젯을 적고, 없는 혜택은 적지 않는다', () {
     List<String> texts(bool android) => [for (final b in plusBenefits(android: android)) b.$2];
-    expect(texts(true), ['오크, 호두나무 선반', '크림, 세이지 벽지', '투명 책장 위젯']);
-    expect(texts(false), ['오크, 호두나무 선반', '크림, 세이지 벽지']);
+    expect(texts(true), ['호두나무, 흰색 선반', '크림, 세이지 벽지', '투명 책장 위젯']);
+    expect(texts(false), ['호두나무, 흰색 선반', '크림, 세이지 벽지']);
     expect(kPlusFreeNote, contains('구독하지 않아도 그대로 쓸 수 있어요'));
   });
 }
