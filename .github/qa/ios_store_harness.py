@@ -46,7 +46,7 @@ import 'features/iap/purchase_confirm.dart';
 import 'store/entitlement_store.dart';
 """),
     ("  runApp(const ChaekjangApp());\n", """  runApp(const ChaekjangApp());
-  // 앞 화면을 연 뒤 20초 지나 다음 화면: 시뮬레이터는 첫 책장을 굽는 동안 1분 넘게 멈춰, 앱 켠 시각으로 재면 한꺼번에 지나간다
+  // 앞 화면을 연 뒤 20초 지나 다음 화면: 막 켠 시뮬레이터는 알림 예약 지우기(UNUserNotificationCenter)가 1~4분 대답하지 않아 앱이 멈춰 있어, 앱 켠 시각으로 재면 한꺼번에 지나간다
   var step = Future<void>.delayed(const Duration(seconds: 30));
   void next(void Function(NavigatorState nav) f) => step = step.then((_) {
         f(appNavigator.currentState!);
