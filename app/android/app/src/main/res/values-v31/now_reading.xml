@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 12부터는 휴대폰이 앱 아이콘과 펼치기 화살표를 둘레에 붙이고 여백도 준다 -->
+<resources>
+  <dimen name="now_pad_start">0dp</dimen>
+  <dimen name="now_pad_end">0dp</dimen>
+</resources>

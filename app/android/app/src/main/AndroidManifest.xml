@@ -107,6 +107,8 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/shelf_widget_cut_info" />
         </receiver>
+        <!-- 읽는 중 알림의 단추(멈추기 · 이어 읽기 · 독서 끝내기) -->
+        <receiver android:name="app.covebook.nowreading.NowReadingReceiver" android:exported="false" />
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true">
             <intent-filter>

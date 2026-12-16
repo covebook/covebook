@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 읽는 중 알림(2026-12-16 사용자 시안). 색은 시안에서 잰 값 -->
+<resources>
+  <color name="now_card">#23262F</color>
+  <color name="now_time">#FFFFFF</color>
+  <color name="now_sub">#C5C8D1</color>
+  <color name="now_main">#F4F5F9</color>
+  <color name="now_soft">#393C45</color>
+  <!-- 안드로이드 11까지는 알림 전체가 이 그림이다: 바깥 여백을 스스로 둔다 -->
+  <dimen name="now_pad_start">14dp</dimen>
+  <dimen name="now_pad_end">14dp</dimen>
+  <!-- 좁은 휴대폰(폭 380 아래): 접힌 알림에서 둘째 줄이 덜 잘리게 그림과 단추 자리를 줄인다 -->
+  <dimen name="now_art">40dp</dimen>
+  <dimen name="now_art_gap">6dp</dimen>
+  <dimen name="now_btn">34dp</dimen>
+  <dimen name="now_hit">35dp</dimen>
+  <dimen name="now_sub_size">12sp</dimen>
+  <style name="NowTime">
+    <item name="android:layout_width">wrap_content</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:fontFeatureSettings">tnum</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:textColor">@color/now_time</item>
+    <item name="android:textSize">24sp</item>
+  </style>
+</resources>

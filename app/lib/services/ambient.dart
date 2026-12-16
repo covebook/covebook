@@ -1,7 +1,9 @@
 // 환경음(ASMR) 재생(지금 앱 services/ambient.ts). 독서 타이머와 따로 움직인다(소리만 들어도 독서 시간은 쌓이지 않는다).
 // 음원은 반복용 WAV(assets/sounds/provenance.json): 빗소리는 사용자가 준 반복 음원(2026-12-08, George Papargyris CC BY 4.0, 처음과 끝을 4초 겹친 112.25초.
 // 출처는 [SceneInfo.credit] → 내 정보 › 앱 정보), 벽난로는 사용자가 준 반복 음원(2026-11-23)을 빗소리 크기에 맞춘 것. 실제 재생 여부는 플레이어 상태로만 표시한다.
-// 화면을 꺼도 이어 듣고, 그동안 휴대폰 알림 · 잠금 화면에 재생 카드(미디어 알림)가 뜬다(audio_service). 카드 글은 앱 틀이 읽는 책 · 시간으로 채운다([Ambient.setCard]).
+// 화면을 꺼도 이어 듣고, 그동안 휴대폰 알림 · 잠금 화면에 재생 카드가 뜬다(audio_service). 카드 글은 앱 틀이 읽는 책 · 시간으로 채운다([Ambient.setCard]).
+// - 안드로이드: 앱이 직접 그린 알림(android nowreading/NowReadingCard.kt, 2026-12-16 사용자 시안): 장면 그림 · 흐르는 시간 · '코스모스 · 빗소리' · 멈추기 · 끝내기
+// - iOS: 휴대폰이 그리는 재생 카드(모양을 바꿀 수 없다): 책 제목 · '23분째 읽는 중 · 창가의 빗소리'
 library;
 
 import 'dart:async';
@@ -36,12 +38,13 @@ Future<void> _initBackground() => () async {
       _handler = await AudioService.init(
         builder: _CardHandler.new,
         config: const AudioServiceConfig(
-          // 채널 id는 그대로(알림 설정을 이어 간다), 이름은 휴대폰 설정 › 알림에 보이는 글
-          androidNotificationChannelId: 'app.covebook.ambient',
+          // 이름은 휴대폰 설정 › 알림에 보이는 글. 등급은 앱이 나중에 올릴 수 없어 새 채널로 옮겼다(2026-12-16, 옛 app.covebook.ambient는 MainActivity가 지운다)
+          androidNotificationChannelId: 'app.covebook.reading',
           androidNotificationChannelName: '읽는 중 · 환경음',
           androidNotificationChannelDescription: '소리를 켜고 읽는 동안 읽는 책 · 읽은 시간 · 멈춤 단추를 보여 줘요',
-          // 재생 중에는 밀어서 지우지 못하고, 멈추면 지울 수 있다
-          androidNotificationOngoing: true,
+          // 멈춰도 10분은 앞 서비스로 둔다(그 뒤에는 사본이 내려놓고 알림만 남긴다): 바로 내려오면 멈춘 알림이 시안 색(어두운 바탕)을 잃는다.
+          // 밀어 지우기는 알림을 그리는 쪽(NowReadingCard)이 정한다: 재는 동안은 못 지우고 멈추면 지울 수 있다
+          androidStopForegroundOnPause: false,
           // 알림 작은 아이콘: 책장 탭 모양 한 색(기본 앱 아이콘은 흰 동그라미로만 보였다)
           androidNotificationIcon: 'drawable/ic_stat_shelf',
         ),
@@ -59,7 +62,13 @@ class _CardHandler extends BaseAudioHandler {
   @override
   Future<void> pause() async => Ambient.instance._player?.pause();
 
-  /// 카드 ■ '독서 끝내기'(Android 13+ 카드 단추. 12 이하 알림에는 재생 · 멈춤만)
+  /// 알림을 밀어 지웠다: 멈춰 있으면 소리를 놓고, 나는 중이면(안드로이드 14부터 밀린다) 읽던 것을 끊지 않는다(알림은 멈추거나 바뀔 때 다시 뜬다)
+  @override
+  Future<void> onNotificationDeleted() async {
+    if (!(Ambient.instance._player?.playing ?? false)) await stop();
+  }
+
+  /// 카드 ■ '독서 끝내기'
   @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
     if (name == _endAction) Ambient.instance.onEnd?.call();
@@ -78,7 +87,7 @@ final _endControl = MediaControl.custom(androidIcon: 'drawable/ic_card_end', lab
 /// 카드 그림: 장면 영상 한 프레임을 1:1로 자른 것(assets/scenes/posters.provenance.json). 카드 바탕에도 깔려 장면 빛이 번진다
 const _cardArt = {'rain': 'assets/scenes/rain-window-card.jpg', 'fire': 'assets/scenes/fireplace-card.jpg'};
 
-/// 재생 카드(휴대폰 알림 · 잠금 화면) 글(2026-12-11 사용자 시안 '시간이랑 책 제목이랑 시작정지'):
+/// iOS 재생 카드(제어 센터 · 잠금 화면) 글(2026-12-11 사용자 시안 '시간이랑 책 제목이랑 시작정지'):
 /// 큰 글자는 읽는 책 제목, 작은 글자는 읽은 시간 · 장면('23분째 읽는 중 · 창가의 빗소리'). 책 없이 읽으면 큰 글자가 장면 이름, 읽지 않고 소리만 나면 장면 이름 · '책장한켠'.
 /// 시간은 분까지: 카드는 1분마다 고친다(초까지 매초 고치면 휴대폰이 알림을 계속 다시 그린다). 1분이 안 되면 '방금 읽기 시작'
 ({String title, String line}) nowPlayingText({String? book, required String scene, required bool reading, required bool running, required num elapsedMs}) {
@@ -86,6 +95,24 @@ const _cardArt = {'rain': 'assets/scenes/rain-window-card.jpg', 'fire': 'assets/
   final t = elapsedMs < 60000 ? null : formatDuration(elapsedMs);
   final state = running ? (t == null ? '방금 읽기 시작' : '$t째 읽는 중') : (t == null ? '읽기 멈춤' : '$t 읽고 멈춤');
   return book == null ? (title: scene, line: state) : (title: book, line: '$state · $scene');
+}
+
+/// 안드로이드 알림(2026-12-16 사용자 시안)에 넘기는 값. 둘째 줄은 '코스모스 · 빗소리'(책 없이 읽으면 소리만, 읽지 않고 소리만 나면 '책장한켠').
+/// since: 지금까지 읽은 시간만큼 앞선 시각. 알림의 시계가 여기서부터 스스로 센다(앱이 매초 고치지 않는다). elapsed: 멈췄을 때 보일 시간
+Map<String, Object> nowReadingExtras({String? book, required String sound, required bool reading, required bool running, required num elapsedMs, required int now}) => {
+      'sub': !reading ? '책장한켠' : (book == null ? sound : '$book · $sound'),
+      'reading': reading,
+      'running': running,
+      'since': now - elapsedMs.round(),
+      'elapsed': elapsedMs.round(),
+    };
+
+/// 알림을 다시 보내야 하는지: 글 · 재기 · 멈춤이 바뀌었거나, 재는 동안 알림 시계와 앱 시계가 1.5초 넘게 벌어졌거나(통화로 끊긴 시간 등), 멈춘 시간이 바뀌었을 때
+bool nowReadingChanged(Map<String, Object> a, Map<String, Object> b) {
+  if (a['sub'] != b['sub'] || a['reading'] != b['reading'] || a['running'] != b['running']) return true;
+  if (b['reading'] != true) return false;
+  if (b['running'] == true) return ((a['since']! as int) - (b['since']! as int)).abs() > 1500;
+  return (a['elapsed']! as int) ~/ 1000 != (b['elapsed']! as int) ~/ 1000;
 }
 
 class SceneInfo {
@@ -128,17 +155,27 @@ class Ambient extends ChangeNotifier {
   /// 재생 카드를 눌러 앱이 열리면 true(앱 틀이 읽기 장면을 연다)
   static Stream<bool> get cardTapped => AudioService.notificationClicked;
 
-  /// 재생 카드 글([nowPlayingText])과 ■ 단추를 둘지(진행 중 독서가 있을 때만)
+  /// 재생 카드 글([nowPlayingText])과 안드로이드 알림 값([nowReadingExtras]), ■ 단추를 둘지(진행 중 독서가 있을 때만)
   String _title = '', _line = '';
+  Map<String, Object> _extras = const {};
   bool _canEnd = false;
 
-  /// 카드 글을 바꾼다: 앱 틀이 읽는 책 · 재기 · 멈춤 · 장면이 바뀔 때와 1분마다 부른다. 같으면 휴대폰에 다시 보내지 않는다
-  void setCard(String title, String line, {required bool canEnd}) {
-    if (title == _title && line == _line && canEnd == _canEnd) return;
-    final controls = canEnd != _canEnd;
-    _title = title;
+  /// 카드를 지금 독서에 맞춘다: 앱 틀이 읽는 책 · 재기 · 멈춤 · 장면이 바뀔 때와 1분마다 부른다. 같으면 휴대폰에 다시 보내지 않는다
+  void setCard({String? book, required bool reading, required bool running, required num elapsedMs}) {
+    final id = scene;
+    if (id == null) return;
+    final sound = scenes.firstWhere((s) => s.id == id).sound;
+    final t = nowPlayingText(book: book, scene: sceneName(id), reading: reading, running: running, elapsedMs: elapsedMs);
+    final extras = nowReadingExtras(book: book, sound: sound, reading: reading, running: running, elapsedMs: elapsedMs, now: DateTime.now().millisecondsSinceEpoch);
+    // 안드로이드는 알림 시계가 스스로 세므로 분이 바뀌어도 보내지 않는다(차 · 이어폰 화면에 가는 글도 소리 이름만)
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final line = android ? sound : t.line;
+    if (t.title == _title && line == _line && reading == _canEnd && (!android || (_extras.isNotEmpty && !nowReadingChanged(_extras, extras)))) return;
+    final controls = reading != _canEnd;
+    _title = t.title;
     _line = line;
-    _canEnd = canEnd;
+    _extras = extras;
+    _canEnd = reading;
     _publishItem();
     if (controls) _publishState();
   }
@@ -168,6 +205,7 @@ class Ambient extends ChangeNotifier {
       title: _title.isEmpty ? sceneName(id) : _title,
       artist: _line.isEmpty ? '책장한켠' : _line,
       artUri: _artFiles[id],
+      extras: _extras,
     ));
   }
 

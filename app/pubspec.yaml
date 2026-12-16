@@ -7,8 +7,10 @@ environment:
   sdk: ^3.13.5
 
 dependencies:
-  # 환경음 재생 카드(휴대폰 알림 · 잠금 화면): 책 제목 · 읽은 시간 · 멈춤 · 끝내기(services/ambient.dart)
-  audio_service: ^0.18.19
+  # 환경음 재생 카드(휴대폰 알림 · 잠금 화면): 읽은 시간 · 책 제목 · 멈춤 · 끝내기(services/ambient.dart).
+  # 안드로이드 알림을 앱이 직접 그리려고 다섯 곳 고친 사본을 쓴다(third_party/audio_service/CHAEKJANG.md, 2026-12-16)
+  audio_service:
+    path: third_party/audio_service
   audio_session: ^0.2.4
   # 갈피 '페이지 찍기' 화면(2026-12-01 시안: 흰 머리 · 갈색 셔터 · 앨범). 소리는 쓰지 않는다(enableAudio: false)
   camera: ^0.12.2

@@ -73,5 +73,7 @@ flutter {
 // 기기 안 문장 인식(지금 앱 modules/text-recognition과 같은 모델): ML Kit 한국어(한글·라틴). 모델이 앱에 들어 있어 인터넷 없이 동작하고 사진은 밖으로 보내지 않는다
 dependencies {
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+    // 읽는 중 알림(nowreading/NowReadingCard.kt): 재생 세션에 멈춤 · 끝내기를 보낸다(audio_service와 같은 판)
+    implementation("androidx.media:media:1.7.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

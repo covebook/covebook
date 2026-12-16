@@ -322,21 +322,19 @@ class _AppShellState extends State<AppShell> {
   StreamSubscription<bool>? _cardTaps;
   Timer? _cardTick;
 
-  /// 재생 카드 글을 지금 독서에 맞춘다(services/ambient.dart nowPlayingText): 소리가 날 때만 카드가 있다.
+  /// 재생 카드를 지금 독서에 맞춘다(services/ambient.dart setCard): 소리가 날 때만 카드가 있다.
   /// 재는 동안은 읽은 시간이 다음 분으로 넘어갈 때 다시 부른다(화면이 꺼져 있어도 소리 서비스가 앱을 살려 둔다)
   void _syncCard() {
     _cardTick?.cancel();
-    final a = Ambient.instance, scene = a.scene;
-    if (scene == null) return;
+    final a = Ambient.instance;
+    if (a.scene == null) return;
     final rs = ReadingStore.instance, act = rs.active;
-    final t = nowPlayingText(
+    a.setCard(
       book: act == null ? null : bookTitle(LibraryModel.instance.lib, act.myBookId),
-      scene: sceneName(scene),
       reading: act != null,
       running: rs.running,
       elapsedMs: rs.elapsed,
     );
-    a.setCard(t.title, t.line, canEnd: act != null);
     if (rs.running) _cardTick = Timer(Duration(milliseconds: 60000 - rs.elapsed.round() % 60000 + 200), _syncCard);
   }
 

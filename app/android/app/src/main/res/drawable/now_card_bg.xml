@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 읽는 중 알림 바탕(안드로이드 11까지: 알림 전체가 우리 그림) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="@color/now_card" /></shape>
