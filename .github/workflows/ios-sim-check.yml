@@ -63,11 +63,16 @@ jobs:
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console "$UDID" app.covebook > "$OUT/console.log" 2>&1 &
           t=0
-          for at in ${{ inputs.open == 'store' && '40 70 80 90 100 110 120 130 140 150 160 170 180 190 200 210 220' || '10 25 45 75 120' }}; do
+          for at in ${{ inputs.open == 'store' && '40 70 80 90 100 110 120 130 140 150 160 170 180 190 200 210 220 240 260 280 300 320 340 360 380 400 420' || '10 25 45 75 120' }}; do
             sleep $((at - t)); t=$at
             xcrun simctl io "$UDID" screenshot "$OUT/shot-${at}s.png" || xcrun simctl io "$UDID" screenshot --display=1 "$OUT/shot-${at}s.png" || true
+            # 오래 멈춰 있으면 어디서 멈췄는지 본다(시뮬레이터 앱은 맥의 프로세스라 sample로 볼 수 있다)
+            if [ "$at" = 120 ] || [ "$at" = 220 ] || [ "$at" = 400 ]; then
+              PID=$(pgrep -f 'Runner.app/Runner' | head -1); echo "at $at pid $PID"; uptime
+              [ -n "$PID" ] && sample "$PID" 3 -file "$OUT/sample-${at}s.txt" >/dev/null 2>&1 || true
+            fi
           done
-          xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'process == "Runner"' > "$OUT/system.log" 2>&1 || true
+          xcrun simctl spawn "$UDID" log show --last 9m --style compact --predicate 'process == "Runner"' > "$OUT/system.log" 2>&1 || true
           grep -n -i -E "impeller|metal|shader|buffer|error|flbake|fltotal|flwarm" "$OUT/console.log" "$OUT/system.log" | head -300 || true
       - uses: actions/upload-artifact@v4
         if: always()
