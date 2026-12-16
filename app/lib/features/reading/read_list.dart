@@ -64,12 +64,16 @@ class _ReadListState extends State<ReadList> {
   /// 보고 있는 날(null은 오늘): 머리 ‹ › 로 전날 · 다음 날 기록을 본다(2026-11-26 사용자 '중앙에 좀 더 큰 글씨로 두고 <> 둬서 전날이나 후 기록 볼 수 있게')
   String? _day;
 
+  /// 앱으로 돌아왔을 때 날이 바뀌었으면 새 오늘을 보인다(2026-12-17 QA: 켜 둔 채 자정을 넘기면 어제가 '오늘'로 남았다. 통계 탭과 같게)
+  late final AppLifecycleListener _resume;
+
   @override
   void initState() {
     super.initState();
     for (final n in [_lib, _reading, _settings]) {
       n.addListener(_changed);
     }
+    _resume = AppLifecycleListener(onResume: _changed);
     AppNav.instance.addListener(_navHandoff);
     MiniTimerPlace.instance.addListener(_tabChanged);
     _lib.load().then((_) => _navHandoff());
@@ -84,6 +88,7 @@ class _ReadListState extends State<ReadList> {
     }
     AppNav.instance.removeListener(_navHandoff);
     MiniTimerPlace.instance.removeListener(_tabChanged);
+    _resume.dispose();
     super.dispose();
   }
 
@@ -93,7 +98,9 @@ class _ReadListState extends State<ReadList> {
     final tab = MiniTimerPlace.instance.tab;
     if (tab == _lastTab) return;
     _lastTab = tab;
-    if (tab != '/read' && _day != null && mounted) setState(() => _day = null);
+    if (!mounted) return;
+    // 돌아올 때는 그사이 날이 바뀌었을 수 있어 다시 그린다
+    if (tab == '/read' || _day != null) setState(() => _day = null);
   }
 
   void _changed() {
@@ -109,6 +116,11 @@ class _ReadListState extends State<ReadList> {
     if (b == null || !mounted) return;
     setState(() => _focusId = id);
     if (b.status != ReadStatus.reading) _addToList([id]);
+    if (!AppNav.instance.readBegin) return;
+    AppNav.instance.readBegin = false;
+    _reading.load().catchError((_) {}).whenComplete(() {
+      if (mounted) _begin(id);
+    });
   }
 
   void _addToList(List<String> more) {

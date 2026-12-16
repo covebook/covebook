@@ -594,7 +594,7 @@ String _placementsKey(ShelfLayout l) => [
 
 /// 확정할 때 기대기 결과를 저장한다: 기댈 수 없던 책은 바로 서고, 받침을 잃고 넘어진 책은 기대거나 눕고(자리 없으면 다시 섬), 넘어간 받침은 기운 책으로.
 /// only: 그 선반만
-ShelfLayout resolveLeans(ShelfLayout layout, BookMap books, [String? only]) {
+ShelfLayout resolveLeans(ShelfLayout layout, BookMap books, [String? only, int again = 0]) {
   var cur = layout;
   final tried = <String>{};
   for (var pass = 0; pass < 16; pass++) {
@@ -630,8 +630,22 @@ ShelfLayout resolveLeans(ShelfLayout layout, BookMap books, [String? only]) {
     cur = _layFallen(next, books, fallen, tried.contains(key));
     tried.add(key);
   }
-  return cur;
+  // 멈추지 않았다: 기댄 책에 밀린 책이 넘어질 자리도 없어 다시 서고 또 밀리기를 되풀이한다.
+  // 그대로 두면 기댄 책이 그 책을 뚫고 지나간다(2026-12-17 QA 무작위 시험) → 뚫고 지나간 책을 세우고 다시 푼다
+  final through = <String>{
+    for (final shelf in cur.shelves)
+      if (only == null || shelf.id == only) ..._through(computeShelf(cur, books, shelf.id, true)),
+  };
+  if (through.isEmpty) return cur;
+  final stood = _lp(cur, [for (final p in cur.placements) through.contains(p.bookId) ? p.copyWith(tilt: 0).withoutLean() : p]);
+  return again < 4 ? resolveLeans(stood, books, only, again + 1) : stood;
 }
+
+/// 기운 채 다른 책과 겹친 책
+Iterable<String> _through(List<BookFrame> frames) => [
+      for (final f in frames)
+        if (f.pose == Pose.upright && f.box.angle != 0 && frames.any((o) => o != f && collide(f.box, o.box))) f.bookId,
+    ];
 
 /// 젖힌 채 받침을 잃은 표지 책: 조금 더 젖혀도 벽·옆 벽·다른 책에 닿지 않으면 놓은 것처럼 넘어진다
 const _frontFreeStep = 0.6;
@@ -655,7 +669,10 @@ ShelfLayout _settleFronts(ShelfLayout layout, BookMap books, [String? only]) {
     if (held) continue;
     final st = frontStateOf(cur, books, p.bookId);
     final fell = st != null ? frontRelease(cur, books, p.bookId, st.state, st.qx) : null;
-    if (fell != null) cur = fell;
+    if (fell == null) continue;
+    // 벌써 머문 자세면 그대로 둔다: 풀 때마다 0.01씩 열여섯 번 밀려 편집할 때마다 옆 책까지 조금씩 움직였다(2026-12-17 QA)
+    final q = placementOf(fell, p.bookId)!;
+    if (q.pose != Pose.front || ((q.pitch ?? 0) - pitch).abs() > _frontFreeStep) cur = fell;
   }
   return cur;
 }

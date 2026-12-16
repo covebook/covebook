@@ -32,6 +32,19 @@ String? isbnError(String v, {String? was, bool typing = false}) {
   return 'ISBN을 확인해 주세요(10자리 또는 13자리)';
 }
 
+/// 출간일 칸 오류: 연도(1999) · 연월(2024-03) · 날짜(2024-03-15)가 아니거나 없는 달 · 날이면(2026-12-17 QA: 2026-13-45도 저장됐다)
+String? publishedError(String v, {String? was}) {
+  final s = v.trim();
+  if (s.isEmpty || v == was) return null;
+  final m = RegExp(r'^(\d{4})(?:[-./](\d{1,2})(?:[-./](\d{1,2}))?)?$').firstMatch(s);
+  if (m != null) {
+    final y = int.parse(m[1]!), mo = int.parse(m[2] ?? '1'), d = int.parse(m[3] ?? '1');
+    final at = DateTime(y, mo, d);
+    if (y > 0 && at.year == y && at.month == mo && at.day == d) return null;
+  }
+  return '출간일을 확인해 주세요(예: 2024 또는 2024-03)';
+}
+
 /// 표지 고치기(책 정보 수정 시안 2026-11-21): 표지 오른쪽 아래 흰 원 연필 단추. 표지나 연필을 누르면 시트
 /// '표지 바꾸기'(사진 고르기) · '표지 삭제'(표지가 있을 때, 주의색). 표지가 없으면 '표지 사진 등록' 하나
 class CoverEditTile extends StatelessWidget {

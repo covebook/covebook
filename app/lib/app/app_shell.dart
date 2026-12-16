@@ -24,7 +24,7 @@ import '../features/home/home_screen.dart';
 import '../features/iap/store_screen.dart' show openStore;
 import '../features/reading/finish_screen.dart' show showReadSaved;
 import '../features/reading/read_list.dart';
-import '../features/reading/reading_screen.dart' show readingSceneRoute;
+import '../features/reading/reading_screen.dart' show closeReadingScene, readingSceneRoute;
 import '../features/record/record_tab.dart' show RecordTab;
 import '../features/stats/stats_screen.dart';
 import '../features/stats/stats_widgets.dart' show bookTitle;
@@ -267,7 +267,7 @@ class _AppShellState extends State<AppShell> {
     final d = rs.finish(running ? at : a.lastBeat);
     Ambient.instance.stop();
     if (d == null || !mounted) return;
-    Navigator.of(context).popUntil((r) => r.isFirst || r.settings.name != '/reading/session');
+    closeReadingScene(Navigator.of(context));
     final title = bookTitle(LibraryModel.instance.lib, d.myBookId);
     saveDraftAsIs(d).then((saved) {
       if (saved && mounted) showToast(context, '전화 등으로 끊겨서 ${title == null ? '' : '‘$title’ '}${withJosa(formatDurationPrecise(d.durationMs), '을', '를')} 기록했어요.');
@@ -395,7 +395,7 @@ class _AppShellState extends State<AppShell> {
     final d = rs.active == null ? null : rs.finish();
     if (d == null || !mounted) return;
     final nav = Navigator.of(context, rootNavigator: true);
-    nav.popUntil((r) => r.isFirst || r.settings.name != '/reading/session');
+    closeReadingScene(nav);
     saveDraftAsIs(d).then((saved) {
       if (saved && nav.mounted) showReadSaved(nav, d);
     }, onError: (Object e) {

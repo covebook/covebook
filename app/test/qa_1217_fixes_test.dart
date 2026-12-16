@@ -11,7 +11,7 @@ import 'package:chaekjang/features/book/all_books.dart';
 import 'package:chaekjang/features/book/book_match.dart' show sameBookKey;
 import 'package:chaekjang/features/book/book_screen.dart';
 import 'package:chaekjang/features/book/book_share.dart' show readPeriod;
-import 'package:chaekjang/features/book/book_widgets.dart' show isbnError;
+import 'package:chaekjang/features/book/book_widgets.dart' show isbnError, publishedError;
 import 'package:chaekjang/features/book/tag_sheet.dart';
 import 'package:chaekjang/features/bookmark/paper_grain.dart';
 import 'package:chaekjang/features/share/mark_scene.dart' show breakLines, fitWords;
@@ -63,6 +63,16 @@ void main() {
       expect(isbnError('97889'), isNotNull);
       expect(isbnError('9788936434121', typing: true), isNotNull, reason: '확인 숫자가 틀림');
       expect(isbnError('옛 값', was: '옛 값'), isNull, reason: '전부터 있던 값은 막지 않는다');
+    });
+
+    test('출간일은 연도 · 연월 · 날짜만, 없는 달과 날은 막는다', () {
+      for (final s in ['', '1999', '2024-03', '2024-3', '2024.03.15', '2024-02-29', ' 2024 ']) {
+        expect(publishedError(s), isNull, reason: s);
+      }
+      for (final s in ['2026-13-45', '2026-02-30', '24', '작년', '2024-']) {
+        expect(publishedError(s), isNotNull, reason: s);
+      }
+      expect(publishedError('초판', was: '초판'), isNull, reason: '전부터 있던 값은 막지 않는다');
     });
   });
 

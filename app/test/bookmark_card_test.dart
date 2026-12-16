@@ -6,6 +6,7 @@ import 'package:chaekjang/features/bookmark/new_bookmark_screen.dart';
 import 'package:chaekjang/features/bookmark/bookmark_tape.dart';
 import 'package:chaekjang/features/bookmark/photo_plate.dart';
 import 'package:chaekjang/store/library_model.dart';
+import 'package:chaekjang/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -93,5 +94,23 @@ void main() {
     await t.pump();
     expect(find.text('책을 골라야 저장할 수 있어요.'), findsNothing);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('메모는 문장 바로 밑, 책 출처 위에 회색으로(사진 갈피도)', (t) async {
+    Finder at(String v) => find.byWidgetPredicate((w) => w is Text && plainOf(w) == v);
+    for (final photo in [null, 'file:///none.jpg']) {
+      final data = BookmarkCardData(text: '그어 둔 문장', title: '채식주의자', date: '2026.12.17', author: '한강', memo: '내 생각', photoUri: photo, photoRatio: 1);
+      await pump(t, SingleChildScrollView(child: BookmarkCard(data: data, width: 300, seed: 's', showMemo: true)));
+      final text = t.getBottomLeft(at('그어 둔 문장')), memo = t.getTopLeft(at('내 생각'));
+      expect(memo.dy, greaterThanOrEqualTo(text.dy));
+      expect(memo.dy - text.dy, lessThan(24));
+      expect(t.getBottomLeft(at('내 생각')).dy, lessThan(t.getTopLeft(at('채식주의자').last).dy));
+      final style = t.widget<Text>(at('내 생각')).style!;
+      expect(style.color, AppColors.inkSoft);
+      expect(style.fontSize, 15);
+      await pump(t, SingleChildScrollView(child: BookmarkCard(data: data, width: 300, seed: 's')));
+      expect(at('내 생각'), findsNothing);
+      t.takeException(); // 없는 사진
+    }
   });
 }

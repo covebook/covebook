@@ -72,8 +72,8 @@ import '../../ui/cover_photo.dart';
 import '../../scene_config/spine_look.dart';
 import '../../scene_config/skin.dart' show SkinChoice, setSkin, skinChoice;
 import '../../store/skin_store.dart' show keepFree, saveSkin, skinLocked, syncSkinEntitlement;
-import '../../domain/ribbon_design.dart' show ribbonDesign;
 import '../../services/shelf_widget.dart';
+import '../../ui/widget_row_art.dart' show RowSource, shootWidgetRow;
 import 'row_tween.dart';
 import '../../store/settings_store.dart' show SettingsStore;
 import '../../services/error_log.dart' show ErrorLog;
@@ -1805,67 +1805,52 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   Future<void> _sendWidget() async {
-    if (!mounted || _decorating || _drag != null || _shown != null || _head != null) return;
-    final img = _shelfImage;
-    if (img == null) return;
-    final copy = img.clone();
-    try {
-      await sendShelfWidget(copy, MediaQuery.devicePixelRatioOf(context), _widgetRows(), AppColors.bg);
-    } finally {
-      copy.dispose();
-    }
+    final c = _case, grid = _gridSlots, bake = _bakeSlots;
+    if (!mounted || _busy || _decorating || _drag != null || _shown != null || _head != null || c == null || grid == null || bake == null) return;
+    // 잠긴 칸 빼고 위에서 네 칸
+    final n = [widgetRowsMax, _rowSpots.length - _lockedCount, c.rows.length].reduce(math.min);
+    final sent = await sendShelfWidget(
+      [for (var i = 0; i < n; i++) _widgetKey(i, c.rows[i])],
+      [for (var i = 0; i < n; i++) for (final b in c.rows[i].books) b.id],
+      (changed) async {
+        // 같은 자리의 빈 칸(벽과 판을 넓힐 때 쓴다). 한 번 구운 것은 파일에 담겨 있다
+        final empties = <bool, RowSource>{};
+        try {
+          for (final top in {for (final i in changed) i == 0}) {
+            final r = rowFromBooks(const [], const [], rowSpace, top: top);
+            final b = await bakeRow(grid, bake, BakeCase([r]), r, tag: ' widget', wanted: () => mounted);
+            if (b == null) return null;
+            empties[top] = RowSource(r, b.image, b.at, b.keys);
+          }
+          // 빈 칸을 굽는 사이 책장이 바뀌었다: 새 그림이 굳으면 다시 부른다
+          if (!mounted || !identical(c, _case) || _decorating || _rowSpots.length < n) return null;
+          return {
+            for (final i in changed) i: shootWidgetRow(RowSource(c.rows[i], _atlases[i], _rowSpots[i], _keys[i], _bookKeys[i]), empties[i == 0]!, photos: _photos),
+          };
+        } finally {
+          for (final e in empties.values) {
+            e.atlas.dispose();
+          }
+        }
+      },
+    );
+    // 그리는 동안 책장이 또 바뀌었으면(그때 부른 것은 앞 그리기 때문에 건너뛰었다) 한 번 더
+    if (sent != null && mounted && !identical(c, _case)) _scheduleWidget();
   }
 
-  /// 위젯에 넘길 칸(잠긴 칸 빼고 위에서 네 칸): 자를 범위, 열쇠(칸 자리·책 자리·그림에 영향 주는 책 값·스킨·책마다 옆면·표지 사진이 왔는지),
-  /// 투명 위젯용 모양(책 윤곽·갈피 띠·선반 판 윤곽, 지금 앱 shelfCutShapes)
-  List<WidgetRow> _widgetRows() {
-    final g = _geom, c = _case;
-    if (g == null || c == null) return const [];
-    final cam = Cam(viewPitchMin);
-    final s = g.m.scale;
-    final n = [widgetRowsMax, g.lockedFrom, g.geo.length, c.rows.length].reduce(math.min);
+  /// 위젯 칸 그림이 같은지 가리는 열쇠: 맨 윗줄인지 · 스킨 · 책 자리 · 그림에 영향 주는 책 값 · 표지 사진이 왔는지. 그리는 법이 바뀌면 앞 숫자를 올린다
+  String _widgetKey(int i, RowCase row) {
     String f(double v) => v.toStringAsFixed(2);
-    return [
-      for (var i = 0; i < n; i++)
-        () {
-          final r = g.geo[i], row = c.rows[i];
-          final px = Affine(s, g.m.originX + sideMargin * s, g.contentTop + r.baseline);
-          final books = <List<double>>[], ribbons = <List<double>>[], bookIds = <String>[];
-          final sig = StringBuffer('$i|${r.top.round()}|${r.height.round()}|${(s * 1000).round()}|${g.m.originX.round()}|${skinChoice.key}');
-          for (var j = 0; j < row.books.length; j++) {
-            final b = row.books[j];
-            final look = j < row.looks.length ? row.looks[j] : null;
-            sig.write('|${b.id},${spineLooks.of(b.id).name},${f(b.t.x)},${f(b.t.y)},${f(b.t.z)},${f(b.roll)},${f(b.yaw)},${f(b.spin)},${f(b.pitch)},${f(b.dims.t)},${f(b.dims.h)},${f(b.dims.w)}');
-            if (look != null) {
-              sig.write(',${look.title},${look.tone},${look.ink},${look.ribbons},${look.ribbon},${look.material},${look.artwork},${look.coverUri},${_photos.containsKey(look.coverUri)}');
-            }
-            final pts = bookOutlinePoints(cam, px, b);
-            if (pts.length < 3) continue;
-            books.add([for (final p in pts) ...[p.dx, p.dy]]);
-            bookIds.add(b.id);
-            if (look != null && look.ribbons > 0) {
-              final out = ribbonDesign(b.id, look.ribbons).map((t) => t.out).reduce(math.max);
-              final up = (out + 3) * s;
-              final xs = pts.map((p) => p.dx), ys = pts.map((p) => p.dy);
-              final minX = xs.reduce(math.min), maxX = xs.reduce(math.max), minY = ys.reduce(math.min);
-              ribbons.add([minX, minY - up, maxX - minX, up + 2 * s]);
-            }
-          }
-          final board = plankShape((v) => toPx(cam, px, v), s).outline;
-          return WidgetRow(
-            key: widgetHash(sig.toString()),
-            top: i == 0 ? g.contentTop : g.contentTop + r.top,
-            bottom: g.contentTop + r.top + r.height,
-            rel: i == 0 ? 0 : r.top,
-            books: books,
-            bookIds: bookIds,
-            ribbons: ribbons,
-            boards: [
-              [for (final p in board) ...[p.dx, p.dy]],
-            ],
-          );
-        }(),
-    ];
+    final sig = StringBuffer('3|${i == 0}|${skinChoice.key}');
+    for (var j = 0; j < row.books.length; j++) {
+      final b = row.books[j];
+      final look = j < row.looks.length ? row.looks[j] : null;
+      sig.write('|${b.id},${spineLooks.of(b.id).name},${f(b.t.x)},${f(b.t.y)},${f(b.t.z)},${f(b.roll)},${f(b.yaw)},${f(b.spin)},${f(b.pitch)},${f(b.dims.t)},${f(b.dims.h)},${f(b.dims.w)}');
+      if (look != null) {
+        sig.write(',${look.title},${look.tone},${look.ink},${look.ribbons},${look.ribbon},${look.material},${look.artwork},${look.coverUri},${_photos.containsKey(look.coverUri)}');
+      }
+    }
+    return widgetHash(sig.toString());
   }
 
   /// 시작 사진(files/home_snapshot.png): 굳힌 책장 그림을 저장해 두고 다음에 켤 때 먼저 보인다
@@ -3427,6 +3412,7 @@ class ShelfPainter extends CustomPainter {
     this.only,
     this.wallOnly = false,
     this.bare = false,
+    this.plank = true,
     this.hideRibbon,
   });
 
@@ -3439,8 +3425,11 @@ class ShelfPainter extends CustomPainter {
   /// 구멍 밖 평평한 벽만 그린다(상태 표시줄 칸: 맨 윗줄 벽을 결까지 그대로 잇는다, 2026-11-25)
   final bool wallOnly;
 
-  /// 벽과 틀 없이 판 · 책 · 갈피만 그린다(바탕 투명, 스토어 그림)
+  /// 벽과 틀 없이 판 · 책 · 갈피만 그린다(바탕 투명, 스토어 · 위젯 그림)
   final bool bare;
+
+  /// false면 판을 그리지 않는다(위젯 그림: 판은 넓힌 것을 따로 깐다)
+  final bool plank;
 
   /// 그 줄들이 그리는 세로 띠(그리는 면 px, paint와 같은 줄 자리 계산)
   (double, double) bandOf(Set<int> which, Size size) {
@@ -3659,6 +3648,7 @@ class ShelfPainter extends CustomPainter {
         wallBelow: rows[i].last ? (y1 - r.top - r.height) / m.scale * 1.2 + headDu : 0,
         wallOnly: wallOnly,
         bare: bare,
+        plank: plank,
         hideRibbon: hideRibbon,
       );
       canvas.restore();

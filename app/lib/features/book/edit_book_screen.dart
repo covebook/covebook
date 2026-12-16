@@ -76,7 +76,7 @@ class _EditBookScreenState extends State<EditBookScreen> {
     final e = b == null ? null : _model.lib.editions[b.editionId];
     if (_saving || e == null) return;
     if (revealOverLimit(context, [for (final k in _keys.keys) (key: _keys[k]!, text: _f[k] ?? '', max: bookFieldMax)])) return;
-    if (_sizeError('width') != null || _sizeError('height') != null || isbnError(_f['isbn']!, was: _f0['isbn']) != null) {
+    if (_sizeError('width') != null || _sizeError('height') != null || isbnError(_f['isbn']!, was: _f0['isbn']) != null || publishedError(_f['publishedAt']!, was: _f0['publishedAt']) != null) {
       setState(() => _tried = true);
       return;
     }
@@ -191,7 +191,7 @@ class _EditBookScreenState extends State<EditBookScreen> {
           if (_msg case final m?) NoticeText(m.text, error: m.error),
           const H2('출판 정보'),
           Field(key: _keys['publisher'], label: '출판사', value: _f['publisher']!, onChange: (t) => _set('publisher', t), maxLength: bookFieldMax),
-          Field(label: '출간일', value: _f['publishedAt']!, onChange: (t) => _set('publishedAt', t), placeholder: 'YYYY 또는 YYYY-MM'),
+          Field(label: '출간일', value: _f['publishedAt']!, onChange: (t) => _set('publishedAt', t), placeholder: 'YYYY 또는 YYYY-MM', error: _tried ? publishedError(_f['publishedAt']!, was: _f0['publishedAt']) : null),
           Field(label: 'ISBN', value: _f['isbn']!, onChange: (t) => _set('isbn', t), number: true, placeholder: 'ISBN 입력', error: _tried ? isbnError(_f['isbn']!, was: _f0['isbn']) : null),
           Field(label: '쪽수', value: _f['pages']!, onChange: (t) => _set('pages', t), number: true, digits: pageDigits, unit: '쪽', hint: '비우면 ‘미입력’으로 표시돼요.'),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -941,7 +941,7 @@ void main() {
 
       await show(const StoreScreen());
       // 책장 위젯은 접지 않고 늘 펼쳐 둔다: 내리면 보이고 아래 단추는 그대로 있다
-      await t.scrollUntilVisible(find.text('투명 위젯'), 120, scrollable: find.byType(Scrollable).last);
+      await t.scrollUntilVisible(find.text('투명형'), 120, scrollable: find.byType(Scrollable).last);
       expect(find.text('플러스 보기').hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
       await show(const PlanScreen());

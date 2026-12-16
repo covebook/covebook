@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="shelf_widget_label">나의 책장</string>
-  <string name="shelf_widget_description">책장 한두 칸을 홈 화면에 둬요</string>
-  <string name="shelf_widget_cut_label">나의 책장(투명)</string>
+  <string name="shelf_widget_shelf">나의 책장</string>
+  <string name="shelf_widget_label">기본형</string>
+  <string name="shelf_widget_description">흰 테를 두른 책장을 홈 화면에 둬요</string>
+  <string name="shelf_widget_niche_label">벽 없이</string>
+  <string name="shelf_widget_niche_description">테 없이 책장 칸만 홈 화면에 둬요</string>
+  <string name="shelf_widget_cut_label">투명형</string>
   <string name="shelf_widget_cut_description">선반과 책만, 배경 없이 둬요. 플러스에서 쓸 수 있어요</string>
   <string name="shelf_widget_locked">잠긴 투명 책장 위젯, 눌러서 스토어 열기</string>
 </resources>

@@ -148,9 +148,9 @@ object ReadingCard {
     }
     v.setImageViewResource(R.id.rw_play, if (running) R.drawable.rw_ic_pause else R.drawable.rw_ic_play)
     v.setContentDescription(R.id.rw_play, if (running) "멈추기" else if (timer != null) "이어 읽기" else "읽기 시작")
-    // 다른 책을 재는 중이거나 완독한 책은 앱을 연다(바꿔 읽기 · 다시 읽기를 앱이 묻는다)
+    // 다른 책을 재는 중이거나 완독한 책은 앱을 열어 시작한다(책 바꾸기는 나눠 저장하고, 다시 읽기는 앱이 묻는다)
     val canStart = timer != null || (!busyElsewhere(d, bookId) && book.optBoolean("canStart", true))
-    val play = if (canStart) act(ACT_TOGGLE, 8) else open(ctx, id, bookId, 9)
+    val play = if (canStart) act(ACT_TOGGLE, 8) else open(ctx, id, "play:$bookId", 9)
     play?.let { v.setOnClickPendingIntent(R.id.rw_play, it) }
     v.setOnClickPendingIntent(R.id.rw_marks_btn, act(ACT_MARKS, 10))
     return v

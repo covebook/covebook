@@ -1,10 +1,11 @@
 // 스토어 · 책장한켠 플러스 화면의 책장 그림(2026-12-15 사용자 시안): 홈과 같은 굽기 · 같은 셰이더로 지금 책장의 위 두 줄을 그린다.
 // - 화면 위 미리 보기: 첫 줄과 둘째 줄 위 끝. 고른 선반 색 · 벽지가 바로 보인다(빛은 구워 둔 것 그대로, 꾸미기의 실시간 스킨과 같다)
 // - 칸 추가 카드의 선반: 책 없는 줄에서 판만(사용자 '선반만 실제 우리앱 선반 디자인')
-// - 책장 위젯 비교: 첫 줄을 벽까지(기본 위젯) · 벽 없이(투명 위젯)
+// - 책장 위젯 비교: 실제 위젯에 넘기는 그림(ui/widget_row_art)과 같은 첫 줄. 벽까지(기본형) · 판과 책만(투명형)
 // 미리 보는 모양은 저장된 스킨을 건드리지 않는다: 그리는 동안만 바꿨다가 되돌린다.
 library;
 
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ import '../../ui/plane_key.dart';
 import '../../ui/row_bake.dart';
 import '../../ui/scene.dart';
 import '../../ui/theme.dart';
+import '../../ui/widget_row_art.dart';
 import '../home/home_screen.dart' show ShelfPainter;
 
 /// 그리는 동안만 스킨을 바꾼다(그리기가 전역 skinChoice를 읽는다)
@@ -57,7 +59,7 @@ class StoreShelf extends ChangeNotifier {
     _live = null;
   }
 
-  /// 0 · 1: 책장의 위 두 줄, 2: 책 없는 줄(판만 쓴다)
+  /// 0 · 1: 책장의 위 두 줄, 2: 책 없는 줄(판만 쓴다), 3: 책 없는 맨 윗줄(위젯 그림을 넓힐 때)
   final _rows = <RowCase>[];
   final _atlases = <ui.Image>[];
   final _spots = <List<Spot>>[];
@@ -68,7 +70,7 @@ class StoreShelf extends ChangeNotifier {
 
   /// 그림이 바뀐 횟수(굽기가 끝남 · 표지 사진이 옴)
   int version = 0;
-  bool get ready => _atlases.length == 3;
+  bool get ready => _atlases.length == 4;
 
   Future<void> _load() async {
     final images = <ui.Image>[];
@@ -79,6 +81,7 @@ class StoreShelf extends ChangeNotifier {
         for (var i = 0; i < 2; i++)
           i < shelves.length ? rowFromBooks(shelves[i], lib.books, metrics.rowSpace, top: i == 0) : rowFromBooks(const [], const [], metrics.rowSpace, top: i == 0),
         rowFromBooks(const [], const [], metrics.rowSpace),
+        rowFromBooks(const [], const [], metrics.rowSpace, top: true),
       ];
       final c = BakeCase(rows);
       await ShelfPainter.load();
@@ -134,7 +137,55 @@ class StoreShelf extends ChangeNotifier {
     for (final i in _atlases) {
       i.dispose();
     }
+    _dropWidget();
     super.dispose();
+  }
+
+  ({(int, SkinChoice) key, ui.Image wide, ui.Image cut})? _widget;
+  bool _making = false;
+
+  void _dropWidget() {
+    _widget?.wide.dispose();
+    _widget?.cut.dispose();
+    _widget = null;
+  }
+
+  /// 책장 위젯 그림(첫 줄): 벽까지 · 판과 책만. 화소를 합치는 일이라 조금 뒤에 나온다(그동안은 앞 그림, 처음이면 null). 다 되면 알린다
+  ({ui.Image wide, ui.Image cut})? widgetArt(SkinChoice skin) {
+    if (!ready || !ShelfPainter.ready) return null;
+    final key = (version, skin);
+    final now = _widget;
+    if (now?.key != key && !_making) unawaited(_makeWidget(key));
+    return now == null ? null : (wide: now.wide, cut: now.cut);
+  }
+
+  Future<void> _makeWidget((int, SkinChoice) key) async {
+    _making = true;
+    try {
+      RowSource src(int i) => RowSource(_rows[i], _atlases[i], _spots[i], _keys[i], _bookKeys[i]);
+      final art = await finishWidgetRow(_withSkin(key.$2, () => shootWidgetRow(src(0), src(3), photos: _photos)));
+      final wide = await art.wideImage(), cut = await art.cutImage();
+      if (_gone) {
+        wide.dispose();
+        cut.dispose();
+        return;
+      }
+      final old = _widget;
+      _widget = (key: key, wide: wide, cut: cut);
+      // 앞 그림은 화면이 새 그림으로 바뀐 뒤 놓는다
+      if (old != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          old.wide.dispose();
+          old.cut.dispose();
+        });
+      }
+    } catch (e) {
+      debugPrint('[store] widget art failed $e');
+      return;
+    } finally {
+      _making = false;
+    }
+    notifyListeners();
   }
 
   ShelfPainter _painter(List<int> rows, {bool bare = false}) => ShelfPainter(
@@ -162,21 +213,15 @@ class StoreShelf extends ChangeNotifier {
   /// 미리 보기: 폭 size.width로 그린 책장의 위 size.height만큼
   ui.Image top(Size size, double dpr, SkinChoice skin) => _withSkin(skin, () => _record(size, dpr, (c) => _painter([0, 1]).paint(c, size)));
 
-  /// 첫 줄의 구멍(위 끝 ~ 판 아래 끝)만 오린다. bare면 벽 없이 책 · 갈피 · 판만
-  ui.Image firstRow(double scale, SkinChoice skin, {bool bare = false}) => _crop(0, scale, skin, bare: bare);
-
   /// 빈 줄의 판만
-  ui.Image plank(double scale, SkinChoice skin) => _crop(2, scale, skin, bare: true, plankOnly: true);
-
-  ui.Image _crop(int row, double scale, SkinChoice skin, {bool bare = false, bool plankOnly = false}) {
+  ui.Image plank(double scale, SkinChoice skin) {
     const size = Size(_artWidth, 400);
-    final (top, board) = _firstRow(size.width);
-    final r = Rect.fromLTRB(board.left, plankOnly ? board.top : top, board.right, board.bottom);
+    final r = _firstRow(size.width).$2;
     return _withSkin(
       skin,
       () => _record(r.size, scale, (c) {
         c.translate(-r.left, -r.top);
-        _painter([row], bare: bare).paint(c, size);
+        _painter([2], bare: true).paint(c, size);
       }),
     );
   }
@@ -265,30 +310,26 @@ class _StoreShelfPreviewState extends _ArtState<StoreShelfPreview> {
       });
 }
 
-/// 첫 줄 그림(책장 위젯 비교): bare면 투명 위젯처럼 책과 판만. 폭에 맞춰 그린다
-class StoreRowArt extends StatefulWidget {
-  const StoreRowArt({super.key, required this.skin, this.bare = false});
+/// 책장 위젯 그림(첫 줄): clear면 투명형(판과 책만), 아니면 벽까지. 폭에 맞춰 그린다
+class StoreWidgetArt extends StatefulWidget {
+  const StoreWidgetArt({super.key, required this.skin, this.clear = false});
   final SkinChoice skin;
-  final bool bare;
+  final bool clear;
 
-  /// 가로:세로
-  static final double aspect = () {
-    final (top, b) = _firstRow(_artWidth);
-    return b.width / (b.bottom - top);
-  }();
+  /// 가로:세로(맨 윗줄 위젯 그림 1000×488)
+  static const aspect = 1000 / 488;
 
   @override
-  State<StoreRowArt> createState() => _StoreRowArtState();
+  State<StoreWidgetArt> createState() => _StoreWidgetArtState();
 }
 
-class _StoreRowArtState extends _ArtState<StoreRowArt> {
+class _StoreWidgetArtState extends _ArtState<StoreWidgetArt> {
   @override
   Widget build(BuildContext context) {
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final img = art((dpr, widget.skin, widget.bare), () => shelf.firstRow(dpr * 0.6, widget.skin, bare: widget.bare));
+    final art = shelf.widgetArt(widget.skin);
     return AspectRatio(
-      aspectRatio: StoreRowArt.aspect,
-      child: img == null ? null : RawImage(image: img, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+      aspectRatio: StoreWidgetArt.aspect,
+      child: art == null ? null : RawImage(image: widget.clear ? art.cut : art.wide, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
     );
   }
 }

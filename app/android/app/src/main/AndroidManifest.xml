@@ -76,8 +76,8 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
-        <!-- 홈 화면 위젯 두 가지(기본 · 투명). 그림은 앱이 홈 책장 그림에서 떠 둔 칸(filesDir/shelf-widget) -->
-        <!-- 예전 '벽 있게' 위젯: 고르는 목록에서는 숨긴다(hide_from_picker, 2026-12-16). 이미 놓아 둔 것이 사라지지 않게 남기고 기본 모양으로 그린다 -->
+        <!-- 홈 화면 위젯 세 가지(기본형 · 벽 없이 · 투명형). 그림은 앱이 그려 넘긴 칸(filesDir/shelf-widget) -->
+        <!-- 기본형: 흰 카드 안에 책장 한 칸 -->
         <receiver
             android:name="app.covebook.shelfwidget.ShelfWidgetProvider"
             android:exported="false"
@@ -87,11 +87,11 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/shelf_widget_info" />
         </receiver>
-        <!-- '나의 책장': 책장 구멍 가장자리가 위젯 경계(바깥 벽 없음) -->
+        <!-- 벽 없이: 책장 한 칸이 곧 카드 -->
         <receiver
             android:name="app.covebook.shelfwidget.ShelfNicheWidgetProvider"
             android:exported="false"
-            android:label="@string/shelf_widget_label">
+            android:label="@string/shelf_widget_niche_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

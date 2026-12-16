@@ -1,5 +1,5 @@
-// 스토어 '책장 위젯': 휴대폰 홈 화면에 놓인 기본 위젯과 투명 위젯을 나란히 견준다(2026-12-15 사용자 시안).
-// 휴대폰과 배경은 시안 그림(assets/store/phone.webp), 위젯은 사용자 책장의 첫 줄을 앱이 그린 것. 앱 자리에는 시안의 다른 회사 앱 로고 대신
+// 스토어 '책장 위젯': 휴대폰 홈 화면에 놓인 기본형 위젯과 투명형 위젯을 나란히 견준다(2026-12-15 사용자 시안).
+// 휴대폰과 배경은 시안 그림(assets/store/phone.webp), 위젯은 사용자 책장의 첫 줄(실제 위젯에 넘기는 것과 같은 그림). 앱 자리에는 시안의 다른 회사 앱 로고 대신
 // 같은 자리 · 같은 크기의 일반 아이콘을 둔다(유료 상품 화면에 남의 상표를 쓰지 않는다).
 library;
 
@@ -53,18 +53,18 @@ class _Phone extends StatelessWidget {
 
   static const size = Size(134, 260);
 
-  /// 위젯의 판 자리와 기본 위젯의 위 모서리
-  static const _radius = 5.0;
-  static const _boardLeft = 10.0, _boardWidth = 114.0, _boardBottom = 139.6;
+  /// 위젯 자리와 기본형의 흰 테 · 둥근 모서리(실제 위젯 비율: 테 = 폭의 3.5%, 모서리 10dp)
+  static const _left = 10.0, _width = 114.0, _bottom = 141.0;
+  static const _frame = 4.0, _radius = 3.5;
 
   @override
   Widget build(BuildContext context) {
-    final name = clear ? '투명 위젯' : '기본 위젯';
-    final art = StoreRowArt(skin: skin, bare: clear);
+    final name = clear ? '투명형' : '기본형';
+    final art = StoreWidgetArt(skin: skin, clear: clear);
     return Semantics(
       container: true,
       image: true,
-      label: [name, clear ? '홈 화면 배경 위에 책과 선반만 보여요' : '책장 벽까지 보여요', if (locked) '플러스'].join(', '),
+      label: ['$name 위젯', clear ? '홈 화면 배경 위에 책과 선반만 보여요' : '흰 테를 두른 책장이 보여요', if (locked) '플러스'].join(', '),
       excludeSemantics: true,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(
@@ -75,12 +75,17 @@ class _Phone extends StatelessWidget {
               height: size.height,
               child: Stack(children: [
                 Positioned.fill(child: Image.asset('assets/store/phone.webp', fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
-                // 기본 위젯도 바깥 벽 없이 책장 구멍만(2026-12-16 '벽 있게는 위젯에서 지우고'). 실제 위젯과 같은 모양으로 견준다
                 Positioned(
-                  left: _boardLeft,
-                  width: _boardWidth,
-                  top: _boardBottom - _boardWidth / StoreRowArt.aspect,
-                  child: clear ? art : ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(_radius)), child: art),
+                  left: _left,
+                  width: _width,
+                  bottom: size.height - _bottom,
+                  child: clear
+                      ? art
+                      : Container(
+                          padding: const EdgeInsets.all(_frame),
+                          decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(_radius)),
+                          child: art,
+                        ),
                 ),
                 for (final (x, y, r, fill, ink, icon) in _apps)
                   Positioned(

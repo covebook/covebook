@@ -32,6 +32,9 @@ class AppNav extends ChangeNotifier {
   /// 읽기 탭에 넘겨준 책(읽기 탭이 읽고 비운다)
   String? readBook;
 
+  /// 넘겨준 책으로 바로 읽기 시작(위젯 ▶로 열렸을 때, 2026-12-17)
+  bool readBegin = false;
+
   /// 갈피 목록에 넘겨준 책 거르기(기록 탭 갈피가 읽고 비운다)
   String? bookmarkBook;
 

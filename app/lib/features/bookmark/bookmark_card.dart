@@ -254,6 +254,9 @@ TextStyle get _pageTop => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 TextStyle get _srcTitle => _t(AppFonts.uiBold, 15, 21, AppColors.ink);
 TextStyle get _meta => _t(AppFonts.ui, 14, 20, AppColors.inkSoft);
 
+/// 갈피 메모(내 생각): 문장보다 작은 회색 화면 글꼴
+TextStyle get _memoStyle => _t(AppFonts.ui, 15, 24, AppColors.inkSoft);
+
 /// 사진 카드의 사진 아래 글(11-16 전 옛 앱 값 그대로): 상세 16/27, 목록 15/23
 TextStyle get _photoCaption => _t(AppFonts.reading, 16, 27, const Color(0xFF34302C));
 TextStyle get _photoCaptionList => _t(AppFonts.reading, 15, 23, const Color(0xFF34302C));
@@ -299,12 +302,11 @@ class BookmarkCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ?head,
         ..._content(photo),
+        // 갈피 메모: 문장 바로 밑에 작은 회색 화면 글꼴로(2026-12-17 사용자 '갈피 책 밑에 넣지 말고 … 글자 바로 밑에 회색 느낌의 일반체로').
+        // 전에는 출처 아래 선을 긋고 문장과 같은 명조로 적어, 책 밑에 딴 글이 이어지는 것처럼 보였다
+        if (showMemo && (data.memo ?? '').trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 14), child: WordWrap(data.memo!, style: _memoStyle)),
         Padding(padding: EdgeInsets.only(top: compact ? 20 : 30, bottom: compact ? 16 : 20), child: rule),
         _source(hair),
-        if (showMemo && data.memo != null && data.memo!.isNotEmpty) ...[
-          Padding(padding: const EdgeInsets.only(top: 18, bottom: 20), child: rule),
-          WordWrap(data.memo!, style: _t(AppFonts.reading, 16, 28, const Color(0xFF38332D))),
-        ],
       ]),
     );
 

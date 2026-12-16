@@ -11,5 +11,5 @@
   android:updatePeriodMillis="0"
   android:initialLayout="@layout/shelf_widget_cut"
   android:previewImage="@drawable/shelf_widget_niche_preview"
-  android:description="@string/shelf_widget_description"
+  android:description="@string/shelf_widget_niche_description"
   android:widgetCategory="home_screen" />

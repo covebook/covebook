@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 책장 위젯(기본 · 투명): 그림 한 장(ShelfWidgetRenderer), 그림 밖은 투명.
+<!-- 책장 위젯(기본형 · 벽 없이 · 투명형): 그림 한 장(ShelfWidgetRenderer), 그림 밖은 투명.
      Android 12+ 런처는 위젯 바탕을 찾아 시스템 둥근 모서리로 깎는데, 바탕이 없으면 그림(ImageView)을 바탕으로 보고 깎아
      맨 아래 선반 판 양끝이 둥글게 잘렸다(2026-12-02 사용자). 뿌리를 background로 두고 clipToOutline을 켜면 런처가 깎지 않는다
-     (바탕 그림이 없어 테두리는 위젯 네모 그대로). 그래도 깎는 런처(갤럭시)가 있어 그림을 둥근 모서리 안쪽에 그린다(ShelfWidgetRenderer.fit) -->
+     (바탕 그림이 없어 테두리는 위젯 네모 그대로). 그래도 깎는 런처(갤럭시)가 있어 카드 모양은 같은 둥글기로 다듬고, 투명형은 둥근 모서리 안쪽에 그린다(ShelfWidgetRenderer) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:id="@android:id/background"
   android:layout_width="match_parent"
@@ -12,7 +12,7 @@
     android:id="@+id/shelf_widget_image"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:contentDescription="@string/shelf_widget_cut_label"
+    android:contentDescription="@string/shelf_widget_shelf"
     android:scaleType="fitCenter"
     android:src="@drawable/shelf_widget_cut_preview" />
   <!-- 책마다 누르는 자리(Android 12+, ShelfWidgetProvider.addBookHits가 책 자리에 투명 칸을 얹는다) -->

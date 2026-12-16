@@ -57,6 +57,15 @@ Future<void> openReadingScene(BuildContext context) => Navigator.of(context, roo
 /// 타이머 화면 경로(화면을 닫은 뒤 뿌리 내비게이터로 열 때도 쓴다)
 Route<void> readingSceneRoute() => MaterialPageRoute<void>(settings: const RouteSettings(name: '/reading/session'), builder: (_) => const ReadingScreen());
 
+/// 밖에서 독서를 끝냈을 때(통화로 끊김 · 재생 카드의 ■) 읽기 화면을 닫는다. 위에 시트(갈피 추가 · 책 고르기)가 떠 있으면 적던 것을 지우지 않게 두고,
+/// 시트가 닫히면 이 화면도 닫힌다(2026-12-17 QA: 끝난 독서가 00:00:00에 ❚❚인 채 남아, 재는 줄 알고 계속 읽으면 기록되지 않았다)
+void closeReadingScene(NavigatorState nav) {
+  nav.popUntil((r) => r.isFirst || r.settings.name != '/reading/session');
+  _ended.value++;
+}
+
+final _ended = ValueNotifier(0);
+
 class ReadingScreen extends StatefulWidget {
   const ReadingScreen({super.key});
 
@@ -96,10 +105,37 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     for (final n in [_lib, _reading, _settings, _audio, NoBookPhoto.instance]) {
       n.addListener(_changed);
     }
+    _ended.addListener(_endedOutside);
+  }
+
+  /// 밖에서 끝났다(closeReadingScene): 맨 위가 되는 대로 닫는다
+  bool _over = false;
+
+  void _endedOutside() {
+    _over = true;
+    _closeIfOver();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _closeIfOver(); // 위에 있던 시트가 닫히면 ModalRoute가 바뀌어 불린다
+  }
+
+  void _closeIfOver() {
+    if (!_over) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _over && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        _over = false;
+        Navigator.of(context).pop();
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   @override
   void dispose() {
+    _ended.removeListener(_endedOutside);
     WidgetsBinding.instance.removeObserver(this);
     for (final n in [_lib, _reading, _settings, _audio, NoBookPhoto.instance]) {
       n.removeListener(_changed);

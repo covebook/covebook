@@ -79,6 +79,41 @@ void main() {
     expect(find.bySemanticsLabel('배경 멈추기'), findsNothing);
   });
 
+  testWidgets('시트가 떠 있는 사이 밖에서 독서가 끝나면(전화) 시트는 두고, 시트가 닫힐 때 타이머 화면도 닫힌다', (t) async {
+    begin();
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(MaterialApp(navigatorKey: nav, home: const Text('시작한 화면')));
+    nav.currentState!.push(readingSceneRoute());
+    await t.pumpAndSettle();
+    nav.currentState!.push(DialogRoute<void>(context: nav.currentContext!, builder: (_) => const Center(child: Text('적던 갈피'))));
+    await t.pumpAndSettle();
+
+    ReadingStore.instance.active = null;
+    closeReadingScene(nav.currentState!);
+    await t.pumpAndSettle();
+    expect(find.text('적던 갈피'), findsOneWidget);
+    expect(find.byType(ReadingScreen), findsOneWidget);
+
+    nav.currentState!.pop();
+    await t.pumpAndSettle();
+    expect(find.byType(ReadingScreen), findsNothing);
+    expect(find.text('시작한 화면'), findsOneWidget);
+  });
+
+  testWidgets('타이머 화면이 맨 위일 때 밖에서 끝나면 그 화면만 닫힌다', (t) async {
+    begin();
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(MaterialApp(navigatorKey: nav, home: const Text('첫 화면')));
+    nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Text('책 정보')));
+    nav.currentState!.push(readingSceneRoute());
+    await t.pumpAndSettle();
+    ReadingStore.instance.active = null;
+    closeReadingScene(nav.currentState!);
+    await t.pumpAndSettle();
+    expect(find.byType(ReadingScreen), findsNothing);
+    expect(find.text('책 정보'), findsOneWidget);
+  });
+
   testWidgets('스피커를 누르면 마지막으로 쓴 소리 배경으로 넘어가고, 다시 누르면 배경은 두고 소리만 끈다', (t) async {
     begin();
     await open(t);

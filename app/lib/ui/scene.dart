@@ -275,7 +275,8 @@ ui.Color get shelfWallColor => ui.Color(0xFF000000 | skinWall.color);
 
 /// [wallAbove] · [wallBelow]: 맨 윗줄 벽을 위로, 맨 아랫줄 벽을 아래로 더 늘리는 길이(DU). 책장 화면 위 끝(머리줄 뒤) · 아래 끝(하단바 뒤)까지
 /// 같은 벽(종이 결까지)으로 잇는다(2026-11-25: 전에는 머리줄 뒤가 흰 바탕이라 벽지가 위에서 끊겼다)
-/// [bare]: 벽과 틀 없이 판 · 책 · 갈피만(바탕은 투명). 스토어의 선반 그림과 투명 위젯 그림이 쓴다
+/// [bare]: 벽과 틀 없이 판 · 책 · 갈피만(바탕은 투명). 스토어의 선반 그림과 위젯 그림이 쓴다
+/// [plank]: false면 판도 그리지 않는다(책 · 갈피만, 위젯 그림)
 void drawRow(
   ui.Canvas canvas,
   ShaderSlots lit,
@@ -296,6 +297,7 @@ void drawRow(
   double wallBelow = 0,
   bool wallOnly = false,
   bool bare = false,
+  bool plank = true,
   String? hideRibbon,
 }) {
   // 구멍 밖 평평한 벽만(상태 표시줄 칸처럼 책장 밖 띠를 같은 벽으로 이을 때)
@@ -380,7 +382,7 @@ void drawRow(
     (topBakeKey, faces.top, shape.top, topPlane),
     (frontBakeKey, faces.front, shape.front, frontPlane),
   ]) {
-    final spot = spotOf(key);
+    final spot = plank ? spotOf(key) : null;
     if (spot == null) continue;
     canvas.drawPath(
       _polyPath(poly),

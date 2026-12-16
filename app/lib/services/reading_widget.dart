@@ -160,6 +160,12 @@ class ReadingWidget with WidgetsBindingObserver {
       if (target == 'store:') return AppNav.instance.goStore();
       // 갈피 문장을 누르면 그 책 갈피 목록, 나머지는 읽기 탭(그 책을 맨 앞에)
       if (target.startsWith('marks:') && target.length > 6) return AppNav.instance.goBookmarks(target.substring(6));
+      // 다른 책을 재는 중이거나 완독한 책의 ▶: 앱에서 누른 것과 같게 시작한다(책 바꾸기 · 다시 읽기 묻기, 2026-12-17 QA: 앱만 열리고 시작하지 않았다)
+      if (target.startsWith('play:') && target.length > 5) {
+        AppNav.instance.readBook = target.substring(5);
+        AppNav.instance.readBegin = true;
+        return AppNav.instance.goTab(AppTab.read);
+      }
       if (target.isNotEmpty && !target.startsWith('marks:')) AppNav.instance.readBook = target;
       AppNav.instance.goTab(AppTab.read);
     } catch (_) {

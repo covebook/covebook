@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 예전 '벽 있게' 위젯. 고르는 목록에서 숨기고, 놓아 둔 것은 기본 위젯 모양으로 그린다(2026-12-16) -->
+<!-- 기본형: 흰 카드 안에 책장 한 칸(2026-12-17 시안). 12-16 판은 이 제공자를 숨겼다 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   android:minWidth="250dp"
   android:minHeight="110dp"
@@ -10,7 +10,6 @@
   android:resizeMode="horizontal|vertical"
   android:updatePeriodMillis="0"
   android:initialLayout="@layout/shelf_widget_cut"
-  android:previewImage="@drawable/shelf_widget_niche_preview"
+  android:previewImage="@drawable/shelf_widget_frame_preview"
   android:description="@string/shelf_widget_description"
-  android:widgetFeatures="hide_from_picker"
   android:widgetCategory="home_screen" />
