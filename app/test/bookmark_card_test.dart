@@ -75,6 +75,13 @@ void main() {
     expect(find.text('사진 갈피'), findsNothing);
   });
 
+  test('사진틀: 한 문단만 길게 자른 사진은 양옆을 자르지 않는다(글자가 잘렸다, 2026-12-17 QA)', () {
+    expect(photoFrameRatio(2.5), 2.5);
+    expect(photoFrameRatio(0.75), 0.9);
+    expect(photoFrameRatio(null), 1.35);
+    expect(photoFrameRatio(12), 4, reason: '더 긴 사진은 이 틀 안에 다 보이게 줄인다');
+  });
+
   testWidgets('새 갈피: 책을 안 고르면 저장이 꺼진 이유를 보인다', (t) async {
     const t0 = '2026-11-16T01:00:00.000Z';
     LibraryModel.instance

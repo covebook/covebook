@@ -87,6 +87,22 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('공유 그림용 카드가 뒤에 끼고 빠져도 넘기던 목록은 그대로(다른 갈피로 옮겨 갔다, 2026-12-17 QA)', (t) async {
+    final m = LibraryModel.instance;
+    m.lib = m.lib.copy(bookmarks: {...m.lib.bookmarks, 'B': m.lib.bookmarks['B']!.edit(text: '사진 옆 두 번째 갈피', memo: '메모', updated: '2026-11-16T04:00:00.000Z')});
+    await open(t);
+    await swipeNext(t);
+    expect(shown(t), 'B');
+    final before = t.state(find.byType(PageView));
+    await t.tap(find.bySemanticsLabel('더 보기'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('메모 포함해 공유'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byType(BookmarkCard).evaluate().length, greaterThan(1), reason: '화면 뒤 공유 카드');
+    expect(identical(t.state(find.byType(PageView)), before), isTrue);
+    await t.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('F1: 수정에서 저장으로 나와도(onDone) 고친 갈피가 보인다', (t) async {
     await open(t);
     await swipeNext(t);

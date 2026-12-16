@@ -2,7 +2,7 @@
 // - 인식은 한 번만 하고(OcrScan), 긋거나 손잡이를 옮길 때는 처음 받은 글자와 자리만 쓴다.
 // - 자리는 모두 사진 화소(돌려 세운 그림 기준). 화면에 줄이거나 키운 배율은 부르는 쪽이 사진 화소로 바꿔 넘긴다.
 // - 줄마다 네 꼭짓점으로 읽는 방향(기운 사진도)과 줄 높이를 잡고, 낱말 상자(없으면 줄 상자)를 글자 폭 비율로 나눠 글자 하나하나의 자리를 만든다.
-// - 읽는 차례: 가로로 겹치는 블록끼리 한 단으로 묶어 단은 왼쪽부터, 단 안은 위부터(옆 쪽 가장자리 글자가 본문 줄 사이에 끼지 않게).
+// - 읽는 차례: 가로로 겹치는 블록끼리 한 단으로 묶어 단은 왼쪽부터, 단 안은 위부터(옆 쪽 가장자리 글자가 본문 줄 사이에 끼지 않게). 기운 사진은 바로 세운 자리로 견준다.
 // - 고른 구절의 글은 고른 줄만 남긴 인식 결과를 ocr_text.readOcr로 잇는다(줄바꿈 설정 · 낱말 잇기 규칙이 전체 인식과 같다)
 library;
 
@@ -95,13 +95,39 @@ class OcrLayout {
 
   bool get isEmpty => glyphs.isEmpty;
 
-  /// 블록 차례: 가로로 겹치는 블록을 한 단으로, 단은 왼쪽부터 · 단 안은 위부터
-  static List<int> readingOrder(OcrResult r) {
+  /// 사진 속 글줄의 방향(긴 줄일수록 크게 치는 평균). 꼭짓점이 없으면 가로
+  static Offset _tilt(OcrScan s) {
+    var sum = Offset.zero;
+    for (final b in s.geometry) {
+      for (final l in b) {
+        final q = l.quad;
+        if (q != null && q.length == 4) sum += q[1] - q[0];
+      }
+    }
+    final len = sum.distance;
+    return len < 1 ? const Offset(1, 0) : sum / len;
+  }
+
+  /// 블록 차례: 가로로 겹치는 블록을 한 단으로, 단은 왼쪽부터 · 단 안은 위부터.
+  /// 자리는 줄 꼭짓점을 글줄 방향으로 바로 세워 잰다: 책이 5°만 기울어도 긴 아랫줄의 오른쪽 끝이 짧은 윗줄보다 높아
+  /// 문장 차례가 뒤바뀌고 긋지 않은 머리글이 끼었다(2026-12-17 QA)
+  static List<int> readingOrder(OcrScan scan) {
+    final r = scan.result;
+    final dir = _tilt(scan), n = Offset(-dir.dy, dir.dx);
     final ext = <int, (double, double, double)>{}; // 블록 → (왼, 오른, 위)
     for (var b = 0; b < r.blocks.length; b++) {
-      final ls = r.blocks[b].lines.where((l) => l.text.trim().isNotEmpty && l.right > l.left).toList();
-      if (ls.isEmpty) continue;
-      ext[b] = (ls.map((l) => l.left).reduce(math.min).toDouble(), ls.map((l) => l.right).reduce(math.max).toDouble(), ls.map((l) => l.top).reduce(math.min).toDouble());
+      final corners = <Offset>[];
+      for (var li = 0; li < r.blocks[b].lines.length; li++) {
+        final l = r.blocks[b].lines[li];
+        if (l.text.trim().isEmpty || l.right <= l.left) continue;
+        final q = scan.geoAt(b, li)?.quad;
+        corners.addAll(q != null && q.length == 4
+            ? q
+            : [for (final x in [l.left, l.right]) for (final y in [l.top, l.bottom]) Offset(x.toDouble(), y.toDouble())]);
+      }
+      if (corners.isEmpty) continue;
+      final us = corners.map((p) => _dot(p, dir));
+      ext[b] = (us.reduce(math.min), us.reduce(math.max), corners.map((p) => _dot(p, n)).reduce(math.min));
     }
     final noGeo = [for (var b = 0; b < r.blocks.length; b++) if (!ext.containsKey(b) && r.blocks[b].lines.any((l) => l.text.trim().isNotEmpty)) b];
     final byTop = ext.keys.toList()..sort((a, b) => ext[a]!.$3.compareTo(ext[b]!.$3));
@@ -109,13 +135,11 @@ class OcrLayout {
     for (final b in byTop) {
       final (l, rr, _) = ext[b]!;
       final w = math.max(1.0, rr - l);
-      final i = cols.indexWhere((c) => math.min(c.r, rr) - math.max(c.l, l) >= 0.3 * math.min(w, c.r - c.l));
-      if (i < 0) {
-        cols.add((l: l, r: rr, blocks: [b]));
-      } else {
-        final c = cols[i];
-        cols[i] = (l: math.min(c.l, l), r: math.max(c.r, rr), blocks: [...c.blocks, b]);
-      }
+      // 여러 단에 걸치면 그 단들을 하나로 합친다(오른쪽 위 머리글과 짧은 첫 줄이 다른 단이 됐다가 긴 줄이 머리글 단에 붙어 차례가 섞였다)
+      final hit = cols.where((c) => math.min(c.r, rr) - math.max(c.l, l) >= 0.3 * math.min(w, c.r - c.l)).toList();
+      cols.removeWhere(hit.contains);
+      final blocks = [for (final c in hit) ...c.blocks, b]..sort((a, b) => ext[a]!.$3.compareTo(ext[b]!.$3));
+      cols.add((l: hit.fold(l, (a, c) => math.min(a, c.l)), r: hit.fold(rr, (a, c) => math.max(a, c.r)), blocks: blocks));
     }
     cols.sort((a, b) => a.l.compareTo(b.l));
     return [for (final c in cols) ...c.blocks, ...noGeo];
@@ -124,7 +148,7 @@ class OcrLayout {
   void _build() {
     final r = scan.result;
     var wordNo = 0;
-    for (final b in readingOrder(r)) {
+    for (final b in readingOrder(scan)) {
       final block = r.blocks[b];
       for (var li = 0; li < block.lines.length; li++) {
         final box = block.lines[li];

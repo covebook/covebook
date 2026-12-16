@@ -116,6 +116,15 @@ void main() {
     expect(ocrText(q, LineMode.join), '그녀가 남긴 「돌아오면.」 짧은');
   });
 
+  test('짧은 대화가 많은 산문은 시로 보지 않는다: 꽉 찬 줄이 낱말 가운데서 넘어간다(2026-12-17 QA)', () {
+    OcrLine at(String t, int row, int right) => (text: t, left: 100, top: row * 60, right: right, bottom: row * 60 + 40, confidence: 0.9);
+    final talk = [at('"왔어?"', 0, 260), at('"응, 눈이 많이 와서 오래 기다렸', 1, 900), at('지."', 2, 180), at('"앉아."', 3, 240), at('"차 줄까?"', 4, 320)];
+    expect(guessLineMode((width: 1000, height: 400, blocks: [(text: '', lines: talk)])), LineMode.join);
+    // 시: 긴 줄이 있어도 낱말 가운데서 끊기지 않으면 줄바꿈 그대로
+    final poem = [at('눈이 오면', 0, 260), at('나는 정류장에 서서 버스를 기다린다', 1, 900), at('아무도', 2, 220), at('오지 않는', 3, 260), at('밤', 4, 140)];
+    expect(guessLineMode((width: 1000, height: 400, blocks: [(text: '', lines: poem)])), LineMode.keep);
+  });
+
   test('좌표가 없으면 맨 끝의 쪽번호만 빼서 돌려준다', () {
     final p = (width: 10, height: 10, blocks: <OcrBlock>[(text: '', lines: [l('본문')]), (text: '', lines: [l('- 52 -')])]);
     expect(readOcr(p, LineMode.join), (text: '본문', page: 52));

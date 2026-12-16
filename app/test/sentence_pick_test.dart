@@ -379,6 +379,70 @@ void main() {
       expect((saved.text, saved.photoUri != null), ('', true));
     });
 
+    testWidgets('사진만 저장인데 손으로 적은 문장이 있으면 묻는다(말없이 사라졌다, 2026-12-17 QA)', (t) async {
+      phone(t);
+      Future<void> open() async {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(MaterialApp(
+          home: NewBookmarkScreen(book: 'bk1', pickPage: (from) async => (uri: Uri.file(photo.path).toString(), ratio: 0.75, scan: scan, span: null, photoOnly: true, source: null)),
+        ));
+        await t.pump();
+        await t.enterText(find.byType(EditableText).first, '  손으로 적은 시\n둘째 줄');
+        await t.tap(find.text('사진 고르기'));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(EditableText).last, '  들여 쓴 메모 ');
+        await t.ensureVisible(find.text('갈피 저장'));
+        await t.tap(find.text('갈피 저장'));
+        await t.pumpAndSettle();
+        expect(find.text('적은 문장도 함께 저장할까요?'), findsOneWidget);
+      }
+
+      await open();
+      // 취소: 저장하지 않고 그대로
+      await t.tap(find.text('취소'));
+      await settleIo(t);
+      expect(LibraryModel.instance.lib.bookmarks, isEmpty);
+
+      await open();
+      await t.tap(find.text('함께 저장'));
+      await settleIo(t);
+      var saved = LibraryModel.instance.lib.bookmarks.values.single;
+      expect((saved.text, saved.memo, saved.photoUri != null), ('  손으로 적은 시\n둘째 줄', '  들여 쓴 메모', true));
+
+      await open();
+      await t.tap(find.text('사진만 저장').last);
+      await settleIo(t);
+      saved = LibraryModel.instance.lib.bookmarks.values.firstWhere((b) => b.id != saved.id);
+      expect((saved.text, saved.photoUri != null), ('', true));
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('다른 사진으로 바꾸고 직접 적기를 고르면 앞 사진에서 채운 글 · 쪽번호를 비운다(2026-12-17 QA)', (t) async {
+      phone(t);
+      final blank = File('${photo.parent.path}/blank.jpg')..writeAsBytesSync(const [0xFF, 0xD8, 0xFF, 0xD9]);
+      var n = 0;
+      await t.pumpWidget(MaterialApp(
+        home: NewBookmarkScreen(
+          book: 'bk1',
+          pickPage: (from) async => n++ == 0
+              ? (uri: Uri.file(photo.path).toString(), ratio: 0.7, scan: scan, span: spanOf(layout, '나는', '기다렸다.'), photoOnly: false, source: null)
+              : (uri: Uri.file(blank.path).toString(), ratio: 0.7, scan: null, span: null, photoOnly: false, source: null),
+        ),
+      ));
+      await t.pump();
+      await t.tap(find.text('페이지 찍기'));
+      await t.pumpAndSettle();
+      expect(find.text('나는 창가에 앉아 빗소리가 멎기를 기다렸다.'), findsOneWidget);
+      expect(find.text('32'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('사진 메뉴'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('다른 사진'));
+      await t.pumpAndSettle();
+      expect(find.text('나는 창가에 앉아 빗소리가 멎기를 기다렸다.'), findsNothing);
+      expect(find.text('32'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('직접 적기로 오면 빈 문장 칸과 사진에서 문장 고르기', (t) async {
       phone(t);
       await t.pumpWidget(MaterialApp(

@@ -43,6 +43,11 @@ void main() {
     expect(sw.elapsedMilliseconds, lessThan(3000));
   });
 
+  test('잘린 끝에는 말줄임표 하나(2026-12-17 QA)', () {
+    expect(cutEnd('그림자는 번졌다… '), '그림자는 번졌다…');
+    expect(cutEnd('그림자는'), '그림자는…');
+  });
+
   test('조금 긴 글(200자)은 자르지 않고 글자만 줄여 다 넣는다', () {
     final mid = long.substring(0, 200);
     for (final s in MarkStyle.values) {

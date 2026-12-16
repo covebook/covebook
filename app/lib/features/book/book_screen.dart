@@ -22,6 +22,7 @@ import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../bookmark/board_screen.dart' show openBookmarkBoard;
 import '../bookmark/bookmark_detail_screen.dart' show openBookmark;
+import '../bookmark/mark_text.dart' show tidyMarkText;
 import '../bookmark/new_bookmark_screen.dart';
 import '../bookmark/photo_plate.dart' show BookmarkPhoto;
 import '../community/book_reviews.dart';
@@ -165,7 +166,8 @@ class _BookScreenState extends State<BookScreen> {
   /// 적는 대로 저장하는 글(한줄평 · 책 메모). 한도를 넘긴 동안은 저장하지 않고 칸에 남긴다(칸 아래 오류 글, DESIGN 12장 '글은 자르지 않는다').
   /// 화면을 떠날 때([leaving])는 한도까지라도 남긴다. 저장했으면 true, 실패는 알린다
   Future<bool> _saveText(TextEditingController c, int max, Future<void> Function(String? t) write, {bool leaving = false}) async {
-    var t = c.text.trim();
+    // 앞 빈 줄 · 끝 공백만 정리(첫 줄 들여쓰기는 갈피 문장 · 감상처럼 남긴다)
+    var t = tidyMarkText(c.text);
     if (overLimit(t, max)) {
       if (!leaving) return false;
       t = clipText(t, max);

@@ -298,9 +298,10 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
       child: Padding(
         padding: EdgeInsets.only(top: insets.top),
         child: Stack(children: [
-          // 공유 이미지용(화면 뒤에 같은 카드)
-          if (_share != null) _shareShot(_share!),
+          // 공유 이미지용(화면 뒤에 같은 카드). 열쇠: 이 카드가 앞에 끼고 빠질 때 넘기던 목록이 새로 붙어 다른 갈피가 보였다(2026-12-17 QA)
+          if (_share != null) KeyedSubtree(key: const ValueKey('share'), child: _shareShot(_share!)),
           Positioned.fill(
+            key: const ValueKey('body'),
             child: Column(children: [
               // 공통 규칙: 밀어 넣은 화면 위 줄은 NavBar(제목 18 · 줄 60 · 꺾쇠 28, 2026-11-19. 제목이 26이었다)
               NavBar(
@@ -580,7 +581,7 @@ class _EditBookmarkState extends State<_EditBookmark> {
       // 고친 칸만 바꾼다(2026-12-17 QA: 메모만 고쳐도 그사이 다른 기기에서 고친 글 · 쪽 · 사진을 열 때 값으로 덮었다)
       final edit = LibraryModel.instance.updateBookmark;
       final m = widget.m;
-      final memo = _memo.trim().isEmpty ? null : _memo.trim();
+      final memo = _memo.trim().isEmpty ? null : tidyMarkText(_memo);
       await edit(
         m.id,
         was: m,

@@ -1,5 +1,5 @@
 // 사진 갈피의 사진(지금 앱 PhotoPlate.tsx): 흰 테두리를 두른 인화 사진을 한지 테이프로 붙인 모양.
-// 사진은 가로로 긴 틀에 맞춰 자르고(cover), 눌러서 원본 비율 그대로 크게 볼 수 있다(손가락으로 벌려 확대).
+// 세로로 긴 사진은 틀에 맞춰 위아래를 자르고(cover), 눌러서 원본 비율 그대로 크게 볼 수 있다(손가락으로 벌려 확대).
 // 테이프는 옛 앱처럼 틀 위 끝을 덮는다(2026-11-20 사용자. 2026-11-16 QA 은서 F9로 테두리만 덮게 했던 것을 되돌림). whole이면 잘라 내지 않고 사진 전체를 보인다(읽은 글과 견줄 때)
 // 인화지 색·여백 숫자는 옛 앱 화소 값 그대로(테이프는 2026-12-12부터 흰 한지)(docs/design/DESIGN.md 16장 예외). 테이프 각도 · 재질은 2026-11-21에 바꿨다(일부러 틀어 붙인 한지 띠)
 library;
@@ -17,7 +17,12 @@ import '../../ui/theme.dart';
 import 'bookmark_tape.dart';
 import 'paper_grain.dart' show tapeStrip;
 
-double photoFrameRatio(num? r) => math.max(0.9, math.min(1.5, r != null && r > 0 ? r.toDouble() : 1.35));
+/// 카드 사진틀의 가로 ÷ 세로. 세로로 긴 사진은 0.9까지(위아래를 자른다), 가로로 긴 사진은 자르지 않는다
+/// (한 문단만 길게 자른 사진의 양옆 글자가 잘렸다, 2026-12-17 QA. 전에는 1.5까지)
+double photoFrameRatio(num? r) => (r != null && r > 0 ? r.toDouble() : 1.35).clamp(0.9, _widest);
+
+/// 가장 납작한 사진틀(한 줄만 자른 사진에도 테이프 아래로 사진이 보이게). 이보다 길면 위아래를 비우고 사진을 다 보인다
+const _widest = 4.0;
 
 const _deg = math.pi / 180;
 
@@ -116,7 +121,7 @@ class PhotoPlate extends StatelessWidget {
   Widget build(BuildContext context) {
     final border = compact ? 4.0 : 6.0;
     final r = ratio != null && ratio! > 0 ? ratio!.toDouble() : 1.35;
-    final frameRatio = whole ? r.clamp(0.5, 2.0) : photoFrameRatio(compact ? math.max(r, 1.35) : ratio);
+    final frameRatio = whole ? r.clamp(0.5, _widest) : photoFrameRatio(compact ? math.max(r, 1.35) : ratio);
     final innerW = width - border * 2;
     // 테이프 크기 · 걸침은 옛 앱 그대로: 92×30(작게 62×20), 사진틀은 12(작게 8) 내려 테이프가 틀 위 끝을 18 덮는다
     // (2026-11-18 · 20 사용자 '원래 테이프 이렇게 아니었잖아': 테이프를 24로 줄이고 틀을 내려 테두리만 덮었더니 얹어 놓은 듯 보였다)
@@ -158,7 +163,7 @@ class PhotoPlate extends StatelessWidget {
                       child: ColoredBox(
                         color: const Color(0xFFECE9E4),
                         child: Stack(fit: StackFit.expand, children: [
-                          BookmarkPhoto(uri: uri),
+                          BookmarkPhoto(uri: uri, fit: r > frameRatio ? BoxFit.contain : BoxFit.cover),
                           // 종이 위 사진처럼 가장자리를 아주 조금 어둡게
                           const IgnorePointer(child: CustomPaint(painter: _InsetShadow(Color.fromRGBO(60, 45, 30, 0.16), 14))),
                         ]),

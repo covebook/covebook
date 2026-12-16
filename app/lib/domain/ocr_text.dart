@@ -210,12 +210,16 @@ String _keep(_Page p) {
 
 String ocrText(OcrResult r, LineMode mode, {WordJoin words = WordJoin.auto}) => readOcr(r, mode, words: words).text;
 
-/// 처음 고를 방식: 줄 대부분이 오른쪽 끝에 못 미치면 시(줄바꿈 그대로), 아니면 산문
+/// 처음 고를 방식: 줄 대부분이 오른쪽 끝에 못 미치면 시(줄바꿈 그대로), 아니면 산문.
+/// 짧은 대화가 많아도 꽉 찬 줄이 낱말 가운데서 넘어가면(기다렸 | 지) 산문이다: 시는 낱말 가운데서 줄을 바꾸지 않는다(2026-12-17 QA)
 LineMode guessLineMode(OcrResult r) {
   final p = _Page(r);
   final lines = [for (final b in p.blocks) ...b];
   if (!p.geo || !p.upright || lines.length < 3) return LineMode.join;
   final w = p.colRight - p.colLeft;
+  for (var i = 1; i < lines.length; i++) {
+    if (lines[i - 1].right >= p.colRight - 1.5 * p.lineH && midWord(lines[i - 1].text, lines[i].text)) return LineMode.join;
+  }
   final short = lines.where((l) => l.right < p.colRight - 0.2 * w).length;
   return short >= 0.6 * lines.length ? LineMode.keep : LineMode.join;
 }

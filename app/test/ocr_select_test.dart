@@ -54,7 +54,7 @@ Span spanOf(OcrLayout l, String first, String last) {
 
 void main() {
   test('읽는 차례: 가로로 겹치는 블록이 한 단, 단은 왼쪽부터 · 단 안은 위부터', () {
-    final order = OcrLayout.readingOrder(page().result);
+    final order = OcrLayout.readingOrder(page());
     expect(order, [0, 1, 2, 3, 4], reason: '옆 쪽 조각 단(0) → 본문 단(1 · 2 · 3 · 쪽번호 4)');
     final l = OcrLayout(page());
     expect(l.lines.map((x) => x.text).take(4).toList(), ['라도', '다.', '는고', '계절은 늘 조금씩 늦게 왔다. 이곳의 봄도']);
@@ -153,6 +153,35 @@ void main() {
     expect(math.atan2(top.dy, top.dx) * 180 / math.pi, closeTo(deg, 0.01), reason: '형광펜 위 변이 줄 방향을 따른다');
     // 낱말 상자의 시작(창가에) = 기울기 전 120 + 2*34 + 12
     expect((m[0][0] - rot(120 + 2 * 34 + 12, 580)).distance, lessThan(0.5));
+  });
+
+  test('기운 사진(7° · 20° · 거꾸로): 짧은 줄이 섞여도 위에서 아래 차례, 머리글이 본문 사이에 끼지 않는다(2026-12-17 QA)', () {
+    // 대화 쪽: 블록마다 한 줄, 짧은 줄과 긴 줄이 번갈아 온다
+    const texts = ['작별의 밤', '문을 연 사람은 그녀였다.', '"왔어?"', '"응, 눈이 많이 와서 길이 막혔어. 오래 기다렸', '지."', '나는 대답 대신 주전자에 물을 올렸다.', '"앉아."'];
+    const lefts = [700, 120, 120, 120, 120, 120, 120], rights = [880, 560, 240, 880, 190, 820, 240];
+    for (final deg in [3.0, -3.0, 7.0, -7.0, 20.0, -20.0, 90.0, 180.0]) {
+      final a = deg * math.pi / 180;
+      Offset rot(num x, num y) {
+        final dx = x - 500, dy = y - 700;
+        return Offset(500 + dx * math.cos(a) - dy * math.sin(a), 700 + dx * math.sin(a) + dy * math.cos(a));
+      }
+
+      final blocks = <OcrBlock>[];
+      final geo = <List<OcrLineGeo>>[];
+      // 인식 모델이 주는 차례는 믿지 않는다: 뒤섞어 넣는다
+      for (final i in [3, 0, 5, 2, 6, 1, 4]) {
+        final top = 200 + i * 60;
+        final q = [rot(lefts[i], top), rot(rights[i], top), rot(rights[i], top + 40), rot(lefts[i], top + 40)];
+        int lo(Iterable<double> v) => v.reduce(math.min).round();
+        int hi(Iterable<double> v) => v.reduce(math.max).round();
+        final xs = q.map((p) => p.dx), ys = q.map((p) => p.dy);
+        blocks.add(bl([ln(texts[i], lo(xs), lo(ys), hi(xs), hi(ys))]));
+        geo.add([(quad: q, words: const [])]);
+      }
+      final l = OcrLayout(OcrScan((width: 1000, height: 1400, blocks: blocks), geo));
+      expect(l.lines.map((x) => x.text).toList(), texts, reason: '$deg°');
+      expect(l.text(spanOf(l, '"왔어', '지."'), LineMode.join), isNot(contains('작별의 밤')), reason: '$deg°');
+    }
   });
 
   test('낱말 상자 수가 줄 글과 다르면 줄 상자를 글자 폭으로 나눈다', () {

@@ -192,7 +192,19 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     final ratio = res != null && res.width > 0 && res.height > 0 ? res.width / res.height : r.ratio;
     final layout = scan == null ? null : (identical(scan, _scan) ? _layout : OcrLayout(scan));
     final span = r.span;
+    // 다른 사진으로 바꾸고 문장을 고르지 않았으면 앞 사진에서 채운 글 · 쪽번호를 비운다(손으로 적거나 고친 것은 둔다, 2026-12-17 QA)
+    final stale = _photo != null && r.uri != _photo!.uri && span == null && _generated != null && !_edited;
+    final stalePage = _photo != null && r.uri != _photo!.uri && _photoPage != null && _page.trim() == '$_photoPage';
     setState(() {
+      if (stale) {
+        _text = '';
+        _generated = null;
+        _textVersion++;
+      }
+      if (stalePage) {
+        _page = '';
+        _photoPage = null;
+      }
       _photo = (uri: r.uri, ratio: ratio);
       _source = r.source;
       _scan = scan;
@@ -266,6 +278,23 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         }),
       ]);
 
+  /// 사진만 저장인데 손으로 적거나 고친 문장이 있으면 묻는다(문장 칸이 접혀 있어 적은 글이 말없이 사라졌다, 2026-12-17 QA).
+  /// 사진에서 읽은 그대로인 글은 묻지 않고 뺀다
+  void _onSave() {
+    if (_canSave && _asPhoto && _edited && _text.trim().isNotEmpty) {
+      appAlert(context, '적은 문장도 함께 저장할까요?', '사진만 저장하면 문장 칸에 적은 글은 남지 않아요.', [
+        AlertButton('함께 저장', onPress: () {
+          _choosePhotoOnly(false);
+          _save();
+        }),
+        AlertButton('사진만 저장', onPress: _save),
+        const AlertButton('취소', style: AlertStyle.cancel),
+      ]);
+    } else {
+      _save();
+    }
+  }
+
   Future<void> _save() async {
     final bookId = _bookId;
     if (!_canSave || bookId == null) return;
@@ -294,7 +323,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         // 사진만 저장이면 숨은 인식 글은 저장하지 않는다(QA F2). 글은 앞 빈 줄·끝 공백만 정리(F10)
         text: _asPhoto ? '' : tidyMarkText(_text),
         page: n != null && n > 0 ? n.round() : null,
-        memo: _memo.trim().isEmpty ? null : _memo.trim(),
+        memo: _memo.trim().isEmpty ? null : tidyMarkText(_memo),
         photoUri: photoUri,
         photoRatio: photoUri != null ? p?.ratio : null,
         sessionId: session,
@@ -330,7 +359,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     // 책을 안 골라 저장이 꺼졌으면 단추 바로 위에 이유를 보인다(QA F15, 공통 규칙 9장 NoticeText · 마침표)
     final footer = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_bookId == null) const Padding(padding: EdgeInsets.only(bottom: Space.s), child: NoticeText('책을 골라야 저장할 수 있어요.', center: true)),
-      Btn(label: '갈피 저장', size: 'xlarge', onPress: _save, busy: _saving, disabled: !_canSave),
+      Btn(label: '갈피 저장', size: 'xlarge', onPress: _onSave, busy: _saving, disabled: !_canSave),
     ]);
     final children = [
       if (!widget.sheet) const SizedBox(height: Space.m),

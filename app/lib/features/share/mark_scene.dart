@@ -202,9 +202,12 @@ _QuoteFit _quotePara(_Quote s, String text) {
   while (last.characters.length > 1 && widthOf('$last…') > s.maxW + 40) {
     last = (last.contains(' ') ? last.substring(0, last.lastIndexOf(' ')) : last.characters.skipLast(1).toString()).trimRight();
   }
-  keep[keep.length - 1] = '$last…';
+  keep[keep.length - 1] = cutEnd(last);
   return (p: build(keep, _minSize), size: _minSize, pitch: pitch, cut: true);
 }
+
+/// 잘린 줄 끝에 '…' 하나. 글이 이미 '…'로 끝난 자리면 더 붙이지 않는다('번졌다……'가 됐다, 2026-12-17 QA)
+String cutEnd(String line) => '${line.replaceFirst(RegExp(r'[…\s]+$'), '')}…';
 
 final _fits = <(MarkStyle, String), _QuoteFit>{};
 
