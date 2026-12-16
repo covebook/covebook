@@ -116,16 +116,20 @@ func TestLayoutSync(t *testing.T) {
 		"no body":  {"updatedAt": "2026-10-02T00:00:00Z"},
 		"time":     {"updatedAt": "yesterday", "shelves": []any{}},
 	} {
-		if status, _ := request("POST", "/sync/push", token, map[string]any{"layout": l}); status != 400 {
-			t.Fatalf("%s: want 400, got %d", name, status)
+		if status, out := request("POST", "/sync/push", token, map[string]any{"layout": l}); status != 200 || out["applied"] != float64(0) || fmt.Sprint(rejectedIDs(out)) != "[layout]" {
+			t.Fatalf("%s: want rejected, got %d %+v", name, status, out)
 		}
 	}
 	many := make([]any, maxLayoutRows+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("d%d", i)
 	}
-	if status, _ := request("POST", "/sync/push", token, map[string]any{"layout": map[string]any{"updatedAt": "2026-10-02T00:00:00Z", "drawer": many}}); status != 400 {
-		t.Fatalf("too many rows: %d", status)
+	if status, out := request("POST", "/sync/push", token, map[string]any{"layout": map[string]any{"updatedAt": "2026-10-02T00:00:00Z", "drawer": many}}); status != 200 || fmt.Sprint(rejectedIDs(out)) != "[layout]" {
+		t.Fatalf("too many rows: %d %+v", status, out)
+	}
+	// 책 수 한도까지 가진 사람의 배치는 받는다(책마다 서랍 한 줄)
+	if maxLayoutRows < kindMax["books"].max || maxBookcaseRows < 2*kindMax["books"].max {
+		t.Fatalf("layout rows %d / %d must cover %d books", maxLayoutRows, maxBookcaseRows, kindMax["books"].max)
 	}
 	// 거부된 올리기는 아무것도 바꾸지 않는다
 	if _, out := request("GET", "/sync/pull", token, nil); len(out["layout"].(map[string]any)["drawer"].([]any)) != 2 {

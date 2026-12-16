@@ -14,7 +14,12 @@ import (
 // 받을 때도 예전 앱을 위해 layoutJson을 붙여 내려 준다.
 // 같은 책이 두 번 나오면 먼저 나온 자리를 쓰고, 없는 선반이나 서버에 없는 책을 가리키는 자리는 버린다(앱 안의 어긋남으로 동기화가 멈추지 않게).
 
-const maxLayoutRows = 5000
+// 선반 · 책 자리 · 서랍의 합. 책장에 없는 책도 모두 서랍 한 줄이라 책 수 한도(limits.go kindMax books)보다 커야 한다:
+// 5,000으로 두었더니 책 5,000권을 넘긴 사람은 책장을 한 번만 바꿔도 동기화가 통째로 멈췄다(2026-12-17)
+const maxLayoutRows = 40000
+
+// 연도 책장은 책마다 자리 한 줄과 책 목록 한 줄
+const maxBookcaseRows = 2 * maxLayoutRows
 
 var poses = map[string]bool{"spine": true, "horizontal": true, "front": true}
 
@@ -75,7 +80,11 @@ func roundInt(v *float64) *int32 {
 	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
 		return nil
 	}
-	n := int32(math.Round(*v))
+	r := math.Round(*v)
+	if r < math.MinInt32 || r > math.MaxInt32 {
+		return nil
+	}
+	n := int32(r)
 	return &n
 }
 
@@ -201,7 +210,7 @@ func parseLayoutRows(shelves []*wireShelf, placements []*wirePlacement, drawer [
 }
 
 // 올리기: 앱 시각이 더 새로우면 그 사용자의 선반·책 자리를 통째로 바꾼다. 반영하지 않았으면 false.
-func pushLayout(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage) (bool, error) {
+func pushLayout(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage, now time.Time) (bool, error) {
 	var l struct {
 		LayoutJSON *string           `json:"layoutJson"`
 		Version    *int              `json:"version"`
@@ -217,6 +226,7 @@ func pushLayout(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage)
 	if e != nil {
 		return false, bad
 	}
+	at = notFuture(at, now)
 	var shelves []*wireShelf
 	var placements []*wirePlacement
 	var drawer []*string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -208,14 +209,19 @@ func (s *Server) sweepFiles(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	total := 0
+	var failed error
 	for _, u := range users {
 		n, e := s.sweepUser(ctx, u)
 		if e != nil {
-			return total, e
+			if ctx.Err() != nil {
+				return total, e
+			}
+			failed = errors.Join(failed, fmt.Errorf("user %d: %w", u, e)) // 한 사람에서 걸려도 나머지는 정리한다
+			continue
 		}
 		total += n
 	}
-	return total, nil
+	return total, failed
 }
 
 // StartFileSweeper는 켠 뒤 잠시 있다가 한 번, 그 뒤 하루에 한 번 남은 사진을 정리한다

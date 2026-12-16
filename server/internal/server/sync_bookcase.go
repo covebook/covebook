@@ -45,98 +45,117 @@ func emptyToNil(s *string) *string {
 	return s
 }
 
-func pushBookcases(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage, skipped *[]string) (int, error) {
+func pushBookcases(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage, out *pushOut) (int, error) {
 	var list []*wireBookcase
 	if json.Unmarshal(raw, &list) != nil || len(list) > maxBookcases {
 		return 0, bad
 	}
 	applied := 0
 	for _, c := range list {
-		if c == nil || !validLayoutID(c.ID) || c.Year < 2000 || c.Year > 9999 {
+		if c == nil || !validLayoutID(c.ID) {
 			return 0, bad
 		}
-		created, e := time.Parse(time.RFC3339Nano, c.CreatedAt)
-		if e != nil {
-			return 0, bad
-		}
-		updated, e := time.Parse(time.RFC3339Nano, c.UpdatedAt)
-		if e != nil {
-			return 0, bad
-		}
-		if len(c.Shelves)+len(c.Placements)+len(c.Drawer)+len(c.Books) > maxLayoutRows {
-			return 0, bad
-		}
-		var books struct {
-			id, status            []string
-			binding, note, ribbon []*string
-			page                  []*int32
-			rating                []*float64
-		}
-		known := map[string]bool{}
-		for _, b := range c.Books {
-			if b == nil || !validLayoutID(b.BookID) || !bookStatuses[b.Status] {
-				return 0, bad
+		n := 0
+		err := savepoint(ctx, tx, func(sp pgx.Tx) (e error) {
+			n, e = pushBookcase(ctx, sp, user, c, out)
+			return e
+		})
+		if err != nil {
+			if err = out.reject("bookcases:"+c.ID, err); err != nil {
+				return 0, err
 			}
-			if b.BindingID != nil && *b.BindingID != "" && !validLayoutID(*b.BindingID) {
-				return 0, bad
-			}
-			if known[b.BookID] {
-				continue
-			}
-			known[b.BookID] = true
-			rating := halfStar(b.Rating)
-			page := roundInt(b.CurrentPage)
-			if page != nil && *page < 0 {
-				page = nil
-			}
-			books.id = append(books.id, b.BookID)
-			books.status = append(books.status, b.Status)
-			books.binding = append(books.binding, emptyToNil(b.BindingID))
-			books.note = append(books.note, emptyToNil(b.Note))
-			books.ribbon = append(books.ribbon, emptyToNil(b.RibbonColor))
-			books.rating = append(books.rating, rating)
-			books.page = append(books.page, page)
-		}
-		// 자리는 책 목록에 있는 책만(형식 검사는 parseLayoutRows가 전부 한다)
-		placements := make([]*wirePlacement, 0, len(c.Placements))
-		for _, p := range c.Placements {
-			if p != nil && !known[p.BookID] {
-				continue
-			}
-			placements = append(placements, p)
-		}
-		drawer := make([]*string, 0, len(c.Drawer))
-		for _, id := range c.Drawer {
-			if id != nil && !known[*id] {
-				continue
-			}
-			drawer = append(drawer, id)
-		}
-		rows, e := parseLayoutRows(c.Shelves, placements, drawer)
-		if e != nil {
-			return 0, e
-		}
-		tag, e := tx.Exec(ctx, "INSERT INTO bookcases(user_id,id,year,created_at,updated_at,rev) VALUES($1,$2,$3,$4,$5,nextval('sync_rev_seq')) ON CONFLICT DO NOTHING", user, c.ID, c.Year, created, updated)
-		if e != nil {
-			return 0, e
-		}
-		if tag.RowsAffected() == 0 {
-			*skipped = append(*skipped, "bookcases:"+c.ID)
 			continue
 		}
-		b := &pgx.Batch{}
-		b.Queue("INSERT INTO bookcase_shelves(user_id,bookcase_id,id,position) SELECT $1,$2,s.id,s.position FROM unnest($3::text[],$4::int[]) AS s(id,position)", user, c.ID, rows.shelfIDs, rows.shelfPos)
-		b.Queue(`INSERT INTO bookcase_books(user_id,bookcase_id,book_id,binding_id,status,rating,note,ribbon_color,current_page)
-			SELECT $1,$2,b.* FROM unnest($3::text[],$4::text[],$5::text[],$6::numeric[],$7::text[],$8::text[],$9::int[]) AS b(book_id,binding_id,status,rating,note,ribbon_color,current_page)`,
-			user, c.ID, books.id, books.binding, books.status, books.rating, books.note, books.ribbon, books.page)
-		b.Queue(`INSERT INTO bookcase_placements(user_id,bookcase_id,book_id,`+placementCols+`)
-			SELECT $1,$21,p.* FROM `+placementUnnest, append(append([]any{user}, rows.args()...), c.ID)...)
-		if e = tx.SendBatch(ctx, b).Close(); e != nil {
-			return 0, e
-		}
-		applied++
+		applied += n
 	}
 	return applied, nil
+}
+
+// 한 해 한 벌(받은 것 1, 이미 그해가 있으면 0)
+func pushBookcase(ctx context.Context, tx pgx.Tx, user int64, c *wireBookcase, out *pushOut) (int, error) {
+	if c.Year < 2000 || c.Year > 9999 {
+		return 0, bad
+	}
+	created, e := time.Parse(time.RFC3339Nano, c.CreatedAt)
+	if e != nil {
+		return 0, bad
+	}
+	updated, e := time.Parse(time.RFC3339Nano, c.UpdatedAt)
+	if e != nil {
+		return 0, bad
+	}
+	if len(c.Shelves)+len(c.Placements)+len(c.Drawer)+len(c.Books) > maxBookcaseRows {
+		return 0, bad
+	}
+	var books struct {
+		id, status            []string
+		binding, note, ribbon []*string
+		page                  []*int32
+		rating                []*float64
+	}
+	known := map[string]bool{}
+	for _, b := range c.Books {
+		if b == nil || !validLayoutID(b.BookID) || !bookStatuses[b.Status] {
+			return 0, bad
+		}
+		if b.BindingID != nil && *b.BindingID != "" && !validLayoutID(*b.BindingID) {
+			return 0, bad
+		}
+		if known[b.BookID] {
+			continue
+		}
+		known[b.BookID] = true
+		rating := halfStar(b.Rating)
+		page := roundInt(b.CurrentPage)
+		if page != nil && *page < 0 {
+			page = nil
+		}
+		books.id = append(books.id, b.BookID)
+		books.status = append(books.status, b.Status)
+		books.binding = append(books.binding, emptyToNil(b.BindingID))
+		books.note = append(books.note, emptyToNil(b.Note))
+		books.ribbon = append(books.ribbon, emptyToNil(b.RibbonColor))
+		books.rating = append(books.rating, rating)
+		books.page = append(books.page, page)
+	}
+	// 자리는 책 목록에 있는 책만(형식 검사는 parseLayoutRows가 전부 한다)
+	placements := make([]*wirePlacement, 0, len(c.Placements))
+	for _, p := range c.Placements {
+		if p != nil && !known[p.BookID] {
+			continue
+		}
+		placements = append(placements, p)
+	}
+	drawer := make([]*string, 0, len(c.Drawer))
+	for _, id := range c.Drawer {
+		if id != nil && !known[*id] {
+			continue
+		}
+		drawer = append(drawer, id)
+	}
+	rows, e := parseLayoutRows(c.Shelves, placements, drawer)
+	if e != nil {
+		return 0, e
+	}
+	tag, e := tx.Exec(ctx, "INSERT INTO bookcases(user_id,id,year,created_at,updated_at,rev) VALUES($1,$2,$3,$4,$5,nextval('sync_rev_seq')) ON CONFLICT DO NOTHING", user, c.ID, c.Year, created, updated)
+	if e != nil {
+		return 0, e
+	}
+	if tag.RowsAffected() == 0 {
+		out.skipped = append(out.skipped, "bookcases:"+c.ID)
+		return 0, nil
+	}
+	b := &pgx.Batch{}
+	b.Queue("INSERT INTO bookcase_shelves(user_id,bookcase_id,id,position) SELECT $1,$2,s.id,s.position FROM unnest($3::text[],$4::int[]) AS s(id,position)", user, c.ID, rows.shelfIDs, rows.shelfPos)
+	b.Queue(`INSERT INTO bookcase_books(user_id,bookcase_id,book_id,binding_id,status,rating,note,ribbon_color,current_page)
+		SELECT $1,$2,b.* FROM unnest($3::text[],$4::text[],$5::text[],$6::numeric[],$7::text[],$8::text[],$9::int[]) AS b(book_id,binding_id,status,rating,note,ribbon_color,current_page)`,
+		user, c.ID, books.id, books.binding, books.status, books.rating, books.note, books.ribbon, books.page)
+	b.Queue(`INSERT INTO bookcase_placements(user_id,bookcase_id,book_id,`+placementCols+`)
+		SELECT $1,$21,p.* FROM `+placementUnnest, append(append([]any{user}, rows.args()...), c.ID)...)
+	if e = tx.SendBatch(ctx, b).Close(); e != nil {
+		return 0, e
+	}
+	return 1, nil
 }
 
 // 받기: rev가 (since, cut]인 연도 책장을 통째로. 가장 큰 rev도 돌려준다

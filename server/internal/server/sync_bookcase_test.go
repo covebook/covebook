@@ -140,8 +140,15 @@ func TestBookcaseSync(t *testing.T) {
 		"status": {"id": "x", "year": 2024, "createdAt": at, "updatedAt": at, "books": []any{map[string]any{"bookId": "b1", "status": "lost"}}},
 		"pose":   {"id": "x", "year": 2024, "createdAt": at, "updatedAt": at, "shelves": []any{map[string]any{"id": "s"}}, "books": []any{map[string]any{"bookId": "b1", "status": "read"}}, "placements": []any{map[string]any{"bookId": "b1", "shelfId": "s", "pose": "upside"}}},
 	} {
-		if status, _ := request("POST", "/sync/push", token, map[string]any{"bookcases": []any{c}}); status != 400 {
-			t.Fatalf("%s: want 400, got %d", name, status)
+		status, out := request("POST", "/sync/push", token, map[string]any{"bookcases": []any{c}})
+		if name == "id" { // 이름이 없으면 무엇을 뺐는지 알릴 수 없다
+			if status != 400 {
+				t.Fatalf("id: want 400, got %d %+v", status, out)
+			}
+			continue
+		}
+		if status != 200 || out["applied"] != float64(0) || !reflect.DeepEqual(rejectedIDs(out), []string{"bookcases:x"}) {
+			t.Fatalf("%s: want rejected, got %d %+v", name, status, out)
 		}
 	}
 

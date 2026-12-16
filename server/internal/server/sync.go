@@ -1,10 +1,10 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -66,6 +66,7 @@ func parseField(v any, f field) (any, error) {
 		if !ok {
 			return nil, bad
 		}
+		s = strings.ReplaceAll(s, "\x00", "")
 		if strings.TrimSpace(s) == "" {
 			return "", nil
 		}
@@ -75,6 +76,7 @@ func parseField(v any, f field) (any, error) {
 		if !ok {
 			return nil, bad
 		}
+		s = strings.ReplaceAll(s, "\x00", "") // Postgres 글자에 넣을 수 없는 문자
 		if strings.TrimSpace(s) == "" && f.typ == "string" {
 			if f.required {
 				return nil, bad
@@ -119,8 +121,9 @@ func parseField(v any, f field) (any, error) {
 	return nil, bad
 }
 
-// 책 하나의 태그 수와 태그 한 개의 글자 수(앱은 30개 · 20자로 자른다. 서버는 조금 넉넉히 막는다)
-const maxTags, maxTagRunes = 50, 40
+// 책 하나의 태그 수와 태그 한 개의 글자 수(앱은 30개 · 20자로 자른다). 앱은 글자 덩어리로, 서버는 코드 포인트로 센다:
+// 가족 이모지 하나가 코드 포인트 열 개를 넘어 40으로 막으면 앱이 받은 태그를 서버가 거절했다(2026-12-17)
+const maxTags, maxTagRunes = 50, 400
 
 // parseTags는 글자 목록을 text[]로 받는다. 빈 목록은 NULL, 빈 이름 · 너무 긴 이름 · 글자 아닌 값은 거절한다
 func parseTags(v any) (any, error) {
@@ -201,9 +204,8 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 	if err = tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", user).Scan(&lockedUser); err != nil {
 		return err
 	}
+	out := &pushOut{now: time.Now(), partial: string(body["partial"]) == "true", skipped: []string{}, rejected: []rejectedRow{}}
 	applied := 0
-	skipped := []string{}
-	drop := []string{}
 	for _, k := range kinds {
 		var items []map[string]any
 		if raw := body[k.name]; len(raw) > 0 && string(raw) != "null" {
@@ -211,33 +213,48 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 				return bad
 			}
 		}
-		n, e := pushKind(ctx, tx, user, k, items, &skipped, &drop)
+		n, e := pushKind(ctx, tx, user, k, items, out)
 		if e != nil {
 			return e
 		}
 		applied += n
 	}
 	if raw := body["layout"]; len(raw) > 0 && string(raw) != "null" {
-		ok, e := pushLayout(ctx, tx, user, raw)
-		if e != nil {
+		ok := false
+		e := savepoint(ctx, tx, func(sp pgx.Tx) (e error) {
+			ok, e = pushLayout(ctx, sp, user, raw, out.now)
 			return e
-		}
-		if ok {
+		})
+		if e != nil {
+			if e = out.reject("layout", e); e != nil {
+				return e
+			}
+		} else if ok {
 			applied++
 		} else {
-			skipped = append(skipped, "layout")
+			out.skipped = append(out.skipped, "layout")
 		}
 	}
 	// 연도 책장은 책·장정 뒤에(외래키)
 	if raw := body["bookcases"]; len(raw) > 0 && string(raw) != "null" {
-		n, e := pushBookcases(ctx, tx, user, raw, &skipped)
+		n, e := pushBookcases(ctx, tx, user, raw, out)
 		if e != nil {
 			return e
 		}
 		applied += n
 	}
+	if len(out.rejected) > 0 {
+		// 무엇을 왜 못 받았는지(글 내용은 남기지 않는다). 앱이 보낼 수 있는 값이면 sync_rows.go에서 바로잡아야 한다
+		for i, x := range out.rejected {
+			if i == 5 {
+				log.Printf("sync_rows_rejected user=%d and %d more", user, len(out.rejected)-i)
+				break
+			}
+			log.Printf("sync_row_rejected user=%d id=%q code=%s: %s", user, x.ID, x.Code, x.why)
+		}
+	}
 	// 바꾸거나 지워 쓰지 않게 된 사진을 지운다(files_gc.go). 저장소 파일은 커밋한 뒤
-	gone, err := dropFiles(ctx, tx, user, drop)
+	gone, err := dropFiles(ctx, tx, user, out.drop)
 	if err != nil {
 		return err
 	}
@@ -250,7 +267,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.removeBlobs(gone)
-	writeJSON(w, 200, map[string]any{"rev": rev, "applied": applied, "skipped": skipped})
+	writeJSON(w, 200, map[string]any{"rev": rev, "applied": applied, "skipped": out.skipped, "rejected": out.rejected})
 	return nil
 }
 
@@ -278,167 +295,6 @@ var upsertSQL = func() map[string]string {
 	}
 	return out
 }()
-
-// 한 종류를 묶어서 쓴다: 값 검사를 먼저 다 하고, upsert·삭제 표시를 한 번의 batch로 보낸다(항목마다 왕복하지 않게).
-// 반영된 판본은 저자 표를 그 판본만 지우고 다시 넣는다(두 번째 batch).
-func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[string]any, skipped *[]string, drop *[]string) (int, error) {
-	if len(items) == 0 {
-		return 0, nil
-	}
-	type pending struct {
-		id      string
-		deleted bool
-		authors []string
-	}
-	list := make([]pending, 0, len(items))
-	uses := []fileUse{} // 반영할 기록이 쓰는 사진(files_gc.go)
-	batch := &pgx.Batch{}
-	for _, item := range items {
-		id, ok := item["id"].(string)
-		if !ok || strings.TrimSpace(id) == "" || len(id) > 80 {
-			return 0, bad
-		}
-		at, err := parseField(item["updatedAt"], field{typ: "time", required: true})
-		if err != nil {
-			return 0, err
-		}
-		p := pending{id: id}
-		p.deleted, _ = item["deleted"].(bool)
-		if p.deleted {
-			batch.Queue("UPDATE "+k.table+" SET deleted_at=$3, updated_at=$3, rev=nextval('sync_rev_seq') WHERE user_id=$1 AND id=$2 AND updated_at <= $3", user, id, at)
-			list = append(list, p)
-			continue
-		}
-		args := []any{user, id}
-		for _, f := range fields(k) {
-			v := getValue(item, f.json)
-			if f.json == "createdAt" && v == nil {
-				v = item["updatedAt"]
-			}
-			parsed, e := parseField(v, f)
-			if e != nil {
-				return 0, e
-			}
-			// 별점은 0.5 간격(V24): 옛 앱의 정수도, 범위 밖 값은 없음으로
-			if k.name == "books" && f.json == "rating" {
-				if n, ok := parsed.(float64); ok {
-					if h := halfStar(&n); h != nil {
-						parsed = *h
-					} else {
-						parsed = nil
-					}
-				}
-			}
-			// 책장에서 고친 크기(V25): mm로 말이 되는 값만(아니면 판형대로)
-			if k.name == "books" && (f.json == "shelfHeightMm" || f.json == "shelfThickMm") {
-				if n, ok := parsed.(float64); ok && (n < 1 || n > 1000) {
-					parsed = nil
-				}
-			}
-			// 글 칸 길이 한도(limits.go)
-			if str, ok := parsed.(string); ok && (f.typ == "string" || f.typ == "text" || f.typ == "kept") {
-				if l := textLimitOf(k, f); utf8.RuneCountInString(str) > l.max {
-					return 0, tooLong(l)
-				}
-			}
-			for _, fid := range usedFiles(k.table, f, parsed) {
-				uses = append(uses, fileUse{id, fid, at.(time.Time)})
-			}
-			args = append(args, parsed)
-		}
-		if k.name == "editions" {
-			if a, ok := item["authors"].([]any); ok {
-				if len(a) > maxAuthors {
-					return 0, bad
-				}
-				p.authors = make([]string, len(a))
-				for i, v := range a {
-					if p.authors[i], ok = v.(string); !ok {
-						return 0, bad
-					}
-					if utf8.RuneCountInString(p.authors[i]) > textMaxDefault {
-						return 0, tooLong(textLimit{textMaxDefault, "지은이 이름은"})
-					}
-				}
-			}
-		}
-		batch.Queue(upsertSQL[k.name], args...)
-		list = append(list, p)
-	}
-	// 사진 정리(files_gc.go): 바꾸거나 지우기 전에 쓰던 사진을 후보로 모은다(모든 종류를 반영한 뒤 쓰지 않게 된 것만 지운다).
-	// 반영될 기록이 서버에 없는(정리된) 사진을 쓰면 거절해 앱이 다시 올리게 한다(외래키에 걸려 동기화가 통째로 막히지 않게)
-	if _, ok := fileRefs[k.table]; ok {
-		ids := make([]string, len(list))
-		for i, p := range list {
-			ids[i] = p.id
-		}
-		old, err := oldFileRefs(ctx, tx, user, k.table, ids)
-		if err != nil {
-			return 0, err
-		}
-		*drop = append(*drop, old...)
-		missing, err := missingFiles(ctx, tx, user, k.table, uses)
-		if err != nil {
-			return 0, err
-		}
-		if len(missing) > 0 {
-			return 0, missingFilesError{missing}
-		}
-	}
-	// 개수 한도(limits.go): 이 요청으로 지우지 않은 행이 늘어 한도를 넘으면 거절한다(이미 넘은 계정도 고치기 · 지우기는 된다)
-	adds := false
-	for _, p := range list {
-		adds = adds || !p.deleted
-	}
-	before := 0
-	if adds {
-		var e error
-		if before, e = liveCount(ctx, tx, user, k); e != nil {
-			return 0, e
-		}
-	}
-	results := tx.SendBatch(ctx, batch)
-	applied := 0
-	authors := &pgx.Batch{}
-	for _, p := range list {
-		tag, err := results.Exec()
-		if err != nil {
-			results.Close()
-			return 0, err
-		}
-		if tag.RowsAffected() == 0 {
-			*skipped = append(*skipped, k.name+":"+p.id)
-			continue
-		}
-		applied++
-		if k.name == "editions" && !p.deleted {
-			authors.Queue("DELETE FROM edition_authors WHERE user_id=$1 AND edition_id=$2", user, p.id)
-			for i, name := range p.authors {
-				if strings.TrimSpace(name) != "" {
-					authors.Queue("INSERT INTO edition_authors(user_id,edition_id,position,name) VALUES($1,$2,$3,$4)", user, p.id, i, name)
-				}
-			}
-		}
-	}
-	if err := results.Close(); err != nil {
-		return 0, err
-	}
-	if adds {
-		after, e := liveCount(ctx, tx, user, k)
-		if e != nil {
-			return 0, e
-		}
-		if l, ok := kindMax[k.name]; ok && after > before && after > l.max {
-			return 0, tooMany(l)
-		}
-	}
-	if authors.Len() > 0 {
-		if err := tx.SendBatch(ctx, authors).Close(); err != nil {
-			return 0, err
-		}
-	}
-	return applied, nil
-}
 
 type syncRow struct {
 	rev  int64
