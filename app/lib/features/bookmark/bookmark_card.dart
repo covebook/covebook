@@ -438,7 +438,7 @@ class BookmarkCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(data.title, style: _srcTitle, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
-              MetaText([?data.author, data.date].where((s) => s.isNotEmpty).join(metaSep), style: _meta, maxLines: 1, overflow: TextOverflow.ellipsis),
+              MetaText([?data.author, data.date].where((s) => s.isNotEmpty).join(metaSep), style: _meta, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
             ]),
           ),
         ),

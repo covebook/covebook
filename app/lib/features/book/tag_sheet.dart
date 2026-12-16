@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/library.dart';
 import '../../store/library_model.dart';
+import '../../services/error_text.dart';
+import '../../ui/alert.dart';
 import '../../ui/kit.dart';
 
 /// 책 하나의 태그 붙이기 시트
@@ -62,12 +64,27 @@ class _TagSheetState extends State<_TagSheet> {
       return;
     }
     setState(() => _note = null);
-    _model.setTags(widget.bookId, mine.contains(t) ? [for (final x in mine) if (x != t) x] : [...mine, t]);
+    _model.setTags(widget.bookId, mine.contains(t) ? [for (final x in mine) if (x != t) x] : [...mine, t]).catchError((Object e) {
+      if (mounted) appAlert(context, '태그를 저장하지 못했어요', errorText(e));
+    });
+  }
+
+  /// 적은 글이 한도를 넘었다: 자르지 않고 알린다(앞 20자만 말없이 붙었다, 2026-12-17 QA)
+  bool get _tooLong => _draft.trim().replaceFirst(RegExp(r'^#+'), '').trim().runes.length > tagMaxChars;
+
+  /// '완료': 칸에 남은 글도 붙이고 닫는다(적고 바로 '완료'를 누르면 버려졌다, 2026-12-17 QA). 못 붙이면 닫지 않고 까닭을 보인다
+  void _done() {
+    if (tidyTag(_draft) != null) {
+      if (_tooLong) return;
+      _add();
+      if (_note != null) return;
+    }
+    Navigator.of(context).pop();
   }
 
   void _add() {
     final t = tidyTag(_draft);
-    if (t == null) return;
+    if (t == null || _tooLong) return;
     setState(() {
       _draft = '';
       if (!_shown.contains(t)) _shown.insert(0, t);
@@ -87,6 +104,7 @@ class _TagSheetState extends State<_TagSheet> {
             value: _draft,
             placeholder: '새 태그 이름',
             hint: '$tagMaxChars자까지',
+            error: _tooLong ? '태그는 $tagMaxChars자까지 적을 수 있어요.' : null,
             // 태그가 아직 없으면 칸 아래 '20자까지' 바로 밑에 완료 단추(2026-12-06 사용자 '버튼 위쪽이 좀 비어있는 거 같은데': 칸 아래 28 + 16이 비었다)
             bottom: _shown.isEmpty ? 0 : Space.xl,
             onChange: (v) => setState(() => _draft = v),
@@ -94,7 +112,7 @@ class _TagSheetState extends State<_TagSheet> {
           ),
         ),
         const SizedBox(width: Space.s),
-        Btn(label: '추가', kind: 'secondary', size: 'large', disabled: tidyTag(_draft) == null, onPress: _add),
+        Btn(label: '추가', kind: 'secondary', size: 'large', disabled: tidyTag(_draft) == null || _tooLong, onPress: _add),
       ]),
       if (_shown.isNotEmpty) ...[
         const SheetLabel('내 태그'),
@@ -104,7 +122,7 @@ class _TagSheetState extends State<_TagSheet> {
       ],
       if (_note != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: NoticeText(_note!)),
       SizedBox(height: _shown.isEmpty ? Space.block : Space.l),
-      Btn(label: '완료', size: 'xlarge', onPress: () => Navigator.of(context).pop()),
+      Btn(label: '완료', size: 'xlarge', onPress: _done),
       const SizedBox(height: Space.s),
     ]);
   }

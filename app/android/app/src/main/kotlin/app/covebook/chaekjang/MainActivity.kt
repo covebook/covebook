@@ -47,6 +47,15 @@ class MainActivity : AudioServiceActivity() {
     if (Build.VERSION.SDK_INT >= 31) window.setBackgroundDrawableResource(R.color.splashscreen_background)
   }
 
+  private var askNotify: MethodChannel.Result? = null
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != 7032) return
+    askNotify?.success(grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+    askNotify = null
+  }
+
   private var pickResult: MethodChannel.Result? = null
   private val pickDoc = 7031
 
@@ -93,9 +102,13 @@ class MainActivity : AudioServiceActivity() {
         "requestNotifications" -> {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // 답을 기다렸다가 돌려준다: 막 허락받았으면 앱이 '읽는 중' 알림을 다시 띄운다
+            askNotify?.success(false)
+            askNotify = result
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7032)
+          } else {
+            result.success(false)
           }
-          result.success(null)
         }
         else -> result.notImplemented()
       }

@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object NowReadingQuiet {
   const val PRE = NowReadingCard.PRE + "QUIET_"
   private const val TAG = "NowReading"
-  private const val ID = 1125 // 소리 서비스 알림은 1124
+  private const val ID = 1125
+  private const val SOUND_ID = 1124 // 소리 서비스(audio_service) 알림
   private const val CHANNEL = "app.covebook.reading" // 소리 서비스와 같은 채널(휴대폰 설정에서 하나로 보인다)
   private const val PREFS = "now_reading_quiet"
 
@@ -51,16 +52,40 @@ object NowReadingQuiet {
           hide(app)
           result.success(null)
         }
+        // 이 알림이 떠 있는지(앱이 켤 때 묻는다: 떠 있으면 흐르는 시계를 보여 주고 있었으니 꺼져 있던 동안도 읽은 시간이다)
+        "shown" -> result.success(saved(app) != null)
         else -> result.notImplemented()
       }
     }
     channel = ch
+    // 앱이 정리되며 남은 지난 소리 알림을 거둔다(새로 켠 앱에는 그 소리가 없다. 그 독서는 켤 때 기록된다)
+    if (!soundAlive) manager(app)?.cancel(SOUND_ID)
     engine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
       override fun onPreEngineRestart() {}
       override fun onEngineWillDestroy() {
         if (channel === ch) channel = null
       }
     })
+  }
+
+  /** 이번에 뜬 앱에서 소리 서비스가 알림을 만든 적이 있는지(없으면 떠 있는 소리 알림은 지난 앱이 남긴 것) */
+  @Volatile var soundAlive = false
+
+  private var soundSub: String? = null
+
+  /** 소리 알림에 보인 책 제목을 남겨 둔다(앱이 정리된 뒤 이 알림으로 바꿔 띄울 때 쓴다) */
+  fun soundShown(ctx: Context, sub: String) {
+    soundAlive = true
+    if (sub == soundSub) return
+    soundSub = sub
+    prefs(ctx).edit().putString("sound", sub).apply()
+  }
+
+  /** 지난 앱이 남긴 소리 알림의 단추: 그 알림을 거두고 소리 없는 알림으로 바꿔 시계를 움직인다(소리는 앱을 열어야 다시 난다) */
+  fun takeOver(ctx: Context, action: String, pending: BroadcastReceiver.PendingResult) {
+    manager(ctx)?.cancel(SOUND_ID)
+    if (channel == null && saved(ctx) == null) save(ctx, JSONObject().put("sub", prefs(ctx).getString("sound", null) ?: "읽는 중"))
+    act(ctx, action, pending)
   }
 
   private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

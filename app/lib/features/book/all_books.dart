@@ -8,6 +8,7 @@ import '../../domain/layout_engine.dart' show BookMap;
 import '../../domain/library.dart';
 import '../../domain/reading.dart' show withJosa;
 import '../../domain/types.dart';
+import 'book_match.dart' show sameBookKey;
 
 enum AllBooksSort { recent, title }
 
@@ -29,9 +30,12 @@ List<String> filterConditions({bool offShelfOnly = false, int? year, AllBooksSor
 /// 화면에 보이는 책(숨긴 책 빼고)
 Iterable<MyBook> shownBooks(Library lib) => lib.books.values.where((b) => b.hiddenAt == null);
 
+/// 찾을 때 견주는 글: 띄어쓰기를 뺀 소문자
+String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'\s'), '');
+
 List<AllBooksRow> listAllBooks(Library lib, BookMap books, ShelfLayout layout,
     {String q = '', ReadStatus? status, bool offShelfOnly = false, AllBooksSort sort = AllBooksSort.recent, int? year, Set<String> tags = const {}}) {
-  final t = q.trim().toLowerCase();
+  final t = _plain(q);
   final rows = <AllBooksRow>[];
   for (final b in shownBooks(lib)) {
     final book = books[b.id];
@@ -42,7 +46,9 @@ List<AllBooksRow> listAllBooks(Library lib, BookMap books, ShelfLayout layout,
     if (year != null && finishedYear(lib, b.id) != year) continue;
     // 태그(2026-11-30 사용자 '필터에서 선택(복수선택 가능)'): 고른 태그 중 하나라도 붙은 책
     if (tags.isNotEmpty && !b.tags.any(tags.contains)) continue;
-    if (t.isNotEmpty && !'${book.title} ${book.author ?? ''}'.toLowerCase().contains(t)) continue;
+    // 띄어쓰기가 달라도 찾고('소년이온다'), 저자는 함께 쓴 사람 · 옮긴이까지(첫 저자만 봤다, 2026-12-17 QA)
+    final authors = lib.editions[b.editionId]?.authors ?? [?book.author];
+    if (t.isNotEmpty && !_plain([book.title, ...authors].join(' ')).contains(t)) continue;
     rows.add((book: book, onShelf: onShelf));
   }
   if (sort == AllBooksSort.title) {
@@ -121,14 +127,16 @@ String deleteNote(DeleteSummary n) {
   ].join('\n');
 }
 
-/// 같은 판(판본)을 두 권 이상 넣은 책: 책 id → '소장본 N'(넣은 차례). 한 권뿐인 판은 없다(2026-11-15 QA: 별도 소장본 두 권이 목록에서 같아 보였다)
+/// 같은 책(ISBN, 없으면 제목 + 첫 저자)을 두 권 이상 넣은 책: 책 id → '소장본 N'(넣은 차례). 한 권뿐인 판은 없다(2026-11-15 QA: 별도 소장본 두 권이 목록에서 같아 보였다)
 Map<String, String> copyLabels(Library lib) {
-  final byEdition = <String, List<MyBook>>{};
+  // 책을 넣을 때마다 판본 id가 새로 생겨 id로 묶으면 늘 한 권뿐이었다(2026-12-17 QA)
+  final same = <String, List<MyBook>>{};
   for (final b in shownBooks(lib)) {
-    (byEdition[b.editionId] ??= []).add(b);
+    final e = lib.editions[b.editionId];
+    if (e != null) (same[sameBookKey(e.isbn13, e.title, e.authors)] ??= []).add(b);
   }
   final out = <String, String>{};
-  for (final list in byEdition.values) {
+  for (final list in same.values) {
     if (list.length < 2) continue;
     list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
     for (final (i, b) in list.indexed) {

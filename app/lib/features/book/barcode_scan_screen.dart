@@ -103,20 +103,19 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
   }
 
   Future<void> _addAll() async {
-    final picks = [for (final s in _items.reversed) if (s.picked && s.book != null) (book: s.book!, status: ReadStatus.want)];
-    if (picks.isEmpty || _saving) return;
+    final chosen = [for (final s in _items.reversed) if (s.picked && s.book != null) s];
+    if (chosen.isEmpty || _saving) return;
     setState(() => _saving = true);
     // 카메라는 추가하는 동안 멈춘다(진행 창 뒤에서 계속 읽지 않게)
     await _scanner.stop();
     if (!mounted) return;
-    final r = await addBooks(context, picks);
+    final r = await addBooks(context, [for (final s in chosen) (book: s.book!, status: ReadStatus.want)]);
     if (!mounted) return;
-    // 더한 책은 목록에서 빼고(실패한 책만 남긴다), 남은 줄은 '내 책에 있음'을 다시 잰다
-    final failed = r.failed.toSet();
+    // 더한 책은 목록에서 빼고(실패한 책 · '그만하기'로 안 한 책은 남긴다), 남은 줄은 '내 책에 있음'을 다시 잰다
     setState(() {
       _saving = false;
-      for (final s in [for (final s in _items) if (s.picked && s.book != null && !failed.contains(s.book!.title)) s]) {
-        _forget(s);
+      for (final i in r.added) {
+        _forget(chosen[i]);
       }
       for (final s in _items) {
         if (s.book != null) s.ownedId = ownedBookId(LibraryModel.instance.lib, s.book!);

@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../ui/keep_all.dart';
 import 'share_scene.dart' show assetImage, blurRadiusOfSigma;
@@ -61,7 +62,7 @@ final _glue = RegExp(r'^(.{1,2}|.*(는|은|의|한|던|할|될|된|운|른|을|�
 List<String> breakLines(List<String> words, double Function(String) widthOf, double maxW) {
   final n = words.length;
   final cache = <int, double>{};
-  double width(int a, int b) => cache[a * 1000 + b] ??= widthOf(words.sublist(a, b).join(' '));
+  double width(int a, int b) => cache[a * (n + 1) + b] ??= widthOf(words.sublist(a, b).join(' '));
   // lo[i]: i번째 낱말에서 끝나는 줄이 시작할 수 있는 가장 앞 낱말(폭을 넘지 않는 데까지, 한 낱말은 넘어도 된다).
   // 그보다 앞은 아래에서 어차피 건너뛰므로 폭을 재지 않는다(긴 글에서 모든 낱말 쌍을 재 느렸다). 고르는 결과는 같다
   final lo = List<int>.filled(n + 1, 0);
@@ -72,28 +73,28 @@ List<String> breakLines(List<String> words, double Function(String) widthOf, dou
     }
     lo[i] = j;
   }
-  for (var lines = 1; lines <= n; lines++) {
-    // prev[i]: 처음 i 낱말을 k줄로 나눈 가장 좋은 방법(벌점이 적은 쪽, 같으면 가장 긴 줄이 짧은 쪽)
-    var prev = List<({double max, int pen, List<int> cut})?>.filled(n + 1, null);
-    prev[0] = (max: 0, pen: 0, cut: const []);
-    for (var k = 1; k <= lines; k++) {
-      final cur = List<({double max, int pen, List<int> cut})?>.filled(n + 1, null);
-      for (var i = k; i <= n; i++) {
-        for (var j = math.max(k - 1, lo[i]); j < i; j++) {
-          final b = prev[j];
-          if (b == null) continue;
-          final w = width(j, i);
-          if (w > maxW && i - j > 1) continue;
-          final pen = b.pen + (i < n && _glue.hasMatch(words[i - 1]) ? 1 : 0);
-          final mx = math.max(b.max, w);
-          final c = cur[i];
-          if (c == null || pen < c.pen || (pen == c.pen && mx < c.max)) cur[i] = (max: mx, pen: pen, cut: [...b.cut, i]);
-        }
+  final glue = [for (final w in words) _glue.hasMatch(w)];
+  // prev[i]: 처음 i 낱말을 k줄로 나눈 가장 좋은 방법(벌점이 적은 쪽, 같으면 가장 긴 줄이 짧은 쪽). 한 줄씩 늘리며 이어 쓴다
+  // (줄 수마다 처음부터 다시 계산해 수천 자 갈피를 공유하면 앱이 멈췄다, 2026-12-17 QA)
+  var prev = List<({double max, int pen, List<int> cut})?>.filled(n + 1, null);
+  prev[0] = (max: 0, pen: 0, cut: const []);
+  for (var k = 1; k <= n; k++) {
+    final cur = List<({double max, int pen, List<int> cut})?>.filled(n + 1, null);
+    for (var i = k; i <= n; i++) {
+      for (var j = math.max(k - 1, lo[i]); j < i; j++) {
+        final b = prev[j];
+        if (b == null) continue;
+        final w = width(j, i);
+        if (w > maxW && i - j > 1) continue;
+        final pen = b.pen + (i < n && glue[i - 1] ? 1 : 0);
+        final mx = math.max(b.max, w);
+        final c = cur[i];
+        if (c == null || pen < c.pen || (pen == c.pen && mx < c.max)) cur[i] = (max: mx, pen: pen, cut: [...b.cut, i]);
       }
-      prev = cur;
     }
+    prev = cur;
     final r = prev[n];
-    if (r != null && (r.max <= maxW || lines == n)) {
+    if (r != null && (r.max <= maxW || k == n)) {
       final out = <String>[];
       var a = 0;
       for (final c in r.cut) {
@@ -104,6 +105,27 @@ List<String> breakLines(List<String> words, double Function(String) widthOf, dou
     }
   }
   return [words.join(' ')];
+}
+
+/// 띄어쓰기 없이 한 줄보다 긴 낱말(일본어 · 중국어 문장, 긴 주소)은 줄 폭에 맞게 글자 단위로 쪼갠다(카드 밖으로 넘쳐 잘렸다)
+List<String> fitWords(List<String> words, double Function(String) widthOf, double maxW) {
+  final out = <String>[];
+  for (final w in words) {
+    if (widthOf(w) <= maxW) {
+      out.add(w);
+      continue;
+    }
+    var part = '';
+    for (final ch in w.characters) {
+      if (part.isNotEmpty && widthOf(part + ch) > maxW) {
+        out.add(part);
+        part = '';
+      }
+      part += ch;
+    }
+    if (part.isNotEmpty) out.add(part);
+  }
+  return out;
 }
 
 const _maxLines = 6;
@@ -123,7 +145,27 @@ _QuoteFit _quotePara(_Quote s, String text) {
       (t) => _para(t, family: _fonts.quote, size: size, color: s.color, spacing: spacingAt(size), width: 100000).longestLine;
   List<String> broken(double size) {
     final widthOf = widthAt(size);
-    return [for (final words in paras) ...(words.isEmpty ? [''] : breakLines(words, widthOf, s.maxW))];
+    return [for (final words in paras) ...(words.isEmpty ? [''] : breakLines(fitWords(words, widthOf, s.maxW), widthOf, s.maxW))];
+  }
+
+  // 앞 [most]줄만: 그만큼 채울 낱말까지만 나눈다(나머지는 어차피 그림에 들어가지 않는다)
+  List<String> firstLines(double size, int most) {
+    final widthOf = widthAt(size);
+    final out = <String>[];
+    for (final words in paras) {
+      if (out.length >= most) break;
+      if (words.isEmpty) {
+        out.add('');
+        continue;
+      }
+      final room = (most - out.length + 1) * s.maxW;
+      var used = 0.0, n = 0;
+      while (n < words.length && used <= room) {
+        used += widthOf(words[n++]);
+      }
+      out.addAll(breakLines(fitWords(words.sublist(0, n), widthOf, s.maxW), widthOf, s.maxW));
+    }
+    return out.take(most).toList();
   }
 
   // 줄 수 아래 한계(문단마다 한 줄로 늘어놓은 폭 ÷ 줄 폭, 줄 끝에서 빠지는 띄어쓰기 몫으로 15% 넉넉히):
@@ -152,13 +194,13 @@ _QuoteFit _quotePara(_Quote s, String text) {
   // 가장 작은 크기에서도 넘친다: 들어가는 줄까지 두고 끝에 '…'
   final pitch = pitchAt(_minSize);
   final widthOf = widthAt(_minSize);
-  final keep = broken(_minSize).take(math.max(1, (maxH / pitch).floor())).toList();
+  final keep = firstLines(_minSize, math.max(1, (maxH / pitch).floor()));
   while (keep.length > 1 && keep.last.trim().isEmpty) {
     keep.removeLast();
   }
   var last = keep.last.trimRight();
-  while (last.contains(' ') && widthOf('$last…') > s.maxW + 40) {
-    last = last.substring(0, last.lastIndexOf(' ')).trimRight();
+  while (last.characters.length > 1 && widthOf('$last…') > s.maxW + 40) {
+    last = (last.contains(' ') ? last.substring(0, last.lastIndexOf(' ')) : last.characters.skipLast(1).toString()).trimRight();
   }
   keep[keep.length - 1] = '$last…';
   return (p: build(keep, _minSize), size: _minSize, pitch: pitch, cut: true);

@@ -34,6 +34,19 @@ class Grain {
   final String fine, broad, pulp, cloud;
 }
 
+/// 종이 · 테이프 무늬의 가짓수: 갈피마다 따로 구우면 갈피가 많은 보드에서 움직일 때마다 다시 굽고(끊김) 기억 공간도 수백 MB까지 썼다(2026-12-17 QA).
+/// 이만큼을 돌려쓴다(옅은 결이라 같은 무늬가 둘 있어도 알아볼 수 없다)
+const grainKinds = 8;
+
+/// 이 씨앗이 쓸 무늬
+String grainOf(String seed) {
+  var h = 0;
+  for (final c in seed.codeUnits) {
+    h = (h * 31 + c) & 0x7FFFFFFF;
+  }
+  return 'grain${h % grainKinds}';
+}
+
 Grain makeGrain(String seed) {
   final rnd = _Lcg(_seedState(4129, seed));
   final fine = StringBuffer(), broad = StringBuffer(), pulp = StringBuffer(), cloud = StringBuffer();

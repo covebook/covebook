@@ -200,6 +200,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (id == null) return;
     focusBookOnShelf.value = null;
     _pendingFocus = id;
+    // '책장에 꽂기'에서 새 책을 찾아 넣고 '책장에서 보기'로 왔으면 시트를 닫는다(책장 아래를 가린 채 남았다, 2026-12-17 QA)
+    if (_placeOpen && !Onboarding.instance.active) _closePlace();
     _tryFocus();
   }
 
@@ -227,6 +229,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       if (mounted && _popId == id) setState(() => _popId = null);
     });
   }
+
+  final _decoPanelKey = GlobalKey();
+
+  /// 꾸미기에서 고른 책이 아래 조작부나 위 줄에 가리면 보이게 책장을 민다(셋째 선반 책을 고르면 조작부 뒤에 숨은 채 고치게 됐다, 2026-12-17 QA)
+  void _revealEdit() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final panel = _decoPanelKey.currentContext?.findRenderObject() as RenderBox?;
+        if (!mounted || !_decorating || _drag != null || panel == null || !panel.hasSize || !_scroll.hasClients) return;
+        final r = _outlineOf(_editId)?.getBounds();
+        if (r == null) return;
+        final p = _scroll.position, off = p.pixels;
+        final top = MediaQuery.paddingOf(context).top + homeHeaderHeight + Space.s;
+        final bottom = p.viewportDimension - panel.size.height - Space.l;
+        var to = off;
+        if (r.bottom - to > bottom) to = r.bottom - bottom;
+        if (r.top - to < top) to = r.top - top;
+        to = to.clamp(0.0, p.maxScrollExtent);
+        if ((to - off).abs() < 1) return;
+        if (_reduceMotion) {
+          _scroll.jumpTo(to);
+        } else {
+          _scroll.animateTo(to, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
+        }
+      });
 
   /// 그린 책(잠긴 칸 빼고)마다 화면 윤곽(콘텐츠 좌표)과 가장 앞 깊이. 줄마다 그릴 때와 같은 카메라·변환
   Iterable<({String id, ui.Path path, double z})> _outlines([String? only]) sync* {
@@ -346,6 +371,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         _editMsg = null;
       });
       _computePanel();
+      _revealEdit();
       return;
     }
     if (id == null) return;
@@ -433,6 +459,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     tabBarHidden.value = true;
     MiniTimerPlace.instance.setHidden(true);
     _computePanel();
+    _revealEdit();
   }
 
   // ---------- 책장에 꽂기 시트(머리 '+', 2026-11-24 사용자 시안) ----------
@@ -1183,6 +1210,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (mounted && l != null && to != null) _showPreview(l, {d.shelfId, to}, key: 'dropped:${DateTime.now().microsecondsSinceEpoch}', bake: false);
     // 첫 책 안내 중 시트에서 끌어 꽂았다: 안내 끝(시트를 내리고 그 책을 보인다)
     if (mounted && d.shelfId.isEmpty && to != null && onb) _firstPlaced(d.id);
+    if (mounted && _decorating) _revealEdit();
   }
 
   /// 빼기 자리에 놓았다: 책장에서 뺀다(책은 내 책에 남는다. 책 시트 '책장에서 빼기'와 같다). 토스트로 되돌린다
@@ -1617,6 +1645,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       onSpin: _editSpin,
       onDepth: _editDepth,
       spine: id == null ? SpineLook.color : spineLooks.of(id),
+      // 표지 사진이 없는 책(그림 표지 · 사진 없는 책)은 옆면 모양을 바꿔도 그대로다
+      spineFixed: id != null && PlacementStore.instance.books[id]?.coverArtUri == null,
       onSpine: (v) {
         if (id != null) _pickSpine(id, v);
       },
@@ -2823,7 +2853,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: _decoBottom(),
+                child: KeyedSubtree(key: _decoPanelKey, child: _decoBottom()),
               ),
           ],
           // 새 폰에서 로그인해 서재를 받는 동안: 빈 책장에 까닭을 보인다('첫 책 꽂기' 자리, SCREENS 410)

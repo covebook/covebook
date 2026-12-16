@@ -144,6 +144,13 @@ Library updateSessionIn(Library lib, String id, SessionPatch patch, String now) 
     // 지난 회차의 기록을 고친 것이면 지금 읽는 회차를 끝내지 않는다(2026-12-17 QA: '다시 읽기' 중에 예전 기록의 쪽을 마지막 쪽으로 고치면 새 회차가 예전 날짜로 완독됐다)
     final now0 = bookId == null ? null : currentRound(out, bookId);
     if (bookId != null && (roundId == null || now0 == null || roundId == now0.id)) {
+      // 비어 있던 도달한 쪽을 새로 적었거나 다른 책의 기록으로 바꿨으면 그 책의 현재 쪽을 앞으로만 옮긴다(독서를 저장할 때와 같은 규칙.
+      // 2026-12-17 QA: 묻지 않고 저장된 기록에 나중에 쪽을 적어도 책의 현재 쪽은 그대로였다)
+      final b = out.books[bookId], p = next.pagesRead;
+      final fresh = s.pagesRead == null || s.pagesRead == 0 || changed.contains('myBookId');
+      if (b != null && fresh && p != null && p > (b.currentPage ?? 0)) {
+        out = out.copy(books: {...out.books, bookId: b.patch(currentPage: p, updatedAt: now)});
+      }
       out = finishIfLastPage(out, bookId, next.pagesRead, today(DateTime.parse(next.startedAt)), now);
     }
   }

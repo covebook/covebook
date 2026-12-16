@@ -76,8 +76,9 @@ class _MarkShareState extends State<_MarkShare> {
           if (mounted) setState(() => _saved = false);
         });
       } else {
-        await sharePng(png, name: 'gallpi', title: '갈피 공유');
-        if (mounted) nav.pop();
+        // 공유창을 그냥 닫았으면 시트를 둔다(책 공유 화면과 같게, 2026-12-17 QA)
+        final sent = await sharePng(png, name: 'gallpi', title: '갈피 공유');
+        if (mounted && sent) nav.pop();
       }
     } catch (e) {
       // 책 공유와 같은 창: 앱이 쓴 안내는 그대로, 공유창 · 사진첩 실패는 사람 문장. 취소 · 다시 시도

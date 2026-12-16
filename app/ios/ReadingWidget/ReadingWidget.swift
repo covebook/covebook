@@ -70,9 +70,10 @@ enum RWStore {
   }
 
   /// 위젯에서 누른 재생 · 멈춤(앱이 다음에 앞으로 올 때 따라 한다)
-  static func addPending(book: String?, page: Double?, at: Double) {
+  /// run: 누른 뒤 위젯에 보인 상태(앱이 나중에 따라 할 때 그사이 이미 그 상태면 건너뛴다)
+  static func addPending(book: String?, page: Double?, at: Double, run: Bool) {
     var list = defaults?.array(forKey: "rw.pending") as? [[String: Any]] ?? []
-    var item: [String: Any] = ["at": at]
+    var item: [String: Any] = ["at": at, "run": run]
     if let book { item["book"] = book }
     if let page { item["page"] = page }
     list.append(item)
@@ -111,7 +112,7 @@ struct ToggleReadingIntent: AppIntent {
       d.timer = RWTimer(id: "", book: book, running: true, since: now, acc: 0)
     }
     RWStore.save(d)
-    RWStore.addPending(book: book, page: d.book?.page, at: now)
+    RWStore.addPending(book: book, page: d.book?.page, at: now, run: d.timer?.running ?? true)
     return .result()
   }
 }

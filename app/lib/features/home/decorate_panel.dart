@@ -281,6 +281,7 @@ class DecoratePanel extends StatefulWidget {
     required this.onDepth,
     required this.spine,
     required this.onSpine,
+    this.spineFixed = false,
     required this.onBinding,
     this.bookKey,
     this.leanDeg,
@@ -336,6 +337,9 @@ class DecoratePanel extends StatefulWidget {
   /// 고른 책의 옆면 모양(이 책에만): 디자인 칸
   final SpineLook spine;
   final ValueChanged<SpineLook> onSpine;
+
+  /// 표지 사진이 없어 옆면 모양을 바꿔도 그대로인 책: 까닭을 칸 아래에 적는다(2026-12-17 QA '눌러도 아무 변화가 없다')
+  final bool spineFixed;
 
   /// 이 책의 책 꾸미기(장정 그림, 색상, 재질과 갈피)로. 줄 이름 '이 책 꾸미기', 값 '그림, 색상, 재질'(2026-11-23 사용자 정리)
   final VoidCallback onBinding;
@@ -486,6 +490,8 @@ class _DecoratePanelState extends State<DecoratePanel> {
           value: widget.spine,
           onChange: widget.onSpine,
         ),
+        if (widget.spineFixed)
+          Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text('실제 표지를 쓰는 책만 바뀌어요.', style: AppType.caption)),
         const SizedBox(height: Space.s),
         // 그림 · 색상 · 재질 · 갈피는 책 꾸미기(책 정보 › 책 정보 칸 › 책 꾸미기와 같은 화면).
         // '그림, 색상, 재질'은 오른쪽 값, 이름과 한 줄(2026-11-24 사용자 '왼쪽 사진처럼 우측에 있게 하고 한 줄로': 이름 아래 두었었다).

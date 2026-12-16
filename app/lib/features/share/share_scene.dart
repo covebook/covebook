@@ -52,6 +52,9 @@ const _grade = (sat: 1.42, gamma: 1.015, gain: 0.978, lift: (15.8, 15.0, 12.6));
 const _ink = (title: Color(0xFF1B1B1B), author: Color(0xFF5E5D5E), note: Color(0xFF1E1E1E), star: Color(0xFF7E7C7C), meta: Color(0xFF7D7C7D), foot: Color(0xFF333233), rule: Color(0xFFD8D8D7));
 const _textX = 89.0;
 const _textW = 760.0;
+
+/// 별점 줄: 글자 크기와 별 다섯 개가 차지하는 폭
+const _metaSize = 36.0, _starsW = 5 * 43.0 + 18;
 const shareFonts = (title: 'MaruBuriSemiBold', note: 'MaruBuriRegular', ui: 'PretendardRegular');
 
 /// 지금 앱(Skia 문단)의 그늘 번짐은 시그마 값이다. Flutter Shadow는 반지름을 받아 시그마로 바꾸므로 거꾸로 바꿔 넘긴다
@@ -121,7 +124,10 @@ class ShareSceneInput {
 }
 
 class ShareLayout {
-  ShareLayout(this.height, this.cover, this.pageW, this.title, this.author, this.note, this.meta, this.foot, this.y);
+  ShareLayout(this.height, this.cover, this.pageW, this.title, this.author, this.note, this.meta, this.foot, this.y, {this.metaDy = 0});
+
+  /// 줄인 별점 줄 글자를 별 높이 가운데로 내리는 값
+  final double metaDy;
   final double height; // 장면 높이(시안 화소)
   final Rect cover;
   final double pageW;
@@ -156,7 +162,15 @@ ShareLayout layoutShareScene(ShareSceneInput input) {
   final title = _para(input.title, shareFonts.title, 67, _ink.title, 80, 2);
   final author = input.author != null ? _para(input.author!, shareFonts.ui, 36, _ink.author, null, 1) : null;
   final metaText = [if (input.rating != null && input.rating != 0) input.rating!.toStringAsFixed(1), ...input.extra].join('   ');
-  final meta = metaText.isNotEmpty ? _para(metaText, shareFonts.ui, 36, _ink.meta) : null;
+  // 한 줄에 다 들게: 별 자리를 뺀 폭을 넘으면 글자를 줄인다(별점 · 독서 시간 · 해를 넘긴 기간을 다 켜면 날짜가 카드 밖으로 잘렸다, 2026-12-17 QA)
+  final metaW = _textW - ((input.rating ?? 0) > 0 ? _starsW : 0);
+  var meta = metaText.isNotEmpty ? _para(metaText, shareFonts.ui, _metaSize, _ink.meta) : null;
+  var metaDy = 0.0;
+  if (meta != null && meta.maxIntrinsicWidth > metaW) {
+    final full = meta.height;
+    meta = _para(metaText, shareFonts.ui, math.max(24, _metaSize * metaW / meta.maxIntrinsicWidth - 0.2), _ink.meta);
+    metaDy = math.max(0, (full - meta.height) / 2);
+  }
   final foot = _para('책장한켠', shareFonts.ui, 33, _ink.foot);
   // 별점이 있으면 meta에 이미 들어 있다(앞 조건이 겹쳤다)
   final hasMeta = meta != null;
@@ -185,7 +199,7 @@ ShareLayout layoutShareScene(ShareSceneInput input) {
     final room = _footY - _footGapMin - (authorEnd + st.gNote) - (hasMeta ? st.gStars + 43 : 0);
     f = flow(st, math.max(1, (room / st.lh).floor()));
   }
-  return ShareLayout(cardH, cover, pageW, title, author, f.note, meta, foot, (title: yTitle, author: yAuthor, note: f.yNote, stars: f.yStars, foot: _footY));
+  return ShareLayout(cardH, cover, pageW, title, author, f.note, meta, foot, (title: yTitle, author: yAuthor, note: f.yNote, stars: f.yStars, foot: _footY), metaDy: metaDy);
 }
 
 // 5각 별(시안 별: 끝이 조금 둥근 회색 별)
@@ -311,9 +325,10 @@ void drawShareScene(Canvas canvas, double width, ShareLayout L, ShareSceneAssets
         canvas.drawPath(path, line);
       }
     }
-    mx += 5 * 43 + 18;
+    mx += _starsW;
   }
-  if (L.meta != null) canvas.drawParagraph(L.meta!, Offset(mx - 3, L.y.stars - 4));
+  // 줄인 글자도 별과 같은 높이 가운데에
+  if (L.meta case final m?) canvas.drawParagraph(m, Offset(mx - 3, L.y.stars - 4 + L.metaDy));
   // 맨 아래 '책장한켠' + 양옆 줄
   final fw = L.foot.maxIntrinsicWidth;
   canvas.drawParagraph(L.foot, Offset(sceneW / 2 - fw / 2, L.y.foot));

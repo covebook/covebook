@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import '../app/app_nav.dart';
 import '../domain/library.dart';
 import '../domain/reading.dart';
+import '../store/finish_reading.dart' show widgetToggle;
 import '../store/library_model.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
@@ -143,7 +144,7 @@ class ReadingWidget with WidgetsBindingObserver {
       for (final x in list) {
         final m = (x! as Map).cast<String, Object?>();
         final at = m['at'] as num?;
-        if (at != null) rs.toggleAt(m['book'] as String?, m['page'] as num?, at);
+        if (at != null) await widgetToggle(book: m['book'] as String?, page: m['page'] as num?, at: at, run: m['run'] as bool?);
       }
     } catch (_) {
       // 위젯이 없는 기기 · 시험
@@ -230,14 +231,8 @@ class ReadingWidget with WidgetsBindingObserver {
     await rs.load();
     switch (args['action']) {
       case 'toggle':
-        if (rs.active == null) {
-          final book = args['book'] as String?;
-          rs.start(book, book == null ? null : LibraryModel.instance.lib.books[book]?.currentPage);
-        } else if (rs.running) {
-          rs.pause();
-        } else {
-          rs.resume();
-        }
+        final book = args['book'] as String?;
+        await widgetToggle(book: book, page: book == null ? null : LibraryModel.instance.lib.books[book]?.currentPage);
         return true;
     }
     throw MissingPluginException();

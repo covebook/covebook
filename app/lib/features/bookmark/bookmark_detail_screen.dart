@@ -123,8 +123,11 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     super.dispose();
   }
 
+  /// 마지막 갈피를 지우고 닫히는 중: 지운 카드가 있던 채로 닫힌다('갈피를 찾을 수 없어요'가 잠깐 보였다)
+  bool _closing = false;
+
   void _changed() {
-    if (mounted) setState(() {});
+    if (mounted && !_closing) setState(() {});
   }
 
   List<Bookmark> _list() => _bookId == null ? const [] : bookmarksOf(_model.lib, _bookId!).reversed.toList();
@@ -175,6 +178,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     // 지운 자리의 다음 갈피(마지막이었으면 앞 갈피)로
     final next = list.length <= 1 ? null : list[i + 1 < list.length ? i + 1 : i - 1];
     final nav = Navigator.of(context);
+    _closing = next == null;
     final wrote = _model.deleteBookmark(cur.id);
     if (next == null) {
       nav.maybePop();
@@ -206,7 +210,8 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 900)); // 표지·사진이 그려지기를 기다린다
       final boundary = _shot.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) throw StateError('카드 이미지를 뜨지 못했어요');
-      final img = await boundary.toImage(pixelRatio: dpr);
+      // 아주 긴 갈피는 배율을 낮춘다(높이가 그래픽 한도를 넘으면 그림을 뜨지 못한다)
+      final img = await boundary.toImage(pixelRatio: math.min(dpr, 8000 / math.max(1, boundary.size.height)));
       final png = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       if (png == null) throw StateError('카드 이미지를 뜨지 못했어요');
@@ -265,13 +270,14 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     final lib = _model.lib;
     final list = _list();
     if (!_model.loaded || _pages == null) return const Screen(children: [Loading()]);
+    // 고치는 중이면 그 갈피가 다른 기기에서 지워져도 쓰던 화면을 지킨다(저장하면 되살린다)
+    if (_editing != null) return _EditBookmark(m: _editing!, onDone: _endEdit);
     // 찾을 수 없음 틀(공통 규칙 9장): 제목 + '돌아가기'
     if (list.isEmpty) {
       return Screen(title: '갈피', children: [
         Empty(title: '갈피를 찾을 수 없어요', action: '돌아가기', actionKind: 'secondary', onAction: () => Navigator.of(context).maybePop()),
       ]);
     }
-    if (_editing != null) return _EditBookmark(m: _editing!, onDone: _endEdit);
     final at = _at(list);
     final cur = list[at];
     // 목록이 바뀌어(다른 곳에서 지움 등) 보이는 칸이 보던 갈피와 다르면 그 갈피로 옮긴다
@@ -564,24 +570,33 @@ class _EditBookmarkState extends State<_EditBookmark> {
       if (_photo.changed) {
         photoUri = _photo.uri != null ? await keepImage(_photo.uri!, 'page') : null;
         // 원본 기록을 새 사진으로 옮긴다(못 옮겨도 갈피는 저장한다). 원본으로 돌렸으면 옛 원본 파일은 지운다(새 사진이 그 복사본)
-        final src = _source, old = widget.m.photoUri;
+        final src = _source;
         try {
           if (photoUri != null && src != null) await keepCropSource(photoUri, src.uri, src.crop);
-          if (old != null && old != photoUri) await dropCropSource(old, keep: src?.uri);
         } catch (e) {
           debugPrint('[crop] 원본 기록을 옮기지 못함 $e');
         }
       }
-      await LibraryModel.instance.updateBookmark(
-        widget.m.id,
+      // 고친 칸만 바꾼다(2026-12-17 QA: 메모만 고쳐도 그사이 다른 기기에서 고친 글 · 쪽 · 사진을 열 때 값으로 덮었다)
+      final edit = LibraryModel.instance.updateBookmark;
+      final m = widget.m;
+      final memo = _memo.trim().isEmpty ? null : _memo.trim();
+      await edit(
+        m.id,
+        was: m,
         // 앞 빈 줄·끝 공백만 정리(첫 줄 들여쓰기는 남긴다, QA F10)
-        text: tidyMarkText(_text),
-        page: n != null && n > 0 ? n.round() : null,
-        memo: _memo.trim().isEmpty ? null : _memo.trim(),
-        photoUri: photoUri,
-        photoRatio: photoUri != null ? _photo.ratio : null,
+        text: _text == m.text ? keepField : tidyMarkText(_text),
+        page: _page == _firstPage ? keepField : (n != null && n > 0 ? n.round() : null),
+        memo: _memo == (m.memo ?? '') ? keepField : memo,
+        photoUri: _photo.changed ? photoUri : keepField,
+        photoRatio: _photo.changed ? (photoUri != null ? _photo.ratio : null) : keepField,
       );
-      widget.onDone();
+      // 옛 사진의 원본은 저장이 끝난 뒤에 지운다(먼저 지우면 저장에 실패했을 때 다시 저장할 원본이 없다)
+      final old = m.photoUri;
+      if (_photo.changed && old != null && old != photoUri) {
+        await dropCropSource(old, keep: _source?.uri).catchError((Object e) => debugPrint('[crop] 옛 원본을 지우지 못함 $e'));
+      }
+      if (mounted) widget.onDone();
     } catch (e) {
       // 갈피 남기기와 같은 모양: 고친 글이 있는 화면이라 화면 안 글(공통 규칙 11장. 원인과 상관없이 '사진을 옮기지 못했어요' + 예외 원문 확인창이었다)
       if (!mounted) return;
@@ -601,6 +616,7 @@ class _EditBookmarkState extends State<_EditBookmark> {
     final width = MediaQuery.sizeOf(context).width;
     return DraftGuard.edit(
       dirty: () => _dirty,
+      saving: _saving,
       onLeave: widget.onDone,
       child: Screen(
         title: isPhoto ? '사진 갈피 수정' : '갈피 수정',
@@ -643,7 +659,7 @@ class _EditBookmarkState extends State<_EditBookmark> {
             maxLength: markTextMax,
             onChange: (v) => setState(() => _text = v),
           ),
-          Field(label: '쪽수 (선택)', unit: '쪽', number: true, value: _page, onChange: (v) => setState(() => _page = v)),
+          Field(label: '쪽수 (선택)', unit: '쪽', number: true, digits: pageDigits, value: _page, onChange: (v) => setState(() => _page = v)),
           Field(key: _memoKey, label: markMemoLabel, value: _memo, placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax, onChange: (v) => setState(() => _memo = v)),
           if (_saveError != null) NoticeText(_saveError!, error: true),
         ],

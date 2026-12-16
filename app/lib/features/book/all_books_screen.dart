@@ -81,7 +81,14 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
     final nav = AppNav.instance;
     if (!nav.booksOffShelf) return;
     nav.booksOffShelf = false;
-    if (mounted) setState(() => _offShelfOnly = true);
+    // 앞서 건 거르기는 푼다(방금 넣은 책이 '완독' 탭이나 검색어에 걸려 안 보였다, 2026-12-17 QA)
+    _offShelfOnly = true;
+    _status = null;
+    _year = null;
+    _tags = {};
+    _q = '';
+    _searching = false;
+    if (mounted) setState(() {});
   }
 
   @override

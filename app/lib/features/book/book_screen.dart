@@ -26,7 +26,7 @@ import '../bookmark/new_bookmark_screen.dart';
 import '../bookmark/photo_plate.dart' show BookmarkPhoto;
 import '../community/book_reviews.dart';
 import '../home/home_screen.dart' show showBookOnShelf;
-import '../../domain/reading.dart' show clock;
+import '../../domain/reading.dart' show bookPageCount, clock;
 import '../../store/reading_store.dart';
 import '../reading/reading_screen.dart' show ElapsedTicker;
 import '../reading/start_book.dart' show startReadingBook;
@@ -110,14 +110,10 @@ class _BookScreenState extends State<BookScreen> {
     _model.removeListener(_changed);
     ReadingStore.instance.removeListener(_changed);
     // 화면을 떠나도 적던 한 줄 감상 · 책 메모 · 현재 쪽은 남긴다
-    if (_memoTimer?.isActive ?? false) {
-      _memoTimer!.cancel();
-      _saveMemo();
-    }
-    if (_noteTimer?.isActive ?? false) {
-      _noteTimer!.cancel();
-      _saveNote();
-    }
+    _memoTimer?.cancel();
+    _noteTimer?.cancel();
+    if (_memoEdit) _saveMemo(leaving: true);
+    if (_noteEdit) _saveNote(leaving: true);
     if (_pageTimer?.isActive ?? false) {
       _pageTimer!.cancel();
       _savePage();
@@ -163,16 +159,37 @@ class _BookScreenState extends State<BookScreen> {
     });
   }
 
-  void _saveNote() {
-    final t = _note.text.trim();
-    _model.updateBook(id, note: t.isEmpty ? null : t);
+  /// 한줄평 글자 한도
+  static const _noteMax = 140;
+
+  /// 적는 대로 저장하는 글(한줄평 · 책 메모). 한도를 넘긴 동안은 저장하지 않고 칸에 남긴다(칸 아래 오류 글, DESIGN 12장 '글은 자르지 않는다').
+  /// 화면을 떠날 때([leaving])는 한도까지라도 남긴다. 저장했으면 true, 실패는 알린다
+  Future<bool> _saveText(TextEditingController c, int max, Future<void> Function(String? t) write, {bool leaving = false}) async {
+    var t = c.text.trim();
+    if (overLimit(t, max)) {
+      if (!leaving) return false;
+      t = clipText(t, max);
+    }
+    try {
+      await write(t.isEmpty ? null : t);
+      return true;
+    } catch (e) {
+      if (mounted) appAlert(context, '저장하지 못했어요', '적은 글은 그대로 있어요. ${errorText(e)}');
+      return false;
+    }
   }
+
+  Future<bool> _saveNote({bool leaving = false}) => _saveText(_note, _noteMax, (t) async {
+        if (t != _model.lib.books[id]?.note) await _model.updateBook(id, note: t);
+      }, leaving: leaving);
 
   /// 현재 쪽 저장(0 · 빈 값은 없음). 한줄평처럼 적는 대로 잠깐 뒤 저장한다(2026-11-19 공통 규칙 12장: 한 칸짜리 값은 바로 저장. 키보드 '완료'를 눌러야만 저장됐다)
   /// 마지막 쪽을 적어 완독이 되면(읽기 상태 · 현재 쪽 규칙) 상태를 완독으로 바꿀 때처럼 평가 칸으로(2026-11-24 사용자 5단계)
   void _savePage() {
     final n = num.tryParse(_page.text.trim());
-    final next = n != null && n > 0 ? n.round() : null;
+    // 전체 쪽수보다 크게 적으면 마지막 쪽으로(99999를 적으면 '99999 / 216쪽'이 남았다)
+    final total = bookPageCount(_model.lib, id);
+    final next = n != null && n > 0 ? (total != null && n > total ? total : n.round()) : null;
     if (next == _model.lib.books[id]?.currentPage) return;
     final wasRead = _model.lib.books[id]?.status == ReadStatus.read;
     _model.updateBook(id, currentPage: next).then((_) {
@@ -187,7 +204,9 @@ class _BookScreenState extends State<BookScreen> {
         if (s == ReadStatus.paused) await _model.setStatus(id, ReadStatus.paused);
       });
     }
-    _model.setStatus(id, s);
+    _model.setStatus(id, s).catchError((Object e) {
+      if (mounted) appAlert(context, '읽기 상태를 바꾸지 못했어요', errorText(e));
+    });
     // 완독으로 바꾸면 평가 칸으로(별점 · 한줄평을 바로 남기게, 2026-11-23 사용자)
     if (s == ReadStatus.read) _chooseTab('rate');
   }
@@ -436,24 +455,40 @@ class _BookScreenState extends State<BookScreen> {
   }
 
   /// 책 메모 저장(비우면 지움). 줄바꿈은 그대로, 앞뒤 빈 줄만 뺀다
-  void _saveMemo() {
-    final t = _memo.text.trim();
-    _model.updateBook(id, memo: t.isEmpty ? null : t);
-  }
+  Future<bool> _saveMemo({bool leaving = false}) => _saveText(_memo, bookMemoMax, (t) async {
+        if (t != _model.lib.books[id]?.memo) await _model.updateBook(id, memo: t);
+      }, leaving: leaving);
 
-  void _endMemo() {
+  Future<void> _endMemo() async {
     _memoTimer?.cancel();
-    _saveMemo();
+    if (!await _saveMemo() || !mounted) return;
     FocusScope.of(context).unfocus();
     setState(() => _memoEdit = false);
   }
 
-  void _endNote() {
+  Future<void> _endNote() async {
     _noteTimer?.cancel();
-    _saveNote();
+    if (!await _saveNote() || !mounted) return;
     FocusScope.of(context).unfocus();
     setState(() => _noteEdit = false);
   }
+
+  /// 줄 안 글 칸 아래 글자 수: 80%부터 'n/한도자', 넘으면 오류(Field(maxLength:)와 같은 규칙)
+  Widget _limitLine(TextEditingController c, int max) => ListenableBuilder(
+        listenable: c,
+        builder: (_, _) {
+          final n = c.text.trim().runes.length;
+          if (n < max * 0.8) return const SizedBox.shrink();
+          final over = n > max;
+          return Padding(
+            padding: const EdgeInsets.only(top: Space.s),
+            child: WordText(
+              over ? '${groupDigits(max)}자까지 적을 수 있어요(지금 ${groupDigits(n)}자). 줄이면 저장돼요.' : '${groupDigits(n)}/${groupDigits(max)}자',
+              style: over ? AppType.caption.copyWith(color: AppColors.danger) : AppType.caption,
+            ),
+          );
+        },
+      );
 
   /// 줄 안 입력칸(한줄평 · 책 메모 · 현재 쪽): 입력 바탕 · 모서리 · 안쪽 좌우 16 위아래 12 · 높이 ControlSize.field(Field와 같다) · 갈색 커서 · 화면 읽기 이름을 한 곳에서
   /// (2026-11-19 공통 규칙: 쪽수 칸만 커서 색과 이름이 없었다)
@@ -463,7 +498,7 @@ class _BookScreenState extends State<BookScreen> {
     required String hint,
     TextInputType keyboardType = TextInputType.text,
     TextAlign textAlign = TextAlign.start,
-    int? maxLength,
+    int? digits,
     int minLines = 1,
     int? maxLines = 1,
     bool newline = false, // 엔터가 줄바꿈(책 메모). 아니면 '완료'
@@ -480,7 +515,7 @@ class _BookScreenState extends State<BookScreen> {
           child: TextField(
             controller: controller,
             autofocus: true,
-            maxLength: maxLength,
+            inputFormatters: digits == null ? null : [LeadingDigits(digits)],
             minLines: minLines,
             maxLines: maxLines,
             keyboardType: newline ? TextInputType.multiline : keyboardType,
@@ -490,7 +525,6 @@ class _BookScreenState extends State<BookScreen> {
             cursorColor: AppColors.accent,
             decoration: InputDecoration(
               isCollapsed: true,
-              counterText: '',
               border: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
               hintText: hint,
@@ -529,18 +563,20 @@ class _BookScreenState extends State<BookScreen> {
         // 적는 대로 잠깐 뒤 저장한다(입력 중에 칸을 바꾸거나 화면을 떠나도 남게)
         Padding(
           padding: const EdgeInsets.only(top: Space.s),
-          child: _inlineInput(
-            label: '한줄평',
-            controller: _note,
-            hint: '이 책은 나에게…',
-            maxLength: 140,
-            maxLines: null,
-            onChanged: (_) {
-              _noteTimer?.cancel();
-              _noteTimer = Timer(const Duration(milliseconds: 600), _saveNote);
-            },
-            onEditingComplete: _endNote,
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _inlineInput(
+              label: '한줄평',
+              controller: _note,
+              hint: '이 책은 나에게…',
+              maxLines: null,
+              onChanged: (_) {
+                _noteTimer?.cancel();
+                _noteTimer = Timer(const Duration(milliseconds: 600), _saveNote);
+              },
+              onEditingComplete: _endNote,
+            ),
+            _limitLine(_note, _noteMax),
+          ]),
         )
       // 비어 있으면 안내 없이 머리 '쓰기'만(DESIGN 11장: 구역 머리에 할 일이 보이면 빈 줄을 두지 않는다)
       else if (note.isNotEmpty)
@@ -570,7 +606,10 @@ class _BookScreenState extends State<BookScreen> {
         title: '책 메모',
         link: _memoEdit ? '완료' : (memo.isEmpty ? '쓰기' : '수정'),
         onLink: () {
-          if (_memoEdit) return _endMemo();
+          if (_memoEdit) {
+            _endMemo();
+            return;
+          }
           _memo.text = b.memo ?? '';
           setState(() => _memoEdit = true);
         },
@@ -578,19 +617,21 @@ class _BookScreenState extends State<BookScreen> {
       if (_memoEdit)
         Padding(
           padding: const EdgeInsets.only(top: Space.s),
-          child: _inlineInput(
-            label: '책 메모',
-            controller: _memo,
-            hint: '등장인물, 줄거리, 궁금한 점을 자유롭게 적어요',
-            maxLength: bookMemoMax,
-            minLines: 4,
-            maxLines: null,
-            newline: true,
-            onChanged: (_) {
-              _memoTimer?.cancel();
-              _memoTimer = Timer(const Duration(milliseconds: 600), _saveMemo);
-            },
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _inlineInput(
+              label: '책 메모',
+              controller: _memo,
+              hint: '등장인물, 줄거리, 궁금한 점을 자유롭게 적어요',
+              minLines: 4,
+              maxLines: null,
+              newline: true,
+              onChanged: (_) {
+                _memoTimer?.cancel();
+                _memoTimer = Timer(const Duration(milliseconds: 600), _saveMemo);
+              },
+            ),
+            _limitLine(_memo, bookMemoMax),
+          ]),
         )
       else if (memo.isNotEmpty)
         Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(memo, style: AppType.review)),
@@ -661,7 +702,8 @@ class _BookScreenState extends State<BookScreen> {
   /// 읽기 상태 · 현재 쪽 · 진행 막대(전체 쪽수를 모르면 한 줄 안내) · 쪽수 고치기 칸
   List<Widget> _progress(MyBook b, Edition e, Round? last) {
     final pc = e.pageCount;
-    final cur = b.currentPage ?? 0;
+    // 쪽수를 적지 않고 완독으로 바꾼 책은 다 읽은 것으로 보인다(완독인데 '0 / 216쪽 · 0%'였다, 2026-12-17 QA)
+    final cur = (b.currentPage ?? 0) == 0 && b.status == ReadStatus.read && pc != null ? pc : b.currentPage ?? 0;
     final pct = pc != null && pc > 0 ? ((cur / pc).clamp(0.0, 1.0) * 100).round() : null;
     void pick() => _pickStatus(b, last);
     void toggle() => _togglePage(b);
@@ -733,6 +775,7 @@ class _BookScreenState extends State<BookScreen> {
             label: '현재 쪽',
             controller: _page,
             hint: '읽은 쪽수',
+            digits: pageDigits,
             keyboardType: TextInputType.number,
             textAlign: TextAlign.center,
             // 적는 대로 잠깐 뒤 저장(한줄평과 같은 방식). 키보드 '완료'는 저장하고 닫는다

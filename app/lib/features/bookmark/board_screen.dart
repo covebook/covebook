@@ -189,6 +189,8 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
 
   /// 손을 뗐다: 충분히 끌었거나 튕겼으면 넘기고, 아니면 제자리로
   void settle(double vx, bool ok) {
+    // 넘어가는 중에 손가락이 닿아 끊겼으면 '넘기는 중'을 푼다(그 뒤로 끌어서 책이 안 넘어갔다, 2026-12-17 QA)
+    _settling = false;
     final d = _drag;
     if (d == 0) return;
     final dir = d < 0 ? 1 : -1;
@@ -398,6 +400,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
 
   // 처음 열 때: 마지막에 보던 곳, 없으면 전체 보기
   Future<void> _open() async {
+    if (_ready || !mounted) return;
     _ready = true;
     BoardView? v;
     try {
@@ -505,9 +508,14 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
   }
 
   // ---------- 손가락 ----------
+  /// 먼저 닿은 손가락. 카드 옮기기 · 폭 · 각도는 이 손가락만 따른다(손바닥이나 다른 손가락이 닿으면 카드가 그리로 튀었다, 2026-12-17 QA)
+  int _lead = -1;
+  bool get _one => _mode == 'card' || _mode == 'resize' || _mode == 'turn';
+
   void _down(PointerDownEvent e) {
     _ptrs[e.pointer] = e.localPosition;
     if (_ptrs.length == 1) {
+      _lead = e.pointer;
       _place.stop();
       _vt = VelocityTracker.withKind(e.kind)..addPosition(e.timeStamp, e.localPosition);
       _begin = e.localPosition;
@@ -546,6 +554,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     if (!_ptrs.containsKey(e.pointer)) return;
     _ptrs[e.pointer] = e.localPosition;
     if (_ptrs.length == 1) _vt?.addPosition(e.timeStamp, e.localPosition);
+    if (_one && e.pointer != _lead) return;
     switch (_mode) {
       case 'pending':
         final d = e.localPosition - _begin;
@@ -609,6 +618,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
   void _up(PointerEvent e, {required bool ok}) {
     if (!_ptrs.containsKey(e.pointer)) return;
     final at = _ptrs.remove(e.pointer)!;
+    if (_one && e.pointer != _lead) return;
     switch (_mode) {
       case 'pending':
         _press?.cancel();
@@ -672,7 +682,7 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
       _held = _pressCard;
       _dx = 0;
       _dy = 0;
-      _finger = _ptrs.values.first;
+      _finger = _ptrs[_lead] ?? _ptrs.values.first;
       _grab = _toBoard(_finger);
     });
     _lift.forward();
@@ -857,10 +867,9 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
         Expanded(
           child: LayoutBuilder(builder: (_, box) {
             final vp = box.biggest;
-            if (vp != _vp) {
-              _vp = vp;
-              if (!_ready && _spots.isNotEmpty && vp.width > 0) WidgetsBinding.instance.addPostFrameCallback((_) => _open());
-            }
+            _vp = vp;
+            // 빈 보드에서 첫 갈피를 남기고 돌아온 때도 연다(화면 크기가 바뀔 때만 열어 갈피가 안 보였다, 2026-12-17 QA)
+            if (!_ready && _spots.isNotEmpty && vp.width > 0) WidgetsBinding.instance.addPostFrameCallback((_) => _open());
             return Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: _down,

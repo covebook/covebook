@@ -262,6 +262,6 @@ class _ReviewFormState extends State<_ReviewForm> {
         child: Btn(label: '후기 저장', size: 'xlarge', disabled: noStar, busy: _busy, onPress: _save),
       ),
     ]);
-    return widget.editing ? DraftGuard.edit(dirty: _dirty, child: body) : DraftGuard(dirty: _dirty, child: body);
+    return widget.editing ? DraftGuard.edit(dirty: _dirty, saving: _busy, child: body) : DraftGuard(dirty: _dirty, saving: _busy, child: body);
   }
 }

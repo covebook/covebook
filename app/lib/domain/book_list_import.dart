@@ -59,12 +59,15 @@ class ImportRow {
 
 /// 읽은 결과: 줄들 + 찾은 열(머리 이름, 없으면 null) + 실패 사유(encoding · empty · format)
 class ImportParse {
-  const ImportParse({this.rows = const [], this.columns = const {}, this.duplicates = 0, this.error});
+  const ImportParse({this.rows = const [], this.columns = const {}, this.duplicates = 0, this.skipped = 0, this.error});
   final List<ImportRow> rows;
   final Map<String, String> columns;
 
   /// 같은 ISBN이 두 번 이상 나와 뺀 줄 수
   final int duplicates;
+
+  /// ISBN 칸에 값이 있지만 읽을 수 없고 제목도 없어 뺀 줄 수
+  final int skipped;
   final String? error;
 }
 
@@ -96,11 +99,12 @@ ReadStatus? statusOf(String s) {
   if (t.isEmpty) return null;
   // 'reading'·'to-read'가 'read'에 걸리지 않게 읽는 중·읽고 싶은을 먼저.
   // '안 읽은 책'·'아직 안 읽음'·'unread'가 '읽은'·'읽음'에 걸리지 않게 아직 안 읽은 것도 먼저
-  if (RegExp('읽는중|읽고있|reading|current').hasMatch(t)) return ReadStatus.reading;
-  if (RegExp('읽고싶|찜|want|toread|wish|안읽|아직|unread').hasMatch(t)) return ReadStatus.want;
+  // '미완독' · '완독 예정' · 'unfinished'가 '완독' · 'finished'에 걸리지 않게(2026-12-17 QA: 오늘 완독한 책으로 들어갔다)
+  if (RegExp('읽는중|독서중|읽기중|읽고있|reading|current').hasMatch(t)) return ReadStatus.reading;
+  if (RegExp('읽고싶|찜|want|toread|wish|안읽|못읽|아직|예정|읽을|unread|미완|unfinished|notfinished').hasMatch(t)) return ReadStatus.want;
   if (RegExp('멈춤|중단|쉬는|보류|paused|abandon|dnf').hasMatch(t)) return ReadStatus.paused;
   // '읽은 책'(가져오기 안내 · 예시 파일에 쓰는 말): 2026-11-19 '읽은'이 없어 예시 파일 첫 줄이 '읽기 전'으로 들어갔다
-  if (RegExp(r'다읽|읽었|읽음|읽은|완독|^read$|finished|done').hasMatch(t)) return ReadStatus.read;
+  if (RegExp(r'다읽|읽었|읽음|읽은|완독|완료|^read$|finished|done|complete').hasMatch(t)) return ReadStatus.read;
   return null;
 }
 
@@ -197,12 +201,15 @@ ImportParse parseTable(List<List<String>> table) {
   String at(List<String> r, int? c) => c != null && c < r.length ? r[c] : '';
   final out = <ImportRow>[];
   final seen = <String>{};
-  var dup = 0;
+  var dup = 0, skipped = 0;
   for (var r = headAt + 1; r < rows.length; r++) {
     final row = rows[r];
     final isbn = isbn13Of(at(row, ci));
     final title = at(row, ct);
-    if (isbn == null && title.isEmpty) continue;
+    if (isbn == null && title.isEmpty) {
+      if (at(row, ci).isNotEmpty) skipped++;
+      continue;
+    }
     if (isbn != null && !seen.add(isbn)) {
       dup++;
       continue;
@@ -216,7 +223,7 @@ ImportParse parseTable(List<List<String>> table) {
       status: statusOf(at(row, cs)),
     ));
   }
-  return ImportParse(rows: out, columns: columns, duplicates: dup, error: out.isEmpty ? 'empty' : null);
+  return ImportParse(rows: out, columns: columns, duplicates: dup, skipped: skipped, error: out.isEmpty ? 'empty' : null);
 }
 
 /// 파일 바이트 → 가져올 줄들(읽지 못하면 error: encoding · empty · format)

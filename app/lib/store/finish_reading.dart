@@ -86,8 +86,8 @@ Future<List<FinishDraft>> settleLeftoverReading() async {
 
 /// 독서 일시정지: 타이머와 함께 소리도 멈춘다. 고른 배경은 그대로라 이어 읽으면 소리도 다시 난다
 /// (2026-11-21 사용자 '타이머 멈출 때 소리도 같이 멈추게'). 일시정지 단추(장면 · 작은 타이머)가 모두 이것을 쓴다
-void pauseReading() {
-  ReadingStore.instance.pause();
+void pauseReading([num? at]) {
+  ReadingStore.instance.pause(at);
   Ambient.instance.hold();
 }
 
@@ -98,12 +98,14 @@ void _resumeSound() => unawaited(resumeTimerSound().catchError((Object _) {}));
 /// (2026-11-19 타이머 점검 B1: 어제 멈춘 독서를 오늘 이어 읽으면 오늘 읽은 시간까지 어제 기록이 되고 읽기 탭은 00:00이었다).
 /// 이어 읽기 단추(장면 · 작은 타이머 · 읽기 시작 · 멈춰 둔 독서 창)가 모두 이것을 쓴다.
 /// 지난 몫을 저장하지 못하면 그 예외를 돌려준다(부른 화면이 알린다: 실패는 조용히 끝나지 않는다, docs/design/DESIGN.md 11장). 아니면 null
-Future<Object?> resumeReading() async {
+/// [at]: 누른 때(아이폰 위젯). 없으면 지금
+Future<Object?> resumeReading([num? at]) async {
   final rs = ReadingStore.instance;
   final a = rs.active;
   if (a == null || a.runningSince != null) return null;
-  if (today(DateTime.parse(a.startedAt)) == today()) {
-    rs.resume();
+  final day = at == null ? today() : today(DateTime.fromMillisecondsSinceEpoch(at.toInt()));
+  if (today(DateTime.parse(a.startedAt)) == day) {
+    rs.resume(at);
     _resumeSound();
     return null;
   }
@@ -119,9 +121,33 @@ Future<Object?> resumeReading() async {
     return e;
   }
   final page = a.myBookId == null ? null : LibraryModel.instance.lib.books[a.myBookId]?.currentPage;
-  rs.start(a.myBookId, page);
+  rs.start(a.myBookId, page, at);
+  // 보던 배경 · 소리도 새 기록으로(2026-12-17 QA: 날짜가 바뀐 뒤 이어 읽으면 켜 둔 빗소리가 꺼졌다)
+  carryTimerScene(a.id);
   _resumeSound();
   return null;
+}
+
+/// 홈 화면 위젯의 시작 · 멈춤 · 이어 하기. 앱 안 단추와 같은 길이다(2026-12-17 QA: 위젯만 타이머를 바로 고쳐, 멈춰도 빗소리가 계속 나고
+/// 어제 멈춘 독서를 오늘 이으면 오늘 읽은 시간까지 어제 기록이 됐다).
+/// [at]: 누른 때, [run]: 누른 뒤 위젯에 보인 상태(아이폰은 앱이 나중에 따라 하므로, 그사이 이미 그 상태가 됐으면 건너뛴다)
+Future<void> widgetToggle({String? book, num? page, num? at, bool? run}) async {
+  final rs = ReadingStore.instance;
+  if (run != null && rs.running == run) return;
+  if (rs.active == null) {
+    // 끝내고 저장하지 않은 기록이 있으면 그것부터 적어 둔 대로 저장한다(새 독서를 끝낼 때 그 기록을 덮는다)
+    final p = rs.pending;
+    if (p != null) {
+      try {
+        await saveDraftAsIs(p);
+      } catch (_) {
+        return;
+      }
+    }
+    return rs.start(book, page, at);
+  }
+  if (rs.running) return pauseReading(at);
+  await resumeReading(at);
 }
 
 /// 다른 책 읽기: 지금까지의 독서를 그 책(또는 책 없음)의 기록으로 저장하고, 새 책으로 타이머를 새로 시작한다
@@ -137,6 +163,7 @@ Future<String?> saveAndStartOther(String? nextBookId) async {
   final page = nextBookId == null ? null : LibraryModel.instance.lib.books[nextBookId]?.currentPage;
   rs.start(nextBookId, page);
   carryTimerScene(draft.id);
+  _resumeSound(); // 멈춰 둔 채 책을 바꾸면 시계만 가고 켜 둔 소리는 멈춘 채였다
   return draft.id;
 }
 

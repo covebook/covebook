@@ -202,10 +202,19 @@ class _PageCameraScreenState extends State<PageCameraScreen> with WidgetsBinding
 
   Future<void> _album() async {
     if (_busy) return;
-    setState(() => _msg = null);
+    // 고르는 동안 다시 누르지 못하게(두 번 누르면 둘째 요청이 거절돼 오류 글이 떴다)
+    setState(() {
+      _msg = null;
+      _busy = true;
+    });
     _away = true;
-    await _stop();
-    final r = await widget.pickAlbum();
+    final PhotoResult r;
+    try {
+      await _stop();
+      r = await widget.pickAlbum();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
     if (!mounted) return;
     switch (r) {
       case PhotoOk(:final uri, :final width, :final height):
@@ -223,6 +232,8 @@ class _PageCameraScreenState extends State<PageCameraScreen> with WidgetsBinding
 
   /// 찍거나 고른 사진: 문장 고르기로(돌아오면 다시 찍기), 사진 갈피면 바로 돌려준다
   Future<void> _next(String uri, double? ratio, {bool stopped = false}) async {
+    // 닫히는 중이면(셔터를 누르고 바로 X) 아래 화면까지 닫지 않게 여기서 멈춘다
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     if (!widget.pickText) {
       Navigator.pop<PagePick>(context, (uri: uri, ratio: ratio, scan: null, span: null, photoOnly: true, source: null));
       return;

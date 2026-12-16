@@ -330,7 +330,8 @@ FinishDraft finishActive(Active a, num now, [num? endAt]) {
   final t = endAt ?? now;
   final running = a.runningSince != null;
   final duration = running ? a.accumulatedMs + math.max(0, t - a.runningSince!) : a.accumulatedMs;
-  final end = running ? t : (a.interruptedAt ?? math.max(a.lastBeat, DateTime.parse(a.startedAt).millisecondsSinceEpoch));
+  // 끝난 때는 시작 + 읽은 시간보다 빠를 수 없다(기기 시계를 뒤로 돌린 때)
+  final end = math.max(running ? t : (a.interruptedAt ?? a.lastBeat), DateTime.parse(a.startedAt).millisecondsSinceEpoch + duration);
   return FinishDraft(id: a.id, myBookId: a.myBookId, startedAt: a.startedAt, endedAt: isoOf(end), durationMs: duration, startPage: a.startPage);
 }
 
@@ -379,7 +380,8 @@ Library applyStatus(Library lib, String myBookId, ReadStatus status, String now,
 //  1. 책에 연결된 기록을 저장할 때 도달한 쪽이 판본 전체 쪽수(있고 0보다 클 때만) 이상이면 완독(완독일은 그 기록을 시작한 날). 이미 완독이면 그대로
 //  2. 현재 쪽을 직접 고쳐 전체 쪽수 이상이 되면 같은 완독(완독일은 오늘)
 //  3. 기록의 도달한 쪽을 고치거나 기록을 지우면, 책의 현재 쪽이 그 기록의 예전 도달한 쪽과 같았을 때만 같은 회차에 남은 기록의 도달한 쪽 중 가장 큰 값으로
-//     (없으면 그 기록의 시작 쪽, 그것도 없으면 비움). 사용자가 직접 적은 다른 값은 그대로
+//     (없으면 그 기록의 시작 쪽, 그것도 없으면 비움). 사용자가 직접 적은 다른 값은 그대로.
+//     비어 있던 도달한 쪽을 새로 적으면 저장할 때처럼 현재 쪽을 앞으로만 옮긴다(2026-12-17)
 //  4. 완독은 자동으로 되돌리지 않는다(기록을 지우거나 쪽을 낮춰도 상태는 그대로)
 
 /// 판본 전체 쪽수(값이 있고 0보다 클 때만)

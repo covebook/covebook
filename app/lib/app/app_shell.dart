@@ -142,9 +142,13 @@ class _AppShellState extends State<AppShell> {
     ReadingStore.wallClock = (a) async {
       if (await ReadingWidget.installed().catchError((Object _) => false)) return true;
       await SettingsStore.instance.load();
-      return !soundWantedFor(a.id) && DateTime.now().millisecondsSinceEpoch - a.lastBeat < _forgotMs;
+      return (!soundWantedFor(a.id) || await QuietCard.shown()) && DateTime.now().millisecondsSinceEpoch - a.lastBeat < _forgotMs;
     };
     QuietCard.instance.onAction = _quietAction;
+    onNotificationsAllowed = () {
+      unawaited(QuietCard.instance.again());
+      Ambient.instance.republish();
+    };
     Ambient.instance.onExternal = _soundToggledOutside;
     // 재생 카드(휴대폰 알림 · 잠금 화면): 읽는 책 · 읽은 시간을 채우고, ■는 독서 끝, 카드를 누르면 읽기 장면
     Ambient.instance.onEnd = _endFromCard;
@@ -205,8 +209,8 @@ class _AppShellState extends State<AppShell> {
       });
     });
     reading.load().then((_) {
-      if (mounted) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_settleLeftover()));
-    }, onError: (_) {});
+      if (mounted) WidgetsBinding.instance.addPostFrameCallback((_) => _settleLeftover().whenComplete(_settled.complete));
+    }, onError: (_) => _settled.complete());
   }
 
   void _renewal() {
@@ -295,6 +299,7 @@ class _AppShellState extends State<AppShell> {
     Ambient.instance.removeListener(_syncCard);
     LibraryModel.instance.removeListener(_syncCard);
     Ambient.instance.onEnd = null;
+    onNotificationsAllowed = null;
     QuietCard.instance.onAction = null;
     IdleBars.instance.stop();
     AppNav.instance.removeListener(_nav);
@@ -312,6 +317,9 @@ class _AppShellState extends State<AppShell> {
   /// 멈춰 둔 독서는 멈춘 때까지, 앱이 꺼져 멈춘 독서는 마지막으로 확인된 때까지, 끝내고 저장하지 않은 기록은 적어 둔 그대로(finish_reading settleLeftoverReading).
   /// 전에는 창 셋(저장하지 않은 독서 기록이 있어요 · 멈춰 둔 독서가 있어요 · 지난 독서가 중간에 멈췄어요)이 물었다.
   /// 저장하지 못하면 확인창(실패는 늘 알린다, DESIGN 11장). 그 기록은 읽기 탭 '저장하지 않은 독서 기록'에 남는다
+  /// 켤 때의 정리(_settleLeftover)가 끝나면 끝난다
+  final _settled = Completer<void>();
+
   Future<void> _settleLeftover() async {
     final List<FinishDraft> saved;
     try {
@@ -411,6 +419,8 @@ class _AppShellState extends State<AppShell> {
   /// 앱이 꺼져 있다 열렸으면 저장된 독서를 읽은 뒤에 본다
   Future<void> _openSceneFromCard() async {
     await ReadingStore.instance.load().catchError((Object _) {});
+    // 켤 때 남아 있던 독서는 기록하고 끝낸다: 그 정리를 기다린 뒤에 본다(2026-12-17 QA: 이미 끝난 독서의 멈춘 장면이 열렸다)
+    await _settled.future;
     if (!mounted || ReadingStore.instance.active == null) return;
     final nav = Navigator.of(context, rootNavigator: true);
     var onTop = false;

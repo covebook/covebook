@@ -292,6 +292,7 @@ class _FinishScreenState extends State<FinishScreen> {
                 label: '시작 쪽 (선택)',
                 unit: '쪽',
                 number: true,
+                digits: pageDigits,
                 value: _startPage,
                 placeholder: b.currentPage != null && b.currentPage != 0 ? '지난번 ${b.currentPage}' : null,
                 error: startOver ? '전체 $total쪽보다 커요' : null,
@@ -307,6 +308,7 @@ class _FinishScreenState extends State<FinishScreen> {
                 label: '도달한 쪽 (선택)',
                 unit: '쪽',
                 number: true,
+                digits: pageDigits,
                 value: _pages,
                 error: badRange ? '시작 쪽보다 앞이에요' : endOver ? '전체 $total쪽보다 커요' : null,
                 onChange: (v) {

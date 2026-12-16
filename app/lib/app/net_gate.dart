@@ -32,7 +32,8 @@ class _NetGateState extends State<NetGate> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: _net,
         builder: (context, child) => Stack(children: [
-          child!,
+          // 막는 동안 뒤 화면은 화면 읽기로도 눌리지 않게(위젯 자리는 그대로라 쓰던 것은 남는다)
+          ExcludeSemantics(excluding: _net.enabled && !_net.online, child: ExcludeFocus(excluding: _net.enabled && !_net.online, child: child!)),
           if (_net.enabled && !_net.online)
             Positioned.fill(
               child: Material(

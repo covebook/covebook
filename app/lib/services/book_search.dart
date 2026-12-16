@@ -168,7 +168,7 @@ Future<SearchResult> _searchServer(String q) async {
 
 int? _cm(Object? v) {
   final n = v is String ? double.tryParse(v.replaceAll(RegExp(r'[^\d.]'), '')) : null;
-  return n != null && n.isFinite ? (n * 10).round() : null;
+  return n != null && n.isFinite && n > 0 ? (n * 10).round() : null; // '0.00 cm'로 오는 책이 있다
 }
 
 /// "21 x 14 x 2 centimeters", "8.5 x 5.5 x 1 inches" → 가로·세로(mm)
@@ -255,7 +255,8 @@ Future<SearchResult> _searchOpenLibrary(String q) async {
   }
 }
 
-/// 검색(서버 → Google Books → Open Library). 모든 곳에 닿지 않을 때만 '인터넷 연결 없음'
+/// 검색(서버 → Google Books → Open Library). 모든 곳에 닿지 않을 때만 '인터넷 연결 없음'.
+/// 어디서도 못 찾았으면 우리 서버의 답을 따른다: 서버가 정상 0건이면 0건, 서버가 고장이면 실패('맞는 책이 없어요'로 보였다, 2026-12-17 QA)
 Future<SearchResult> searchBooks(String query) async {
   final q = query.trim();
   if (q.isEmpty) return _ok(const []);
@@ -263,11 +264,15 @@ Future<SearchResult> searchBooks(String query) async {
   if (sv.ok && sv.items.isNotEmpty) return sv;
   final g = await _searchGoogle(q);
   if (g.ok && g.items.isNotEmpty) return (ok: true, items: g.items, provider: g.provider, reason: null, message: null, diag: !sv.ok ? '서버 검색 실패(${sv.diag}) → Google Books' : g.diag);
-  if (!g.ok && g.reason == 'network') return g;
+  if (!sv.ok && !g.ok && g.reason == 'network') return g;
   final o = await _searchOpenLibrary(q);
-  if (o.ok) return o;
-  return g;
+  if (o.ok && o.items.isNotEmpty) return o;
+  return noneFound(sv);
 }
+
+/// 어디서도 찾지 못했을 때의 답: 우리 서버가 정상 0건이면 0건, 서버가 고장이면 실패(인터넷은 되니 '인터넷 연결'이라 하지 않는다)
+SearchResult noneFound(SearchResult server) =>
+    server.ok ? _ok(const [], server.provider, server.diag) : _fail(server.reason == 'quota' ? 'quota' : 'unknown', server.reason == 'quota' ? _quota : _trouble, server.diag ?? '');
 
 /// 고른 판본의 상세(쪽수·판형·ISBN)를 읽어 채운다. 실패하면 목록 값 그대로
 Future<BookCandidate> candidateDetails(BookCandidate c) async {

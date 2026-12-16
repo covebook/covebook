@@ -43,6 +43,7 @@ object NowReadingCard : AudioService.NotificationMaker {
       sub = metadata.getString("sub").orEmpty(), title = metadata.description.title,
       since = metadata.getLong("since"), elapsed = metadata.getLong("elapsed"),
     )
+    NowReadingQuiet.soundShown(service, r.sub)
     dress(service, builder, r, "", 0)
       .setLargeIcon(null as Bitmap?)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -91,12 +92,14 @@ object NowReadingCard : AudioService.NotificationMaker {
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
   )
 
-  fun send(ctx: Context, action: String?) {
-    val controls = MediaControllerCompat(ctx, token ?: return).transportControls
+  /** 앱이 정리된 뒤 남은 알림의 단추면(재생 세션이 없다) false: 소리 없는 알림과 같은 길로 시계만 움직인다 */
+  fun send(ctx: Context, action: String?): Boolean {
+    val controls = MediaControllerCompat(ctx, token ?: return false).transportControls
     when (action) {
       PRE + "PLAY" -> controls.play()
       PRE + "PAUSE" -> controls.pause()
     }
+    return true
   }
 
   const val PRE = "app.covebook.now_reading."
@@ -109,8 +112,8 @@ class NowReadingReceiver : BroadcastReceiver() {
     try {
       if (action.startsWith(NowReadingQuiet.PRE)) {
         NowReadingQuiet.act(ctx.applicationContext, action.removePrefix(NowReadingQuiet.PRE).lowercase(), goAsync())
-      } else {
-        NowReadingCard.send(ctx.applicationContext, action)
+      } else if (!NowReadingCard.send(ctx.applicationContext, action)) {
+        NowReadingQuiet.takeOver(ctx.applicationContext, action.removePrefix(NowReadingCard.PRE).lowercase(), goAsync())
       }
     } catch (e: Exception) {
       Log.e("NowReading", "action $action", e)

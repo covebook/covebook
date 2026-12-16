@@ -178,10 +178,9 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     setState(() {
       _photo = (uri: c.uri, ratio: c.size.height > 0 ? c.size.width / c.size.height : p.ratio);
       _source = c.source;
-      if (c.scan != null) {
-        _scan = c.scan;
-        _layout = layout;
-      }
+      // 원본의 글자 인식이 없던 사진이면 비운다(앞 사진의 글자 자리를 쓰지 않는다)
+      _scan = c.scan;
+      _layout = layout;
       _span = span;
     });
   }
@@ -400,6 +399,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         value: _page,
         onChange: (t) => setState(() => _page = t),
         number: true,
+        digits: pageDigits,
         hint: _photoPage != null && _page.trim() == '$_photoPage' ? '사진의 쪽번호를 넣었어요' : null,
       ),
       Field(key: _memoKey, label: markMemoLabel, value: _memo, onChange: (t) => setState(() => _memo = t), placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax),
@@ -407,6 +407,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     ];
     return DraftGuard(
       dirty: () => _dirty,
+      saving: _saving,
       child: widget.sheet
           ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Flexible(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children))),

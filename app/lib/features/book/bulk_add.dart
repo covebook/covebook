@@ -101,8 +101,10 @@ Future<String> addCandidateBook(BookCandidate picked, {ReadStatus status = ReadS
 /// 한 권 추가할 것
 typedef BulkPick = ({BookCandidate book, ReadStatus status});
 
-/// 여러 권 추가 결과: 새 책 id, 책장에 놓은 수, 내 책에만 보관한 수, 실패한 책 제목, 실패 까닭(사람 문장, 처음 실패한 것)
-typedef BulkResult = ({List<String> ids, int placed, int kept, bool full, List<String> failed, String? error});
+/// 여러 권 추가 결과: 새 책 id, 책장에 놓은 수, 내 책에만 보관한 수, 실패한 책 제목, 실패 까닭(사람 문장, 처음 실패한 것).
+/// added는 실제로 더한 것이 고른 목록의 몇 번째인지(제목으로 견주면 '그만하기'로 안 한 책까지 추가한 책이 됐다, 2026-12-17 QA),
+/// left는 '그만하기'로 하지 않은 권수
+typedef BulkResult = ({List<String> ids, Set<int> added, int left, int placed, int kept, bool full, List<String> failed, String? error});
 
 /// 여러 권을 차례로 더하고(진행 창) 다 더한 뒤 한 번에 책장에 놓는다. 한 권이 실패해도 나머지는 더한다.
 /// 진행 창의 '그만하기'를 누르면 지금 책까지만 더하고 멈춘다(더한 책은 그대로 놓는다)
@@ -110,6 +112,7 @@ Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
   final done = ValueNotifier<int>(0);
   final stop = ValueNotifier<bool>(false);
   final ids = <String>[], failed = <String>[];
+  final added = <int>{};
   String? error;
   final nav = Navigator.of(context, rootNavigator: true);
   var open = true;
@@ -121,10 +124,11 @@ Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
     pageBuilder: (ctx, _, _) => PopScope(canPop: false, child: _Progress(done: done, stop: stop, total: picks.length)),
   ).whenComplete(() => open = false);
   try {
-    for (final p in picks) {
+    for (final (i, p) in picks.indexed) {
       if (stop.value) break;
       try {
         ids.add(await addCandidateBook(p.book, status: p.status));
+        added.add(i);
       } catch (e) {
         failed.add(p.book.title);
         error ??= errorText(e);
@@ -134,15 +138,18 @@ Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
   } finally {
     if (open) nav.pop();
   }
+  final left = picks.length - ids.length - failed.length;
+  BulkResult result(int placed, bool full) =>
+      (ids: ids, added: added, left: left, placed: placed, kept: ids.length - placed, full: full, failed: failed, error: error);
   try {
     await PlacementStore.instance.reload();
-    if (ids.isEmpty || !context.mounted) return (ids: ids, placed: 0, kept: ids.length, full: false, failed: failed, error: error);
+    if (ids.isEmpty || !context.mounted) return result(0, false);
     final r = await placeWithChoice(context, ids);
-    return (ids: ids, placed: r.placed, kept: ids.length - r.placed, full: r.full, failed: failed, error: error);
+    return result(r.placed, r.full);
   } catch (e) {
     // 서재에는 들어갔다: 책장에 놓지 못한 책은 내 책에 있다(결과 시트가 보관으로 알린다. 다시 넣어 두 권이 되지 않게)
     debugPrint('[bulk] 책장에 놓지 못했어요: $e');
-    return (ids: ids, placed: 0, kept: ids.length, full: false, failed: failed, error: error);
+    return result(0, false);
   }
 }
 
@@ -206,6 +213,7 @@ Future<String?> showBulkDone(BuildContext context, BulkResult r) {
     // 책 이름은 ‘제목’, 실패 까닭은 사람 문장으로(DESIGN 9장 '실패 알림')
     if (r.failed.isNotEmpty) '${r.failed.length}권은 추가하지 못했어요: ${r.failed.take(3).map((t) => '‘$t’').join(', ')}${r.failed.length > 3 ? ' 외' : ''}.',
     if (r.failed.isNotEmpty && r.error != null) r.error!,
+    if (r.left > 0) '남은 ${r.left}권은 추가하지 않았어요.',
   ];
   return showSheet<void>(
     context,

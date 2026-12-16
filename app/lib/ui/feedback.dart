@@ -143,9 +143,11 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
     final ms = still ? 0 : 180;
     Widget actionButton() => Pressable(
       onPress: () {
-        widget.onAction?.call();
+        // 걷히는 동안 또 눌러도 한 번만(되돌리기를 빠르게 두 번 누르면 그 앞의 변경까지 되돌아갔다, 2026-12-17 QA)
+        if (_leaving) return;
         _clock.stop();
         _hide();
+        widget.onAction?.call();
       },
       child: Semantics(
         button: true,

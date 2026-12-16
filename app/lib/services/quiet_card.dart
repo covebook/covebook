@@ -66,6 +66,27 @@ class QuietCard {
     }
   }
 
+  /// 지금 알림이 떠 있는지(앱을 켤 때: 앱이 꺼진 동안 알림 단추로 움직인 시계를 읽은 시간으로 센다)
+  static Future<bool> shown() async {
+    if (!_on) return false;
+    try {
+      return await _channel.invokeMethod<bool>('shown') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 알림 권한을 막 허락받았다: 허락 전에 띄운 알림은 보이지 않았으니 다시 띄운다(안드로이드 13부터, 2026-12-17 QA: 첫 독서에는 알림이 안 떴다)
+  Future<void> again() async {
+    final d = _sent;
+    if (!_on || d == null) return;
+    try {
+      await _channel.invokeMethod<void>('show', d);
+    } catch (_) {
+      // 알림을 못 띄워도 타이머는 간다
+    }
+  }
+
   Future<void> hide() async {
     if (!_on || (_known && _sent == null)) return;
     _known = true;

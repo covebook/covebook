@@ -358,7 +358,8 @@ class _ShareDraftScreenState extends State<ShareDraftScreen> {
     });
     // 쓰던 글 · 고른 것이 있으면 나갈 때 묻는다(공용 DraftGuard, 2026-11-19 공통 규칙: 말없이 버려졌다). 게시하면 게시물 화면으로 바꿔 넣는다(묻지 않음)
     return DraftGuard(
-      dirty: () => !_posting && _choice != null && _choice != defaultChoice(src),
+      dirty: () => _choice != null && _choice != defaultChoice(src),
+      saving: _posting,
       child: Screen(
         title: title,
         footer: Btn(
@@ -833,7 +834,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         ..._blockList(),
       ],
     );
-    return me.profile != null ? DraftGuard.edit(dirty: () => !_saving && _changed, child: screen) : DraftGuard(dirty: () => !_saving && _changed, child: screen);
+    return me.profile != null ? DraftGuard.edit(dirty: () => _changed, saving: _saving, child: screen) : DraftGuard(dirty: () => _changed, saving: _saving, child: screen);
   }
 
   /// 닉네임 · 소개를 저장된 값과 다르게 고쳤는지

@@ -9,9 +9,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../domain/cover_url.dart' show coverAtSize;
+import '../../domain/types.dart' show Book;
 import '../../services/cover_cache.dart' show loadCover;
 import '../../services/share_image.dart';
 import '../../store/library_model.dart';
+import '../../store/library_store.dart' show loadBook;
 import '../../store/placement_store.dart';
 import '../../ui/feedback.dart';
 import '../../ui/kit.dart';
@@ -43,6 +45,9 @@ class _BookShareScreenState extends State<BookShareScreen> {
   ShareParts _parts = defaultParts;
   String? _busy; // save · share
   bool _canSave = false, _coverWaiting = true;
+
+  /// 책장 자료에 없는 숨긴 책
+  Book? _hidden;
   ShareSceneAssets? _assets;
   // 미리보기 그림(같은 입력·폭이면 다시 그리지 않는다)
   ui.Image? _preview;
@@ -63,7 +68,8 @@ class _BookShareScreenState extends State<BookShareScreen> {
     final place = PlacementStore.instance;
     await place.ensure();
     final a = await loadShareAssets();
-    final book = place.books[widget.id];
+    // 숨긴 책은 책장 자료에 없다: 서재에서 따로 읽는다('책을 찾을 수 없어요'가 떴다, 2026-12-17 QA)
+    final book = place.books[widget.id] ?? (_hidden = await loadBook(widget.id));
     final uri = coverAtSize(book?.coverArtUri ?? book?.coverUri, 'XL');
     if (!mounted) return;
     setState(() {
@@ -106,7 +112,7 @@ class _BookShareScreenState extends State<BookShareScreen> {
   }
 
   BookShareData? get _data {
-    final d = bookShareData(_model.lib, widget.id, PlacementStore.instance.books[widget.id]);
+    final d = bookShareData(_model.lib, widget.id, PlacementStore.instance.books[widget.id] ?? _hidden);
     return d?.withNote(_note.trim().isEmpty ? null : _note.trim());
   }
 
@@ -170,6 +176,8 @@ class _BookShareScreenState extends State<BookShareScreen> {
   Widget build(BuildContext context) {
     final b = _model.lib.books[widget.id];
     final d = _data;
+    // 숨긴 책은 카드 자료를 읽는 동안 기다린다
+    if (b != null && d == null && _assets == null) return const Screen(title: '책 공유', children: [Loading()]);
     if (b == null || d == null) {
       return Screen(title: '책 공유', children: [
         Empty(title: '책을 찾을 수 없어요', action: '돌아가기', actionKind: 'secondary', onAction: () => Navigator.of(context).maybePop()),

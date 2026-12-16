@@ -63,7 +63,7 @@ class _Tiles {
   final _Tile fine, soft, pulp;
 }
 
-// 씨앗별 무늬 칸(최근 것만). 화면에서 빠진 칸 그림은 참조가 끊기면 엔진이 거둔다
+// 무늬별 칸(무늬 8가지 × 종이 3가지, paper_grain grainOf). 화면에서 빠진 칸 그림은 참조가 끊기면 엔진이 거둔다
 const _tileMax = 24;
 final _tiles = <String, _Tiles>{};
 
@@ -122,7 +122,7 @@ class BookmarkPaper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tiles = _tilesOf(seed, kind, MediaQuery.devicePixelRatioOf(context));
+    final tiles = _tilesOf(grainOf(seed), kind, MediaQuery.devicePixelRatioOf(context));
     return IgnorePointer(child: CustomPaint(painter: _PaperPainter(color, radius, kind, tiles), size: Size.infinite));
   }
 }

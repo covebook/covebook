@@ -289,11 +289,16 @@ class _SentencePickScreenState extends State<SentencePickScreen> {
           _scan = c.scan;
           _layout = next;
           _state = 'done';
+        } else {
+          // 원본의 글자 인식이 없던 사진: 앞 사진의 크기 · 글자 자리를 쓰지 않는다(사진이 찌그러지고 형광펜이 어긋났다, 2026-12-17 QA)
+          _scan = null;
+          _layout = null;
         }
         _sel = sel;
         _zoom = 1;
         _pan = Offset.zero;
       });
+      if (c.scan == null && _state == 'done' && _canRecognize) _run().ignore();
     } finally {
       _cropping = false;
     }

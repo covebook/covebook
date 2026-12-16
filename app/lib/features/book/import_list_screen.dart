@@ -42,6 +42,9 @@ class _Line {
   String? ownedId;
   bool searched = false, picked = false, added = false;
 
+  /// 앞줄과 같은 책(ISBN 열이 없는 표의 재독 줄 등). 한 번만 넣고 줄은 보이지 않는다
+  bool same = false;
+
   /// 검색이 실패한 까닭: network(인터넷 없음) · error(검색 오류). '다시 찾기'로 다시 찾는다
   String? fail;
 }
@@ -110,6 +113,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
         l.book = c;
         l.ownedId = c == null ? null : ownedBookId(LibraryModel.instance.lib, c);
         l.picked = c != null && l.ownedId == null;
+        _markSame();
       });
     }, parallel: _parallel);
     setState(() {
@@ -122,6 +126,16 @@ class _ImportListScreenState extends State<ImportListScreen> {
     });
     await job.run();
     if (mounted && identical(_job, job)) setState(() => _searching = false);
+  }
+
+  /// 같은 책으로 찾아진 줄은 첫 줄만 남긴다(두 권으로 들어갔다, 2026-12-17 QA)
+  void _markSame() {
+    final seen = <String>{};
+    for (final l in _lines) {
+      final c = l.book;
+      l.same = c != null && !seen.add(sameBookKey(c.isbn13, c.title, c.authors));
+      if (l.same) l.picked = false;
+    }
   }
 
   /// '그만 찾기': 기다리던 검색은 버리고 바로 끝낸다(그 줄은 찾지 않은 줄로 남아 '이어서 찾기'로 다시 찾는다).
@@ -138,22 +152,18 @@ class _ImportListScreenState extends State<ImportListScreen> {
   }
 
   Future<void> _addAll() async {
-    final picks = [
-      for (final l in _lines)
-        if (l.picked && l.book != null && !l.added) (book: l.book!, status: l.row.status ?? ReadStatus.want),
-    ];
-    if (picks.isEmpty || _saving) return;
+    final chosen = [for (final l in _lines) if (l.picked && l.book != null && !l.added) l];
+    if (chosen.isEmpty || _saving) return;
     setState(() => _saving = true);
-    final r = await addBooks(context, picks);
+    final r = await addBooks(context, [for (final l in chosen) (book: l.book!, status: l.row.status ?? ReadStatus.want)]);
     if (!mounted) return;
-    final failed = r.failed.toSet();
+    // 실제로 더한 줄만 '추가한 책'으로. 실패한 책 · '그만하기'로 안 한 책은 고른 채로 남는다
     setState(() {
       _saving = false;
-      for (final l in _lines) {
-        if (l.picked && l.book != null && !failed.contains(l.book!.title)) {
-          l.added = true;
-          l.picked = false;
-        }
+      for (final i in r.added) {
+        chosen[i]
+          ..added = true
+          ..picked = false;
       }
     });
     final next = await showBulkDone(context, r);
@@ -173,18 +183,19 @@ class _ImportListScreenState extends State<ImportListScreen> {
   }
 
   /// 나갈 때 물을지: 넣을 수 있는 책이나 아직 찾을 줄이 남았으면
-  bool get _dirty => !_saving && _lines.any((l) => !l.added && (!l.searched || l.fail != null || (l.book != null && l.ownedId == null)));
+  bool get _dirty => !_saving && _lines.any((l) => !l.added && !l.same && (!l.searched || l.fail != null || (l.book != null && l.ownedId == null)));
 
   @override
   Widget build(BuildContext context) {
     final parse = _parse;
     if (parse == null) return _intro();
-    final found = [for (final l in _lines) if (l.book != null && l.ownedId == null && !l.added) l];
-    final owned = [for (final l in _lines) if (l.book != null && l.ownedId != null && !l.added) l];
+    final found = [for (final l in _lines) if (l.book != null && l.ownedId == null && !l.added && !l.same) l];
+    final owned = [for (final l in _lines) if (l.book != null && l.ownedId != null && !l.added && !l.same) l];
     final added = [for (final l in _lines) if (l.added) l];
     final missing = [for (final l in _lines) if (l.searched && l.book == null && !l.added) l];
     final waiting = _lines.where((l) => !l.searched).length;
     final n = found.where((l) => l.picked).length;
+    final same = parse.duplicates + _lines.where((l) => l.same).length;
     final failed = _lines.where((l) => l.fail != null && !l.added);
     // 찾은 책이 있으면 나갈 때 묻는다(docs/design/DESIGN.md 12장, 2026-11-19 공통 규칙: 묻지 않고 버렸다)
     return DraftGuard(
@@ -210,9 +221,10 @@ class _ImportListScreenState extends State<ImportListScreen> {
             padding: const EdgeInsets.only(top: 2),
             child: MetaText(
               [
-                '${_lines.length}권',
+                '${_lines.where((l) => !l.same).length}권',
                 if (parse.columns.isNotEmpty) '열: ${parse.columns.values.join(metaSep)}',
-                if (parse.duplicates > 0) '같은 ISBN ${parse.duplicates}줄은 한 번만',
+                if (same > 0) '같은 책 $same줄은 한 번만',
+                if (parse.skipped > 0) 'ISBN을 읽지 못한 ${parse.skipped}줄은 뺐어요',
               ].join(metaSep),
               style: AppType.caption,
             ),

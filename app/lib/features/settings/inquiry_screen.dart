@@ -4,6 +4,8 @@
 // 화면은 남은 수를 보이고 다 쓰면 단추를 끈다. 앱 버전과 기기 정보가 함께 간다는 것을 화면에 적는다. 서버에 닿지 못하면 메일로 보내는 길을 남긴다
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../services/inquiry.dart';
@@ -42,12 +44,30 @@ class _InquiryScreenState extends State<InquiryScreen> {
   @override
   void initState() {
     super.initState();
-    fetchInquiryQuota().then((q) {
-      if (mounted) setState(() => _quota = q);
-    }, onError: (_) {
-      // 남은 수를 못 읽어도 보낼 수는 있다(서버가 다시 센다)
-    });
+    _readQuota();
     _loadMine();
+  }
+
+  Timer? _refill;
+
+  /// 남은 수를 읽고, 다시 채워지는 때(밤 12시)가 되면 또 읽는다(화면을 연 채 12시를 넘기면 단추가 꺼진 채였다, 2026-12-17 QA)
+  Future<void> _readQuota() async {
+    try {
+      final q = await fetchInquiryQuota();
+      if (!mounted) return;
+      setState(() => _quota = q);
+      _refill?.cancel();
+      final wait = q.resetAt?.difference(DateTime.now());
+      if (wait != null && !wait.isNegative) _refill = Timer(wait + const Duration(seconds: 2), _readQuota);
+    } catch (_) {
+      // 남은 수를 못 읽어도 보낼 수는 있다(서버가 다시 센다)
+    }
+  }
+
+  @override
+  void dispose() {
+    _refill?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadMine() async {
@@ -150,7 +170,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
         ],
       ],
     );
-    return DraftGuard(dirty: () => _body.trim().isNotEmpty, child: screen);
+    return DraftGuard(dirty: () => _body.trim().isNotEmpty, saving: _sending, child: screen);
   }
 }
 

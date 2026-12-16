@@ -13,6 +13,7 @@ import '../features/home/home_screen.dart' show homeSnapshotFile;
 import '../services/ambient.dart';
 import '../services/iap.dart' show IapService;
 import '../services/renewal_reminder.dart' show cancelRenewalReminder;
+import '../services/shelf_widget.dart' show clearShelfWidget;
 import 'bookcase_store.dart';
 import 'entitlement_store.dart';
 import 'files.dart';
@@ -23,6 +24,7 @@ import 'no_book_photo.dart';
 import 'onboarding_store.dart';
 import 'placement_store.dart';
 import 'reading_store.dart';
+import 'settings_store.dart';
 
 /// 로그아웃해도 남기는 기기 설정: 진동·움직임 줄이기, 고른 선반·벽지, 책 옆면 모양(옛 모든 책 값 · 책마다 값), 표지에서 잰 색·책등 비율(공개 책 정보), 지금 앱 보기 설정
 const keepKeys = {'app-settings:v1', 'shelf-skin', 'spine-look', 'spine-look-books', 'cover-accents-v2', 'yes24-spine-ratios-v1', 'view-settings:v3'};
@@ -83,6 +85,10 @@ Future<void> wipeLocalData() async {
   PlacementStore.instance.clearHistory();
   Onboarding.instance.forget();
   await cancelRenewalReminder().catchError((_) {});
+  // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 책 없이 읽은 날 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
+  await SettingsStore.instance.load();
+  SettingsStore.instance.set({'readList': <String>[], 'noBookDay': null, 'timerScene': null});
+  await clearShelfWidget();
   resetFirstShelf();
   await LibraryModel.instance.reload();
   await PlacementStore.instance.reload();

@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show TextEditingValue, TextInputFormatter;
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../domain/library.dart' show groupDigits, overLimit;
@@ -603,26 +604,29 @@ class _KeyboardSpaceState extends State<KeyboardSpace> {
     if (k < was && k < _settled) {
       _settled = 0;
       _body = null;
+      // 닫히는 게 아니라 낮은 키보드로 바뀐 것이면(글 칸 → 숫자 칸) 거기서 멈춘 높이로 다시 배치한다
+      // (2026-12-17 QA: 키보드가 없는 것으로 보고 펼쳐져 적던 칸이 키보드에 가렸다)
+      if (k > 0) _settle = Timer(KeyboardSpace.settleAfter, _settleNow);
       return;
     }
     if (k <= 0) return;
     // 올라오는 중: 멈추면(또는 지난번 높이에 닿으면) 그 높이로 몸통을 한 번 배치하고, 초점 입력칸이 가려졌으면 그 위로 올린다
-    void settle() {
-      if (!mounted || _now <= 0 || _now == _settled) return;
-      KeyboardSpace.last = _now;
-      setState(() {
-        _settled = _now;
-        _body = null;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocus());
-    }
-
     if (KeyboardSpace.last > 0 && k >= KeyboardSpace.last) {
       // 다 올라왔다(지난번과 같은 높이): 다음 프레임에 바로
-      WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settleNow());
     } else {
-      _settle = Timer(KeyboardSpace.settleAfter, settle);
+      _settle = Timer(KeyboardSpace.settleAfter, _settleNow);
     }
+  }
+
+  void _settleNow() {
+    if (!mounted || _now <= 0 || _now == _settled) return;
+    KeyboardSpace.last = _now;
+    setState(() {
+      _settled = _now;
+      _body = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocus());
   }
 
   /// 이 화면 안 입력칸에 초점이 있으면 그 칸(아래로 누르는 자리 48만큼 더)이 보이게 부드럽게 올린다(가려질 때만 움직인다)
@@ -2704,10 +2708,30 @@ class FieldLabel extends StatelessWidget {
   }
 }
 
+/// 쪽수 칸의 자릿수(99,999쪽)
+const pageDigits = 5;
+
+/// 숫자 칸에 들어가는 글: 앞에서부터 이어진 숫자만('12-15' → 12). [max]자리를 넘는 누름 · 붙여 넣기(쪽수 칸에 ISBN 등)는 받지 않는다
+/// (2026-12-17 QA: 아주 큰 쪽수가 서버 한도를 넘어 동기화가 멈췄고, '12-15'는 저장할 때 말없이 버려졌다)
+class LeadingDigits extends TextInputFormatter {
+  const LeadingDigits(this.max);
+  final int max;
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final t = RegExp(r'\d+').firstMatch(newValue.text)?.group(0) ?? '';
+    if (t.length > max && t.length >= oldValue.text.length) return oldValue;
+    if (t == newValue.text) return newValue;
+    // 숫자 사이에 다른 글자 하나를 누른 것이면 그 누름만 버린다
+    if (newValue.text.length == oldValue.text.length + 1 && !oldValue.text.contains(RegExp(r'\D'))) return oldValue;
+    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+  }
+}
+
 /// 입력칸: 입력칸색 단색 바탕, 테두리 없음, 누르면 갈색 테두리. 이름은 위에, 단위('쪽')는 칸 안 오른쪽, 도움말·오류는 아래
 class Field extends StatefulWidget {
   const Field(
-      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl, this.outlined = false, this.maxLength});
+      {super.key, required this.label, required this.value, required this.onChange, this.hint, this.error, this.unit, this.placeholder, this.multiline = false, this.number = false, this.digits, this.minHeight, this.showLabel = true, this.onSubmit, this.bottom = Space.xl, this.outlined = false, this.maxLength});
   final String label;
 
   /// 글자 수 한도(2026-12-02 기록 한도, 문의하기와 같은 모양): 80%부터 칸 아래 'n/한도자', 넘으면 칸 오류(12장).
@@ -2729,6 +2753,9 @@ class Field extends StatefulWidget {
   final ValueChanged<String> onChange;
   final String? hint, error, unit, placeholder;
   final bool multiline, number;
+
+  /// 숫자만 받는 칸의 최대 자릿수([LeadingDigits]). 비우면 거르지 않는다(ISBN)
+  final int? digits;
   final double? minHeight;
 
   @override
@@ -2788,7 +2815,9 @@ class _FieldState extends State<Field> {
                 },
                 maxLines: widget.multiline ? null : 1,
                 keyboardType: widget.number ? TextInputType.number : (widget.multiline ? TextInputType.multiline : TextInputType.text),
-                textInputAction: TextInputAction.done,
+                // 여러 줄 칸의 엔터는 줄바꿈(2026-12-17 QA: '완료'라 시의 행갈이를 넣을 수 없었다). 키보드는 화면을 밀거나 뒤로로 내린다
+                textInputAction: widget.multiline ? TextInputAction.newline : TextInputAction.done,
+                inputFormatters: widget.digits == null ? null : [LeadingDigits(widget.digits!)],
                 onSubmitted: widget.onSubmit,
                 // 한 줄 칸은 글자 줄 22로 고정: 위아래 12 + 22 + 테두리 2 = 48(줄 높이를 기기 글꼴에 맡기면 칸 높이가 기기마다 달랐다)
                 style: AppType.input.copyWith(height: widget.multiline ? 25 / 16 : 22 / 16),

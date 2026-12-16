@@ -376,6 +376,8 @@ class _RecordTabState extends State<RecordTab> {
   List<Widget> _marksBody(BuildContext context) {
     final all = _marks;
     if (all.isEmpty) return [Expanded(child: BookmarkEmpty(onAdd: () => openNewBookmark(context)))];
+    // 거르던 책을 지웠으면 거르기를 푼다(감상과 같다. 빈 이름 조건만 남아 갈피가 하나도 안 보였다)
+    if (_markBook != null && _lib.books[_markBook] == null) _markBook = null;
     final q = _q[RecordSection.marks]!.trim();
     final shown = [for (final m in all) if (markShown(m, book: _markBook, kind: _kind, savedOnly: _savedOnly, q: q)) m];
     final list = _marksOld ? shown.reversed.toList() : shown;

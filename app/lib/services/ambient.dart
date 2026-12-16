@@ -140,12 +140,17 @@ const _volume = 0.6;
 const _fadeIn = Duration(milliseconds: 600), _fadeOut = Duration(milliseconds: 240);
 const _fadeStep = Duration(milliseconds: 40);
 
+/// 알림 권한을 막 허락받았을 때(앱 틀이 '읽는 중' 알림을 다시 띄운다)
+void Function()? onNotificationsAllowed;
+
 /// Android 13+: 읽는 중 알림(잠금 화면 조작)을 보이려면 권한이 필요하다. 앱을 켠 뒤 처음 읽기 시작할 때 한 번 묻는다
 bool _askedNotify = false;
 void askNotificationsOnce() {
   if (_askedNotify || kIsWeb || !Platform.isAndroid) return;
   _askedNotify = true;
-  _app.invokeMethod<void>('requestNotifications').catchError((_) {});
+  _app.invokeMethod<bool>('requestNotifications').then((ok) {
+    if (ok == true) onNotificationsAllowed?.call();
+  }, onError: (Object _) {});
 }
 
 class Ambient extends ChangeNotifier {
@@ -221,6 +226,11 @@ class Ambient extends ChangeNotifier {
 
   /// 카드 단추와 재생 상태. 재생 중이면 ❚❚, 멈췄으면 ▶, 진행 중 독서가 있으면 ■(Android 13+). 플레이어가 없으면 빈 상태 → 휴대폰이 카드를 거둔다.
   /// 위치 · 길이는 보내지 않는다(반복 음원의 112초 막대가 독서 시간처럼 보였다). 끌어 옮기기도 없다
+  /// 재생 카드를 다시 띄운다(알림 권한을 막 허락받았을 때)
+  void republish() {
+    if (scene != null && _player != null) _publishState();
+  }
+
   void _publishState() {
     final h = _handler;
     if (h == null) return;

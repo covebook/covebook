@@ -9,15 +9,19 @@ import 'alert.dart';
 /// 고치는 화면(갈피 · 감상 · 책 정보 · 장정 · 독서 기록 수정)은 [DraftGuard.edit]: '수정을 그만할까요?'.
 /// 단추는 늘 '취소'(머물기) · '확인'(나가기). onLeave가 없으면 화면(경로)을 닫고, 있으면(갈피 수정처럼 같은 화면 안 단계) 그것을 부른다
 class DraftGuard extends StatelessWidget {
-  const DraftGuard({super.key, required this.dirty, required this.child, this.title = '그만 쓸까요?', this.body = '지금 나가면 쓴 내용은 저장되지 않아요.', this.onLeave});
+  const DraftGuard({super.key, required this.dirty, required this.child, this.saving = false, this.title = '그만 쓸까요?', this.body = '지금 나가면 쓴 내용은 저장되지 않아요.', this.onLeave});
 
   /// 고치는 화면
-  const DraftGuard.edit({super.key, required this.dirty, required this.child, this.onLeave})
+  const DraftGuard.edit({super.key, required this.dirty, required this.child, this.saving = false, this.onLeave})
       : title = '수정을 그만할까요?',
         body = '지금 나가면 고친 내용은 저장되지 않아요.';
 
   /// 나갈 때 물을지(지금 값을 읽는다: 칸을 고쳐도 화면을 다시 그리지 않는 곳이 있다)
   final bool Function() dirty;
+
+  /// 저장하는 중: 뒤로를 받지 않는다(2026-12-17 QA: 저장하는 동안 뒤로를 누르면 확인창이 뜬 채 저장이 끝나, 저장한 화면 대신 확인창이 닫히고
+  /// 저장 중인 화면에 갇히거나 이미 저장됐는데 '저장하지 못했어요'가 나왔다)
+  final bool saving;
   final String title;
 
   /// 확인창 본문(찾아 둔 목록처럼 '저장'이 아닌 화면은 그에 맞게)
@@ -27,9 +31,9 @@ class DraftGuard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: onLeave == null && !dirty(),
+        canPop: !saving && onLeave == null && !dirty(),
         onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
+          if (didPop || saving) return;
           // 저장 뒤 닫기·나가기는 Navigator.pop이라 여기를 지나지 않는다(pop은 canPop과 상관없이 닫는다)
           final leave = onLeave ?? () => Navigator.of(context).pop();
           if (!dirty()) return leave();

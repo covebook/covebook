@@ -54,6 +54,20 @@ object ReadingWidgetStore {
             put("runningSince", JSONObject.NULL)
             put("lastBeat", now)
           }
+          // 어제 멈춘 독서를 오늘 이으면 지난 몫은 그날 기록으로 남기고(저장 전 초안 자리: 앱이 켜질 때 저장한다) 오늘 새로 시작한다(앱 resumeReading과 같다).
+          // 초안 자리에 이미 적던 기록이 있으면 덮지 않고 그대로 잇는다
+          state.isNull("pending") && day(since(a)) != day(now) -> {
+            val acc = a.optDouble("accumulatedMs", 0.0).toLong()
+            if (acc >= 1000) state.put("pending", draftOf(a, acc))
+            JSONObject().apply {
+              put("id", newId("ss"))
+              if (!a.isNull("myBookId")) put("myBookId", a.getString("myBookId"))
+              put("startedAt", iso(now))
+              put("accumulatedMs", 0)
+              put("runningSince", now)
+              put("lastBeat", now)
+            }
+          }
           else -> a.apply {
             put("runningSince", now)
             put("lastBeat", now)
@@ -69,6 +83,25 @@ object ReadingWidgetStore {
       Log.w(TAG, "toggle failed", e)
       null
     }
+  }
+
+  // 시작한 때(ms). 읽지 못하면 지금으로 본다(나누지 않는다)
+  private fun since(a: JSONObject): Long = try {
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(a.getString("startedAt"))!!.time
+  } catch (_: Exception) {
+    System.currentTimeMillis()
+  }
+
+  private fun day(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(ms)
+
+  // 앱 FinishDraft와 같은 모양: 멈춘 때(lastBeat)에 끝난 기록
+  private fun draftOf(a: JSONObject, acc: Long) = JSONObject().apply {
+    put("id", a.getString("id"))
+    if (!a.isNull("myBookId")) put("myBookId", a.getString("myBookId"))
+    put("startedAt", a.getString("startedAt"))
+    put("endedAt", iso(maxOf(a.optDouble("lastBeat", 0.0).toLong(), since(a) + acc)))
+    put("durationMs", acc / 1000 * 1000)
+    if (!a.isNull("startPage")) put("startPage", a.getDouble("startPage"))
   }
 
   // 앱 newId와 같은 모양: 앞글자_지금(36진수)+무작위 6자

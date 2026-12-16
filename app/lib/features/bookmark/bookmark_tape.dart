@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'bookmark_paper.dart';
 import 'paper_grain.dart';
 
-const _max = 16;
+const _max = 32;
 final _baked = <String, ui.Image>{};
 
 /// 같은 색 채움+선을 한 겹으로(겹친 곳이 두 번 칠해지지 않게) 투명도를 준다
@@ -112,6 +112,7 @@ class BookmarkTape extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final seed = grainOf(this.seed);
     final key = '$seed|${color.toARGB32()}|$width|$height|$paperEdge|${dpr.toStringAsFixed(2)}';
     var img = _baked.remove(key);
     if (img == null) {

@@ -133,6 +133,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
     // 고친 것이 있으면 나갈 때 묻는다(공통 규칙 12장 고치는 화면: '수정을 그만할까요?' + 취소 · 확인). 저장 · 삭제 뒤 닫기는 pop이라 묻지 않는다
     return DraftGuard.edit(
       dirty: () => _dirty,
+      saving: _saving,
       child: Screen(
         title: '독서 기록 수정',
         // 화면 아래 주요 단추는 xlarge, 이름은 '○○ 저장'(2026-11-19 공통 규칙)
@@ -176,6 +177,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
             unit: '분',
             value: _f.minutes,
             number: true,
+            digits: 4,
             onChange: (v) => _set(minutes: v),
             hint: _f.minutes == initial.minutes ? '고치지 않으면 저장된 시간(초 단위)이 그대로 남아요.' : null,
             error: minutesBad ? '1분 이상으로 적어 주세요' : null,
@@ -188,6 +190,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
                 unit: '쪽',
                 value: _f.startPage,
                 number: true,
+                digits: pageDigits,
                 error: startOver ? '전체 $total쪽보다 커요' : null,
                 onChange: (v) => _set(startPage: _digits(v)),
               ),
@@ -199,6 +202,7 @@ class _SessionEditScreenState extends State<SessionEditScreen> {
                 unit: '쪽',
                 value: _f.pages,
                 number: true,
+                digits: pageDigits,
                 error: badRange ? '시작 쪽보다 앞이에요' : endOver ? '전체 $total쪽보다 커요' : null,
                 onChange: (v) => _set(pages: _digits(v)),
               ),
@@ -348,7 +352,8 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
     final pageBad = startOver || endOver || badRange;
     // 쓰던 것이 있으면 나갈 때 묻는다(새로 쓰기: '그만 쓸까요?', DESIGN 12장)
     return DraftGuard(
-      dirty: () => _f != _initial && !_saving,
+      dirty: () => _f != _initial,
+      saving: _saving,
       child: Screen(
         title: '독서 기록 추가',
         // 독서 시간이 비면 할 일이 없어 꺼 둔다. 칸 오류면 누를 수 있게 두고 누르면 그 칸을 보인다(DESIGN 12장)
@@ -385,9 +390,9 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const FieldLabel('독서 시간', null),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Field(label: '독서 시간 시간', showLabel: false, unit: '시간', value: _hours, number: true, bottom: 0, onChange: (v) => _setTime(hours: _digits(v)))),
+                Expanded(child: Field(label: '독서 시간 시간', showLabel: false, unit: '시간', value: _hours, number: true, digits: 2, bottom: 0, onChange: (v) => _setTime(hours: _digits(v)))),
                 const SizedBox(width: Space.m),
-                Expanded(child: Field(label: '독서 시간 분', showLabel: false, unit: '분', value: _mins, number: true, bottom: 0, onChange: (v) => _setTime(mins: _digits(v)))),
+                Expanded(child: Field(label: '독서 시간 분', showLabel: false, unit: '분', value: _mins, number: true, digits: 4, bottom: 0, onChange: (v) => _setTime(mins: _digits(v)))),
               ]),
               if (minutesBad)
                 Padding(
@@ -412,6 +417,7 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
                 unit: '쪽',
                 value: _f.startPage,
                 number: true,
+                digits: pageDigits,
                 error: startOver ? '전체 $total쪽보다 커요' : null,
                 onChange: (v) => _set(startPage: _digits(v)),
               ),
@@ -423,6 +429,7 @@ class _SessionAddScreenState extends State<SessionAddScreen> {
                 unit: '쪽',
                 value: _f.pages,
                 number: true,
+                digits: pageDigits,
                 error: badRange ? '시작 쪽보다 앞이에요' : endOver ? '전체 $total쪽보다 커요' : null,
                 onChange: (v) => _set(pages: _digits(v)),
               ),

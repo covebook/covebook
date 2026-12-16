@@ -36,6 +36,10 @@ String? ownedBookId(Library lib, BookCandidate c) {
   return byTitle;
 }
 
+/// 같은 책인지 견주는 이름(ISBN, 없으면 제목 + 첫 저자)
+String sameBookKey(String? isbn, String title, List<String> authors) =>
+    (isbn == null ? null : isbn13Of(isbn)) ?? '${normTitle(title)}|${authors.isEmpty ? '' : _normName(authors.first)}';
+
 /// 가져오기 한 줄에 맞는 검색 결과: ISBN이 있으면 같은 ISBN(검색 결과가 한 권뿐이면 그 책), 없으면 제목이 같거나 겹치는 책 중 저자·출판사가 맞는 쪽
 BookCandidate? matchCandidate(ImportRow row, List<BookCandidate> items) {
   if (items.isEmpty) return null;

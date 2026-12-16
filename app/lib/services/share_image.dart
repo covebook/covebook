@@ -52,11 +52,12 @@ Future<File> _temp(Uint8List png, String name) async {
   return f;
 }
 
-/// 공유창을 연다
-Future<void> sharePng(Uint8List png, {required String name, required String title}) async {
+/// 공유창을 연다. 사용자가 공유창을 그냥 닫았으면 false
+Future<bool> sharePng(Uint8List png, {required String name, required String title}) async {
   final f = await _temp(png, name);
   try {
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'image/png')], title: title));
+    final r = await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'image/png')], title: title));
+    return r.status != ShareResultStatus.dismissed;
   } catch (e) {
     throw ShareImageError('share', '$e');
   }

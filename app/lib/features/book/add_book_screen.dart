@@ -65,6 +65,9 @@ _Draft _manualDraft(String q) {
 /// 여러 권 고르기에서 고른 책은 검색어를 바꿔도 남는다(여러 번 찾아 모아서 한 번에 추가)
 class _FindMemory {
   String q = '';
+
+  /// 지금 결과를 찾은 말(찾은 뒤 칸을 고치면 '맞는 책이 없어요'가 안 찾은 말로 바뀌었다)
+  String asked = '';
   List<BookCandidate>? items;
   String? provider, err;
   List<BookCandidate> popular = const [];
@@ -226,7 +229,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
     final d = _draft;
     var coverUri = d.coverUri;
     if (coverUri != null && d.coverSource == 'photo') coverUri = await keepImage(coverUri, 'cover');
-    final isbn = cleanIsbn(d.isbn);
+    final isbn = isbn13Of(d.isbn) ?? cleanIsbn(d.isbn);
     return LibraryModel.instance.addBook(
       title: d.title.trim(),
       authors: d.authorList,
@@ -448,9 +451,11 @@ class _AddBookScreenState extends State<AddBookScreen> {
     if (!mounted) return;
     setState(() {
       _saving = false;
-      _find
-        ..picked.clear()
-        ..multi = false;
+      // 더한 책만 고르기에서 뺀다('그만하기'로 안 한 책 · 실패한 책은 고른 채로 남는다)
+      for (final i in r.added) {
+        _find.picked.remove(picks[i].key);
+      }
+      _find.multi = _find.picked.isNotEmpty;
     });
     final next = await showBulkDone(context, r);
     if (mounted) goAfterBulk(context, next);
@@ -471,7 +476,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
         _coverBlock(d),
         Field(key: _titleKey, label: '제목 (필수)', value: d.title, onChange: (t) => setState(() => d.title = t), placeholder: '책 제목', maxLength: bookFieldMax),
         Field(key: _authorsKey, label: '저자 (선택)', value: d.authors, onChange: (t) => setState(() => d.authors = t), placeholder: '여러 명은 쉼표로', maxLength: bookFieldMax),
-        Field(label: '전체 쪽수 (선택)', value: d.pages, onChange: (t) => setState(() => d.pages = t), placeholder: '쪽수 입력', number: true),
+        Field(label: '전체 쪽수 (선택)', value: d.pages, onChange: (t) => setState(() => d.pages = t), placeholder: '쪽수 입력', number: true, digits: pageDigits),
         // 접는 줄은 목록 가져오기 안내와 같은 부품(2026-11-19 공통 규칙)
         Padding(
           padding: const EdgeInsets.only(top: Space.xl),
@@ -484,11 +489,11 @@ class _AddBookScreenState extends State<AddBookScreen> {
               padding: const EdgeInsets.only(top: Space.s),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Field(key: _publisherKey, label: '출판사', value: d.publisher, onChange: (t) => setState(() => d.publisher = t), maxLength: bookFieldMax),
-                Field(label: 'ISBN', value: d.isbn, onChange: (t) => setState(() => d.isbn = t), number: true),
+                Field(label: 'ISBN', value: d.isbn, onChange: (t) => setState(() => d.isbn = t), number: true, error: isbnError(d.isbn, typing: true)),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Field(label: '판형 가로(mm)', value: d.width, onChange: (t) => setState(() => d.width = t), number: true)),
+                  Expanded(child: Field(label: '판형 가로(mm)', value: d.width, onChange: (t) => setState(() => d.width = t), number: true, digits: 3)),
                   const SizedBox(width: Space.m),
-                  Expanded(child: Field(label: '판형 세로(mm)', value: d.height, onChange: (t) => setState(() => d.height = t), number: true)),
+                  Expanded(child: Field(label: '판형 세로(mm)', value: d.height, onChange: (t) => setState(() => d.height = t), number: true, digits: 3)),
                 ]),
                 WordText('쪽수, 판형을 모르면 비워 두세요. 책장에는 흔한 크기로 보이고, 책 정보에는 ‘미입력’으로 표시돼요.', style: AppType.sub),
                 const H2('읽기 상태'),
@@ -625,6 +630,7 @@ class _FindStepState extends State<_FindStep> {
       _busy = false;
       if (r.ok) {
         _m.items = r.items;
+        _m.asked = t;
         _m.provider = r.provider;
       } else {
         _m.err = r.message;
@@ -720,7 +726,7 @@ class _FindStepState extends State<_FindStep> {
             TextLink(label: '직접 등록', onPress: () => widget.onManual(q)),
           ],
           if (items != null && items.isEmpty && !_busy)
-            Empty(title: '‘${q.trim()}’에 맞는 책이 없어요', body: '제목이나 저자 이름을 짧게 줄여 찾아보세요.', action: '직접 등록', actionKind: 'secondary', onAction: () => widget.onManual(q)),
+            Empty(title: '‘${_m.asked}’에 맞는 책이 없어요', body: '제목이나 저자 이름을 짧게 줄여 찾아보세요.', action: '직접 등록', actionKind: 'secondary', onAction: () => widget.onManual(q)),
           // 검색 전: 많이 찾는 책(YES24 베스트셀러 순서 그대로). 출처 표시는 늘 보인다(YES24 약관)
           if (q.trim().isEmpty && items == null && !_busy && _m.err == null && _m.popular.isNotEmpty)
             Padding(

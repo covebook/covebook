@@ -16,6 +16,9 @@ import 'first_shelf.dart';
 
 const Object _keep = Object();
 
+/// 고치지 않은 칸(updateBookmark 등에 그대로 두라고 넘긴다)
+const Object keepField = _keep;
+
 class LibraryModel extends ChangeNotifier {
   LibraryModel._();
   static final instance = LibraryModel._();
@@ -393,10 +396,12 @@ class LibraryModel extends ChangeNotifier {
   /// 독서 기록 지우기(연결된 갈피는 연결만 비운다)
   Future<void> deleteSession(String id) => commitLib(deleteSessionIn(lib, id, nowIso()));
 
-  Future<void> updateBookmark(String id, {required String text, Object? page = _keep, Object? memo = _keep, Object? photoUri = _keep, Object? photoRatio = _keep}) {
-    final m = lib.bookmarks[id];
-    if (m == null) return Future.value();
-    final next = m.edit(text: text, page: page, memo: memo, photoUri: photoUri, photoRatio: photoRatio, updated: nowIso());
+  /// [was]: 고치던 갈피. 고치는 사이 다른 기기에서 지워졌으면 쓴 글을 잃지 않게 그 갈피를 되살려 저장한다(2026-12-17 QA: 저장된 것처럼 닫히고 글은 없었다)
+  Future<void> updateBookmark(String id, {Object? text = _keep, Object? page = _keep, Object? memo = _keep, Object? photoUri = _keep, Object? photoRatio = _keep, Bookmark? was}) async {
+    final m = lib.bookmarks[id] ?? was;
+    if (m == null) return;
+    if (lib.books[m.myBookId] == null) throw StateError('이 갈피의 책이 지워져 저장할 수 없어요');
+    final next = m.edit(text: identical(text, _keep) ? m.text : text! as String, page: page, memo: memo, photoUri: photoUri, photoRatio: photoRatio, updated: nowIso());
     return commitLib(lib.copy(bookmarks: {...lib.bookmarks, id: next}));
   }
 
@@ -425,9 +430,11 @@ class LibraryModel extends ChangeNotifier {
   }
 
   /// 긴 감상 고치기(제목을 비우면 제목 없이)
-  Future<void> updateEssay(String id, {String? title, required String body, List<EssayPhoto>? photos}) {
-    final e = lib.essays[id];
-    if (e == null) return Future.value();
+  /// [was]: 고치던 감상. 고치는 사이 다른 기기에서 지워졌으면 되살려 저장한다(갈피와 같다)
+  Future<void> updateEssay(String id, {String? title, required String body, List<EssayPhoto>? photos, Essay? was}) async {
+    final e = lib.essays[id] ?? was;
+    if (e == null) return;
+    if (lib.books[e.myBookId] == null) throw StateError('이 감상의 책이 지워져 저장할 수 없어요');
     final t = nowIso();
     final next = e.edit(title: title, body: body, photos: photos, updated: t);
     return _commit(lib.copy(essays: {...lib.essays, id: next}), [LocalChange.put(LibKind.essays, id, next, t)]);

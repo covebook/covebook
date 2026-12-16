@@ -79,7 +79,8 @@ class _BindingScreenState extends State<BindingScreen> {
     }
     // 고른 장정이 있으면 나갈 때 묻는다(공용 DraftGuard.edit, 2026-11-19 공통 규칙: 말없이 버려졌다)
     return DraftGuard.edit(
-      dirty: () => (_touched || _ribbonTouched) && !_saving,
+      dirty: () => _touched || _ribbonTouched,
+      saving: _saving,
       child: Screen(
         title: '책 꾸미기',
         // 머리줄 글자 단추는 공용 TextLink(회색 보조, 누르는 자리 48, 2026-11-19 공통 규칙). 화면 읽기 이름은 '추천 장정으로 초기화' 그대로

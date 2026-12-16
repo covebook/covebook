@@ -141,42 +141,25 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
       }();
 
   /// startPage: 그 책의 지금 쪽(알 때만, 이번 독서의 시작 쪽 기본값)
-  void start(String? myBookId, [num? startPage]) {
-    final t = _now();
+  /// at: 누른 때(아이폰 위젯처럼 앱이 나중에 따라 할 때). 없으면 지금
+  void start(String? myBookId, [num? startPage, num? at]) {
+    final t = at ?? _now();
     active = Active(id: newId('ss'), myBookId: myBookId, startedAt: isoOf(t), accumulatedMs: 0, runningSince: t, lastBeat: t, startPage: myBookId != null ? startPage : null);
     interrupted = null;
+    stale = false;
     notifyListeners();
     _save();
     _startBeat();
   }
 
-  void pause() {
+  void pause([num? at]) {
     final a = active;
     if (a == null || a.runningSince == null) return;
-    final t = _now();
+    final t = at ?? _now();
     active = a.copyWith(accumulatedMs: elapsedMs(a, t), runningSince: null, lastBeat: t);
     notifyListeners();
     _save();
     _stopBeat();
-  }
-
-  /// 홈 화면 위젯에서 누른 재생 · 멈춤을 그 시각으로 따라 한다(iOS: 위젯은 앱 상자 밖이라 누른 시각만 남기고, 앱이 앞으로 올 때 차례대로 부른다).
-  /// 재는 독서가 없으면 그 책으로 시작, 재는 중이면 멈춤, 멈춰 있으면 이어 하기
-  void toggleAt(String? myBookId, num? startPage, num at) {
-    final a = active;
-    if (a == null) {
-      active = Active(id: newId('ss'), myBookId: myBookId, startedAt: isoOf(at), accumulatedMs: 0, runningSince: at, lastBeat: at, startPage: myBookId != null ? startPage : null);
-      _startBeat();
-    } else if (a.runningSince != null) {
-      active = a.copyWith(accumulatedMs: elapsedMs(a, at), runningSince: null, lastBeat: at);
-      _stopBeat();
-    } else {
-      active = a.copyWith(runningSince: at, lastBeat: at, interruptedAt: null);
-      _startBeat();
-    }
-    interrupted = null;
-    notifyListeners();
-    _save();
   }
 
   /// 켤 때 멈춰 있던 독서를 기록한 뒤
@@ -196,12 +179,13 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
     await _persist(null, pending);
   }
 
-  void resume() {
+  void resume([num? at]) {
     final a = active;
     if (a == null || a.runningSince != null) return;
-    final t = _now();
+    final t = at ?? _now();
     active = a.copyWith(runningSince: t, lastBeat: t, interruptedAt: null);
     interrupted = null;
+    stale = false;
     notifyListeners();
     _save();
     _startBeat();
@@ -223,6 +207,7 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
     final t = _now();
     active = resumeInterruptedActive(it, includeGap: includeGap, now: t);
     interrupted = null;
+    stale = false;
     notifyListeners();
     _save();
     _startBeat();

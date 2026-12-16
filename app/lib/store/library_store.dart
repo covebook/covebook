@@ -106,6 +106,21 @@ Book _bookOf(Map<String, Object?> r) => Book(
     quotes: ((r['quotes'] as num?) ?? 0).toInt(),
   );
 
+/// 책 한 권(숨긴 책도): 책장 자료에 없는 숨긴 책의 공유 카드를 그릴 때
+Future<Book?> loadBook(String id) async {
+  final db = await openLibrary();
+  await rememberImageBase();
+  final rows = await db.rawQuery('''
+    SELECT $_bookCols, b.ribbon_color,
+           (SELECT COUNT(*) FROM bookmarks m WHERE m.my_book_id = b.id) AS quotes
+      FROM my_books b
+      JOIN editions e ON e.id = b.edition_id
+      LEFT JOIN bindings bd ON bd.id = b.binding_id
+     WHERE b.id = ?
+  ''', [id]);
+  return rows.isEmpty ? null : _bookOf(rows.first);
+}
+
 /// 서재 전체를 읽는다(지금 앱 bootStores의 서재 읽기와 같은 값)
 Future<Library> loadLibrary() async {
   final db = await openLibrary();

@@ -12,6 +12,7 @@ import '../../ui/alert.dart';
 import '../../ui/book_visual.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
+import '../../domain/book_list_import.dart' show isbn13Of;
 import 'all_books.dart' show deleteNote, deleteSummary, hiddenWhere;
 
 /// 칸에 적은 숫자(쪽수 · 판형 mm): 숫자만 읽어 반올림. 0 이하이거나 못 읽으면 null
@@ -22,6 +23,14 @@ int? numOf(String v) {
 
 /// ISBN 정리: 숫자와 X만 남긴다
 String cleanIsbn(String? v) => (v ?? '').replaceAll(RegExp(r'[^\dXx]'), '');
+
+/// ISBN 칸 오류: 10자리(끝이 X일 수 있다)나 13자리가 아니면. [was]는 이미 저장돼 있던 값(고치지 않았으면 묻지 않는다),
+/// [typing]이면 다 적기 전(13자리가 안 됨)에는 조용하다
+String? isbnError(String v, {String? was, bool typing = false}) {
+  final s = cleanIsbn(v);
+  if (s.isEmpty || v == was || isbn13Of(v) != null || (typing && s.length < 13)) return null;
+  return 'ISBN을 확인해 주세요(10자리 또는 13자리)';
+}
 
 /// 표지 고치기(책 정보 수정 시안 2026-11-21): 표지 오른쪽 아래 흰 원 연필 단추. 표지나 연필을 누르면 시트
 /// '표지 바꾸기'(사진 고르기) · '표지 삭제'(표지가 있을 때, 주의색). 표지가 없으면 '표지 사진 등록' 하나

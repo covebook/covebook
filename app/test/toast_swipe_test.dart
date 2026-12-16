@@ -61,6 +61,16 @@ void main() {
     expect(toast, findsNothing);
   });
 
+  testWidgets('되돌리기를 빠르게 두 번 눌러도 한 번만 한다(2026-12-17 QA)', (t) async {
+    await open(t);
+    final at = t.getCenter(find.text('되돌리기'));
+    await t.tapAt(at);
+    await t.pump(const Duration(milliseconds: 60));
+    await t.tapAt(at);
+    await settle(t);
+    expect(undone, 1);
+  });
+
   testWidgets('잡고 있는 동안은 시간이 흘러도 사라지지 않는다', (t) async {
     await open(t);
     final g = await t.startGesture(t.getCenter(toast));

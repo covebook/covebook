@@ -100,6 +100,17 @@ class _PlaceSheetState extends State<PlaceSheet> {
     widget.onDragCancel();
   }
 
+  /// 표지 줄 높이를 잡는 보이지 않는 한 칸: 표지 + 선반 판 자리 + 제목 한 줄(글자 크기에 따라). 표지가 모두 같은 크기라 한 칸이면 된다
+  Widget _rowProbe() {
+    final rect = coverRect(null, null, CoverSize.place, uniform: true);
+    return ExcludeSemantics(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(height: rect.h + rect.edge * 2 + Space.s + shelfPlankBelow(rect)),
+        Text(keepAll(' '), maxLines: 1, style: AppType.bookGridTitle),
+      ]),
+    );
+  }
+
   Widget _item(PlaceItem it) {
     final lib = widget.lib;
     final title = bookTitle(lib, it.id) ?? '';
@@ -206,16 +217,19 @@ class _PlaceSheetState extends State<PlaceSheet> {
             if (items.isEmpty)
               const Padding(padding: EdgeInsets.symmetric(horizontal: Space.page), child: EmptyLine('아직 내 책이 없어요'))
             else
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: Space.page),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  for (final (i, it) in items.indexed) ...[
-                    if (i > 0) const SizedBox(width: Space.l),
-                    _item(it),
-                  ],
-                ]),
-              ),
+              // 보이는 표지만 만든다(책이 많으면 시트를 열 때와 끄는 동안 프레임마다 전부 다시 만들었다, 2026-12-17 QA)
+              Stack(children: [
+                _rowProbe(),
+                Positioned.fill(
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: Space.l),
+                    itemBuilder: (_, i) => Align(alignment: Alignment.bottomCenter, child: _item(items[i])),
+                  ),
+                ),
+              ]),
           ]),
         ),
       ),

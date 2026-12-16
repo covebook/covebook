@@ -336,7 +336,7 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
       final old = _old;
       final photos = await _keptPhotos();
       if (old != null) {
-        await _model.updateEssay(old.id, title: _title, body: _body, photos: photos);
+        await _model.updateEssay(old.id, title: _title, body: _body, photos: photos, was: old);
         if (mounted) Navigator.of(context).pop();
       } else {
         final id = await _model.addEssay(myBookId: book, title: _title, body: _body, photos: photos);
@@ -407,7 +407,7 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
           if (_error != null) NoticeText(_error!, error: true),
         ],
       );
-    return _old == null ? DraftGuard(dirty: () => _dirty, child: screen) : DraftGuard.edit(dirty: () => _dirty, child: screen);
+    return _old == null ? DraftGuard(dirty: () => _dirty, saving: _saving, child: screen) : DraftGuard.edit(dirty: () => _dirty, saving: _saving, child: screen);
   }
 }
 

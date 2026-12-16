@@ -37,7 +37,7 @@ import '../bookmark/new_bookmark_screen.dart' show openNewBookmarkSheet;
 import '../stats/stats_widgets.dart';
 import 'finish_screen.dart';
 import 'play_icons.dart';
-import 'start_book.dart' show resumeReadingOrTell;
+import 'start_book.dart' show confirmReread, resumeReadingOrTell;
 import 'switch_book.dart';
 import 'timer_backdrop.dart';
 
@@ -248,6 +248,10 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     // 책을 기록에 잇는 고르기는 모두 '+ 새 책 등록'(2026-11-21 사용자 '여기는 왜 책 추가 없어')
     final r = await pickBook(context, lib, allowNone: true, addNew: true, current: (id: _bookId));
     if (!r.picked || !mounted) return;
+    final id = r.id;
+    // 완독한 책이면 다시 읽기부터 묻는다(다른 입구와 같다, start_book confirmReread. 2026-12-17 QA: 여기서만 끝난 회차에 기록이 붙었다)
+    if (id != null && id != _bookId && !await confirmReread(context, id)) return;
+    if (!mounted) return;
     final a = _reading.active;
     // 바꾸는 규칙(1분이 지났으면 나눠 저장)은 읽기 탭 · 책 정보와 하나(switch_book)
     if (a != null && a.myBookId != r.id) await switchReadingBook(context, r.id);
