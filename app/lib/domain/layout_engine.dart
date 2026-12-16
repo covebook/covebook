@@ -1362,8 +1362,22 @@ EditResult applySwapTarget(ShelfLayout layout, BookMap books, String bookId, Swa
   return (state: state, qx: box.x - frontExt(books[bookId]!, pitch: state.pitch, spin: state.spin).x0);
 }
 
-/// 이 책 자리(pos)는 그대로, 부딪히는 왼쪽 책은 왼쪽으로·오른쪽 책은 오른쪽으로 필요한 만큼만 민다
+/// 이 책 자리(pos)는 그대로, 부딪히는 왼쪽 책은 왼쪽으로·오른쪽 책은 오른쪽으로 필요한 만큼만 민다.
+/// 한쪽이 벽이나 벽까지 들어찬 책에 막히면 모자란 만큼 이 책도 빈 쪽으로 비켜 선다(2026-12-17: 벽에 붙은 책은 옆이 비어 있어도 돌릴 수 없었다)
 ShelfLayout? _spreadAround(ShelfLayout base, ShelfLayout placed, BookMap books, String shelfId, String bookId, double pos) {
+  var at = pos, side = 0.0;
+  for (var i = 0; i < 4; i++) {
+    final r = _spreadOnce(base, placed, books, shelfId, bookId, at);
+    if (r == null || r.over == 0) return r?.layout;
+    if (side != 0 && r.over.sign != side) return null; // 비켜 선 쪽도 모자란다
+    side = r.over.sign;
+    at = _round2(at + r.over + side * 0.01);
+  }
+  return null;
+}
+
+/// over: 벽을 넘은 길이(왼쪽으로 넘었으면 +, 오른쪽이면 −: 이 책이 비켜 설 방향). 0이면 [layout]이 답, 양쪽 다 넘으면 null
+({ShelfLayout? layout, double over})? _spreadOnce(ShelfLayout base, ShelfLayout placed, BookMap books, String shelfId, String bookId, double pos) {
   final items = shelfItems(placed, shelfId);
   final m = items.indexWhere((it) => it.bookIds.contains(bookId));
   if (m < 0) return null;
@@ -1397,14 +1411,17 @@ ShelfLayout? _spreadAround(ShelfLayout base, ShelfLayout placed, BookMap books, 
       if (link[i - 1]) xs[i - 1] = math.max(xs[i - 1], xs[i] - (base0[i] - base0[i - 1]));
     }
   }
+  var left = 0.0, right = 0.0;
   for (var i = 0; i < n; i++) {
     final lim = _itemBounds(items[i], placed, packed[i].width);
-    if (xs[i] < lim.lo - 0.01 || xs[i] + packed[i].width > lim.hi + 0.01) return null;
+    left = math.max(left, lim.lo - xs[i]);
+    right = math.max(right, xs[i] + packed[i].width - lim.hi);
     for (var j = 0; j < i; j++) {
       if (packed[i].sep[j] > double.negativeInfinity && xs[i] < xs[j] + packed[i].sep[j] - 0.01) return null;
     }
   }
-  return _withItemXs(placed, shelfId, {for (var i = 0; i < n; i++) items[i].key: _round2(xs[i])});
+  if (left > 0.01 || right > 0.01) return left > 0.01 && right > 0.01 ? null : (layout: null, over: left > 0.01 ? left : -right);
+  return (layout: _withItemXs(placed, shelfId, {for (var i = 0; i < n; i++) items[i].key: _round2(xs[i])}), over: 0);
 }
 
 /// 이 자세로 놓을 때 저장하는 값(반올림, 반올림한 각으로 머리가 벽을 뚫지 않게 바닥을 앞으로). pos = 상자 왼쪽 끝, e = 축 기준 상자 범위
@@ -1773,9 +1790,11 @@ EditResult setStandTurn(ShelfLayout layout, BookMap books, String bookId, double
     if (p.pose == Pose.upright) return const EditResult.fail('no-change');
     final fs = frontStateOf(layout, books, bookId);
     final r = setPose(layout, books, bookId, Pose.upright);
-    if (!r.ok || fs == null) return r;
+    if (fs == null) return r;
     // 책등 앞면 = 앞줄. 기댄 책은 바닥 가운데 그대로: 책등 자세 상자 앞면 = 바닥 가운데 − 표지 폭 / 2(표지 자세 바닥 가운데 = 표지 면 + 두께 / 2)
-    final d = setDepth(r.layout!, books, bookId, frontLine ?? fs.state.depth + dims.t / 2 - dims.w / 2);
+    final front = frontLine ?? fs.state.depth + dims.t / 2 - dims.w / 2;
+    if (!r.ok) return _uprightAt(layout, books, bookId, front, fs.qx) ?? r;
+    final d = setDepth(r.layout!, books, bookId, front);
     return d.ok ? d : r;
   }
   var base = layout;
@@ -1801,6 +1820,23 @@ EditResult setStandTurn(ShelfLayout layout, BookMap books, String bookId, double
   if (checkSpace(r.layout, books) != null) return const EditResult.fail('no-space');
   // 돌리는 동안 가장 앞 끝은 돌리기 전 앞줄에(바로 선 책만. 기댄 책은 머리가 벽에 닿아 있어야 한다)
   return EditResult.ok(frontLine == null ? r.layout : _frontToLine(r.layout, books, bookId, frontLine) ?? r.layout);
+}
+
+/// 표지 책을 앞면이 z = [front]인 책등 자세로 바로 세운다. 돌리며 비켜 선 책은 그 자리가 좁을 수 있어 바닥 가운데에서 양옆으로 옮겨 본다
+/// (벽에서 비켜 돌린 책이 다시 책등으로 안 돌아왔다, 2026-12-17). 어디에도 안 되면 null
+EditResult? _uprightAt(ShelfLayout layout, BookMap books, String bookId, double front, double qx) {
+  final p = placementOf(layout, bookId)!, w = bookThickness(books[bookId]!), b = _bounds();
+  final depth = _round2(math.max(-shelfFront, front));
+  final xs = bookXs(layout, books);
+  for (final x in [qx - w / 2, b.lo, b.hi - w]) {
+    final placements = [
+      for (final q in layout.placements)
+        q.bookId == bookId ? q.copyWith(pose: Pose.upright, tilt: 0, depth: depth, spin: unset, pitch: unset, wallLean: false, flip: false) : q,
+    ];
+    final r = _finish(layout, settle(normalize(_withPlacements(layout, placements)), books, {...xs, bookId: _round2(x)}, p.shelfId), books);
+    if (r.ok) return r;
+  }
+  return null;
 }
 
 /// 똑바로 선 표지 책을 가장 앞 끝이 z = [front]인 자리로 옮긴다(벽을 넘으면 벽까지). 좌우 자리 · 다른 책은 그대로, 막히면 null

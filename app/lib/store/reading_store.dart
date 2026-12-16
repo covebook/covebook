@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/widgets.dart';
@@ -44,10 +45,12 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _writeTail = Future.value();
   Future<void>? _loading;
 
-  /// 통화 등으로 소리가 끊기기 시작하면(읽는 중이었을 때) 그 시각으로 부른다. 앱 틀이 그 자리에서 독서를 끝내 기록한다
-  /// (2026-11-26 사용자 '전화오면 없애고 그냥 해당 책에 끊긴거까지 기록해 자꾸 쳐묻지말고'. 전에는 끝난 뒤 그동안을 넣을지 물었다).
-  /// running: 끊길 때 재는 중이었는지(밖에서 소리가 먼저 멈춰 타이머가 막 멈춘 뒤일 수 있다)
-  void Function(num at, {required bool running})? onInterrupted;
+  /// 통화 등으로 소리가 끊기기 시작하면(읽는 중이었을 때) 그 시각으로 부른다. 어떻게 할지는 앱 틀이 정한다(app/call_cut.dart).
+  /// running: 끊길 때 재는 중이었는지(밖에서 소리가 먼저 멈춰 타이머가 막 멈춘 뒤일 수 있다). brief: 곧 돌아올 수 있는 끊김(벨)
+  void Function(num at, {required bool running, required bool brief})? onInterrupted;
+
+  /// 끊겼던 소리가 돌아왔다
+  void Function()? onUninterrupted;
   StreamSubscription<AudioInterruptionEvent>? _interruptions;
 
   /// 앱이 꺼져 있던 동안도 잴지(앱 틀이 채운다, recoverOnLoad wall): 홈 화면 '읽는 책' 위젯이 놓여 있거나, 소리 없이 읽던 독서일 때.
@@ -233,10 +236,12 @@ class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  // 소리를 줄이기만 하는 것(알림음 · 길 안내)은 그대로 센다. 끊기기 시작할 때만 본다(끝날 때는 이미 기록했다)
+  // 소리를 줄이기만 하는 것(알림음 · 길 안내)은 그대로 센다
   void _interruption(AudioInterruptionEvent e) {
-    if (e.type == AudioInterruptionType.duck || !e.begin || active == null) return;
-    onInterrupted?.call(_now(), running: running);
+    if (e.type == AudioInterruptionType.duck || active == null) return;
+    if (!e.begin) return onUninterrupted?.call();
+    // 안드로이드는 잠깐(벨 · 음성 비서)과 아주(다른 음악 앱)를 나눠 알리고, 아이폰은 나누지 않는다
+    onInterrupted?.call(_now(), running: running, brief: e.type == AudioInterruptionType.pause || Platform.isIOS);
   }
 
   /// 복구 창을 닫기(일시정지로 둠. 표시는 남겨 다음 실행에서 다시 묻는다)

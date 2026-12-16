@@ -74,3 +74,9 @@ String? publisherLine(BookCandidate c) {
   final parts = [if (c.publisher != null && c.publisher!.trim().isNotEmpty) c.publisher!.trim(), ?year];
   return parts.isEmpty ? null : parts.join(' | ');
 }
+
+/// 결과에 둘 넘게 나온 제목(괄호 · 띄어쓰기는 빼고 견준다, [normTitle]). 이런 책만 출판사 · 연도를 보여 판을 가린다
+Set<String> repeatedTitles(Iterable<BookCandidate> items) {
+  final seen = <String>{};
+  return {for (final c in items) if (!seen.add(normTitle(c.title))) normTitle(c.title)};
+}

@@ -53,3 +53,13 @@ class PauseIcon extends StatelessWidget {
     return Row(mainAxisSize: MainAxisSize.min, children: [bar(), SizedBox(width: gap), bar()]);
   }
 }
+
+/// 끝내기: 모서리가 둥근 네모(Lucide square를 채운 모양, 둥글기는 폭의 2/9)
+class StopIcon extends StatelessWidget {
+  const StopIcon({super.key, required this.size, required this.color});
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(width: size, height: size, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(size * 2 / 9)));
+}

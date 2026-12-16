@@ -23,7 +23,7 @@ import '../features/community/community_screens.dart' show watchCommunityOpen;
 import '../features/home/home_popup.dart';
 import '../features/home/home_screen.dart';
 import '../features/iap/store_screen.dart' show openStore;
-import '../features/reading/finish_screen.dart' show showReadSaved;
+import '../features/reading/finish_screen.dart' show showReadSaved, showTooShort;
 import '../features/reading/read_list.dart';
 import '../features/reading/reading_screen.dart' show closeReadingScene, readingSceneRoute;
 import '../features/record/record_tab.dart' show RecordTab;
@@ -51,6 +51,7 @@ import '../ui/tab_icons.dart';
 import '../ui/kit.dart' show Pressable;
 import '../ui/theme.dart';
 import 'app_nav.dart';
+import 'call_cut.dart';
 import 'idle_bars.dart';
 import 'startup.dart';
 
@@ -137,7 +138,8 @@ class _AppShellState extends State<AppShell> {
     SettingsStore.instance.load();
     NoBookPhoto.instance.load();
     UsageLog.instance.screen(usageTabNames[_index]); // 켜면 보이는 첫 탭
-    ReadingStore.instance.onInterrupted = _callCut;
+    ReadingStore.instance.onInterrupted = _interrupted;
+    ReadingStore.instance.onUninterrupted = _calls.returned;
     ReadingStore.instance.watchInterruptions();
     // 앱이 꺼져 있던 동안도 실제 시계로 잴지: 홈 화면 '읽는 책' 위젯이 놓여 있거나, 소리 없이 읽던 독서일 때(무음은 앱이 꺼진 것을 알 길이 없다).
     // 소리 없이 [_forgotMs] 넘게 앱을 안 켰으면 끄는 것을 잊은 것으로 보고 예전처럼 마지막 확인 시각까지만 센다
@@ -313,24 +315,46 @@ class _AppShellState extends State<AppShell> {
     if (mounted && _cover) setState(() => _cover = false);
   }
 
-  /// 통화 등으로 소리가 끊기면 묻지 않고 그 자리에서 독서를 끝내 그 책에 거기까지 기록한다(2026-11-26 사용자 '중간에 멈췄어요 이딴 거 넣지말고
-  /// 그냥 바로 끊으라고 전화오면 없애고 그냥 해당 책에 끊긴거까지 기록해 자꾸 쳐묻지말고'. 전에는 끝난 뒤 '소리가 멈췄던 동안도 넣을까요?'를 물었다).
-  /// 밖에서 소리가 먼저 멈춰 막 같이 멈춘 독서도 끊는다(멈춘 때까지). 읽기 장면은 닫아 시작한 화면으로, 토스트는 앱으로 돌아왔을 때 보인다
-  /// (앱이 뒤에 있는 동안은 토스트 시간이 흐르지 않는다). 소리를 켜지 않고 읽으면 통화를 알 수 없어 그대로 잰다
-  /// (소리를 껐으면 다른 앱이 소리를 내도 끊지 않는다: 자기 음악을 틀고 읽는 사람)
-  void _callCut(num at, {required bool running}) {
+  /// 소리가 끊겼다(전화 벨 · 다른 앱 소리). 곧 돌아오면 이어 읽고, 전화를 받았거나 오래 안 돌아오면 끊긴 때까지 기록하고 끝낸다(call_cut.dart).
+  /// 밖에서 소리가 먼저 멈춰 막 같이 멈춘 독서도 본다(멈춘 때까지). 소리를 껐으면 다른 앱이 소리를 내도 끊지 않는다(자기 음악을 틀고 읽는 사람)
+  void _interrupted(num at, {required bool running, required bool brief}) {
     if (Ambient.instance.scene == null) return;
+    final a = ReadingStore.instance.active;
+    if (a == null || !(running || _soundPaused == a.id)) return;
+    _calls.interrupted(a.id, running ? at : a.lastBeat, brief: brief);
+  }
+
+  late final _calls = CallCut(
+    end: _callCut,
+    resume: _afterRing,
+    state: () => (id: ReadingStore.instance.active?.id, running: ReadingStore.instance.running),
+  );
+
+  /// 벨이 그치거나 잠깐 끊겼던 소리가 돌아왔다: 소리는 스스로 다시 나고 타이머도 따라 간다([_soundToggledOutside]). 소리가 안 돌아왔으면 여기서 함께 잇는다
+  void _afterRing(String id) => Future<void>.delayed(const Duration(milliseconds: 900), () {
+        final rs = ReadingStore.instance;
+        if (!mounted || rs.active?.id != id || rs.running || _soundPaused != id) return;
+        _soundPaused = null;
+        unawaited(resumeReading());
+      });
+
+  /// 묻지 않고 그 자리에서 독서를 끝내 그 책에 거기까지 기록한다(2026-11-26 사용자 '중간에 멈췄어요 이딴 거 넣지말고 그냥 바로 끊으라고
+  /// 전화오면 없애고 그냥 해당 책에 끊긴거까지 기록해 자꾸 쳐묻지말고'). 읽기 장면은 닫아 시작한 화면으로, 토스트는 앱으로 돌아왔을 때 보인다
+  /// (앱이 뒤에 있는 동안은 토스트 시간이 흐르지 않는다)
+  void _callCut(num at) {
     final rs = ReadingStore.instance;
     final a = rs.active;
-    if (a == null || !(running || _soundPaused == a.id)) return;
+    if (a == null) return;
     _soundPaused = null;
-    final d = rs.finish(running ? at : a.lastBeat);
+    final d = rs.finish(rs.running ? at : a.lastBeat);
     Ambient.instance.stop();
     if (d == null || !mounted) return;
     closeReadingScene(Navigator.of(context));
     final title = bookTitle(LibraryModel.instance.lib, d.myBookId);
     saveDraftAsIs(d).then((saved) {
-      if (saved && mounted) showToast(context, '전화 등으로 끊겨서 ${title == null ? '' : '‘$title’ '}${withJosa(formatDurationPrecise(d.durationMs), '을', '를')} 기록했어요.');
+      if (!mounted) return;
+      if (!saved) return showTooShort(Navigator.of(context), d);
+      showToast(context, '전화 등으로 끊겨서 ${title == null ? '' : '‘$title’ '}${withJosa(formatDurationPrecise(d.durationMs), '을', '를')} 기록했어요.');
     }, onError: (Object e) {
       if (mounted) appAlert(context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });
@@ -374,6 +398,8 @@ class _AppShellState extends State<AppShell> {
     AppNav.instance.removeListener(_nav);
     EntitlementStore.instance.removeListener(_renewal);
     ReadingStore.instance.onInterrupted = null;
+    ReadingStore.instance.onUninterrupted = null;
+    _calls.dispose();
     shelfReady.removeListener(_shelfChanged);
     _coverTimer?.cancel();
     for (final c in _tabScroll) {
@@ -441,6 +467,7 @@ class _AppShellState extends State<AppShell> {
     _cardTick?.cancel();
     final a = Ambient.instance;
     final rs = ReadingStore.instance, act = rs.active;
+    _calls.watchSilent(rs.running && a.scene == null && !a.on);
     if (a.scene == null) {
       if (!a.on && rs.loaded) unawaited(QuietCard.instance.sync(act, elapsedMs: rs.elapsed));
       return;
@@ -466,7 +493,7 @@ class _AppShellState extends State<AppShell> {
     final nav = Navigator.of(context, rootNavigator: true);
     closeReadingScene(nav);
     saveDraftAsIs(d).then((saved) {
-      if (saved && nav.mounted) showReadSaved(nav, d);
+      if (nav.mounted) saved ? showReadSaved(nav, d) : showTooShort(nav, d);
     }, onError: (Object e) {
       if (mounted) appAlert(context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });

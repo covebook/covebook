@@ -94,6 +94,13 @@ void main() {
     });
   });
 
+  test('같은 제목이 둘 넘게 나온 책만 출판사 · 연도를 보인다', () {
+    BookCandidate c(String t) => BookCandidate(key: t, title: t, authors: const ['헤르만 헤세'], publisher: '민음사', publishedAt: '2000-12-20', sourceName: 'YES24');
+    expect(repeatedTitles([c('데미안'), c('데미안 (양장)'), c('싯다르타')]), {normTitle('데미안')});
+    expect(repeatedTitles([c('데미안'), c('싯다르타')]), isEmpty);
+    expect(publisherLine(c('데미안')), '민음사 | 2000');
+  });
+
   group('검색 결과 고르기', () {
     test('ISBN 줄은 같은 ISBN만(결과가 한 권뿐이면 그 책)', () {
       const row = ImportRow(line: 2, isbn: '9788936434120');

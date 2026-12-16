@@ -230,7 +230,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   }
 
   /// 정지 = 독서 끝(2026-11-27 사용자 '그냥 정지 누르면 끝나는 거라니까?'): 끝내고 소리를 멈추고 화면을 닫은 뒤, 묻지 않고 그 책에 거기까지 기록한다
-  /// (독서 끝 화면에서 뒤로 · 통화로 끊길 때와 같은 저장, saveDraftAsIs). 시작한 화면에 토스트. 1초가 안 되면 남길 것이 없어 지운다
+  /// (독서 끝 화면에서 뒤로 · 통화로 끊길 때와 같은 저장, saveDraftAsIs). 시작한 화면에 토스트. 1분이 안 되면 기록하지 않고 알린다(showTooShort)
   void _stop() {
     _elapsed = _reading.elapsed;
     final d = _reading.finish();
@@ -239,7 +239,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     _leave();
     if (d == null) return;
     saveDraftAsIs(d).then((saved) {
-      if (saved && nav.mounted) showReadSaved(nav, d);
+      if (nav.mounted) saved ? showReadSaved(nav, d) : showTooShort(nav, d);
     }, onError: (Object e) {
       if (nav.mounted) appAlert(nav.context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });
@@ -509,7 +509,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
       );
 }
 
-/// 가운데 흰 단추: 정지(❚❚) · 이어 읽기(▶). 그림 색은 배경의 어두운 색. 누르는 동안 조금 작아진다
+/// 가운데 흰 단추: 독서 끝내기(■, 2026-12-17: ❚❚는 작은 타이머 · 알림에서 일시정지라 헷갈렸다) · 이어 읽기(▶). 그림 색은 배경의 어두운 색. 누르는 동안 조금 작아진다
 class _Round extends StatefulWidget {
   const _Round({required this.playing, required this.color, required this.label, required this.onPress});
   final bool playing;
@@ -543,7 +543,7 @@ class _RoundState extends State<_Round> {
               width: ControlSize.timerPlay,
               height: ControlSize.timerPlay,
               decoration: const BoxDecoration(shape: BoxShape.circle, color: NightColors.ink),
-              child: Center(child: widget.playing ? PauseIcon(width: 6.5, height: 21, gap: 5.5, color: widget.color) : PlayIcon(size: 24, color: widget.color)),
+              child: Center(child: widget.playing ? StopIcon(size: 19, color: widget.color) : PlayIcon(size: 24, color: widget.color)),
             ),
           ),
         ),

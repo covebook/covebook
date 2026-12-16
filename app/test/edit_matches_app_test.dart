@@ -153,7 +153,13 @@ void main() {
               r = t != null ? EditResult.ok(t.layout) : const EditResult.fail('null');
               if (t != null && s['extra'] != null) {
                 final e = s['extra'] as Map<String, dynamic>;
-                expect(t.state.spin, closeTo(d(e['spin'])!, 1e-6), reason: '돌린 각');
+                // Flutter에서만 고친 것(2026-12-17): 벽에 막혀 덜 돌던 책은 빈 쪽으로 비켜 더 돈다. 그때는 더 돌았는지와 공간 검사만 본다
+                final want = d(args['spin'])!, was = d(e['spin'])!;
+                if ((t.state.spin - want).abs() < (was - want).abs() - 0.01) {
+                  expect(checkSpace(t.layout, books), isNull, reason: '비켜 돌린 배치');
+                  return;
+                }
+                expect(t.state.spin, closeTo(was, 1e-6), reason: '돌린 각');
               }
             } else {
               final t = frontTilt(before, books, id, fs.state, fs.qx, d(args['pitch'])!)!;

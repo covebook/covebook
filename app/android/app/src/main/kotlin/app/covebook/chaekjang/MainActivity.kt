@@ -97,6 +97,8 @@ class MainActivity : AudioServiceActivity() {
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.covebook/app").setMethodCallHandler { call, result ->
       when (call.method) {
         "moveToBack" -> result.success(moveTaskToBack(true))
+        // 전화를 받았는지(services/call_watch.dart): 0 보통 · 1 벨 · 2 전화 통화 · 3 앱 통화
+        "audioMode" -> result.success((getSystemService(AUDIO_SERVICE) as android.media.AudioManager).mode)
         // 문의하기에 붙이는 기기 정보(2026-11-30): 'Android 16 (SDK 36) · Google Pixel 9'
         "deviceInfo" -> result.success("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
         "requestNotifications" -> {

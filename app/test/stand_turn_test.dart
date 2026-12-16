@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:chaekjang/domain/book3.dart';
 import 'package:chaekjang/domain/book3_physics.dart';
 import 'package:chaekjang/domain/front_pose.dart';
+import 'package:chaekjang/domain/geometry.dart' show shelfInnerLeft, shelfUsableW;
 import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/layout_engine.dart';
 import 'package:chaekjang/domain/layout_json.dart';
@@ -139,6 +140,30 @@ void main() {
     } else {
       expect(r.reason, 'no-space');
     }
+  });
+
+  test('벽에 붙은 책 · 벽까지 들어찬 줄의 책도 빈 쪽으로 비켜 표지까지 돌고, 다시 책등으로 돌아온다(2026-12-17: 옆이 비었는데 막혔다)', () {
+    ShelfLayout row(Map<String, double> at) => ShelfLayout(const [Shelf('s1', 0)], [for (final (i, e) in at.entries.indexed) BookPlacement(bookId: e.key, shelfId: 's1', order: i, pos: e.value)], const []);
+    final lo = shelfInnerLeft, hi = shelfInnerLeft + shelfUsableW;
+    for (final (at, id) in [
+      ({'a': lo, 'b': lo + 250}, 'a'), // 왼쪽 벽
+      ({'b': lo, 'a': hi - 30}, 'a'), // 오른쪽 벽
+      ({'a': lo, 'b': lo + 30, 'c': lo + 60}, 'b'), // 왼쪽에 붙여 꽂은 줄 가운데
+      ({'a': hi - 90, 'b': hi - 60, 'c': hi - 30}, 'c'), // 오른쪽 벽에 붙여 꽂은 줄 끝
+    ]) {
+      final r = setStandTurn(row(at), books, id, 90);
+      expect(r.ok, isTrue, reason: '$at ${r.reason}');
+      expect(frontStateOf(r.layout!, books, id)!.state.spin.abs(), lessThan(0.6), reason: '$at 표지가 앞');
+      expect(checkSpace(r.layout!, books), isNull, reason: '$at');
+      expect([for (final p in [...r.layout!.placements]..sort((x, y) => x.order.compareTo(y.order))) p.bookId], at.keys, reason: '차례는 그대로');
+      final back = setStandTurn(r.layout!, books, id, 0);
+      expect(back.ok, isTrue, reason: '$at ${back.reason}');
+      expect(placementOf(back.layout!, id)!.pose, Pose.upright);
+      expect(checkSpace(back.layout!, books), isNull);
+    }
+    // 양쪽이 다 찼으면 전처럼 못 돌린다
+    final full = {for (var i = 0; i < 12; i++) 'f$i': _b('f$i', 30)};
+    expect(setStandTurn(row({for (var i = 0; i < 12; i++) 'f$i': lo + i * 30}), full, 'f5', 90).layout, anyOf(isNull, predicate<ShelfLayout>((l) => frontStateOf(l, full, 'f5')!.state.spin.abs() > 30)));
   });
 
   test('지금 앱 편집 사례의 모든 세운 책: 20° 돌리면 겹치지 않고, 0°로 되돌리면 책등 자세', () {

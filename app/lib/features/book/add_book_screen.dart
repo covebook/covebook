@@ -664,10 +664,11 @@ class _FindStepState extends State<_FindStep> {
   /// 결과 머리 오른쪽 '여러 권 고르기'(책 고르기에서 새 책 등록으로 왔을 때는 한 권만)
   String? get _multiLink => widget.pick || _m.multi ? null : '여러 권 고르기';
 
-  Widget _row(BookCandidate c, Library lib) {
+  Widget _row(BookCandidate c, Library lib, [Set<String> repeated = const {}]) {
     final owned = ownedBookId(lib, c) != null;
     return _ResultRow(
       c: c,
+      edition: repeated.contains(normTitle(c.title)),
       owned: owned,
       multi: _m.multi,
       picked: _m.picked.containsKey(c.key),
@@ -685,6 +686,7 @@ class _FindStepState extends State<_FindStep> {
     final q = _m.q;
     final lib = LibraryModel.instance.lib;
     final n = _m.picked.length;
+    final repeated = repeatedTitles(items ?? const []);
     return PopScope(
       canPop: !_m.multi,
       onPopInvokedWithResult: (didPop, _) {
@@ -770,7 +772,7 @@ class _FindStepState extends State<_FindStep> {
                 // (2026-11-19 사용자: 한 줄에 '|'로 붙여 쓰지 말 것)
                 _section('검색 결과', count: '${items.length}권', source: _m.provider == null ? null : '${_m.provider} 제공'),
                 const SizedBox(height: Space.s),
-                for (final c in items) _row(c, lib),
+                for (final c in items) _row(c, lib, repeated),
                 if (!_m.multi) _ManualLink(onPress: () => widget.onManual(q)),
               ]),
             ),
@@ -784,11 +786,15 @@ class _FindStepState extends State<_FindStep> {
 bool _big(BuildContext context) => MediaQuery.textScalerOf(context).scale(10) >= 13;
 
 /// 검색 결과·인기 책 한 줄(공용 책 줄 BookRow 보통, 2026-11-19 공통 규칙): 표지 · 제목 · 저자, 오른쪽 '추가'.
-/// 출판사 · 연도(판 구분, 2026-11-15 QA 지민 F12·정우 F7)는 화면 읽기 이름에만 둔다(2026-11-17 사용자 시안: 제목 밑에 저자만).
+/// 제목 밑은 저자만(2026-11-17 사용자 시안)이고, 같은 제목이 둘 넘게 나왔을 때만 셋째 줄에 출판사 · 연도를 보인다(판 구분, 2026-12-17).
+/// 화면 읽기 이름에는 늘 있다
 /// 이미 내 책에 있는 책은 '내 책에 있음'(체크). 여러 권 고르기에서는 '추가' 대신 고르는 원(서재에 있는 책은 흐린 원, 고를 수 없음)
 class _ResultRow extends StatelessWidget {
-  const _ResultRow({required this.c, required this.onPick, this.owned = false, this.multi = false, this.picked = false});
+  const _ResultRow({required this.c, required this.onPick, this.edition = false, this.owned = false, this.multi = false, this.picked = false});
   final BookCandidate c;
+
+  /// 출판사 · 연도를 보일지(같은 제목의 다른 판이 함께 나왔다)
+  final bool edition;
   final bool owned, multi, picked;
   final ValueChanged<BookCandidate>? onPick;
 
@@ -810,6 +816,7 @@ class _ResultRow extends StatelessWidget {
       ),
       title: c.title,
       meta: c.authors.isEmpty ? null : authorLine(c.authors),
+      third: edition ? publisherLine(c) : null,
       trailing: multi
           ? RadioMark(on: picked, dim: owned)
           // 오른쪽 + (이미 서재에 있는 책은 체크: 눌러도 별도 소장본으로 넣을지 묻는다). 시안처럼 작고 옅은 회색

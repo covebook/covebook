@@ -1460,7 +1460,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _clearPreview();
       return;
     }
-    final fin = frontRelease(last, s.books, h.id, cur, h.qx);
+    // 돌리며 빈 쪽으로 비켜 섰을 수 있어 축은 마지막 배치에서 다시 잰다
+    final fin = frontRelease(last, s.books, h.id, cur, frontStateOf(last, s.books, h.id)?.qx ?? h.qx);
     if (!await _apply(fin != null ? EditResult.ok(fin) : const EditResult.fail('no-space'))) _clearPreview();
   }
 
