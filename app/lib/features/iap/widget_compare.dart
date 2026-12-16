@@ -12,29 +12,22 @@ import '../home/lock_icon.dart';
 import 'store_shelf.dart';
 
 class WidgetCompare extends StatelessWidget {
-  const WidgetCompare({super.key, required this.skin, required this.locked, required this.height});
+  const WidgetCompare({super.key, required this.skin, required this.locked});
   final SkinChoice skin;
-
-  /// 휴대폰 그림과 이름이 함께 들어갈 높이(낮은 화면에서는 그림을 줄인다)
-  final double height;
 
   /// 투명 위젯이 구독으로 잠겨 있는지
   final bool locked;
 
   @override
-  Widget build(BuildContext context) {
-    final name = MediaQuery.textScalerOf(context).scale(AppType.row.fontSize!) * AppType.row.height!;
-    final phone = (height - Space.m - name).clamp(_Phone.size.height * 0.8, _Phone.size.height);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Flexible(child: _Phone(skin: skin, clear: false, locked: false, height: phone)),
-        const SizedBox(width: Space.m),
-        Flexible(child: _Phone(skin: skin, clear: true, locked: locked, height: phone)),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(child: _Phone(skin: skin, clear: false, locked: false)),
+          const SizedBox(width: Space.m),
+          Flexible(child: _Phone(skin: skin, clear: true, locked: locked)),
+        ],
+      );
 }
 
 /// 그림 안 앱 자리: (가운데 x, y, 반지름, 바탕색, 아이콘 색, 아이콘). 좌표는 휴대폰 그림 크기(134×260) 기준
@@ -48,16 +41,15 @@ const _apps = <(double, double, double, int, int, String)>[
   (80.7, 188, 8.3, 0xFF3FA66B, 0xFFFFFFFF, 'Music'),
   (106.7, 188, 8.3, 0xFFFFFFFF, 0xFF3E7BD6, 'Calendar'),
   (26.3, 223.3, 8.7, 0xFF3FA66B, 0xFFFFFFFF, 'Phone'),
-  (53.7, 223.3, 8.7, 0xFF3E8EEB, 0xFFFFFFFF, 'Mail'),
+  (53.7, 223.3, 8.7, 0xFF3E8EEB, 0xFFFFFFFF, 'MessageCircle'),
   (81, 223.3, 8.7, 0xFFFFFFFF, 0xFF3E7BD6, 'Search'),
   (108.3, 223.3, 8.7, 0xFFFFFFFF, 0xFF4E5968, 'BookOpen'),
 ];
 
 class _Phone extends StatelessWidget {
-  const _Phone({required this.skin, required this.clear, required this.locked, required this.height});
+  const _Phone({required this.skin, required this.clear, required this.locked});
   final SkinChoice skin;
   final bool clear, locked;
-  final double height;
 
   static const size = Size(134, 260);
 
@@ -76,7 +68,7 @@ class _Phone extends StatelessWidget {
       excludeSemantics: true,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(
-          height: height,
+          height: size.height,
           child: FittedBox(
             child: SizedBox(
               width: size.width,

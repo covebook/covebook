@@ -12,7 +12,7 @@ class PurchaseLegalLinks extends StatelessWidget {
 
   final String route;
 
-  /// 확인 시트에서는 단추 위 가운데에 모은다
+  /// 확인 시트에서는 단추 위 가운데에 설명 크기로 모은다
   final bool center;
   final VoidCallback? onSubscriptionTerms;
 
@@ -20,10 +20,10 @@ class PurchaseLegalLinks extends StatelessWidget {
   Widget build(BuildContext context) {
     final subscription = onSubscriptionTerms != null;
     Widget link(String label, VoidCallback onPress) =>
-        TextLink(label: label, soft: true, underline: true, start: true, compact: subscription, onPress: onPress);
+        TextLink(label: label, soft: true, underline: true, start: true, compact: center, onPress: onPress);
 
     return Wrap(
-      spacing: subscription ? Space.m : Space.l,
+      spacing: center ? Space.m : Space.l,
       alignment: center ? WrapAlignment.center : WrapAlignment.start,
       children: [
         if (onSubscriptionTerms case final onPress?) link('해지 안내', onPress),

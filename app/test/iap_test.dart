@@ -63,7 +63,7 @@ void _expectPurchaseLinks(WidgetTester t, {bool subscription = false}) {
     expect(t.getSize(link).height, greaterThanOrEqualTo(Space.hit));
     final style = t.widget<WordText>(find.text(label)).style;
     expect(style?.color, AppType.subLink.color);
-    expect(style?.fontSize, (subscription ? AppType.sub : AppType.subLink).fontSize);
+    expect(style?.fontSize, AppType.sub.fontSize);
     expect(style?.decoration, TextDecoration.underline);
   }
 }
@@ -301,8 +301,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('선반 1칸 추가'), findsOneWidget);
     expect(find.bySemanticsLabel('3칸에서 4칸으로'), findsWidgets); // 시트의 '추가 후'와 뒤 화면
-    for (final text in ['$year년 책장에 선반 1칸을 엽니다. 다른 해의 책장에는 열리지 않습니다.', '한 번 결제하면 이 책장에서 계속 쓸 수 있어요.', '구매한 선반은 로그인한 계정에 기록되어 기기를 바꿔도 유지됩니다.', '환불 절차를 따릅니다', '청약철회가 제한됩니다', kIapMinorNote]) {
+    for (final text in ['한 번 결제하면 이 책장에서 계속 쓸 수 있어요.', ...shelfSummary(year, storeName(iapRoute))]) {
       expect(find.textContaining(text), findsOneWidget, reason: text);
+    }
+    // 조건은 구독 확인과 같은 작은 회색 글
+    for (final text in shelfSummary(year, storeName(iapRoute))) {
+      final style = t.widget<WordText>(find.text(text)).style;
+      expect((style?.fontSize, style?.color), (AppType.sub.fontSize, AppType.sub.color), reason: text);
     }
     // 금액과 조건이 단추보다 위에 있다
     final pay = find.widgetWithText(Btn, '결제하기');
@@ -375,7 +380,9 @@ void main() {
     // 조건 전문은 사기 전에도 구매 안내에서 본다
     await t.tap(find.text('구매 안내'));
     await t.pumpAndSettle();
-    expect(find.textContaining('매월 또는 매년 자동으로 결제됩니다.'), findsOneWidget);
+    for (final text in ['매월 또는 매년 자동으로 결제됩니다.', '구독 관리에서 해지해 주세요', '이미 결제한 기간까지', '환불 절차를 따릅니다', kIapMinorNote]) {
+      expect(find.textContaining(text), findsOneWidget, reason: text);
+    }
     await _shot(t, '6-plans-guide');
   });
 
@@ -879,8 +886,9 @@ void main() {
     // 조건 전문은 고르기 전에도 구매 안내에서 본다
     await t.tap(find.text('구매 안내'));
     await t.pumpAndSettle();
-    expect(find.textContaining('한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.'), findsOneWidget);
-    expect(find.text(kIapMinorNote), findsOneWidget);
+    for (final text in ['다른 해의 책장에는 열리지 않습니다', '한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.', '로그인한 계정에 기록되어', '청약철회가 제한됩니다', kIapMinorNote]) {
+      expect(find.textContaining(text), findsOneWidget, reason: text);
+    }
   });
 
   testWidgets('스토어 칸 추가: 세 칸을 다 샀으면 구매 단추가 없다', (t) async {
@@ -932,10 +940,9 @@ void main() {
       }
 
       await show(const StoreScreen());
-      await t.scrollUntilVisible(find.text('책장 위젯'), 120, scrollable: find.byType(Scrollable).last);
-      await t.tap(find.text('책장 위젯'));
-      await t.pumpAndSettle();
-      expect(find.text('투명 위젯'), findsOneWidget);
+      // 책장 위젯은 접지 않고 늘 펼쳐 둔다: 내리면 보이고 아래 단추는 그대로 있다
+      await t.scrollUntilVisible(find.text('투명 위젯'), 120, scrollable: find.byType(Scrollable).last);
+      expect(find.text('플러스 보기').hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
       await show(const PlanScreen());
       final month = find.bySemanticsLabel('월간, 매월 월 스토어 가격');

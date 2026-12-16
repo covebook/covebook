@@ -1,15 +1,13 @@
 // 스토어(2026-12-15 사용자 시안): 위에는 지금 책장, 아래 흰 판에는 '책장 꾸미기 | 칸 추가'.
 // - 책장 꾸미기: 선반 · 벽지를 누르면 위 책장에 바로 보인다. 무료 모양은 그대로 저장하고, 구독(플러스) 모양은 보여 주기만 한다(저장하지 않는다.
-//   보는 동안 구독하면 그때 저장). '책장 위젯'을 펼치면 기본 위젯과 투명 위젯을 나란히 견준다(안드로이드만: 아이폰에는 책장 위젯이 없다).
-// - 칸 추가: 올해 책장에 선반을 더한다. 상품을 미리 골라 두지 않고, 고르기 전에는 단추가 눌리지 않는다(다크패턴 규제). 조건 전문은 확인 시트와 '구매 안내'에 있다.
+//   보는 동안 구독하면 그때 저장). 그 아래 '책장 위젯'에서 기본 위젯과 투명 위젯을 나란히 견준다(안드로이드만: 아이폰에는 책장 위젯이 없다).
+//   접지 않고 늘 펼쳐 두고 흰 판을 내려 본다. 아래 단추는 고정(2026-12-16 사용자).
+// - 칸 추가: 올해 책장에 선반을 더한다. 상품을 미리 골라 두지 않고, 고르기 전에는 단추가 눌리지 않는다(다크패턴 규제). 짧은 조건은 확인 시트에, 전문은 '구매 안내'에 있다.
 // - 가격은 스토어가 준 현지 가격 문자열 그대로(앱에 가격을 적지 않는다, ADR-0002 D22).
 library;
 
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 
 import '../../scene_config/skin.dart';
 import '../../services/cover_colors.dart' show shelfRefresh;
@@ -78,9 +76,6 @@ class _StoreScreenState extends State<StoreScreen> {
   String? _picked;
   bool _restoring = false;
 
-  bool _widgetOpen = false;
-  double _widgetMin = 0;
-  final _widgetKey = GlobalKey();
   final _scroll = ScrollController();
 
   @override
@@ -124,26 +119,6 @@ class _StoreScreenState extends State<StoreScreen> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  /// 책장 위젯 펼치기: 펼친 칸이 전환 칸 바로 아래로 올라온다
-  void _toggleWidget() {
-    setState(() {
-      _widgetOpen = !_widgetOpen;
-      _widgetMin = _widgetOpen && _scroll.hasClients ? math.max(0, _scroll.position.viewportDimension - StoreFrame.gap - Space.s) : 0;
-    });
-    if (!_widgetOpen) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final box = _widgetKey.currentContext?.findRenderObject();
-      if (!mounted || box == null || !_scroll.hasClients) return;
-      final at = RenderAbstractViewport.of(box).getOffsetToReveal(box, 0).offset - StoreFrame.gap;
-      final to = at.clamp(0.0, _scroll.position.maxScrollExtent);
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _scroll.jumpTo(to);
-      } else {
-        _scroll.animateTo(to, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
-      }
-    });
-  }
-
   Future<void> _restore() async {
     setState(() => _restoring = true);
     await restoreWithToast(context);
@@ -158,35 +133,10 @@ class _StoreScreenState extends State<StoreScreen> {
       const SizedBox(height: Space.section),
       SkinChips(title: title('벽지'), table: wallSkins, locked: locked ? paidWalls : const {}, value: _shown.wall, onPick: (k) => _pick(_shown.copyWith(wall: k))),
       if (defaultTargetPlatform == TargetPlatform.android) ...[
-        // 제목 줄이 누르는 자리 48이라 위 여백을 그만큼 덜어 다른 구역과 같은 간격으로 보인다
+        const SizedBox(height: Space.section),
+        title('책장 위젯'),
         const SizedBox(height: Space.m),
-        ConstrainedBox(
-          key: _widgetKey,
-          constraints: BoxConstraints(minHeight: _widgetMin),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Semantics(
-              container: true,
-              button: true,
-              expanded: _widgetOpen,
-              label: '책장 위젯',
-              onTap: _toggleWidget,
-              excludeSemantics: true,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleWidget,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: Space.hit),
-                  child: Row(children: [
-                    Expanded(child: Text('책장 위젯', style: AppType.section)),
-                    LucideIcon(_widgetOpen ? 'ChevronUp' : 'ChevronDown', size: IconSize.back, color: AppColors.inkSoft),
-                  ]),
-                ),
-              ),
-            ),
-            // 전환 칸 아래 한 화면에 휴대폰과 이름이 함께 들어오게
-            if (_widgetOpen) WidgetCompare(skin: _shown, locked: locked, height: _widgetMin - Space.hit),
-          ]),
-        ),
+        WidgetCompare(skin: _shown, locked: locked),
       ],
     ];
   }
@@ -245,7 +195,7 @@ class _StoreScreenState extends State<StoreScreen> {
       ],
       const SizedBox(height: Space.l),
       PurchaseHelpLinks(
-        onGuide: () => showPurchaseGuide(context, shelfTerms(year, storeName(iapRoute), once: true)),
+        onGuide: () => showPurchaseGuide(context, shelfTerms(year, storeName(iapRoute))),
         onRestore: _restoring || _iap.busy ? null : _restore,
       ),
     ];

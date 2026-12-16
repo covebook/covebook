@@ -1,5 +1,5 @@
 // 결제 직전 확인 시트(2026-12-15 사용자 시안): 무엇을 · 오늘 얼마 · 결제 조건 · 약관 링크 · 결제 단추.
-// - 구독 확인: 조건 요약은 docs/legal/notice-templates.md T1, 선반 추가: T2. 핵심 조건은 단추 위에 둔다.
+// - 구독 확인: 조건 요약은 docs/legal/notice-templates.md T1, 선반 추가: T2. 핵심 조건은 단추 위에 작은 회색 글로 둔다(2026-12-16 사용자).
 //   길면 조건만 스크롤하고 약관 링크와 단추는 늘 보인다.
 // - 머리 오른쪽에 닫기 X가 늘 보인다. 닫아도 다시 띄우지 않는다(다크패턴 규제, ADR-0003 L2).
 // - 가격은 스토어가 준 문자열 그대로.
@@ -39,17 +39,24 @@ List<String> planTerms(String store, {required String auto}) => [
       kIapMinorNote,
     ];
 
-/// 선반 조건(고지 문구 T2). '한 번 결제하면 …' 줄은 시트의 가운데 글이 하고, 구매 안내에서는 [once]로 함께 적는다
-List<String> shelfTerms(int year, String store, {int? units, bool once = false}) => [
-      '$year년 책장에 선반${units == null ? '을' : ' $units칸을'} 엽니다. 다른 해의 책장에는 열리지 않습니다.',
-      if (once) '한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.',
+/// 선반 추가 확인 시트의 조건 요약(고지 문구 T2). '한 번 결제하면 …' 줄은 시트의 가운데 글이 한다
+List<String> shelfSummary(int year, String store) => [
+      '$year년 책장에만 열려요. 계정에 기록돼 기기를 바꿔도 남아요.',
+      '결제 즉시 선반이 열려 청약철회가 제한돼요. 환불은 $store의 환불 절차를 따라요.',
+      kIapMinorNote,
+    ];
+
+/// 선반 조건 전문(고지 문구 T2, 구매 안내)
+List<String> shelfTerms(int year, String store) => [
+      '$year년 책장에 선반을 엽니다. 다른 해의 책장에는 열리지 않습니다.',
+      '한 번 결제하면 이 책장에서 계속 쓸 수 있습니다.',
       '구매한 선반은 로그인한 계정에 기록되어 기기를 바꿔도 유지됩니다.',
       // 청약철회 제한 표시(T2). 시험 사용은 잠긴 선반 미리보기(locked_rows)
       '결제하면 바로 선반이 열려 청약철회가 제한됩니다. 환불은 $store의 환불 절차를 따릅니다.',
       kIapMinorNote,
     ];
 
-/// 결제 안내는 본문, 구독 확인 요약은 설명 크기로 표시한다.
+/// 결제 안내는 본문, 확인 시트 요약은 설명 크기로 표시한다.
 class TermLines extends StatelessWidget {
   const TermLines(this.lines, {super.key, this.summary = false});
   final bool summary;
@@ -68,7 +75,7 @@ Future<void> showPurchaseGuide(BuildContext context, List<String> lines, {String
       scroll: true,
       builder: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         TermLines(lines),
-        if (action != null) action,
+        ?action,
         PurchaseLegalLinks(route: iapRoute),
       ]),
     );
@@ -180,9 +187,9 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
                 Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.l), child: Center(child: note))
               else
                 const SizedBox(height: Space.s),
-              TermLines(widget.terms, summary: widget.onSubscriptionTerms != null),
+              TermLines(widget.terms, summary: true),
               // 마지막 문장이 아래쪽 그라데이션에 가리지 않게 한다.
-              if (widget.onSubscriptionTerms != null) const SizedBox(height: Space.l - Space.s),
+              const SizedBox(height: Space.l - Space.s),
             ]),
           ),
           const Positioned(
@@ -225,7 +232,7 @@ Future<bool> showShelfConfirm(BuildContext context, {required int year, required
       ],
       price: price,
       note: WordText('한 번 결제하면 이 책장에서 계속 쓸 수 있어요.', textAlign: TextAlign.center, style: AppType.subLink),
-      terms: shelfTerms(year, storeName(iapRoute), units: product.shelves),
+      terms: shelfSummary(year, storeName(iapRoute)),
       action: '결제하기',
       onPay: () => iap.buy(product, target: '$year'),
       done: grown,

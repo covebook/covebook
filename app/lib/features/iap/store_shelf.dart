@@ -194,8 +194,8 @@ const _artWidth = 393.0;
   return (g.top, pathOf(plankShape((v) => toPx(cam, px, v), m.scale).outline).getBounds());
 }
 
-/// 둘째 줄이 화면 위 미리 보기에 걸치는 높이: 첫 판 아래로 책 머리가 조금 보이게
-const _peek = 20.0;
+/// 둘째 줄이 화면 위 미리 보기에 걸치는 높이(판 아래 끝에서): 시안처럼 책 머리와 갈피가 보이게
+const _peek = 42.0;
 
 /// 폭 width일 때 미리 보기 높이: 첫 줄 전부와 둘째 줄 위 끝
 double storeShelfHeight(double width) => _firstRow(width).$2.bottom + _peek;
@@ -238,8 +238,9 @@ abstract class _ArtState<W extends StatefulWidget> extends State<W> {
 
 /// 화면 위 책장 미리 보기. 화면 읽기에는 지금 보이는 선반 · 벽지 이름을 알린다
 class StoreShelfPreview extends StatefulWidget {
-  const StoreShelfPreview({super.key, required this.skin});
+  const StoreShelfPreview({super.key, required this.skin, required this.height});
   final SkinChoice skin;
+  final double height;
 
   @override
   State<StoreShelfPreview> createState() => _StoreShelfPreviewState();
@@ -249,7 +250,7 @@ class _StoreShelfPreviewState extends _ArtState<StoreShelfPreview> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        final size = Size(box.maxWidth, storeShelfHeight(box.maxWidth));
+        final size = Size(box.maxWidth, widget.height);
         final skin = widget.skin;
         final img = art((size, dpr, skin), () => shelf.top(size, dpr, skin));
         return Semantics(

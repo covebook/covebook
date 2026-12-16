@@ -45,9 +45,10 @@ class StoreFrame extends StatelessWidget {
           child: Bleed(
             child: LayoutBuilder(builder: (context, box) {
               // 낮은 화면 · 큰 글씨에서는 흰 판이 먼저다: 미리 보기는 남는 높이의 45%까지
-              final top = math.min(storeShelfHeight(box.maxWidth), box.maxHeight * 0.45);
+              final shelf = storeShelfHeight(box.maxWidth);
+              final top = math.min(shelf, box.maxHeight * 0.45);
               return Stack(children: [
-                Positioned(left: 0, right: 0, top: 0, height: top + Shape.sheet, child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter, maxHeight: double.infinity, child: StoreShelfPreview(skin: skin)))),
+                Positioned(left: 0, right: 0, top: 0, height: top + Shape.sheet, child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter, maxHeight: double.infinity, child: StoreShelfPreview(skin: skin, height: shelf + Shape.sheet)))),
                 Positioned(
                   left: 0,
                   right: 0,
