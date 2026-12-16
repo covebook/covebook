@@ -1215,6 +1215,23 @@ EditResult moveToDrawer(ShelfLayout layout, String bookId, [BookMap? books]) {
   return (layout: changed ? normalize(l) : layout, moved: moved, changed: changed);
 }
 
+/// 저장본에 넘친 칸(세운 책 폭의 합이 선반 폭보다 큰 칸)이 있으면 [fitToShelf]로 그 칸의 끝 책만 서랍으로 옮긴 배치와 옮긴 책.
+/// 고칠 것이 없거나, 어긋난 칸 가운데 하나라도 넘침이 아닌 까닭(깊이 · 쌓기)이거나, 고쳐도 맞지 않거나, 빠지는 책이 생기면 null(그대로 둔다).
+/// 맞는 칸은 건드리지 않는다(fitToShelf가 어긋난 칸만 본다). 2026-12-16 QA: 같은 끝자리에 두 권이 저장돼 한 칸에 14권이 되고, 그 뒤 꽂기가 모두 거절됐다
+({ShelfLayout layout, List<String> moved})? fitOverflow(ShelfLayout layout, BookMap books) {
+  if (checkSpace(layout, books) == null) return null;
+  for (final shelf in layout.shelves) {
+    if (checkSpace(layout, books, shelf.id) == null) continue;
+    final used = itemPositions(shelfItems(layout, shelf.id), layout, books).fold(0.0, (a, q) => a + q.width);
+    if (used <= shelfUsableW + 0.01) return null;
+  }
+  final fit = fitToShelf(layout, books);
+  if (fit.moved.isEmpty || checkSpace(fit.layout, books) != null) return null;
+  final after = {for (final p in fit.layout.placements) p.bookId, ...fit.layout.drawer};
+  if (layout.placements.any((p) => !after.contains(p.bookId)) || layout.drawer.any((id) => !after.contains(id))) return null;
+  return (layout: fit.layout, moved: fit.moved);
+}
+
 bool _samePos(ShelfLayout a, ShelfLayout b) {
   if (a.placements.length != b.placements.length) return false;
   for (var i = 0; i < a.placements.length; i++) {

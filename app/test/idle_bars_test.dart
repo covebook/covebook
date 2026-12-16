@@ -92,6 +92,35 @@ void main() {
     bars.stop();
   });
 
+  // 2026-12-16 QA: 하단 탭이 내려간 자리 밑이 잠긴 선반이라, 탭을 누르려던 손가락이 스토어(선반 구매)를 열었다.
+  // 홈의 잠긴 칸은 IdleTapGuard로 감싼다: 내려간 동안 첫 누르기는 아래만 올리고 잠긴 칸(접근 안내)은 부르지 않는다
+  testWidgets('내려간 동안 잠긴 칸 누르기는 접근 안내를 부르지 않고 아래만 올린다, 올라온 뒤에는 열린다', (t) async {
+    bars.canHide = () => true;
+    var opened = 0;
+    await t.pumpWidget(MaterialApp(
+      home: IdleBarsListener(
+        child: Center(
+          child: SizedBox(
+            width: 200,
+            height: 120,
+            child: IdleTapGuard(child: GestureDetector(onTap: () => opened++, child: const ColoredBox(color: Colors.grey, child: Text('잠긴 선반')))),
+          ),
+        ),
+      ),
+    ));
+    bars.poke();
+    await t.pump(const Duration(milliseconds: 3100));
+    expect(bars.down, isTrue);
+    await t.tap(find.text('잠긴 선반'), warnIfMissed: false);
+    await t.pump();
+    expect(opened, 0, reason: '내려간 동안의 첫 누르기는 잠긴 칸을 열지 않는다');
+    expect(bars.down, isFalse, reason: '대신 아래를 올린다');
+    await t.tap(find.text('잠긴 선반'));
+    await t.pump();
+    expect(opened, 1, reason: '올라온 뒤에는 그대로 열린다');
+    bars.stop();
+  });
+
   test('시스템 막대를 숨긴 동안 책장 배치용 아래 여백은 숨기기 전 값', () {
     bars.canHide = () => true;
     expect(bars.stableBottom(48), 48);

@@ -2120,8 +2120,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 셰이더는 빌드할 때 미리 컴파일돼 있다(impellerc). 여기서는 읽어 올리기만 한다
     // 서재(SQLite)에서 책과 자리를 읽어 줄을 만든다. 비어 있으면 보기 책을 넣는다
     await prepareFirstShelf();
+    // 읽는 동안 배치를 쓰면(여러 권 넣기 · 빠른 꽂기) 읽은 배치는 낡았다: 배치는 받지 않는다(그 쓰기가 다시 그리기를 한 번 더 부른다, 2026-12-16 QA)
+    final since = PlacementStore.instance.rev;
     final lib = await loadLibrary();
-    PlacementStore.instance.adopt(lib);
+    PlacementStore.instance.adopt(lib, since: since);
     _syncOnboarding(lib);
     // 로딩 화면 글: 서재를 다 읽고 책장을 그리기 시작한다('책을 진열하는 중' → '책장을 정리하는 중')
     if (startStep.value == 2) startStep.value = 3;
@@ -2594,9 +2596,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                     label: '잠긴 선반, 눌러서 열기',
                                     onTap: _openLocked,
                                     excludeSemantics: true,
-                                    child: Pressable(
-                                      onPress: _openLocked,
-                                      child: const Center(child: LockIcon()),
+                                    // 하단 탭이 내려간 동안은 누르기를 받지 않는다: 첫 누르기는 탭만 올린다(탭 자리 밑이 잠긴 칸, 2026-12-16 QA)
+                                    child: IdleTapGuard(
+                                      child: Pressable(
+                                        onPress: _openLocked,
+                                        child: const Center(child: LockIcon()),
+                                      ),
                                     ),
                                   ),
                                 ),

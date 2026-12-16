@@ -99,6 +99,21 @@ class IdleBars extends ChangeNotifier {
   }
 }
 
+/// 아래가 내려간 동안은 누르기를 받지 않는다: 그동안의 첫 누르기는 아래(하단 탭)만 올린다([IdleBarsListener]가 받는다).
+/// 손가락이 닿을 때 정하므로, 누르는 사이 아래가 올라와도 그 누르기는 받지 않는다.
+/// 2026-12-16 QA: 하단 탭이 내려간 자리 바로 밑이 잠긴 선반이라, 탭을 누르려던 손가락이 스토어(선반 구매)를 열었다
+class IdleTapGuard extends StatelessWidget {
+  const IdleTapGuard({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: IdleBars.instance,
+        builder: (context, child) => IgnorePointer(ignoring: IdleBars.instance.down, child: child),
+        child: child,
+      );
+}
+
 /// 책장 화면 전체를 감싸 누르기와 밀기를 가린다(아래 위젯의 누르기 · 스크롤은 그대로 받는다).
 /// 손가락이 거의 움직이지 않고 떼면 누르기(올린다), 누르기 문턱보다 움직이면 밀기(내린다)
 class IdleBarsListener extends StatefulWidget {

@@ -38,9 +38,16 @@ class PlacementStore {
 
   bool get canUndo => _undo.isNotEmpty;
 
-  /// 홈이 읽은 서재(책 크기·배치)를 받는다
-  void adopt(Library lib) {
+  /// 배치를 쓸 때마다(쓰기 시작과 끝에 하나씩) 오른다. 서재를 읽기 전에 받아 두었다가 [adopt]의 since로 넘긴다
+  int get rev => _rev;
+  int _rev = 0;
+
+  /// 홈이 읽은 서재(책 크기·배치)를 받는다.
+  /// since: 읽기 전에 받아 둔 [rev]. 읽는 동안 배치를 썼으면 읽은 배치는 그 쓰기 전 것일 수 있어 배치는 받지 않고 책만 받는다
+  /// (2026-12-16 QA: 여러 권을 넣는 동안 홈이 한 권 전 배치를 받아, 같은 끝자리에 두 권이 저장되고 칸이 넘쳤다). 받지 않았으면 다음 다시 그리기에서 받는다
+  void adopt(Library lib, {int? since}) {
     books = {for (final b in lib.books) b.id: b};
+    if (since != null && since != _rev && layout != null) return;
     layout = lib.layout;
   }
 
@@ -48,7 +55,8 @@ class PlacementStore {
   /// 책 크기(판형·쪽수)가 바뀐 책이 선반에 있으면 그 틈을 지키며 새 크기로 맞추고, 안 들어가면 끝 책을 책장에서 뺀다(지금 앱 syncBooks). 뺀 책 수
   Future<int> reload() async {
     final before = books, l = layout;
-    adopt(await loadLibrary());
+    final since = _rev;
+    adopt(await loadLibrary(), since: since);
     if (l == null) return 0;
     final resized = l.placements.any((p) {
       final a = before[p.bookId]?.dims, b = books[p.bookId]?.dims;
@@ -87,14 +95,17 @@ class PlacementStore {
   /// (2026-11-20 QA: 저장이 실패해도 화면은 새 배치였다가 앱을 다시 켜면 돌아왔다)
   Future<void> _write(ShelfLayout next, {bool keep = false}) async {
     final prev = layout!;
+    _rev++;
     layout = next;
     try {
       await writeLayout(prev, next);
     } catch (_) {
       if (!keep && identical(layout, next)) layout = prev;
+      _rev++;
       shelfRefresh.value++;
       rethrow;
     }
+    _rev++;
     shelfRefresh.value++;
   }
 
@@ -142,6 +153,7 @@ class PlacementStore {
   /// 책장에 놓기(서랍에 있든 처음이든). 뺀 책이면 뺄 때 자리부터, 그다음 선반마다 끝, 줄 안의 빈 틈(fitCandidates). 놓았으면 true, 자리가 없으면 false
   Future<bool> placeOnShelf(String bookId) async {
     final l = layout;
+    lastBlocked = false;
     if (l == null || placementOf(l, bookId) != null) return l != null;
     final spot = _spots.remove(bookId);
     if (spot != null) {
@@ -160,10 +172,17 @@ class PlacementStore {
     }
     lastRestored = null;
     for (final next in fitCandidates(l, books, bookId)) {
-      if (_undisturbed(next, placementOf(next, bookId)!.shelfId)) return commit(next);
+      if (_undisturbed(next, placementOf(next, bookId)!.shelfId)) {
+        final ok = await commit(next);
+        if (!ok) lastBlocked = true;
+        return ok;
+      }
     }
     return false;
   }
+
+  /// 마지막 [placeOnShelf]가 빈 자리를 찾고도 확정에서 거절됐는지(책장이 꽉 찬 것이 아니다: 결과 문구가 '꽉 차서'라고 하지 않게)
+  bool lastBlocked = false;
 
   /// 책장에 없는 책으로 둔다(이미 어디든 있으면 그대로)
   Future<bool> addToDrawer(String bookId) async {

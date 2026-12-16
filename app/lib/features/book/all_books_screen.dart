@@ -135,14 +135,17 @@ class _AllBooksScreenState extends State<AllBooksScreen> {
     final r = await _hold('place', now, () => placeWithChoice(context, ids));
     if (!mounted) return;
     _stopSelecting();
-    final why = r.full ? '책장이 꽉 차서' : '자리가 없어';
+    // 빈 자리가 있는데 놓지 못했으면(blocked) 자리가 없다고 하지 않는다(2026-12-16 QA)
+    final why = r.full ? '책장이 꽉 차서' : r.blocked ? '책장에 놓지 못해' : '자리가 없어';
     if (r.placed == 0 && r.full) {
       appAlert(context, '책장이 꽉 차서 진열하지 못했어요', keptNote(full: true));
       return;
     }
     _toastAfterFrame(r.placed > 0
         ? (r.kept > 0 ? '${r.placed}권을 책장에 진열했어요. ${r.kept}권은 $why 보관해 두었어요.' : '${r.placed}권을 책장에 진열했어요.')
-        : '진열할 자리가 없어 보관해 두었어요.');
+        : r.blocked
+            ? '책장에 놓지 못해 보관해 두었어요.'
+            : '진열할 자리가 없어 보관해 두었어요.');
   }
 
   /// 결과 토스트는 고르기를 끝낸 화면이 한 번 그려진 다음에 띄운다(2026-11-20 QA: 고르기 삭제 · 진열 뒤 토스트가 보이지 않았다).

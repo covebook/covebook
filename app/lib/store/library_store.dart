@@ -13,8 +13,10 @@ import '../domain/cover_artworks.dart' show isCoverArtworkId;
 import '../domain/cover_url.dart';
 import '../domain/geometry.dart';
 import '../domain/layout.dart';
-import '../domain/layout_engine.dart' show frontsToLine;
+import '../domain/layout_engine.dart' show checkSpace, fitOverflow, frontsToLine;
+import '../domain/shelf_scene.dart' show resolveLeans;
 import '../domain/types.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 
 /// 서재 한 벌: 책과 선반·자리
@@ -130,7 +132,21 @@ Future<Library> loadLibrary() async {
   }
   var layout = ShelfLayout(all.shelves, [for (final p in all.placements) if (shown.contains(p.bookId)) p], [for (final id in all.drawer) if (shown.contains(id)) id]);
   layout = await _frontsToLineOnce(layout, books);
+  layout = await _fitOverflowOnLoad(layout, books);
   return Library(books, layout);
+}
+
+/// 넘친 칸이 저장돼 있으면(2026-12-16 QA: 같은 끝자리에 두 권이 저장돼 한 칸에 14권, 그 뒤 꽂기가 모두 거절) 그 칸의 끝 책을 서랍으로 옮겨 저장한다.
+/// 책은 내 책에 그대로 있고 책장 자리만 바뀐다. 넘침이 아닌 어긋남이나 고쳐도 맞지 않으면 그대로 둔다(domain fitOverflow)
+Future<ShelfLayout> _fitOverflowOnLoad(ShelfLayout layout, List<Book> books) async {
+  final map = {for (final b in books) b.id: b};
+  final fit = fitOverflow(layout, map);
+  if (fit == null) return layout;
+  final next = resolveLeans(fit.layout, map);
+  if (checkSpace(next, map) != null) return layout;
+  await saveLayout(layout, next);
+  debugPrint('[layout] 넘친 칸을 고쳤어요: ${fit.moved.length}권을 서랍으로');
+  return next;
 }
 
 /// 예전 돌리기 · '기본'으로 앞줄보다 뒤에 선 표지 책을 앞줄로 옮긴 적이 있는지(기기 값. 로그아웃하면 지워져, 다음에 앱을 켜고 받은 서재에도 한 번 더 한다)

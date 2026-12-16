@@ -18,21 +18,24 @@ import '../home/locked_rows.dart' show allowedShelfSlots, freeShelfSlots, openab
 import '../../services/iap.dart' show IapService;
 import '../../store/entitlement_store.dart';
 
-/// 놓을 수 있는 만큼 놓는다(놓은 책, 자리가 없어 남은 책)
-Future<({List<String> placed, List<String> left})> placeBooks(Iterable<String> ids) async {
+/// 놓을 수 있는 만큼 놓는다(놓은 책, 자리가 없어 남은 책, 빈 자리를 찾고도 확정에서 거절된 책이 있었는지)
+Future<({List<String> placed, List<String> left, bool blocked})> placeBooks(Iterable<String> ids) async {
   final s = PlacementStore.instance;
   await s.ensure();
   final placed = <String>[], left = <String>[];
+  var blocked = false;
   for (final id in ids) {
     if (placementOf(s.layout!, id) != null) continue;
-    (await s.placeOnShelf(id) ? placed : left).add(id);
+    final ok = await s.placeOnShelf(id);
+    (ok ? placed : left).add(id);
+    if (!ok && s.lastBlocked) blocked = true;
   }
-  return (placed: placed, left: left);
+  return (placed: placed, left: left, blocked: blocked);
 }
 
 /// 놓아 보고, 남은 책이 있으면 선반 한 칸 더 열기 / 보관만 하기를 고르게 한다.
-/// 끝나면 (놓은 수, 보관만 한 수, 무료 칸이 다 차서 보관했는지: 결과 문구는 keptTitle·keptNote)
-Future<({int placed, int kept, bool full})> placeWithChoice(BuildContext context, List<String> ids) async {
+/// 끝나면 (놓은 수, 보관만 한 수, 무료 칸이 다 차서 보관했는지, 빈 자리가 있는데 놓지 못했는지: 결과 문구는 keptTitle·keptNote)
+Future<({int placed, int kept, bool full, bool blocked})> placeWithChoice(BuildContext context, List<String> ids) async {
   final s = PlacementStore.instance;
   var total = 0;
   var rest = ids;
@@ -40,14 +43,17 @@ Future<({int placed, int kept, bool full})> placeWithChoice(BuildContext context
   while (true) {
     final r = await placeBooks(rest);
     total += r.placed.length;
-    if (r.left.isEmpty) return (placed: total, kept: 0, full: false);
-    Future<({int placed, int kept, bool full})> keep(bool full) async {
+    if (r.left.isEmpty) return (placed: total, kept: 0, full: false, blocked: false);
+    Future<({int placed, int kept, bool full, bool blocked})> keep(bool full, {bool blocked = false}) async {
       for (final id in r.left) {
         await s.addToDrawer(id);
       }
-      return (placed: total, kept: r.left.length, full: full);
+      return (placed: total, kept: r.left.length, full: full, blocked: blocked);
     }
 
+    // 빈 자리가 있는데 확정에서 거절됐다(저장된 배치가 어긋났을 때): 꽉 찬 것이 아니니 '꽉 차서'라고 하지 않고, 선반을 더 열어도 소용없어 묻지 않는다
+    // (2026-12-16 QA: 칸 셋이 거의 빈 채 '책장이 꽉 차서 4권은 내 책에 보관했어요')
+    if (r.blocked) return keep(false, blocked: true);
     // 새 빈 선반에도 한 권도 못 놓았으면(선반보다 큰 책) 더 묻지 않는다(선반이 끝없이 늘지 않게). 무료 칸을 다 열었으면 보관
     if (afterNewShelf && r.placed.isEmpty) return keep(false);
     final free = openableShelfCount(s.layout!.shelves.length, iapOn ? EntitlementStore.instance.shelves : 0);
