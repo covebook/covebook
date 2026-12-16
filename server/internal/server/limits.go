@@ -42,6 +42,7 @@ var textMax = map[string]textLimit{
 	"essays.body":    {40000, "감상은"},
 	"sessions.memo":  {4000, "독서 메모는"},
 	"books.note":     {1000, "한줄평은"},
+	"books.memo":     {10000, "책 메모는"},
 }
 
 const textMaxDefault = 2000
