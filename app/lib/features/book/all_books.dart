@@ -92,9 +92,9 @@ Map<String, List<BookMemo>> memosByBook(Library lib) {
   return out;
 }
 
-typedef DeleteSummary = ({int rounds, int marks, int essays, int memos, int sessions, num ms});
+typedef DeleteSummary = ({int rounds, int marks, int essays, int notes, int memos, int sessions, num ms});
 
-/// 책을 지우면 함께 지워지는 것(갈피·긴 감상·책 메모·독서 회차)과 남는 것(독서 시간 ms: 책 연결만 비워 통계에 남는다)
+/// 책을 지우면 함께 지워지는 것(갈피·긴 감상·한줄평·책 메모·독서 회차)과 남는 것(독서 시간 ms: 책 연결만 비워 통계에 남는다)
 DeleteSummary deleteSummary(Library lib, Iterable<String> ids) {
   final set = ids.toSet();
   final sessions = [for (final s in lib.sessions.values) if (s.myBookId != null && set.contains(s.myBookId)) s];
@@ -102,6 +102,7 @@ DeleteSummary deleteSummary(Library lib, Iterable<String> ids) {
     rounds: set.fold(0, (a, id) => a + roundsOf(lib, id).length),
     marks: set.fold(0, (a, id) => a + bookmarksOf(lib, id).length),
     essays: lib.essays.values.where((e) => set.contains(e.myBookId)).length,
+    notes: set.where((id) => (lib.books[id]?.note ?? '').trim().isNotEmpty).length,
     memos: set.where((id) => (lib.books[id]?.memo ?? '').trim().isNotEmpty).length,
     sessions: sessions.length,
     ms: sessions.fold<num>(0, (a, s) => a + s.durationMs),
@@ -118,7 +119,7 @@ String _wa(String word) {
 /// 남는 독서 시간은 얼마가 어떻게 남는지 쓴다(2026-11-16 QA 현우 F4: '읽은 기록 1회도 지워져요'와 '독서 시간은 통계에 남아요'가 함께 나와
 /// 무엇이 남는지 헷갈렸다). 지워지는 회차는 '독서 회차'로(백업 숫자와 같은 말)
 String deleteNote(DeleteSummary n) {
-  final parts = [if (n.marks > 0) '갈피 ${n.marks}개', if (n.essays > 0) '감상 ${n.essays}편', if (n.memos > 0) n.memos == 1 ? '책 메모' : '책 메모 ${n.memos}개', if (n.rounds > 0) '독서 회차 ${n.rounds}회'];
+  final parts = [if (n.marks > 0) '갈피 ${n.marks}개', if (n.essays > 0) '감상 ${n.essays}편', if (n.notes > 0) n.notes == 1 ? '한줄평' : '한줄평 ${n.notes}개', if (n.memos > 0) n.memos == 1 ? '책 메모' : '책 메모 ${n.memos}개', if (n.rounds > 0) '독서 회차 ${n.rounds}회'];
   final gone = parts.length <= 1 ? parts.join() : '${parts.sublist(0, parts.length - 1).join(', ')}${_wa(parts[parts.length - 2])} ${parts.last}';
   final kept = formatDurationShort(n.ms);
   return [

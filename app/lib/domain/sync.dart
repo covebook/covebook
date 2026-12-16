@@ -395,7 +395,7 @@ Essay essayFromWire(Wire w, String imageDir, [Essay? local]) => Essay(
     );
 
 /// revives: 다른 기기가 책을 지웠는데 이 기기에서 그 책을 더 늦게 고쳤거나 그 책에 갈피 · 감상을 더 늦게 남겨 책이 살아남을 때,
-/// 함께 지워질 뻔한 책 · 책 정보 · 장정(다시 올려 책을 통째로 살린다)
+/// 함께 지워질 뻔한 책 · 책 정보 · 장정 · 회차 · 갈피 · 감상 · 독서 기록의 책 연결(다시 올려 책을 통째로 살린다)
 typedef Merge = ({
   Library lib,
   List<({LibKind kind, Object item, String id})> writes,
@@ -403,6 +403,18 @@ typedef Merge = ({
   List<({LibKind kind, Object item, String id})> revives,
   List<String> files,
 });
+
+/// 되살린 항목을 다시 올리게 고친 때만 바꾼 사본
+Object renewedItem(Object item, String at) => switch (item) {
+      final Edition e => e.renewed(at),
+      final Binding b => b.renewed(at),
+      final MyBook b => b.patch(updatedAt: at),
+      final Round r => r.copyWith(updatedAt: at),
+      final Bookmark m => m.edit(text: m.text, updated: at),
+      final Essay e => e.edit(title: e.title, body: e.body, updated: at),
+      final Session s => Session(id: s.id, startedAt: s.startedAt, endedAt: s.endedAt, durationMs: s.durationMs, createdAt: s.createdAt, updatedAt: at, myBookId: s.myBookId, roundId: s.roundId, startPage: s.startPage, pagesRead: s.pagesRead, memo: s.memo),
+      _ => item,
+    };
 
 /// 받은 변경을 서재에 합친다. 더 새로운 쪽이 이긴다. 받아 와야 할 사진 파일 id도 돌려준다.
 /// 살아남은 책의 책 정보 · 장정은 지우지 않는다(2026-12-17 QA: 책 줄만 되살아나 제목도 표지도 없는 책이 남았다).
@@ -452,6 +464,7 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
   apply<Essay>(LibKind.essays, next.essays, (w) => essayFromWire(w, imageDir, lib.essays[w['id']]), (x) => x.updatedAt);
   // 살아남은 책이 쓰는 책 정보 · 장정은 되살린다. 지운 때보다 늦게 고친 책만: 책의 삭제는 다음 쪽(500개씩)에 올 수도 있다
   final revives = <({LibKind kind, Object item, String id})>[];
+  final saved = <String, num>{}; // 살아남은 책 → 그 책이 지워진 시각
   /// 이 기기에서 at보다 늦게 쓴 글이 있는 책(삭제는 책 정보 · 책 · 갈피 순서로 오므로 지금 서재의 갈피 · 감상으로 본다)
   bool wroteAfter(String bookId, num at) =>
       next.bookmarks.values.any((m) => m.myBookId == bookId && _ms(m.updatedAt) > at) || next.essays.values.any((m) => m.myBookId == bookId && _ms(m.updatedAt) > at);
@@ -460,6 +473,7 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
     final at = erasedAt[dirtyKey(e.kind, e.id)]!;
     if (!wroteAfter(e.id, at)) return false;
     revives.add((kind: e.kind, item: next.books[e.id] = lib.books[e.id]!, id: e.id));
+    saved[e.id] = at;
     return true;
   });
   erases.removeWhere((e) {
@@ -468,8 +482,35 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
     if (!next.books.values.any((b) => (e.kind == LibKind.editions ? b.editionId : b.bindingId) == e.id && (_ms(b.updatedAt) > at || wroteAfter(b.id, at)))) return false;
     final item = e.kind == LibKind.editions ? next.editions[e.id] = lib.editions[e.id]! : next.bindings[e.id] = lib.bindings[e.id]!;
     revives.add((kind: e.kind, item: item, id: e.id));
+    for (final b in next.books.values) {
+      if ((e.kind == LibKind.editions ? b.editionId : b.bindingId) == e.id) saved[b.id] = at;
+    }
     return true;
   });
+  // 책과 한꺼번에 지워진 회차 · 갈피 · 감상과 책 연결이 끊긴 독서 기록도 되돌린다(그 기기에서 따로 지운 것은 지운 시각이 달라 그대로 지워진다)
+  if (saved.isNotEmpty) {
+    bool together(String? bookId, num at) => bookId != null && saved[bookId] == at;
+    erases.removeWhere((e) {
+      final at = erasedAt[dirtyKey(e.kind, e.id)];
+      if (at == null) return false;
+      final Object? item = switch (e.kind) {
+        LibKind.rounds when together(lib.rounds[e.id]?.myBookId, at) => next.rounds[e.id] = lib.rounds[e.id]!,
+        LibKind.bookmarks when together(lib.bookmarks[e.id]?.myBookId, at) => next.bookmarks[e.id] = lib.bookmarks[e.id]!,
+        LibKind.essays when together(lib.essays[e.id]?.myBookId, at) => next.essays[e.id] = lib.essays[e.id]!,
+        _ => null,
+      };
+      if (item == null) return false;
+      revives.add((kind: e.kind, item: item, id: e.id));
+      return true;
+    });
+    writes.removeWhere((w) {
+      final item = w.item, old = lib.sessions[w.id];
+      if (item is! Session || old == null || item.myBookId != null || !together(old.myBookId, _ms(item.updatedAt))) return false;
+      next.sessions[w.id] = old;
+      revives.add((kind: w.kind, item: old, id: w.id));
+      return true;
+    });
+  }
   final files = <String>{};
   for (final w in writes) {
     final it = w.item;

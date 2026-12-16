@@ -204,10 +204,8 @@ class _AppShellState extends State<AppShell> {
         });
         watchCommunityOpen();
         // 표지 색·두께·갈피 색 맞추기는 켠 뒤 조금 있다 뒤에서(지금 앱 _layout: 3초 뒤)
-        Future<void>.delayed(const Duration(seconds: 3), () => backfillCoverColors().catchError((Object e) {
-              // ignore: avoid_print
-              print('표지 색 맞추기 실패(다음 시작 때 다시) $e');
-            }));
+        Future<void>.delayed(const Duration(seconds: 3), _matchCovers);
+        SyncService.instance.booksPulled.addListener(_matchCovers);
       });
     });
     reading.load().then((_) {
@@ -353,9 +351,16 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  /// 표지 색 · 두께 · 갈피 색 맞추기: 켠 뒤 한 번, 그리고 서버에서 책을 받을 때마다
+  void _matchCovers() => unawaited(backfillCoverColors().catchError((Object e) {
+        // ignore: avoid_print
+        print('표지 색 맞추기 실패(다음 시작 때 다시) $e');
+      }));
+
   @override
   void dispose() {
     _lifecycle.dispose();
+    SyncService.instance.booksPulled.removeListener(_matchCovers);
     shelfReady.removeListener(_popupWhenReady);
     _cardTaps?.cancel();
     _cardTick?.cancel();

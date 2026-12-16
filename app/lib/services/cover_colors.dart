@@ -3,6 +3,7 @@
 // 앱을 켠 뒤 뒤에서 한 번: 책 색(띠 색 또는 가장 넓은 색) → 장정에 저장, 두께(YES24 책등 사진 비율)·갈피 색 → 기기에 저장. 바뀌면 책장을 다시 그린다
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -111,11 +112,14 @@ Future<void> measureCover(String uri) async {
 /// 표지 색이 바뀌어 책장을 다시 그려야 할 때 하나씩 올린다(홈이 듣는다)
 final shelfRefresh = ValueNotifier<int>(0);
 
-bool _running = false;
+bool _running = false, _again = false;
 
-/// 이미 등록한 책을 한 번 맞춘다(앱을 켜고 조금 뒤 뒤에서). 다 뽑은 뒤 한 번에 저장해 책장이 한 번만 다시 그려진다
+/// 이미 등록한 책을 한 번 맞춘다(앱을 켜고 조금 뒤 뒤에서, 그리고 서버에서 책을 받은 뒤. 2026-12-17 QA: 새 폰에 처음 받은 날은 갈피 색이 달랐다). 다 뽑은 뒤 한 번에 저장해 책장이 한 번만 다시 그려진다
 Future<void> backfillCoverColors() async {
-  if (_running) return;
+  if (_running) {
+    _again = true; // 맞추는 동안 또 받았다: 끝나고 한 번 더
+    return;
+  }
   _running = true;
   try {
     final model = LibraryModel.instance;
@@ -152,5 +156,9 @@ Future<void> backfillCoverColors() async {
     }
   } finally {
     _running = false;
+    if (_again) {
+      _again = false;
+      unawaited(backfillCoverColors().catchError((Object _) {}));
+    }
   }
 }

@@ -17,7 +17,7 @@ import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../iap/withdraw_notice.dart' show showWithdrawNotice;
 import '../book/labels.dart' show dateTimeLabel;
-import '../../ui/feedback.dart' show errorText;
+import '../../ui/feedback.dart' show errorText, showToast;
 import 'withdraw_reason_sheet.dart';
 
 Future<void> openBackup(BuildContext context) =>
@@ -49,8 +49,8 @@ Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBu
         context,
         '회원탈퇴할까요?',
         sync.loginRequired
-            ? '연결된 로그인과 서버의 독서 기록, 사진 삭제를 요청해요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 폰의 기록도 지워지고 로그인 화면으로 돌아가요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.'
-            : '연결된 로그인과 서버의 독서 기록, 사진 삭제를 요청해요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 기기의 책과 사진은 남고 동기화는 중지돼요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.',
+            ? '연결된 로그인과 서버에 있는 책, 갈피, 감상, 독서 기록, 사진을 모두 지워요. 되돌릴 수 없어요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 폰의 기록도 지워지고 로그인 화면으로 돌아가요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.'
+            : '연결된 로그인과 서버에 있는 책, 갈피, 감상, 독서 기록, 사진을 모두 지워요. 되돌릴 수 없어요.${iapOn ? ' 결제 기록은 법에 따라 계정과 분리해 보관해요.' : ''} 이 기기의 책과 사진은 남고 동기화는 중지돼요. 다른 기기의 오래된 앱이 기록을 다시 올리지 않도록 먼저 최신 버전으로 업데이트해 주세요.',
         [
           const AlertButton('취소', style: AlertStyle.cancel),
           AlertButton('회원탈퇴', style: AlertStyle.destructive, onPress: () async {
@@ -63,6 +63,7 @@ Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBu
               if (sync.loginRequired) {
                 // 로그인 화면(앱 첫 화면)으로 돌아간다
                 nav.popUntil((r) => r.isFirst);
+                if (nav.mounted) showToast(nav.context, '탈퇴했어요.');
                 return;
               }
               if (context.mounted) appAlert(context, '삭제 요청을 접수했어요', '서버 접근을 차단하고 기록과 사진 삭제를 처리해요. 이 기기의 기록은 남아요.');

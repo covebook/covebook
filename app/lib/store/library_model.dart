@@ -130,6 +130,10 @@ class LibraryModel extends ChangeNotifier {
         editions: {...lib.editions, for (final r in items) if (r.item case final Edition e) r.id: e},
         books: {...lib.books, for (final r in items) if (r.item case final MyBook b) r.id: b},
         bindings: {...lib.bindings, for (final r in items) if (r.item case final Binding b) r.id: b},
+        rounds: {...lib.rounds, for (final r in items) if (r.item case final Round x) r.id: x},
+        sessions: {...lib.sessions, for (final r in items) if (r.item case final Session s) r.id: s},
+        bookmarks: {...lib.bookmarks, for (final r in items) if (r.item case final Bookmark m) r.id: m},
+        essays: {...lib.essays, for (final r in items) if (r.item case final Essay e) r.id: e},
       ));
 
   Library _withBookmarks(Map<String, Bookmark> bookmarks) =>

@@ -16,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import '../db/kv_store.dart';
 import '../db/library_write.dart';
 import '../domain/bookcase.dart';
-import '../domain/library.dart' show Binding, Edition, MyBook;
 import '../domain/sync.dart';
 import '../store/bookcase_store.dart';
 import '../store/files.dart' show imageDir, photosArrived;
@@ -150,6 +149,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 새 폰 · 다시 로그인: 서버의 서재를 처음으로 받는 중. 홈이 '첫 책 꽂기' 대신 가져오는 중임을 보인다
   bool firstPull = false;
+
+  /// 서버에서 책을 받을 때마다 하나씩 올린다(앱이 듣고 받은 책의 표지 색 · 두께를 맞춘다)
+  final booksPulled = ValueNotifier<int>(0);
 
   Future<String> _imageDir() async => _dir ??= Uri.directory((await imageDir()).path).toString();
 
@@ -606,8 +608,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             revived = true;
             final at = nowIso();
             await model.revive([
-              for (final r in m.revives)
-                (kind: r.kind, id: r.id, item: switch (r.item) { final Edition e => e.renewed(at), final Binding b => b.renewed(at), final MyBook b => b.patch(updatedAt: at), final x => x }),
+              for (final r in m.revives) (kind: r.kind, id: r.id, item: renewedItem(r.item, at)),
             ]);
           }
           applied = true;
@@ -634,6 +635,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       // 받은 책·배치로 책장을 다시 그린다. 중간에 끊겨도 받은 데까지 보인다
       if (booksChanged) await PlacementStore.instance.reload(remote: true);
     }
+    if (booksChanged) booksPulled.value++;
     _pulled = true;
     if (firstPull) {
       firstPull = false;

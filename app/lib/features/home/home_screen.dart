@@ -2848,8 +2848,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 child: KeyedSubtree(key: _decoPanelKey, child: _decoBottom()),
               ),
           ],
-          // 새 폰에서 로그인해 서재를 받는 동안: 빈 책장에 까닭을 보인다('첫 책 꽂기' 자리, SCREENS 410)
-          if (_firstPull && ready && _shelfEmpty && !_decorating && !_placeOpen && _drag == null)
+          // 새 폰에서 로그인해 서재를 받는 동안: 까닭을 보인다('첫 책 꽂기' 자리, SCREENS 410). 그사이 책을 꽂아도 다 받을 때까지 남긴다(2026-12-17 QA: 한 권만 남은 책장으로 보였다)
+          if (_firstPull && ready && !_decorating && !_placeOpen && _drag == null)
             Positioned(
               key: const ValueKey('first-pull'),
               left: Space.page,

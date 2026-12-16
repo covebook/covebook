@@ -81,6 +81,37 @@ void main() {
       expect(old.lib.books, isEmpty);
       expect(old.revives, isEmpty);
     });
+    test('살아남은 책은 그때 함께 지워진 회차 · 갈피 · 감상과 독서 기록 연결도 살린다. 따로 지운 것은 지워진다', () {
+      final l = _lib()
+        ..rounds['r'] = Round(id: 'r', myBookId: 'b', index: 1, startedAt: '2026-12-01', createdAt: t1, updatedAt: t1)
+        ..bookmarks['old'] = Bookmark(id: 'old', myBookId: 'b', text: '전에 쓴 글', createdAt: t1, updatedAt: t1)
+        ..bookmarks['cut'] = Bookmark(id: 'cut', myBookId: 'b', text: '그 폰에서 먼저 지운 글', createdAt: t1, updatedAt: t1)
+        ..bookmarks['new'] = Bookmark(id: 'new', myBookId: 'b', text: '나중에 쓴 글', createdAt: t3, updatedAt: t3)
+        ..essays['es'] = Essay(id: 'es', myBookId: 'b', title: '제목', body: '감상', createdAt: t1, updatedAt: t1)
+        ..sessions['s'] = Session(id: 's', myBookId: 'b', roundId: 'r', startedAt: t1, endedAt: t1, durationMs: 60000, createdAt: t1, updatedAt: t1);
+      final m = mergeRemote(l, {
+        ...gone(t2),
+        'rounds': [{'id': 'r', 'deleted': true, 'updatedAt': t2}],
+        'bookmarks': [{'id': 'old', 'deleted': true, 'updatedAt': t2}, {'id': 'cut', 'deleted': true, 'updatedAt': '2026-12-01T12:00:00.000Z'}],
+        'essays': [{'id': 'es', 'deleted': true, 'updatedAt': t2}],
+        'sessions': [{'id': 's', 'startedAt': t1, 'endedAt': t1, 'durationMs': 60000, 'createdAt': t1, 'updatedAt': t2}],
+      }, 'file:///x/images/');
+      expect({for (final r in m.revives) r.id}, {'b', 'e', 'bd', 'r', 'old', 'es', 's'});
+      expect([for (final e in m.erases) e.id], ['cut']);
+      expect(m.writes, isEmpty);
+      expect([m.lib.sessions['s']!.myBookId, m.lib.sessions['s']!.roundId, m.lib.rounds['r']!.startedAt, m.lib.essays['es']!.title], ['b', 'r', '2026-12-01', '제목']);
+      for (final r in m.revives) {
+        expect((renewedItem(r.item, t3) as dynamic).updatedAt, t3);
+      }
+      expect((renewedItem(l.sessions['s']!, t3) as Session).roundId, 'r');
+      // 책이 그대로 지워지면 독서 기록은 책 연결만 비고 나머지는 지워진다
+      final all = mergeRemote(_lib()..rounds['r'] = l.rounds['r']!..sessions['s'] = l.sessions['s']!, {
+        ...gone(t2),
+        'rounds': [{'id': 'r', 'deleted': true, 'updatedAt': t2}],
+        'sessions': [{'id': 's', 'startedAt': t1, 'endedAt': t1, 'durationMs': 60000, 'createdAt': t1, 'updatedAt': t2}],
+      }, 'file:///x/images/');
+      expect([all.lib.books, all.lib.rounds, all.lib.sessions['s']!.myBookId, all.revives], [isEmpty, isEmpty, isNull, isEmpty]);
+    });
     test('고치지 않은 책은 지워진다. 책의 삭제가 다음 쪽에 와도 책 정보를 되살리지 않는다', () {
       final m = mergeRemote(_lib(), gone(t2), 'file:///x/images/');
       expect([m.lib.books, m.lib.editions, m.lib.bindings], [isEmpty, isEmpty, isEmpty]);

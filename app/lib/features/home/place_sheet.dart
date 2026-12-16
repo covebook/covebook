@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../domain/library.dart';
+import '../../services/sync.dart' show SyncService;
 import '../../ui/book_cover.dart' show bookTitle;
 import '../../ui/book_visual.dart';
 import '../../ui/keep_all.dart';
@@ -215,7 +216,7 @@ class _PlaceSheetState extends State<PlaceSheet> {
             // 표지 밑 선반 판 몫이 아래에 더 붙어 시트가 다시 높아지지 않게 여기서 줄인다
             const SizedBox(height: Space.s),
             if (items.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(horizontal: Space.page), child: EmptyLine('아직 내 책이 없어요'))
+              Padding(padding: const EdgeInsets.symmetric(horizontal: Space.page), child: EmptyLine(SyncService.instance.firstPull ? '내 책장을 가져오는 중이에요' : '아직 내 책이 없어요'))
             else
               // 보이는 표지만 만든다(책이 많으면 시트를 열 때와 끄는 동안 프레임마다 전부 다시 만들었다, 2026-12-17 QA)
               Stack(children: [
