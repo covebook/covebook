@@ -617,14 +617,15 @@ paths:
       operationId: syncPush
       summary: 기기의 변경을 서버에 올리기
       description: |
-        종류마다 항목 배열을 보낸다. 사용자 한 명의 동기화 쓰기는 직렬화된다. 한 요청은 한 트랜잭션이라 값 검사에 걸리면 전체가 반영되지 않는다.
+        종류마다 항목 배열을 보낸다. 사용자 한 명의 동기화 쓰기는 직렬화된다. 저장할 수 없는 항목은 그 항목만 빼고 나머지를 반영한 뒤 `rejected`로 알린다.
+        범위를 벗어난 숫자는 비우고, 회차의 완독일이 시작일보다 앞서면 시작일을 완독일로 맞춘다(`sync_rows.go`).
         - 종류: `editions`, `books`, `bindings`, `rounds`, `sessions`, `bookmarks`, `essays`(각 최대 1000개/요청), `layout`(선반 배치 한 벌), `bookcases`(연도 책장, 최대 50개)
         - 각 항목은 `id`(80자 이하)와 `updatedAt`(RFC 3339)이 필수이고 `deleted: true`면 지운 표시다.
           서버 줄의 `updatedAt`이 더 새로우면 그 항목은 반영하지 않는다(마지막 쓴 쪽이 이긴다).
         - 칸 이름과 형식은 종류마다 다르다(`server/internal/server/sync.go`의 `kinds`). 여기서는 항목 모양을 열어 둔다.
         - 글 칸 길이는 코드 포인트로 센다(기본 2000자. 갈피 글 10000, 갈피 메모 4000, 감상 제목 200, 감상 40000, 독서 메모 4000, 한줄평 1000).
         - 계정 하나의 개수 상한(지우지 않은 행): editions 60000, books 30000, bindings 60000, rounds 150000, sessions 300000, bookmarks 150000, essays 15000.
-        - 책 하나의 태그 50개(각 40자), 감상 사진 20장, 판본 저자 100명.
+        - 책 하나의 태그 50개(각 400 코드 포인트), 감상 사진 20장, 판본 저자 100명.
       requestBody:
         required: true
         content:
@@ -641,13 +642,16 @@ paths:
                 essays: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/SyncItem" } }
                 layout:
                   type: object
-                  description: 선반과 책 자리 한 벌. 앱 시각(`updatedAt`)이 더 새로울 때만 통째로 바꾼다. `shelves`·`placements`·`drawer` 합쳐 5000개까지. 표 모양이 없으면 `layoutJson`(문자열)을 푼다
+                  description: 선반과 책 자리 한 벌. 앱 시각(`updatedAt`)이 더 새로울 때만 통째로 바꾼다. `shelves`·`placements`·`drawer` 합쳐 40000개까지. 표 모양이 없으면 `layoutJson`(문자열)을 푼다
                   additionalProperties: true
                 bookcases:
                   type: array
                   maxItems: 50
                   description: 연도 책장. 한 해에 한 벌, 처음 올린 것이 남는다(같은 해를 다시 올리면 `skipped`)
                   items: { type: object, additionalProperties: true }
+                partial:
+                  type: boolean
+                  description: 응답의 `rejected`를 읽는 앱은 true. 너무 긴 글과 없는 참조도 요청을 거절하지 않고 그 항목만 뺀다
             example:
               books:
                 - id: mb_01
@@ -667,7 +671,16 @@ paths:
                   skipped:
                     type: array
                     items: { type: string, description: "'반영하지 않은 항목(`종류:id` 또는 `layout`)'" }
-              example: { rev: 4821, applied: 1, skipped: [] }
+                  rejected:
+                    type: array
+                    description: 저장할 수 없어 뺀 항목. 나머지는 반영됐다
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, description: "'`종류:id` 또는 `layout`'" }
+                        code: { type: string, description: "'`bad_request`·`too_long`·`missing_reference`'" }
+                        message: { type: string }
+              example: { rev: 4821, applied: 1, skipped: [], rejected: [] }
         "400":
           description: 형식이 틀렸거나(`bad_request`) 글이 너무 길다(`too_long`)
           content:
@@ -776,7 +789,7 @@ paths:
       summary: 책 검색
       description: |
         이 경로는 로그인 토큰을 확인하지 않는다(코드에 `s.user` 호출이 없다). 같은 검색어 결과는 서버 메모리에 10분(`SEARCH_CACHE_TTL`로 바뀜) 캐시한다.
-        속도 제한은 코드에서 확인하지 못했다(확인 필요).
+        캐시에 없는 검색은 접속한 곳마다 1분 240번, 서버 전체 1분 1500번까지(넘으면 429와 Retry-After).
       security: []
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 }, description: 공백을 자른 뒤 1~100자(글자 수 기준) }

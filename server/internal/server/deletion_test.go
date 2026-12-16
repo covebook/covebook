@@ -319,8 +319,10 @@ func TestAccountSwitchCannotRaceDeletion(t *testing.T) {
 		t.Fatalf("account switch did not wait for deletion: %v", e)
 	case <-time.After(100 * time.Millisecond):
 	}
-	if _, err = deletion.Exec(ctx, "DELETE FROM api_tokens WHERE user_id=$1", target); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{"DELETE FROM api_tokens WHERE user_id=$1", "UPDATE users SET deleting_at=now() WHERE id=$1"} { // requestDeletion이 하는 일
+		if _, err = deletion.Exec(ctx, q, target); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err = deletion.Commit(ctx); err != nil {
 		t.Fatal(err)

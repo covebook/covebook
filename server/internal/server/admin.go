@@ -176,10 +176,10 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	}
 	const today = "date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'"
 	err := s.DB.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM users),
-		(SELECT count(*) FROM users WHERE created_at >= `+today+`),
-		(SELECT count(*) FROM users WHERE created_at >= now()-interval '7 days'),
-		(SELECT count(*) FROM users WHERE created_at >= now()-interval '30 days'),
+		(SELECT count(*) FROM users u WHERE `+notMerged+`),
+		(SELECT count(*) FROM users u WHERE created_at >= `+today+` AND `+notMerged+`),
+		(SELECT count(*) FROM users u WHERE created_at >= now()-interval '7 days' AND `+notMerged+`),
+		(SELECT count(*) FROM users u WHERE created_at >= now()-interval '30 days' AND `+notMerged+`),
 		(SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at >= now()-interval '1 day'),
 		(SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at >= now()-interval '7 days'),
 		(SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at >= now()-interval '30 days'),
@@ -213,7 +213,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	const kst = "AT TIME ZONE 'Asia/Seoul')::date"
 	rows, err := s.DB.Query(ctx, `WITH days AS (
 			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS d),
-		u AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM users GROUP BY 1),
+		u AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM users u WHERE `+notMerged+` GROUP BY 1),
 		b AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM my_books WHERE deleted_at IS NULL GROUP BY 1),
 		x AS (SELECT (started_at `+kst+` AS d, count(*) AS n, count(DISTINCT user_id) AS readers FROM sessions WHERE deleted_at IS NULL GROUP BY 1),
 		m AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM bookmarks WHERE deleted_at IS NULL GROUP BY 1),

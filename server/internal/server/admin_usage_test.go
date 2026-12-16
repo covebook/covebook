@@ -51,6 +51,10 @@ func TestAdminUsage(t *testing.T) {
 		return id
 	}
 	a, b, c, d := mk(5), mk(5), mk(0), mk(10)
+	// a가 새 폰에서 로그인하며 남긴 빈 기기 계정: 기존 계정으로 합쳐졌으니 가입자로 세지 않는다
+	if _, err := db.Exec(ctx, "INSERT INTO account_predecessors(source_id,target_id) VALUES($1,$2)", mk(0), a); err != nil {
+		t.Fatal(err)
+	}
 	ev := func(user int64, name string, daysAgo int) {
 		// 한낮(KST 12시 근처)이 되도록 날짜 경계에서 먼 시각을 쓴다
 		if _, err := db.Exec(ctx, `INSERT INTO events(user_id,name,at) VALUES($1,$2,

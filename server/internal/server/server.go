@@ -30,6 +30,7 @@ type Server struct {
 	IAP               *iapkit.Kit   // 결제(github.com/dj258255/iapkit). 결제가 꺼져 있으면 경로가 없다
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
+	searchLimit       deviceLimiter // 책 검색의 속도 제한
 	ConfigError       error
 	searchMu          sync.Mutex
 	searchCache       map[string]searchEntry
@@ -333,7 +334,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 }
 func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
-	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1)}
+	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}}
 	s.alerts = newAlerterFromEnv()
 	kit, accErr := s.newIAPKit()
 	s.IAP = kit

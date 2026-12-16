@@ -674,7 +674,7 @@ func (s *Server) adminPayMetrics(w http.ResponseWriter, r *http.Request) error {
 			count(*) FILTER (WHERE f.first < u.created_at + interval '30 days'), count(f.first)
 		FROM users u LEFT JOIN LATERAL (SELECT min(p.purchased_at) AS first FROM iap_purchases p WHERE p.user_id = u.id AND p.env = 'production'
 			AND p.state = 'paid' AND COALESCE(p.offer_kind, '') <> 'free_trial' AND COALESCE(p.price_milli, 1) > 0) f ON true
-		WHERE u.created_at >= $1 GROUP BY 1 ORDER BY 1`, from)
+		WHERE u.created_at >= $1 AND `+notMerged+` GROUP BY 1 ORDER BY 1`, from)
 	if err != nil {
 		return err
 	}

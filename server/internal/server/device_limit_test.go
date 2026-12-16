@@ -61,6 +61,23 @@ func TestDeviceLimiter(t *testing.T) {
 	}
 }
 
+// 책 검색은 기기 계정 만들기와 다른 상한을 따로 센다
+func TestSearchLimiter(t *testing.T) {
+	s := New(nil)
+	now := time.Now()
+	for i := 0; i < searchRule.clientMax; i++ {
+		if ok, _ := s.searchLimit.allow("203.0.113.1", now); !ok {
+			t.Fatalf("search %d refused", i+1)
+		}
+	}
+	if ok, wait := s.searchLimit.allow("203.0.113.1", now.Add(20*time.Second)); ok || wait != 40*time.Second {
+		t.Fatalf("over search limit: ok=%v wait=%v", ok, wait)
+	}
+	if ok, _ := s.deviceLimit.allow("203.0.113.1", now); !ok {
+		t.Fatal("search used up the device limit")
+	}
+}
+
 // IPv6는 /64로 묶어 센다. IPv4는 주소 그대로
 func TestDeviceClientKey(t *testing.T) {
 	a, b := deviceClientKey("2001:db8:1:2::1"), deviceClientKey("2001:db8:1:2:ffff:ffff:ffff:ffff")

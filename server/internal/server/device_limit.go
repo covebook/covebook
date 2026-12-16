@@ -34,7 +34,21 @@ type deviceLimiter struct {
 	mu      sync.Mutex
 	clients map[string]windowCount
 	global  windowCount
+	rule    limitRule // 비어 있으면 기기 계정 만들기의 상한
 }
+
+type limitRule struct {
+	clientMax    int
+	clientWindow time.Duration
+	globalMax    int
+	globalWindow time.Duration
+}
+
+var deviceRule = limitRule{deviceClientMax, deviceClientWindow, deviceGlobalMax, deviceGlobalWindow}
+
+// 책 검색(GET /books/search): 캐시에 없는 검색어마다 YES24를 부른다. 로그인 없이 부를 수 있어, 스크립트가 YES24 호출 한도를 채우면
+// 모든 사람의 검색이 막힌다. 치는 동안 몇 번씩 부르고 통신사 주소를 여럿이 함께 쓰므로 넉넉히 잡는다
+var searchRule = limitRule{240, time.Minute, 1500, time.Minute}
 
 var errDeviceBusy = apiError{429, "too_many_requests", "요청이 많아요. 잠시 뒤 다시 시도해 주세요."}
 
@@ -42,18 +56,22 @@ var errDeviceBusy = apiError{429, "too_many_requests", "요청이 많아요. 잠
 func (l *deviceLimiter) allow(client string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now.Sub(l.global.start) >= deviceGlobalWindow {
+	rule := l.rule
+	if rule == (limitRule{}) {
+		rule = deviceRule
+	}
+	if now.Sub(l.global.start) >= rule.globalWindow {
 		l.global = windowCount{start: now}
 	}
 	c := l.clients[client]
-	if now.Sub(c.start) >= deviceClientWindow {
+	if now.Sub(c.start) >= rule.clientWindow {
 		c = windowCount{start: now}
 	}
-	if c.n >= deviceClientMax {
-		return false, c.start.Add(deviceClientWindow).Sub(now)
+	if c.n >= rule.clientMax {
+		return false, c.start.Add(rule.clientWindow).Sub(now)
 	}
-	if l.global.n >= deviceGlobalMax {
-		return false, l.global.start.Add(deviceGlobalWindow).Sub(now)
+	if l.global.n >= rule.globalMax {
+		return false, l.global.start.Add(rule.globalWindow).Sub(now)
 	}
 	if l.clients == nil {
 		l.clients = map[string]windowCount{}
@@ -61,7 +79,7 @@ func (l *deviceLimiter) allow(client string, now time.Time) (bool, time.Duration
 	if _, known := l.clients[client]; !known && len(l.clients) >= deviceClientsKept {
 		// 기억이 가득 찼다: 지난 것부터 버리고, 그래도 가득이면 모두 비운다(전체 상한이 받친다)
 		for k, v := range l.clients {
-			if now.Sub(v.start) >= deviceClientWindow {
+			if now.Sub(v.start) >= rule.clientWindow {
 				delete(l.clients, k)
 			}
 		}
@@ -87,7 +105,11 @@ func deviceClientKey(client string) string {
 
 // deviceAllowed는 속도 제한을 본다. 넘으면 Retry-After를 붙이고 429 오류를 돌려준다
 func (s *Server) deviceAllowed(w http.ResponseWriter, r *http.Request) error {
-	ok, wait := s.deviceLimit.allow(deviceClientKey(adminClient(r)), time.Now())
+	return s.deviceLimit.allowed(w, r)
+}
+
+func (l *deviceLimiter) allowed(w http.ResponseWriter, r *http.Request) error {
+	ok, wait := l.allow(deviceClientKey(adminClient(r)), time.Now())
 	if ok {
 		return nil
 	}

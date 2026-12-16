@@ -189,6 +189,10 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("inquiry %d: %d %+v", i, status, out)
 		}
 	}
+	// 응답을 잃고 다시 보낸 같은 글은 새로 남지 않는다(한도를 다 쓴 뒤여도 받은 것으로 답한다)
+	if status, out := request("POST", "/inquiries", one, map[string]any{"category": "bug", "body": "문의 3"}); status != 201 || out["used"] != float64(3) {
+		t.Fatalf("resent inquiry %d %+v", status, out)
+	}
 	if status, out := request("POST", "/inquiries", one, map[string]any{"category": "bug", "body": "네 번째"}); status != 429 || out["error"].(map[string]any)["code"] != "inquiry_limit" {
 		t.Fatalf("4th inquiry must be refused %d %+v", status, out)
 	}
@@ -231,8 +235,8 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("other user's inquiries %+v", out)
 	}
 	badTags := map[string]any{"books": []any{map[string]any{"id": "book_tags", "editionId": "ed1", "status": "reading", "tags": []any{""}, "updatedAt": at}}}
-	if status, _ := request("POST", "/sync/push", one, badTags); status != 400 {
-		t.Fatalf("empty tag name must be rejected %d", status)
+	if status, out := request("POST", "/sync/push", one, badTags); status != 200 || out["applied"] != float64(0) || fmt.Sprint(rejectedIDs(out)) != "[books:book_tags]" {
+		t.Fatalf("empty tag name must be rejected %d %+v", status, out)
 	}
 
 	extended := map[string]any{

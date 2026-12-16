@@ -53,6 +53,10 @@ type adminUserRow struct {
 }
 
 // 마지막 이용: 화면을 연 시각과 로그인 토큰을 쓴 시각 중 늦은 쪽(admin_churn.go와 같은 기준. 화면 기록을 안 보내는 옛 앱도 쓰고 있으면 온 것이다)
+// 회원 수와 비율에서 빼는 줄: 로그인하기 전에 만든 기기 계정이 기존 계정으로 합쳐진 것(account_predecessors).
+// 새 폰 · 재설치 · 로그아웃 뒤 로그인할 때마다 한 줄씩 남아, 세면 가입자는 늘고 첫 책 · 재방문 비율은 낮게 보인다(2026-12-17)
+const notMerged = "NOT EXISTS (SELECT 1 FROM account_predecessors ap WHERE ap.source_id = u.id)"
+
 const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id=u.id))"
 
 // memberColsSQL은 목록과 상세가 함께 쓰는 칸이다(memberScan이 같은 순서로 읽는다)
@@ -124,7 +128,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	case "google", "kakao", "apple":
 		add("EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id AND i.provider=?)", v)
 	case "device":
-		where = append(where, "NOT EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id)")
+		where = append(where, "NOT EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id)", notMerged)
 	default:
 		return bad
 	}

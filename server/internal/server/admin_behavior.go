@@ -49,7 +49,7 @@ func (s *Server) usageExtra(ctx context.Context, start time.Time, days, gap, min
 	prevStart := start.AddDate(0, 0, -days)
 	var pu, pv, ps int64
 	if err := s.DB.QueryRow(ctx, `SELECT (SELECT count(DISTINCT user_id) FROM events WHERE at >= $1 AND at < $2), (SELECT count(*) FROM events WHERE at >= $1 AND at < $2),
-			(SELECT count(*) FROM users WHERE created_at >= $1 AND created_at < $2)`, prevStart, start).Scan(&pu, &pv, &ps); err != nil {
+			(SELECT count(*) FROM users u WHERE created_at >= $1 AND created_at < $2 AND `+notMerged+`)`, prevStart, start).Scan(&pu, &pv, &ps); err != nil {
 		return nil, err
 	}
 	out["prev"] = map[string]any{"from": prevStart, "users": pu, "views": pv, "signups": ps}
@@ -215,7 +215,7 @@ func (s *Server) funnel(ctx context.Context, from, to time.Time, window time.Dur
 		buy = `(SELECT min(p.purchased_at) FROM iap_purchases p WHERE p.user_id = d.id AND p.env = 'production' AND p.state = 'paid'
 			AND COALESCE(p.offer_kind, '') <> 'free_trial' AND p.purchased_at >= d.t3)`
 	}
-	rows, err := s.DB.Query(ctx, `WITH c AS (SELECT id, created_at AS t0 FROM users WHERE created_at >= $1 AND created_at < $2),
+	rows, err := s.DB.Query(ctx, `WITH c AS (SELECT id, created_at AS t0 FROM users u WHERE created_at >= $1 AND created_at < $2 AND `+notMerged+`),
 		a AS (SELECT c.id, c.t0, CASE WHEN b.t IS NULL THEN NULL ELSE GREATEST(c.t0, b.t) END AS t1
 			FROM c LEFT JOIN LATERAL (SELECT min(created_at) AS t FROM my_books WHERE user_id = c.id) b ON true),
 		b AS (SELECT a.*, (SELECT min(t) FROM (SELECT created_at AS t FROM bookmarks WHERE user_id = a.id AND created_at >= a.t1
@@ -296,7 +296,7 @@ func (s *Server) adminFunnel(w http.ResponseWriter, r *http.Request) error {
 	}
 	// 창이 아직 다 지나지 않은 가입자(최근 window일 안의 가입)는 앞으로 단계가 늘 수 있다
 	var open int64
-	if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM users WHERE created_at >= $1 AND created_at >= now() - make_interval(days => $2)", start, win).Scan(&open); err != nil {
+	if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM users u WHERE created_at >= $1 AND created_at >= now() - make_interval(days => $2) AND "+notMerged, start, win).Scan(&open); err != nil {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{

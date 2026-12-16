@@ -171,8 +171,10 @@ func (s *Server) InitializeDeletion(ctx context.Context) error {
 	s.deletionMu.Lock()
 	s.deletions = entries
 	s.deletionMu.Unlock()
+	// 삭제 기록을 다 읽었으면 그 계정들은 이미 막혔다(deletionBlocked). 한 건을 지우지 못했다고 서버를 세우지 않는다:
+	// 애플 회수가 실패하는 동안 배포하면 서버가 아예 켜지지 않았다(2026-12-17). 정기 작업이 1분마다 다시 지운다
 	if err = s.reconcileDeletions(ctx); err != nil {
-		return err
+		log.Printf("account_erasure_pending_at_start: %v", err)
 	}
 	return nil
 }
@@ -277,9 +279,11 @@ func (s *Server) requestDeletion(ctx context.Context, user int64, tokenHash stri
 			return err
 		}
 	}
-	// 다른 서버 인스턴스에서도 기존 인증을 즉시 차단한다.
-	_, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE user_id=ANY($1::bigint[])", ids)
-	if err != nil {
+	// 다른 서버 인스턴스에서도 기존 인증을 즉시 차단하고, 지우기를 기다리는 계정으로 다시 로그인하지 못하게 적는다(recordSwitch).
+	if _, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE user_id=ANY($1::bigint[])", ids); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE users SET deleting_at=COALESCE(deleting_at,now()) WHERE id=ANY($1::bigint[])", ids); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -341,38 +345,57 @@ func (s *Server) reconcileDeletions(ctx context.Context) error {
 		entries[k] = v
 	}
 	s.deletionMu.RUnlock()
+	var failed error
 	for key, e := range entries {
-		if err := s.eraseEntry(ctx, e); err != nil {
-			return err
-		}
-		if e.CompletedAt != nil {
-			t, err := time.Parse(time.RFC3339Nano, *e.CompletedAt)
-			if err != nil {
-				return err
-			}
-			if t.Before(time.Now().Add(-29*24*time.Hour - 23*time.Hour)) {
-				if e.TokenHash != "" {
-					if err = s.storageDelete(ctx, receiptPrefix+e.TokenHash); err != nil {
-						return err
-					}
-				}
-				if err = s.storageDelete(ctx, key); err != nil {
-					return err
-				}
-				s.deletionMu.Lock()
-				delete(s.deletions, key)
-				s.deletionMu.Unlock()
+		// 한 건이 걸려도(애플 회수 실패 등) 다른 사람의 탈퇴는 계속한다
+		if err := s.reconcileEntry(ctx, key, e); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("user %d: %w", e.UserID, err))
+			if ctx.Err() != nil {
+				break
 			}
 		}
 	}
+	return failed
+}
+func (s *Server) reconcileEntry(ctx context.Context, key string, e deletionEntry) error {
+	if err := s.eraseEntry(ctx, e); err != nil {
+		return err
+	}
+	if e.CompletedAt == nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *e.CompletedAt)
+	if err != nil {
+		return err
+	}
+	if !t.Before(time.Now().Add(-29*24*time.Hour - 23*time.Hour)) {
+		return nil
+	}
+	if e.TokenHash != "" {
+		if err = s.storageDelete(ctx, receiptPrefix+e.TokenHash); err != nil {
+			return err
+		}
+	}
+	if err = s.storageDelete(ctx, key); err != nil {
+		return err
+	}
+	s.deletionMu.Lock()
+	delete(s.deletions, key)
+	s.deletionMu.Unlock()
 	return nil
 }
 func (s *Server) processDeletionJobs(ctx context.Context) error {
 	s.deletionWorkMu.Lock()
 	defer s.deletionWorkMu.Unlock()
+	// 지우지 못한 계정이 있어도 사진 삭제와 카카오 연결 해제는 이어서 한다
 	if err := s.reconcileDeletions(ctx); err != nil {
-		return err
+		return errors.Join(err, s.processCleanupJobs(ctx))
 	}
+	return s.processCleanupJobs(ctx)
+}
+
+// processCleanupJobs는 지운 계정의 사진 파일과 카카오 연결을 정리한다
+func (s *Server) processCleanupJobs(ctx context.Context) error {
 	rows, err := s.DB.Query(ctx, "SELECT storage_key FROM account_file_deletions ORDER BY requested_at LIMIT 50")
 	if err != nil {
 		return err

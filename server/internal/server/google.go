@@ -175,11 +175,13 @@ func recordSwitch(ctx context.Context, tx pgx.Tx, source, target int64) error {
 	if count != 2 {
 		return apiError{409, "account_unavailable", "연결할 계정을 사용할 수 없어요"}
 	}
-	var active, sourceActive bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM api_tokens WHERE user_id=$1), EXISTS(SELECT 1 FROM api_tokens WHERE user_id=$2)", target, source).Scan(&active, &sourceActive); err != nil {
+	// 옮겨 갈 계정에 로그인 토큰이 없는 것은 막지 않는다: 애플 설정에서 연결을 끊으면 모든 기기에서 로그아웃되고(applyAppleNotification)
+	// 다시 로그인하면 같은 계정으로 돌아와야 한다(이슈 #52). 탈퇴한 계정만 막는다
+	var deleting, sourceActive bool
+	if err := tx.QueryRow(ctx, "SELECT (SELECT deleting_at IS NOT NULL FROM users WHERE id=$1), EXISTS(SELECT 1 FROM api_tokens WHERE user_id=$2)", target, source).Scan(&deleting, &sourceActive); err != nil {
 		return err
 	}
-	if !active || !sourceActive {
+	if deleting || !sourceActive {
 		return apiError{409, "account_unavailable", "연결할 계정을 사용할 수 없어요"}
 	}
 	var linked bool

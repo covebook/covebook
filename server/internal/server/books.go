@@ -166,6 +166,9 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, 200, map[string]any{"items": entry.items})
 		return nil
 	}
+	if err := s.searchLimit.allowed(w, r); err != nil {
+		return err
+	}
 	items, err := s.searchBooks(q, false)
 	if err != nil {
 		return err

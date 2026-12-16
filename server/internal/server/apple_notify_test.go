@@ -241,6 +241,29 @@ func TestAppleNotifications(t *testing.T) {
 		}
 		check("연결 끊기", id, sub, st{1, 1, 0, 0, 0})
 	}
+	// 다시 애플로 로그인하면 새 기기 계정에서 같은 계정으로 돌아온다
+	var device int64
+	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&device); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO api_tokens(token_hash,user_id) VALUES(md5($1)||md5($1),$2)", "device-"+sub, device); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	back, err := linkIdentity(ctx, tx, "apple", sub, "", "", device)
+	if err != nil || back != id {
+		t.Fatalf("다시 로그인한 계정 %d, 기대 %d (%v)", back, id, err)
+	}
+	if err = recordSwitch(ctx, tx, device, back); err != nil {
+		t.Fatalf("연결을 끊은 뒤 다시 로그인: %v", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 	// 애플 계정 삭제 + 다른 로그인 수단 있음: 애플 연결만 지운다. 계정과 로그인은 남는다
 	id, sub = account("deleted-linked", true)
 	for i := 0; i < 2; i++ {
@@ -269,6 +292,38 @@ func TestAppleNotifications(t *testing.T) {
 		t.Fatalf("위조한 삭제 알림: %d", w.Code)
 	}
 	check("위조한 삭제 알림 뒤", bystander, bystanderSub, st{1, 1, 0, 1, 1})
+
+	// 애플 토큰을 풀 수 없어 지우지 못하는 탈퇴가 하나 있어도, 다른 사람의 탈퇴는 끝나고 서버는 켜진다
+	stuck, stuckSub := account("stuck", false)
+	next, nextSub := account("next", false)
+	if _, err = db.Exec(ctx, "DELETE FROM apple_tokens WHERE subject=$1", nextSub); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{stuck, next} {
+		if err = s.requestDeletion(ctx, id, "", churnExit{via: "app"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.processDeletionJobs(ctx); err == nil {
+		t.Fatal("지우지 못한 탈퇴는 오류로 남아야 한다(1분 뒤 다시)")
+	}
+	check("걸린 탈퇴", stuck, stuckSub, st{1, 1, 0, 0, 1})
+	check("걸린 탈퇴와 함께 온 탈퇴", next, nextSub, st{0, 0, 0, 0, 0})
+	if err = New(db).InitializeDeletion(ctx); err != nil {
+		t.Fatalf("걸린 탈퇴가 있으면 서버가 켜지지 않는다: %v", err)
+	}
+	// 지우기를 기다리는 계정으로는 다시 로그인하지 못한다
+	other2, _ := account("after", false)
+	tx, err = db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var refused apiError
+	if err = recordSwitch(ctx, tx, other2, stuck); !errors.As(err, &refused) || refused.code != "account_unavailable" {
+		t.Fatalf("탈퇴한 계정으로 로그인: %v", err)
+	}
+	tx.Rollback(ctx)
 
 	// 애플 로그인 설정이 없으면 없는 경로
 	t.Setenv("APPLE_CLIENT_ID", "")

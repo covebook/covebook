@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -124,11 +125,20 @@ func (s *Server) postInquiry(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var id int64
+	var at time.Time
+	// 보냈는데 응답만 끊겨 다시 보낸 같은 글: 새로 남기지 않고 받은 것으로 답한다(하루 한도도 한 번만 쓴다)
+	err = tx.QueryRow(ctx, "SELECT id,created_at FROM inquiries WHERE user_id=$1 AND category=$2 AND body=$3 AND created_at > now()-interval '10 minutes' ORDER BY id DESC LIMIT 1", user, in.Category, in.Body).Scan(&id, &at)
+	if err == nil {
+		writeJSON(w, 201, map[string]any{"id": id, "createdAt": at.UTC().Format(time.RFC3339), "used": n, "limit": inquiryDailyLimit, "resetAt": next.UTC().Format(time.RFC3339)})
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	if n >= inquiryDailyLimit {
 		return inquiryLimit
 	}
-	var id int64
-	var at time.Time
 	err = tx.QueryRow(ctx, "INSERT INTO inquiries (user_id,category,body,reply_email,app_version,platform,os_version) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,created_at",
 		user, in.Category, in.Body, shortText(in.ReplyEmail), shortText(in.AppVersion), shortText(in.Platform), shortText(in.OSVersion)).Scan(&id, &at)
 	if err != nil {

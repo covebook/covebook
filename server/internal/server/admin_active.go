@@ -73,7 +73,7 @@ func (s *Server) loadActivity(ctx context.Context, origin time.Time) (*activity,
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = s.DB.Query(ctx, `SELECT id, ((created_at AT TIME ZONE 'Asia/Seoul')::date - $2::date) FROM users WHERE created_at >= $1`, origin, day)
+	rows, err = s.DB.Query(ctx, `SELECT id, ((created_at AT TIME ZONE 'Asia/Seoul')::date - $2::date) FROM users u WHERE created_at >= $1 AND `+notMerged, origin, day)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +298,7 @@ func (s *Server) adminActive(w http.ResponseWriter, r *http.Request) error {
 	}
 	// 30일 넘게 안 온 사람(지금 한 장면). 로그인 토큰을 마지막으로 쓴 시각(한 시간에 한 번 갱신)으로 센다
 	var total, idle int64
-	if err := s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE COALESCE((SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id = u.id), u.created_at) < now() - interval '30 days') FROM users u`).Scan(&total, &idle); err != nil {
+	if err := s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE COALESCE((SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id = u.id), u.created_at) < now() - interval '30 days') FROM users u WHERE `+notMerged).Scan(&total, &idle); err != nil {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{
