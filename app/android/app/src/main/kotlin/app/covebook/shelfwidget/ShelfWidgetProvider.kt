@@ -23,24 +23,25 @@ import java.io.File
 
 import app.covebook.chaekjang.R
 
-// 홈 화면 위젯 세 가지(지금 앱 modules/shelf-widget을 그대로 옮김, 클래스 이름도 같다). 그림은 앱이 홈 책장 그림에서 떠 둔 칸(ShelfWidgetChannel.updateRows)이고,
+// 홈 화면 위젯 두 가지(기본 · 투명). 그림은 앱이 홈 책장 그림에서 떠 둔 칸(ShelfWidgetChannel.updateRows)이고,
 // 위젯 크기가 바뀌면 그 크기에 맞춰 다시 그린다. 책을 누르면 그 위젯이 그 책의 읽기 화면(ReadingCard)으로 바뀌고 '‹ 책장'으로 돌아온다
 // (2026-12-03 사용자 '읽는 책 위젯은 기존 위젯에서 책 클릭하면 그게 뜨는 거야, 해당 책이 바로 앱으로 가는 게 아니고', 돌아오기는 ‹ 누를 때만).
 // 두 단 이상 위젯은 그 책이 꽂힌 칸 자리에만 읽기 화면을 얹고 다른 칸은 책장 그대로(2026-12-13 사용자 '2열이여도 책 클릭하면 해당 선반 라인에서만
 // 기존처럼 뜨게 해줘, 밑에 열까지 늘려서 애매하게 중간 비게 하지 말고'. 전에는 위젯 전체가 읽기 화면이라 가운데가 비었다).
 // 책 말고 다른 곳을 누르면 앱이 열린다. 책 누르는 자리는 Android 12+만(위젯 안 뷰 자리를 정하는 기능이 12부터), 그 아래는 어디를 눌러도 앱.
-// - ShelfWidgetProvider '나의 책장': 글자 없이 책장(틀 포함)이 위젯을 채운다
-// - ShelfNicheWidgetProvider '나의 책장(벽 없이)': 구멍 가장자리가 위젯 경계, 구멍 밖 벽은 없다(투명)
-// - ShelfCutWidgetProvider '나의 책장(투명)': 선반 판과 책만, 나머지는 투명
-enum class ShelfWidgetKind { FILL, NICHE, CUT }
+// - ShelfNicheWidgetProvider '나의 책장'(기본): 구멍 가장자리가 위젯 경계, 구멍 밖 벽은 없다(투명)
+// - ShelfCutWidgetProvider '나의 책장(투명)': 선반 판과 책만, 나머지는 투명. 구독하지 않았으면 잠금 모양이고 누르면 스토어가 열린다
+// - ShelfWidgetProvider: 예전 '벽 있게' 위젯(2026-12-16 사용자 '벽 있게는 위젯에서 지우고'). 고르는 목록에서는 숨기고, 이미 놓아 둔 것은 기본 모양으로 그린다
+//   (클래스를 지우면 놓아 둔 위젯이 홈 화면에서 사라진다)
+enum class ShelfWidgetKind { NICHE, CUT }
 
 open class ShelfWidgetBase(private val kind: ShelfWidgetKind) : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-    for (id in ids) ShelfWidgetProvider.draw(context, manager, id, kind)
+    for (id in ids) ShelfWidgetProvider.draw(context, manager, id, javaClass, kind)
   }
 
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-    ShelfWidgetProvider.draw(context, manager, id, kind)
+    ShelfWidgetProvider.draw(context, manager, id, javaClass, kind)
   }
 
   override fun onDeleted(context: Context, ids: IntArray) {
@@ -77,11 +78,11 @@ open class ShelfWidgetBase(private val kind: ShelfWidgetKind) : AppWidgetProvide
       }
       else -> return
     }
-    ShelfWidgetProvider.draw(context, AppWidgetManager.getInstance(context), id, kind)
+    ShelfWidgetProvider.draw(context, AppWidgetManager.getInstance(context), id, javaClass, kind)
   }
 }
 
-class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
+class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.NICHE) {
   companion object {
     private const val TAG = "ShelfWidget"
     internal const val PREFS = "shelf_widget"
@@ -142,9 +143,13 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       return Row(p[0], p[1], p[2], p[3].toIntOrNull() ?: return null, p[4].toIntOrNull() ?: return null, hits ?: "[]")
     }
 
-    // 투명 위젯은 구독(플러스) 혜택이다(2026-12-02). 앱이 '구독하지 않음'을 알려 두면 놓여 있는 투명 위젯을 '벽 없이' 모양으로 그린다
-    // (지우거나 글을 띄우지 않는다. 다시 구독하면 투명 모양으로 돌아온다, ADR-0002 D12). 결제를 끈 빌드는 알리지 않으므로 늘 투명이다
+    // 투명 위젯은 구독(플러스) 혜택이다(2026-12-02). 앱이 '구독하지 않음'을 알려 두면 투명 위젯을 잠금 모양으로 그리고 누르면 스토어를 연다
+    // (2026-12-16 사용자 '결제 안 했으면 잠금 디자인으로'. 전에는 '벽 없이' 모양). 지우지 않고, 구독하면 투명 모양으로 돌아온다(ADR-0002 D12).
+    // 결제를 끈 빌드는 알리지 않으므로 늘 투명이다
     private const val CUT_LOCKED = "cut_locked"
+
+    // 잠긴 위젯을 눌러 앱을 열 때 넘기는 값(Dart services/reading_widget.dart takeOpen이 스토어를 연다)
+    private const val OPEN_STORE = "store:"
 
     fun setCutLocked(context: Context, locked: Boolean): Boolean {
       val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -153,20 +158,26 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       return true
     }
 
-    internal fun shownKind(context: Context, kind: ShelfWidgetKind): ShelfWidgetKind =
-      if (kind == ShelfWidgetKind.CUT && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(CUT_LOCKED, false)) ShelfWidgetKind.NICHE else kind
+    private fun locked(context: Context, kind: ShelfWidgetKind): Boolean = kind == ShelfWidgetKind.CUT && prefs(context).getBoolean(CUT_LOCKED, false)
 
-    private val kinds = listOf(ShelfWidgetProvider::class.java to ShelfWidgetKind.FILL, ShelfNicheWidgetProvider::class.java to ShelfWidgetKind.NICHE, ShelfCutWidgetProvider::class.java to ShelfWidgetKind.CUT)
+    private val kinds = listOf(ShelfWidgetProvider::class.java to ShelfWidgetKind.NICHE, ShelfNicheWidgetProvider::class.java to ShelfWidgetKind.NICHE, ShelfCutWidgetProvider::class.java to ShelfWidgetKind.CUT)
 
-    private fun classOf(kind: ShelfWidgetKind): Class<*> = kinds.first { it.second == kind }.first
+    /** 예전 '벽 있게' 위젯을 하나도 놓지 않았으면 아예 끈다(hide_from_picker를 따르지 않는 런처의 고르는 목록에서도 빠지게) */
+    fun retireOld(context: Context) {
+      val old = ComponentName(context, ShelfWidgetProvider::class.java)
+      val pm = context.packageManager
+      val off = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+      if (pm.getComponentEnabledSetting(old) == off || AppWidgetManager.getInstance(context).getAppWidgetIds(old).isNotEmpty()) return
+      pm.setComponentEnabledSetting(old, off, android.content.pm.PackageManager.DONT_KILL_APP)
+    }
 
-    // 놓인 위젯(세 가지 모두)을 다시 그린다(놓인 수)
+    // 놓인 위젯을 모두 다시 그린다(놓인 수)
     fun updateAll(context: Context): Int {
       val manager = AppWidgetManager.getInstance(context)
       var n = 0
       for ((cls, kind) in kinds) {
         val ids = manager.getAppWidgetIds(ComponentName(context, cls))
-        for (id in ids) draw(context, manager, id, kind)
+        for (id in ids) draw(context, manager, id, cls, kind)
         n += ids.size
       }
       return n
@@ -196,18 +207,19 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
       for ((cls, kind) in kinds) {
         for (id in manager.getAppWidgetIds(ComponentName(context, cls))) {
           if ((p.getString("mode$id", MODE_SHELF) ?: MODE_SHELF) == MODE_SHELF) continue
-          draw(context, manager, id, kind)
+          draw(context, manager, id, cls, kind)
           n++
         }
       }
       return n
     }
 
-    internal fun draw(context: Context, manager: AppWidgetManager, id: Int, placed: ShelfWidgetKind) {
+    internal fun draw(context: Context, manager: AppWidgetManager, id: Int, cls: Class<*>, kind: ShelfWidgetKind) {
       try {
-        val cls = classOf(placed)
         val p = prefs(context)
-        val mode = p.getString("mode$id", MODE_SHELF) ?: MODE_SHELF
+        val locked = locked(context, kind)
+        // 잠긴 위젯은 읽기 화면으로 바뀌지 않는다(읽기 화면이 떠 있던 중에 구독이 끝났어도)
+        val mode = if (locked) MODE_SHELF else p.getString("mode$id", MODE_SHELF) ?: MODE_SHELF
         val book = p.getString("book$id", null)
         var card: RemoteViews? = null
         if (mode != MODE_SHELF) {
@@ -220,20 +232,26 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
             return
           }
         }
-        val kind = shownKind(context, placed)
-        // 꽉 찬 위젯만 시스템 바탕(둥근 모서리로 깎임), 나머지는 바탕 없는 틀
-        val views = RemoteViews(context.packageName, if (kind == ShelfWidgetKind.FILL) R.layout.shelf_widget else R.layout.shelf_widget_cut)
+        val views = RemoteViews(context.packageName, R.layout.shelf_widget_cut)
         // 세로 화면 기준 크기: 폭은 가장 좁을 때, 높이는 가장 높을 때(런처가 알려 준 dp)
         val o = manager.getAppWidgetOptions(id)
         val wDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
         val hDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
-        val rendered = when (kind) {
-          ShelfWidgetKind.FILL -> ShelfWidgetRenderer.renderFill(context, wDp, hDp)
-          ShelfWidgetKind.NICHE -> ShelfWidgetRenderer.renderNiche(context, wDp, hDp)
-          ShelfWidgetKind.CUT -> ShelfWidgetRenderer.renderCut(context, wDp, hDp)
+        val rendered = when {
+          locked -> ShelfWidgetRenderer.renderLocked(context, wDp, hDp)
+          kind == ShelfWidgetKind.CUT -> ShelfWidgetRenderer.renderCut(context, wDp, hDp)
+          else -> ShelfWidgetRenderer.renderNiche(context, wDp, hDp)
         }
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        views.setContentDescription(R.id.shelf_widget_image, "${context.getString(R.string.shelf_widget_label)}, $year")
+        views.setContentDescription(R.id.shelf_widget_image, if (locked) context.getString(R.string.shelf_widget_locked) else "${context.getString(R.string.shelf_widget_label)}, $year")
+        if (locked) {
+          // 잠긴 위젯은 어디를 눌러도 스토어(책마다 누르는 자리는 두지 않는다)
+          views.removeAllViews(R.id.shelf_widget_hits)
+          ReadingCard.open(context, id, OPEN_STORE, 14)?.let { views.setOnClickPendingIntent(R.id.shelf_widget_image, it) }
+          views.setImageViewBitmap(R.id.shelf_widget_image, rendered.bitmap)
+          manager.updateAppWidget(id, views)
+          return
+        }
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
           launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
           val pending = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -252,7 +270,7 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
           addBookHits(context, views, id, cls, rendered, wDp, rows, band?.row)
           if (card != null && band != null) {
             // 얹은 칸의 책장 그림은 지운다(그대로 두면 읽기 화면 둥근 모서리 밖으로 선반 판 끝이 삐져나왔다)
-            Canvas(rendered.bitmap).drawRect(0f, band.top, rendered.bitmap.width.toFloat(), band.bottom, Paint().apply { color = rendered.bg; xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
+            Canvas(rendered.bitmap).drawRect(0f, band.top, rendered.bitmap.width.toFloat(), band.bottom, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
             val dp = wDp.toFloat() / rendered.bitmap.width
             card.setViewLayoutMargin(R.id.rw_root, RemoteViews.MARGIN_TOP, band.top * dp, TypedValue.COMPLEX_UNIT_DIP)
             card.setViewLayoutHeight(R.id.rw_root, (band.bottom - band.top) * dp, TypedValue.COMPLEX_UNIT_DIP)
@@ -271,7 +289,7 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FILL) {
 
     /**
      * 위젯에 보이는 칸들의 세로 자리(반 넘게 보이는 칸만, 위 칸부터): 칸 위 끝 · 아래 끝을 위젯 그림으로 옮기고,
-     * 첫 칸은 위젯 위 끝부터 · 마지막 칸은 아래 끝까지 넓힌다(남는 벽 · 투명 자리도 그 칸 몫)
+     * 첫 칸은 위젯 위 끝부터 · 마지막 칸은 아래 끝까지 넓힌다(남는 투명 자리도 그 칸 몫)
      */
     internal fun bands(rows: List<Row>, src: RectF, dst: RectF, height: Float): List<Band> {
       if (rows.isEmpty() || src.height() <= 0f) return emptyList()

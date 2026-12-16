@@ -46,15 +46,24 @@ List<IapProduct> shelfProducts(int year) {
 
 /// 스토어를 연다. 스토어에서 고른 모양이 저장됐으면 닫을 때 책장을 다시 굽는다.
 /// decorating: 꾸미기에서 열었다(다시 굽기는 꾸미기를 마칠 때 한다)
+/// 이미 열려 있으면 또 열지 않는다(스토어를 연 채 홈 화면의 잠긴 위젯을 눌렀을 때)
 Future<void> openStore(BuildContext context, {StoreTab tab = StoreTab.skins, bool decorating = false}) async {
+  if (_storeOpen) return;
   final before = skinChoice;
-  await Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute<void>(settings: const RouteSettings(name: '/store'), builder: (_) => StoreScreen(tab: tab)),
-  );
+  _storeOpen = true;
+  try {
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(settings: const RouteSettings(name: '/store'), builder: (_) => StoreScreen(tab: tab)),
+    );
+  } finally {
+    _storeOpen = false;
+  }
   if (decorating || skinChoice == before) return;
   await dropHomeSnapshot();
   shelfRefresh.value++;
 }
+
+bool _storeOpen = false;
 
 class StoreScreen extends StatefulWidget {
   const StoreScreen({super.key, this.tab = StoreTab.skins});

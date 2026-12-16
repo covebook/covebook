@@ -21,6 +21,7 @@ import '../domain/reading.dart' show FinishDraft, withJosa;
 import '../features/book/my_books_tab.dart' show MyBooksTab;
 import '../features/community/community_screens.dart' show watchCommunityOpen;
 import '../features/home/home_screen.dart';
+import '../features/iap/store_screen.dart' show openStore;
 import '../features/reading/finish_screen.dart' show showReadSaved;
 import '../features/reading/read_list.dart';
 import '../features/reading/reading_screen.dart' show readingSceneRoute;
@@ -205,8 +206,13 @@ class _AppShellState extends State<AppShell> {
 
   // 다른 화면에서 탭을 바꾸라고 했을 때
   void _nav() {
+    if (!mounted) return;
+    if (AppNav.instance.store) {
+      AppNav.instance.store = false;
+      openStore(context);
+    }
     final t = AppNav.instance.tab;
-    if (t == null || !mounted) return;
+    if (t == null) return;
     AppNav.instance.tab = null;
     _select(t);
   }

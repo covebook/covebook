@@ -150,11 +150,13 @@ class ReadingWidget with WidgetsBindingObserver {
     }
   }
 
-  // 위젯의 '앱으로 이동'으로 열렸으면 그 책의 읽기 탭으로(네이티브가 받아 둔 값을 한 번 꺼낸다)
+  // 위젯의 '앱으로 이동'으로 열렸으면 그 책의 읽기 탭으로, 잠긴 위젯으로 열렸으면 스토어로(네이티브가 받아 둔 값을 한 번 꺼낸다)
   Future<void> _takeOpen() async {
     try {
       final target = await _channel.invokeMethod<String>('takeOpen');
       if (target == null) return;
+      // 잠긴 투명 책장 위젯(ShelfWidgetProvider OPEN_STORE)
+      if (target == 'store:') return AppNav.instance.goStore();
       // 갈피 문장을 누르면 그 책 갈피 목록, 나머지는 읽기 탭(그 책을 맨 앞에)
       if (target.startsWith('marks:') && target.length > 6) return AppNav.instance.goBookmarks(target.substring(6));
       if (target.isNotEmpty && !target.startsWith('marks:')) AppNav.instance.readBook = target;

@@ -53,8 +53,8 @@ class _Phone extends StatelessWidget {
 
   static const size = Size(134, 260);
 
-  /// 기본 위젯의 흰 틀(양옆 · 위 · 아래 여백, 모서리)과 투명 위젯의 판 자리
-  static const _frame = Rect.fromLTWH(9.6, 78, 115.4, 0), _pad = EdgeInsets.fromLTRB(3.8, 3, 3.8, 5), _radius = 6.0;
+  /// 위젯의 판 자리와 기본 위젯의 위 모서리
+  static const _radius = 5.0;
   static const _boardLeft = 10.0, _boardWidth = 114.0, _boardBottom = 139.6;
 
   @override
@@ -64,7 +64,7 @@ class _Phone extends StatelessWidget {
     return Semantics(
       container: true,
       image: true,
-      label: [name, clear ? '홈 화면 배경 위에 책과 선반만 보여요' : '벽이 있는 책장이 보여요', if (locked) '플러스'].join(', '),
+      label: [name, clear ? '홈 화면 배경 위에 책과 선반만 보여요' : '책장 벽까지 보여요', if (locked) '플러스'].join(', '),
       excludeSemantics: true,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(
@@ -75,23 +75,13 @@ class _Phone extends StatelessWidget {
               height: size.height,
               child: Stack(children: [
                 Positioned.fill(child: Image.asset('assets/store/phone.webp', fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
-                if (clear)
-                  Positioned(left: _boardLeft, width: _boardWidth, top: _boardBottom - _boardWidth / StoreRowArt.aspect, child: art)
-                else
-                  Positioned(
-                    left: _frame.left,
-                    width: _frame.width,
-                    top: _frame.top,
-                    child: Container(
-                      padding: _pad,
-                      decoration: BoxDecoration(
-                        color: Color(0xFF000000 | wallSkins[skin.wall]!.color),
-                        borderRadius: BorderRadius.circular(_radius),
-                        boxShadow: const [Shape.floatShadow],
-                      ),
-                      child: art,
-                    ),
-                  ),
+                // 기본 위젯도 바깥 벽 없이 책장 구멍만(2026-12-16 '벽 있게는 위젯에서 지우고'). 실제 위젯과 같은 모양으로 견준다
+                Positioned(
+                  left: _boardLeft,
+                  width: _boardWidth,
+                  top: _boardBottom - _boardWidth / StoreRowArt.aspect,
+                  child: clear ? art : ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(_radius)), child: art),
+                ),
                 for (final (x, y, r, fill, ink, icon) in _apps)
                   Positioned(
                     left: x - r,

@@ -22,6 +22,7 @@ object ShelfWidgetChannel {
 
   fun register(context: Context, messenger: BinaryMessenger) {
     val app = context.applicationContext
+    worker.execute { ShelfWidgetProvider.retireOld(app) }
     MethodChannel(messenger, "app.covebook/shelf_widget").setMethodCallHandler { call, result ->
       when (call.method) {
         "updateRows" -> {

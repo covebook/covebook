@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 벽 없는 위젯(구멍 가장자리가 위젯 경계). 크기 규칙은 나의 책장과 같다 -->
+<!-- 기본 위젯(구멍 가장자리가 위젯 경계). 기본 4×2(책장 한 칸), 세로로 늘리면 두 칸(2026-11-11 사용자 시안 두 장). 그림은 앱이 떠 둔 것이라 주기 갱신은 하지 않는다 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   android:minWidth="250dp"
   android:minHeight="110dp"
@@ -11,5 +11,5 @@
   android:updatePeriodMillis="0"
   android:initialLayout="@layout/shelf_widget_cut"
   android:previewImage="@drawable/shelf_widget_niche_preview"
-  android:description="@string/shelf_widget_niche_description"
+  android:description="@string/shelf_widget_description"
   android:widgetCategory="home_screen" />

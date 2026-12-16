@@ -71,6 +71,15 @@ class AppNav extends ChangeNotifier {
     goTab(AppTab.stats);
   }
 
+  /// 스토어를 열어 달라는 요청(앱 틀이 읽고 비운다)
+  bool store = false;
+
+  /// 스토어로(잠긴 투명 책장 위젯을 눌렀을 때, 2026-12-16)
+  void goStore() {
+    store = true;
+    notifyListeners();
+  }
+
   /// 읽기 탭으로 가서 그 책을 맨 앞에(시작은 재생을 눌러서)
   void goRead(String bookId) {
     readBook = bookId;
