@@ -53,7 +53,7 @@
   --ck-grey900: #191F28; /* TDS 회색 단계 */
   /* 어두운 장면 위(NightColors) */
   --ck-night-ink: #FFFFFF; /* 타이머 글자 · 아이콘 · 가운데 단추 */
-  --ck-night-ink-soft: #FFFFFFD1; /* 타이머 저자 · 목표(흰색 82%) */
+  --ck-night-ink-soft: #FFFFFFD1; /* 타이머 저자(흰색 82%) */
   --ck-night-dot: #FFFFFF5C; /* 타이머 배경 점, 고르지 않은 것(흰색 36%) */
   --ck-night-shade: #00000047; /* 타이머 글자 그림자(검정 28%) */
   --ck-night-lift: #00000073; /* 타이머 표지 아래 그림자(검정 45%) */

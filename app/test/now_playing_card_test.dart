@@ -1,4 +1,4 @@
-// 재생 카드(휴대폰 알림 · 잠금 화면). 안드로이드는 앱이 그린 알림(2026-12-16 사용자 시안: 시간 · '코스모스 · 빗소리' · 멈추기 · 끝내기),
+// 재생 카드(휴대폰 알림 · 잠금 화면). 안드로이드는 앱이 그린 알림(2026-12-16 사용자: 시간 · 책 제목 · 시작/정지),
 // iOS는 휴대폰이 그리는 카드(2026-12-11 사용자 시안 '시간이랑 책 제목이랑 시작정지'):
 // 큰 글자 = 읽는 책 제목, 작은 글자 = 읽은 시간 · 장면. 시간은 분까지(카드는 1분마다 고친다). 카드 그림은 장면마다 1:1 그림
 import 'dart:convert';
@@ -45,11 +45,11 @@ void main() {
 
   group('안드로이드 알림', () {
     Map<String, Object> x({String? book = '코스모스', bool reading = true, bool running = true, num ms = 1398000, int now = 10000000}) =>
-        nowReadingExtras(book: book, sound: '빗소리', reading: reading, running: running, elapsedMs: ms, now: now);
+        nowReadingExtras(book: book, reading: reading, running: running, elapsedMs: ms, now: now);
 
-    test('둘째 줄: 책 · 소리, 책 없이 읽으면 소리만, 읽지 않으면 앱 이름', () {
-      expect(x()['sub'], '코스모스 · 빗소리');
-      expect(x(book: null)['sub'], '빗소리');
+    test('둘째 줄: 책 제목만(소리 이름 없이), 책 없이 읽으면 책 없이 읽기, 읽지 않으면 앱 이름', () {
+      expect(x()['sub'], '코스모스');
+      expect(x(book: null)['sub'], '책 없이 읽기');
       expect(x(reading: false, running: false, ms: 0)['sub'], '책장한켠');
     });
 
@@ -71,8 +71,6 @@ void main() {
       for (final key in x().keys) {
         expect(card, contains('"$key"'), reason: key);
       }
-      expect(card, contains('sendCustomAction("end"'));
-      expect(File('lib/services/ambient.dart').readAsStringSync(), contains("const _endAction = 'end'"));
       expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(), contains('app.covebook.nowreading.NowReadingReceiver'));
       expect(File('android/app/src/main/kotlin/app/covebook/chaekjang/MainActivity.kt').readAsStringSync(), contains('AudioService.notificationMaker'));
       expect(File('third_party/audio_service/android/src/main/java/com/ryanheise/audioservice/AudioService.java').readAsStringSync(), contains('notificationMaker.make('));

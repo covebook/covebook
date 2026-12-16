@@ -6,8 +6,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -37,8 +35,6 @@ object NowReadingQuiet {
 
   @Volatile private var channel: MethodChannel? = null
   private var channelMade = false
-  private var artPath: String? = null
-  private var art: Bitmap? = null
 
   fun register(context: Context, engine: FlutterEngine) {
     val app = context.applicationContext
@@ -99,23 +95,18 @@ object NowReadingQuiet {
       val running = d.optBoolean("running")
       val r = NowReading(
         reading = true, running = running, playing = running, sub = d.optString("sub"), title = null,
-        since = d.optLong("since"), elapsed = d.optLong("elapsed"), art = artOf(if (d.isNull("cover")) null else d.optString("cover")),
+        since = d.optLong("since"), elapsed = d.optLong("elapsed"),
       )
       val open = PendingIntent.getActivity(
         ctx, 1001, Intent(ctx, MainActivity::class.java).setAction(AudioService.NOTIFICATION_CLICK_ACTION).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
-      nm.notify(ID, NotificationCompat.Builder(ctx, CHANNEL)
+      nm.notify(ID, NowReadingCard.dress(ctx, NotificationCompat.Builder(ctx, CHANNEL), r, "QUIET_", 10)
         .setSmallIcon(R.drawable.ic_stat_shelf)
         .setContentTitle(r.sub)
         .setContentIntent(open)
-        .setCustomContentView(NowReadingCard.views(ctx, r, false, "QUIET_", 10))
-        .setCustomBigContentView(NowReadingCard.views(ctx, r, false, "QUIET_", 10))
-        .setColor(ctx.getColor(R.color.now_card))
-        .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setShowWhen(false)
-        .setOnlyAlertOnce(true)
         .setSilent(true)
         .setOngoing(running)
         .build())
@@ -124,20 +115,7 @@ object NowReadingQuiet {
     }
   }
 
-  /** 표지 파일을 작게 읽는다(같은 파일이면 다시 읽지 않는다) */
-  private fun artOf(path: String?): Bitmap? {
-    if (path == null) return null
-    if (path == artPath && art != null) return art
-    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, size)
-    var sample = 1
-    while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= 200) sample *= 2
-    art = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-    artPath = path
-    return art
-  }
-
-  /** 단추: pause · play · end */
+  /** 단추: pause · play */
   fun act(ctx: Context, action: String, pending: BroadcastReceiver.PendingResult, attempt: Int = 0) {
     val done = AtomicBoolean(false)
     fun finish() {
@@ -168,11 +146,11 @@ object NowReadingQuiet {
     })
   }
 
-  /** 앱이 꺼져 있다. 끝내기는 멈춰 두기만 한다: 다음에 앱을 켜면 멈춘 때까지 묻지 않고 기록한다(settleLeftoverReading) */
+  /** 앱이 꺼져 있다. 멈춘 채 두면 다음에 앱을 켤 때 멈춘 때까지 묻지 않고 기록한다(settleLeftoverReading) */
   private fun offline(ctx: Context, action: String) {
     val a = ReadingWidgetStore.setRunning(ctx, action == "play")
     if (a != null) ReadingCard.timerChanged(ctx, a)
-    if (a == null || action == "end") return hide(ctx)
+    if (a == null) return hide(ctx)
     val d = saved(ctx) ?: return hide(ctx)
     changed(ctx, d, a)
   }

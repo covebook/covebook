@@ -25,7 +25,7 @@ bool playing(WidgetTester t) => t.widgetList<SceneVideo>(find.byType(SceneVideo)
 void begin({bool running = false, int ms = 1350000, String? book = 'bk1'}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   ReadingStore.instance.active = Active(id: 'ss1', myBookId: book, startedAt: isoOf(now - ms), accumulatedMs: ms, runningSince: running ? now : null, lastBeat: now, startPage: null);
-  SettingsStore.instance.set({'timerScene': null, 'scene': 'rain', 'goalMin': null, 'reduceMotion': 'off'});
+  SettingsStore.instance.set({'timerScene': null, 'scene': 'rain', 'reduceMotion': 'off'});
 }
 
 Future<void> open(WidgetTester t, {Size size = const Size(390, 844), double text = 1}) async {
@@ -177,13 +177,12 @@ void main() {
   ]) {
     testWidgets('$name: 넘치지 않고 정지 · 스피커 · 갈피가 모두 있다', (t) async {
       begin(book: book);
-      SettingsStore.instance.set({'goalMin': 30});
       await open(t, size: size, text: text);
       expect(t.takeException(), isNull);
       for (final label in ['이어서 읽기', '갈피 추가']) {
         expect(find.bySemanticsLabel(label), findsOneWidget);
       }
-      expect(find.text('목표 30분'), findsOneWidget);
+      expect(find.textContaining('목표'), findsNothing);
     });
   }
 }

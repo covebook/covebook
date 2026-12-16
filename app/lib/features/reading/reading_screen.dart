@@ -1,7 +1,7 @@
 // 타이머 화면(읽는 중). 2026-12-16 사용자 시안으로 다시 만들었다: 흐린 배경 위 가운데에 책 표지 · 제목 · 저자 · 시간, 아래 [스피커 · 정지 · 갈피], 맨 아래 점 셋.
 // - 배경은 셋이고 옆으로 넘긴다: 흐린 책 표지(무음, 기본) → 비 오는 창가(빗소리) → 벽난로(장작 타는 소리). 글자와 단추는 그대로 있고 배경만 움직인다.
 // - 스피커: 책 표지에서 누르면 마지막으로 쓴 소리 배경으로 미끄러져 넘어가며 소리가 켜지고(처음이면 빗소리), 소리 배경에서는 배경을 두고 소리만 끄고 켠다(store/timer_scene.dart).
-// - 표지나 제목을 누르면 읽는 책을 바꾼다(배경도 새 표지로). 시간을 누르면 목표 시간. 소리 배경을 누르면 영상이 멈추고 다시 누르면 움직인다(2026-12-13).
+// - 표지나 제목을 누르면 읽는 책을 바꾼다(배경도 새 표지로). 소리 배경을 누르면 영상이 멈추고 다시 누르면 움직인다(2026-12-13).
 // - 정지(❚❚)를 누르면 독서를 끝내 묻지 않고 그 책에 거기까지 기록하고 시작한 화면으로 돌아간다(2026-11-27 사용자 '그냥 정지 누르면 끝나는 거라니까').
 //   밖(작은 타이머 · 알림 · 위젯)에서 멈춘 독서면 ▶가 보이고, 누르면 이어 읽는다.
 // - 갈피 단추는 같은 책의 갈피 남기기를 아래에서 올라오는 시트로 연다. 타이머는 계속 가고, 저장하면 여기로 돌아온다.
@@ -40,33 +40,6 @@ import 'play_icons.dart';
 import 'start_book.dart' show resumeReadingOrTell;
 import 'switch_book.dart';
 import 'timer_backdrop.dart';
-
-/// 시트가 열릴 때 이 칸이 접힌 아래(또는 위)에 있으면 보이게 넘긴다(고른 칸 보이기)
-class ShowWhenOpened extends StatefulWidget {
-  const ShowWhenOpened({super.key, required this.child, this.enabled = true});
-  final Widget child;
-  final bool enabled;
-
-  @override
-  State<ShowWhenOpened> createState() => _ShowWhenOpenedState();
-}
-
-class _ShowWhenOpenedState extends State<ShowWhenOpened> {
-  @override
-  void initState() {
-    super.initState();
-    if (!widget.enabled) return;
-    // 시트가 올라오는 동안에도 자리는 정해져 있다: 첫 틀을 그린 뒤 넘긴다
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && Scrollable.maybeOf(context) != null) Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
-
-const _goals = [15, 30, 60];
 
 /// 시안(폭 390)에서 잰 자리. 표지 폭은 화면 폭의 56.8%, 스피커 · 갈피는 화면 폭의 4분의 1 · 4분의 3 자리
 const _coverShare = 0.568;
@@ -280,50 +253,6 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     if (a != null && a.myBookId != r.id) await switchReadingBook(context, r.id);
   }
 
-  void _goalSheet() => showSheet<void>(
-        context,
-        title: '목표 시간',
-        description: '목표를 바꿔도 읽은 시간은 유지돼요.',
-        scroll: true,
-        maxHeight: 0.85,
-        builder: (ctx) {
-          void pick(int? min) {
-            _settings.set({'goalMin': min});
-            Navigator.pop(ctx);
-          }
-
-          final big = MediaQuery.textScalerOf(ctx).scale(10) >= 16 || MediaQuery.sizeOf(ctx).width < 330;
-          final goal = _settings.goalMin;
-          final tiles = [for (final m in _goals) ShowWhenOpened(enabled: goal == m, child: Choice(label: '$m분', compact: !big, selected: goal == m, onPress: () => pick(m)))];
-          // 직접 정하기(2026-11-16 사용자 '사용자가 시간 지정은 못 하나'): 15·30·60분 밖의 목표면 이 칸이 골라진 상태로 그 시간을 보인다
-          final custom = goal != null && !_goals.contains(goal);
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            // 목표가 없는 상태는 화면 읽기와 같은 말 '목표 없음'
-            Choice(label: '목표 없음', selected: goal == null, onPress: () => pick(null)),
-            const SizedBox(height: Space.s),
-            if (big)
-              for (final (i, t) in tiles.indexed) ...[if (i > 0) const SizedBox(height: Space.s), t]
-            else
-              Row(children: [for (final (i, t) in tiles.indexed) ...[if (i > 0) const SizedBox(width: Space.s), Expanded(child: t)]]),
-            const SizedBox(height: Space.s),
-            // 고른 칸이 접힌 아래에 있으면 시트를 열 때 그리로 넘긴다(2026-11-16 QA 영숙 F18: 2.0배에서 '직접 정하기 · 10분'이 안 보였다)
-            ShowWhenOpened(
-              enabled: custom,
-              child: Choice(
-                label: custom ? '직접 정하기$metaSep${minutesLabel(goal)}' : '직접 정하기',
-                selected: custom,
-                onPress: () async {
-                  Navigator.pop(ctx);
-                  final m = await showMinutesSheet(context, title: '목표 시간', description: '목표를 바꿔도 읽은 시간은 유지돼요.', initial: (goal ?? 45).round());
-                  if (m != null) _settings.set({'goalMin': m});
-                },
-              ),
-            ),
-          ]);
-        },
-      );
-
-
   @override
   Widget build(BuildContext context) {
     final b = _bookId == null ? null : lib.books[_bookId];
@@ -393,15 +322,13 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     final titleStyle = AppType.section.copyWith(color: NightColors.ink, shadows: _shade);
     final authorStyle = AppType.bookAuthor.copyWith(color: NightColors.inkSoft, shadows: _shade);
     final timeStyle = AppType.timer.copyWith(color: NightColors.ink, shadows: _shade);
-    final goal = _settings.goalMin;
 
     // 높이 나누기: 글자와 단추의 높이를 먼저 빼고, 남는 만큼을 표지(시안 폭까지)와 사이에 준다
     const topBar = Space.hit;
     final titleH = _textHeight(context, title, titleStyle, textW, 2);
     final authorH = author.isEmpty ? 0.0 : _textHeight(context, author, authorStyle, textW, 1);
     final timeH = math.max(Space.hit, _textHeight(context, '00:00:00', timeStyle, double.infinity, 1));
-    final goalH = goal == null ? 0.0 : _textHeight(context, '목표', authorStyle, textW, 1);
-    final fixed = insets.top + topBar + Space.l + titleH + authorH + timeH + goalH + ControlSize.timerPlay + _Dots.height + insets.bottom;
+    final fixed = insets.top + topBar + Space.l + titleH + authorH + timeH + ControlSize.timerPlay + _Dots.height + insets.bottom;
     final g = [_gaps.time, _gaps.controls, _gaps.dots, _gaps.bottom];
     final wide = g.fold(0.0, (s, x) => s + x.$1), tight = g.fold(0.0, (s, x) => s + x.$2);
     final ratio = _coverRatio;
@@ -421,7 +348,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
       SizedBox(height: rest * 0.26),
       _book(b, title, author, coverH * ratio, coverH, titleStyle, authorStyle, textW),
       SizedBox(height: gaps[0] + rest * 0.16),
-      _time(timeStyle, authorStyle, timeH, goalH),
+      _time(timeStyle, timeH),
       SizedBox(height: gaps[1] + rest * 0.24),
       // 토스트(책을 바꿨어요 · 갈피를 남겼어요)는 이 줄 위로 뜬다
       ToastAvoid(
@@ -508,33 +435,14 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
         ),
       );
 
-  /// 시간(누르면 목표 시간). 목표를 정했을 때만 아래 작은 줄
-  Widget _time(TextStyle style, TextStyle small, double h, double goalH) {
-    final goal = _settings.goalMin;
-    return Semantics(
-      container: true,
-      button: true,
-      label: '목표 시간 정하기, ${goal != null ? minutesLabel(goal) : '목표 없음'}',
-      onTap: _goalSheet,
-      child: Pressable(
-        onPress: _goalSheet,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.page),
-          child: ElapsedTicker(
-            running: _appActive && _reading.running,
-            builder: (live) {
-              final ms = _reading.active == null ? _elapsed : live;
-              return Column(mainAxisSize: MainAxisSize.min, children: [
-                // 폭을 넘는 것은 아주 큰 글씨뿐: 그때만 줄인다
-                SizedBox(height: h, child: FittedBox(fit: BoxFit.scaleDown, child: Text(clockFull(ms), maxLines: 1, style: style))),
-                if (goal != null) SizedBox(height: goalH, child: ExcludeSemantics(child: Text(ms >= goal * 60000 ? '목표 ${minutesLabel(goal)}을 채웠어요' : '목표 ${minutesLabel(goal)}', maxLines: 1, style: small))),
-              ]);
-            },
-          ),
+  /// 읽은 시간. 폭을 넘는 것은 아주 큰 글씨뿐: 그때만 줄인다
+  Widget _time(TextStyle style, double h) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.page),
+        child: ElapsedTicker(
+          running: _appActive && _reading.running,
+          builder: (live) => SizedBox(height: h, child: FittedBox(fit: BoxFit.scaleDown, child: Text(clockFull(_reading.active == null ? _elapsed : live), maxLines: 1, style: style))),
         ),
-      ),
-    );
-  }
+      );
 
   Widget _icon(String name, String label, VoidCallback onPress) => Semantics(
         container: true,

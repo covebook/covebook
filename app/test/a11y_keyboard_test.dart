@@ -246,7 +246,7 @@ void main() {
       await t.pumpWidget(MaterialApp(
         localizationsDelegates: const [KoMaterialLocalizations.delegate],
         home: Builder(
-          builder: (ctx) => Center(child: TextButton(onPressed: () => showSheet<void>(ctx, title: '목표 시간', builder: (_) => const SizedBox(height: 100)), child: const Text('열기'))),
+          builder: (ctx) => Center(child: TextButton(onPressed: () => showSheet<void>(ctx, title: '읽기 설정', builder: (_) => const SizedBox(height: 100)), child: const Text('열기'))),
         ),
       ));
       await t.tap(find.text('열기'));
@@ -456,12 +456,12 @@ void main() {
     phone(t);
     await t.pumpWidget(MaterialApp(
       home: Builder(
-        builder: (ctx) => Center(child: TextButton(onPressed: () => showMinutesSheet(ctx, title: '목표 시간', initial: 10), child: const Text('열기'))),
+        builder: (ctx) => Scaffold(body: TimeField(label: '시작 시각', value: '09:10', onChange: (_) {})),
       ),
     ));
-    await t.tap(find.text('열기'));
+    await t.tap(find.text('오전 9:10'));
     await t.pumpAndSettle();
-    final other = t.widget<Text>(find.text('5분'));
+    final other = t.widget<Text>(find.text('08').first);
     expect(other.style!.color, AppColors.inkSoft);
   });
 }

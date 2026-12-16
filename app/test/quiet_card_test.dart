@@ -6,12 +6,11 @@ import 'package:chaekjang/services/quiet_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  Map<String, Object> x({String? book = '코스모스', String? cover = '/c.jpg', bool running = true, num ms = 60000, int now = 1000000}) => quietCardData(book: book, cover: cover, running: running, elapsedMs: ms, now: now);
+  Map<String, Object> x({String? book = '코스모스', bool running = true, num ms = 60000, int now = 1000000}) => quietCardData(book: book, running: running, elapsedMs: ms, now: now);
 
   test('둘째 줄은 책 제목(소리 이름 없이), 책 없이 읽으면 책 없이 읽기', () {
     expect(x()['sub'], '코스모스');
-    expect(x(book: null, cover: null)['sub'], '책 없이 읽기');
-    expect(x(cover: null).containsKey('cover'), isFalse);
+    expect(x(book: null)['sub'], '책 없이 읽기');
   });
 
   test('시간이 흐르기만 하면 다시 보내지 않는다', () {

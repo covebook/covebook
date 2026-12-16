@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 읽는 중 알림: 보통 폭(380 이상) -->
-<resources>
-  <dimen name="now_art">48dp</dimen>
-  <dimen name="now_art_gap">10dp</dimen>
-  <dimen name="now_btn">36dp</dimen>
-  <dimen name="now_hit">42dp</dimen>
-  <dimen name="now_sub_size">13sp</dimen>
-</resources>

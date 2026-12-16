@@ -1,4 +1,4 @@
-// 사용자 설정(기기 로컬, 지금 앱 store/settings-store.ts): 효과음·진동·동작 줄이기·독서 목표·타이머 배경·읽기 탭 목록.
+// 사용자 설정(기기 로컬, 지금 앱 store/settings-store.ts): 효과음·진동·동작 줄이기·타이머 배경·읽기 탭 목록.
 // 소리 크기(volume) · 음소거(muted) · 소리 켬(soundOn)은 2026-12-16부터 쓰지 않는다(타이머는 무음이 기본, 크기는 휴대폰 음량). 저장본에 남은 값은 그대로 둔다
 // 저장본(app-settings:v1)을 그대로 읽고 쓴다: 모르는 키도 지우지 않고 함께 다시 저장한다
 library;
@@ -15,7 +15,6 @@ const defaultSettings = <String, Object?>{
   'sound': true,
   'haptics': true,
   'reduceMotion': 'system',
-  'goalMin': null,
   // 마지막으로 고른 소리 배경(타이머 첫 화면에서 스피커를 누르면 여기로. 처음이면 빗소리)
   'scene': 'rain',
   'readList': <String>[],
@@ -38,7 +37,6 @@ class SettingsStore extends ChangeNotifier {
   bool get sound => _s['sound'] == true;
   bool get haptics => _s['haptics'] == true;
   String get reduceMotion => _s['reduceMotion'] as String? ?? 'system';
-  num? get goalMin => _s['goalMin'] as num?;
   String get scene => _s['scene'] as String? ?? 'rain';
   List<String> get readList => ((_s['readList'] as List?) ?? const []).cast<String>();
 
@@ -70,7 +68,7 @@ class SettingsStore extends ChangeNotifier {
   Map<String, Object?> get raw => {..._s};
 
   void set(Map<String, Object?> patch) {
-    // 읽기 전에 바꾸면 저장본 대신 기본값 위에 덮어써 목표·소리 크기가 사라진다: 다 읽은 뒤에 반영한다
+    // 읽기 전에 바꾸면 저장본 대신 기본값 위에 덮어써 고른 값이 사라진다: 다 읽은 뒤에 반영한다
     if (!loaded) {
       load().then((_) => set(patch));
       return;

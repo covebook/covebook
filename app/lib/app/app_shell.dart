@@ -130,7 +130,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    // 목표·소리 크기·장면 설정은 앱을 켤 때 읽는다(읽기 탭을 열기 전에 복구 창에서 이어 읽으면 기본값으로 보였다, 2026-11-15 QA 수아 F2)
+    // 장면 · 읽기 목록 설정은 앱을 켤 때 읽는다(읽기 탭을 열기 전에 복구 창에서 이어 읽으면 기본값으로 보였다, 2026-11-15 QA 수아 F2)
     SettingsStore.instance.load();
     NoBookPhoto.instance.load();
     UsageLog.instance.screen(usageTabNames[_index]); // 켜면 보이는 첫 탭
@@ -151,7 +151,6 @@ class _AppShellState extends State<AppShell> {
     ReadingStore.instance.addListener(_syncCard);
     Ambient.instance.addListener(_syncCard);
     LibraryModel.instance.addListener(_syncCard);
-    NoBookPhoto.instance.addListener(_syncCard);
     if (_cover && shelfReady.value) _cover = false;
     if (_cover) {
       shelfReady.addListener(_shelfChanged);
@@ -277,7 +276,6 @@ class _AppShellState extends State<AppShell> {
     ReadingStore.instance.removeListener(_syncCard);
     Ambient.instance.removeListener(_syncCard);
     LibraryModel.instance.removeListener(_syncCard);
-    NoBookPhoto.instance.removeListener(_syncCard);
     Ambient.instance.onEnd = null;
     QuietCard.instance.onAction = null;
     IdleBars.instance.stop();
@@ -387,8 +385,6 @@ class _AppShellState extends State<AppShell> {
       case 'play':
         final e = await resumeReading();
         if (e != null && mounted) appAlert(context, '이어 읽지 못했어요', errorText(e));
-      case 'end':
-        _endFromCard();
     }
   }
 

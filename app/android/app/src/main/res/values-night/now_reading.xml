@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 읽는 중 알림: 어두운 테마의 알림 바탕 위 글자 -->
+<resources>
+  <color name="now_time">#F9FAFB</color>
+  <color name="now_sub">#B0B8C1</color>
+</resources>

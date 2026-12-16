@@ -2240,7 +2240,7 @@ class FilterGroup extends StatelessWidget {
       );
 }
 
-/// 고르는 표시 원(필터·책 고르기 시트 줄 오른쪽): 안 고르면 빈 원, 고르면 갈색 원에 흰 체크(목표 시간·여러 권 고르기와 같은 원).
+/// 고르는 표시 원(필터·책 고르기 시트 줄 오른쪽): 안 고르면 빈 원, 고르면 갈색 원에 흰 체크(여러 권 고르기와 같은 원).
 /// 2026-11-16 사용자 '조건 선택은 원으로': 고른 줄에만 체크가 뜨던 것을 모든 선택지에 원을 두는 방식으로
 /// 고르는 원(하나 고르기 시트 · 여러 권 고르기 · 진열할 책 고르기 · 바코드 · 목록 가져오기 모두 이것, 2026-11-19 공통 규칙).
 /// = TDS Checkbox.Circle(inputType radio로 하나 고르기에도 쓴다) · size 기본 24. 켠 색은 TDS 파랑 자리라 갈색, 끈 모양은 공식 없음 → 우리 값(흰 원 + 회색 테).
@@ -2470,7 +2470,7 @@ class RenderPullUp extends RenderShiftedBox {
   }
 }
 
-/// 고르는 블록(서로 바꿔 고르는 선택지: 분위기·목표 시간). TDS에 같은 부품이 없다 → 모양은 우리 값(모서리 14, 안쪽 16, 흰 바탕 + 얇은 테두리,
+/// 고르는 블록(서로 바꿔 고르는 선택지: 결제 상품 등). TDS에 같은 부품이 없다 → 모양은 우리 값(모서리 14, 안쪽 16, 흰 바탕 + 얇은 테두리,
 /// 고르면 갈색 테두리). 이름 t5 SemiBold · 설명 t7 · 고른 표시는 Checkbox 원 24
 class Choice extends StatelessWidget {
   const Choice({super.key, required this.label, required this.selected, required this.onPress, this.sub, this.compact = false, this.small = false, this.card = false, this.hint, this.child});
@@ -2583,7 +2583,7 @@ abstract final class NightColors {
 
   static const all = <String, (Color, String)>{
     'ink': (ink, '타이머 글자 · 아이콘 · 가운데 단추'),
-    'inkSoft': (inkSoft, '타이머 저자 · 목표(흰색 82%)'),
+    'inkSoft': (inkSoft, '타이머 저자(흰색 82%)'),
     'dot': (dot, '타이머 배경 점, 고르지 않은 것(흰색 36%)'),
     'shade': (shade, '타이머 글자 그림자(검정 28%)'),
     'lift': (lift, '타이머 표지 아래 그림자(검정 45%)'),
@@ -3716,71 +3716,16 @@ class _TimeBodyState extends State<_TimeBody> {
   }
 }
 
-/// 걸리는 시간 고르기 시트(시간 0~5 · 분 5분 단위): 고른 분을 돌려준다(닫으면 null). 0분은 5분으로
-Future<int?> showMinutesSheet(BuildContext context, {required String title, String? description, int initial = 45}) =>
-    showSheet<int>(context, title: title, description: description, builder: (_) => _MinutesBody(initial: initial));
-
-class _MinutesBody extends StatefulWidget {
-  const _MinutesBody({required this.initial});
-  final int initial;
-
-  @override
-  State<_MinutesBody> createState() => _MinutesBodyState();
-}
-
-class _MinutesBodyState extends State<_MinutesBody> {
-  static const _maxH = 5;
-  late int _h = math.min(_maxH, widget.initial ~/ 60), _m = ((widget.initial % 60) / 5).round().clamp(0, 11);
-
-  int get _total => math.max(5, _h * 60 + _m * 5);
-
-  @override
-  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          height: _wheelRow * _wheelVisible,
-          child: Stack(children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: _wheelRow * (_wheelVisible - 1) / 2,
-              height: _wheelRow,
-              child: DecoratedBox(decoration: BoxDecoration(color: AppColors.input, borderRadius: BorderRadius.circular(10))),
-            ),
-            // 단위는 줄 글자 안에('1시간' · '45분'): 단위를 목록 밖에 따로 두면 숫자 폭에 따라 숫자–단위 사이가 열마다 달라지고 묶음이 가운데서 밀렸다(2026-11-16 사용자 '라인이랑 안 맞는')
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _Wheel(count: _maxH + 1, index: _h, unit: '', width: 104, text: (i) => '$i시간', onChange: (h) => setState(() => _h = h)),
-              const SizedBox(width: Space.l),
-              _Wheel(count: 12, index: _m, unit: '', width: 104, text: (i) => '${i * 5}분', onChange: (m) => setState(() => _m = m)),
-            ]),
-          ]),
-        ),
-        const SizedBox(height: Space.l),
-        Btn(label: '${minutesLabel(_total)}으로 정하기', size: 'xlarge', onPress: () => Navigator.pop(context, _total)),
-      ]);
-}
-
-/// 분을 '45분' · '1시간' · '1시간 30분'으로(60분까지는 분으로: 목표 60분 칸과 같게)
-String minutesLabel(num min) {
-  final m = min.round();
-  if (m <= 60) return '$m분';
-  final h = m ~/ 60, r = m % 60;
-  return r == 0 ? '$h시간' : '$h시간 $r분';
-}
-
 // 줄 높이 = 누르는 자리 48(44였다, 2026-11-16 QA 영숙 F12)
 const _wheelRow = Space.hit;
 const _wheelVisible = 5;
 
 /// 돌리는 목록 하나: 가운데 줄이 고른 값. 손을 떼면 가까운 줄에 멈춘다. 화면 읽기에서는 위아래로 쓸어 한 칸씩 바꾼다
 class _Wheel extends StatefulWidget {
-  const _Wheel({required this.count, required this.index, required this.unit, required this.onChange, this.text, this.width = 76});
+  const _Wheel({required this.count, required this.index, required this.unit, required this.onChange});
   final int count, index;
   final String unit;
-  final double width;
   final ValueChanged<int> onChange;
-
-  /// 줄 글자(없으면 두 자리 번호)
-  final String Function(int i)? text;
 
   @override
   State<_Wheel> createState() => _WheelState();
@@ -3804,11 +3749,11 @@ class _WheelState extends State<_Wheel> {
   @override
   Widget build(BuildContext context) => Semantics(
         slider: true,
-        label: '${widget.text?.call(_cur) ?? _cur}${widget.unit}',
+        label: '$_cur${widget.unit}',
         onIncrease: () => _step(1),
         onDecrease: () => _step(-1),
         child: SizedBox(
-          width: widget.width,
+          width: 76,
           height: _wheelRow * _wheelVisible,
           child: ListWheelScrollView.useDelegate(
             controller: _c,
@@ -3826,7 +3771,7 @@ class _WheelState extends State<_Wheel> {
                 onTap: () => _step(i - _cur),
                 child: Center(
                   child: Text(
-                    widget.text?.call(i) ?? i.toString().padLeft(2, '0'),
+                    i.toString().padLeft(2, '0'),
                     // 고르지 않은 값도 읽히게 보조 글자색(옅은 회색은 흰 바탕에서 대비가 2:1이 안 됐다, 2026-11-16 QA 영숙 F18). 고른 값은 진한 굵은 글자 + 회색 띠
                     style: i == _cur ? AppType.wheel.strong.copyWith(color: AppColors.ink) : AppType.wheel,
                   ),

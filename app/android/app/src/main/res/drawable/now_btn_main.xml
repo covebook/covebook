@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 읽는 중 알림: 흰 동그라미(멈추기 · 이어 읽기) -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval"><solid android:color="@color/now_main" /></shape>

@@ -1,29 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 읽는 중 알림(2026-12-16 사용자 시안): 장면 그림 · 읽은 시간 · 책과 소리 · 멈추기 · 끝내기.
+<!-- 읽는 중 알림(2026-12-16 사용자 '색 없애고 앱 아이콘 옆에 시간이랑 무슨 책인지 그리고 시작 정지만', '위젯 같은 느낌으로'):
+     읽은 시간 · 책 제목 · 시작/정지 하나. 바탕은 휴대폰 알림 그대로 두고, 단추는 읽는 책 위젯과 같은 갈색 둥근 네모.
+     앱 아이콘과 이름은 휴대폰이 왼쪽과 위에 붙인다(DecoratedCustomViewStyle).
      시간은 시계(Chronometer)가 스스로 세고, 멈추면 글자로 바꾼다(멈춘 시계는 다시 그릴 때 시간이 늘어 보인다) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/now_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="wrap_content"
     android:minHeight="48dp"
     android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingStart="@dimen/now_pad_start"
-    android:paddingEnd="@dimen/now_pad_end">
-
-  <ImageView android:id="@+id/now_art" android:layout_width="@dimen/now_art" android:layout_height="@dimen/now_art" android:layout_marginEnd="@dimen/now_art_gap" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+    android:orientation="horizontal">
 
   <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
     <Chronometer android:id="@+id/now_clock" style="@style/NowTime" />
     <TextView android:id="@+id/now_still" style="@style/NowTime" android:visibility="gone" />
-    <TextView android:id="@+id/now_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/now_sub" android:textSize="@dimen/now_sub_size" />
+    <TextView android:id="@+id/now_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/now_sub" android:textSize="14sp" />
   </LinearLayout>
 
-  <!-- 동그라미는 36, 누르는 자리는 높이 48(좁은 휴대폰은 조금 작게) -->
-  <FrameLayout android:id="@+id/now_toggle" android:layout_width="@dimen/now_hit" android:layout_height="48dp">
-    <ImageView android:id="@+id/now_toggle_icon" android:layout_width="@dimen/now_btn" android:layout_height="@dimen/now_btn" android:layout_gravity="center" android:background="@drawable/now_btn_main" android:importantForAccessibility="no" android:src="@drawable/now_ic_pause" />
-  </FrameLayout>
-  <FrameLayout android:id="@+id/now_end" android:layout_width="@dimen/now_hit" android:layout_height="48dp">
-    <ImageView android:layout_width="@dimen/now_btn" android:layout_height="@dimen/now_btn" android:layout_gravity="center" android:background="@drawable/now_btn_soft" android:importantForAccessibility="no" android:src="@drawable/now_ic_end" />
+  <!-- 단추 44(위젯과 같은 크기), 누르는 자리는 48 -->
+  <FrameLayout android:id="@+id/now_toggle" android:layout_width="wrap_content" android:layout_height="48dp" android:paddingStart="12dp" android:paddingEnd="0dp">
+    <ImageView android:id="@+id/now_toggle_icon" android:layout_width="44dp" android:layout_height="44dp" android:layout_gravity="center" android:background="@drawable/rw_btn_accent" android:importantForAccessibility="no" android:padding="13dp" android:src="@drawable/rw_ic_pause" />
   </FrameLayout>
 </LinearLayout>

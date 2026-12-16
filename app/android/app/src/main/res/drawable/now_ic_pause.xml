@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 읽는 중 알림: 멈추기(시안의 굵은 두 막대) -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="36dp" android:height="36dp" android:viewportWidth="36" android:viewportHeight="36">
-  <path android:pathData="M13.3 11.2h1.9a1 1 0 0 1 1 1v11.6a1 1 0 0 1-1 1h-1.9a1 1 0 0 1-1-1V12.2a1 1 0 0 1 1-1zM20.8 11.2h1.9a1 1 0 0 1 1 1v11.6a1 1 0 0 1-1 1h-1.9a1 1 0 0 1-1-1V12.2a1 1 0 0 1 1-1z" android:fillColor="@color/now_card" />
-</vector>

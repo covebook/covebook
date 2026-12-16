@@ -3,7 +3,7 @@
 // 음원은 반복용 WAV(assets/sounds/provenance.json): 빗소리는 사용자가 준 반복 음원(2026-12-08, George Papargyris CC BY 4.0, 처음과 끝을 4초 겹친 112.25초.
 // 출처는 [SceneInfo.credit] → 내 정보 › 앱 정보), 벽난로는 사용자가 준 반복 음원(2026-11-23)을 빗소리 크기에 맞춘 것. 실제 재생 여부는 플레이어 상태로만 표시한다.
 // 화면을 꺼도 이어 듣고, 그동안 휴대폰 알림 · 잠금 화면에 재생 카드가 뜬다(audio_service). 카드 글은 앱 틀이 읽는 책 · 시간으로 채운다([Ambient.setCard]).
-// - 안드로이드: 앱이 직접 그린 알림(android nowreading/NowReadingCard.kt, 2026-12-16 사용자 시안): 장면 그림 · 흐르는 시간 · '코스모스 · 빗소리' · 멈추기 · 끝내기
+// - 안드로이드: 앱이 직접 그린 알림(android nowreading/NowReadingCard.kt, 2026-12-16 사용자): 흐르는 시간 · 책 제목 · 시작/정지
 // - iOS: 휴대폰이 그리는 재생 카드(모양을 바꿀 수 없다): 책 제목 · '23분째 읽는 중 · 창가의 빗소리'
 library;
 
@@ -97,10 +97,10 @@ const _cardArt = {'rain': 'assets/scenes/rain-window-card.jpg', 'fire': 'assets/
   return book == null ? (title: scene, line: state) : (title: book, line: '$state · $scene');
 }
 
-/// 안드로이드 알림(2026-12-16 사용자 시안)에 넘기는 값. 둘째 줄은 '코스모스 · 빗소리'(책 없이 읽으면 소리만, 읽지 않고 소리만 나면 '책장한켠').
+/// 안드로이드 알림에 넘기는 값. 둘째 줄은 책 제목(책 없이 읽으면 '책 없이 읽기', 읽지 않고 소리만 나면 '책장한켠').
 /// since: 지금까지 읽은 시간만큼 앞선 시각. 알림의 시계가 여기서부터 스스로 센다(앱이 매초 고치지 않는다). elapsed: 멈췄을 때 보일 시간
-Map<String, Object> nowReadingExtras({String? book, required String sound, required bool reading, required bool running, required num elapsedMs, required int now}) => {
-      'sub': !reading ? '책장한켠' : (book == null ? sound : '$book · $sound'),
+Map<String, Object> nowReadingExtras({String? book, required bool reading, required bool running, required num elapsedMs, required int now}) => {
+      'sub': !reading ? '책장한켠' : book ?? '책 없이 읽기',
       'reading': reading,
       'running': running,
       'since': now - elapsedMs.round(),
@@ -176,7 +176,7 @@ class Ambient extends ChangeNotifier {
     if (id == null) return;
     final sound = scenes.firstWhere((s) => s.id == id).sound;
     final t = nowPlayingText(book: book, scene: sceneName(id), reading: reading, running: running, elapsedMs: elapsedMs);
-    final extras = nowReadingExtras(book: book, sound: sound, reading: reading, running: running, elapsedMs: elapsedMs, now: DateTime.now().millisecondsSinceEpoch);
+    final extras = nowReadingExtras(book: book, reading: reading, running: running, elapsedMs: elapsedMs, now: DateTime.now().millisecondsSinceEpoch);
     // 안드로이드는 알림 시계가 스스로 세므로 분이 바뀌어도 보내지 않는다(차 · 이어폰 화면에 가는 글도 소리 이름만)
     final android = defaultTargetPlatform == TargetPlatform.android;
     final line = android ? sound : t.line;
