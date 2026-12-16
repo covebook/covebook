@@ -28,6 +28,7 @@ _ToastHandle? _current;
 
 /// 짧은 알림 한 줄(되돌리기 하나까지). 어느 화면(밀어 넣은 화면 · 시트 위)에서도 맨 위 겹에 떠서 보인다.
 /// 하단 탭 바 위에 띄워 탭을 막지 않고, 새 알림이 오면 앞 것을 바로 걷는다. 화면 읽기에는 글을 읽어 준다
+/// 왼쪽이나 오른쪽으로 밀면 시간이 남았어도 바로 치운다(2026-12-16 사용자 '우측이나 좌측으로 밀어서 없애게'). 단추가 하는 일은 하지 않는다
 /// oneLine: 글이 조금 길어도 줄을 나누지 않고 글자를 조금 줄여 한 줄로(2026-12-16 사용자 '책 읽으면 밑에 알림 뜨는 거 2줄 말고 한 줄로'). 큰 글씨에서는 줄을 나눈다
 void showToast(BuildContext context, String text, {String? action, VoidCallback? onAction, bool oneLine = false}) {
   final overlay = Navigator.maybeOf(context, rootNavigator: true)?.overlay ?? Overlay.maybeOf(context, rootOverlay: true);
@@ -68,6 +69,10 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   late final Ticker _clock = createTicker(_tick);
   Duration _last = Duration.zero, _seen = Duration.zero;
 
+  /// 손가락으로 민 거리 · 지금 밀고 있나 · 걷히는 중인가
+  double _dx = 0;
+  bool _held = false, _leaving = false;
+
   @override
   void initState() {
     super.initState();
@@ -84,6 +89,8 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   void _tick(Duration t) {
     final dt = t - _last;
     _last = t;
+    // 잡고 있는 동안은 세지 않는다(밀던 알림이 손 밑에서 사라지지 않게)
+    if (_held) return;
     _seen += dt > _frameCap ? _frameCap : dt;
     if (_seen >= (widget.action != null ? toastWithAction : toastShort)) {
       _clock.stop();
@@ -98,9 +105,34 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   }
 
   void _hide() {
-    if (!mounted) return;
+    if (!mounted || _leaving) return;
+    _leaving = true;
     setState(() => _shown = false);
     Timer(const Duration(milliseconds: 200), widget.handle.remove);
+  }
+
+  /// 민 쪽으로 화면 밖까지 보내고 걷는다
+  void _swipeOut(double side) {
+    if (!mounted || _leaving) return;
+    _leaving = true;
+    _clock.stop();
+    setState(() {
+      _held = false;
+      _dx = side.sign * MediaQuery.sizeOf(context).width;
+    });
+    Timer(const Duration(milliseconds: 200), widget.handle.remove);
+  }
+
+  /// 손을 뗐다: 폭의 1/4을 넘게 밀었거나 그쪽으로 빠르게 튕겼으면 치우고, 아니면 제자리로
+  void _release(double speed) {
+    if (_leaving) return;
+    final w = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    final flung = speed.abs() > 400 && (_dx == 0 || speed.sign == _dx.sign);
+    if (flung || (_dx.abs() > w / 4 && speed.abs() <= 400)) return _swipeOut(flung ? speed : _dx);
+    setState(() {
+      _held = false;
+      _dx = 0;
+    });
   }
 
   @override
@@ -136,18 +168,37 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: sheetMax),
           child: AnimatedOpacity(
-            opacity: _shown ? 1 : 0,
-            duration: Duration(milliseconds: ms),
+            // 멀리 밀수록 옅어진다
+            opacity: _shown ? 1 - math.min(1, _dx.abs() / mq.size.width) : 0,
+            duration: Duration(milliseconds: _held ? 0 : ms),
             child: AnimatedSlide(
               offset: _shown ? Offset.zero : const Offset(0, 0.25),
               duration: Duration(milliseconds: ms),
               curve: Curves.easeOutCubic,
               // 맨 위 겹(오버레이)은 화면의 Material 밖이라 글자 바탕을 따로 깐다(없으면 글자 밑에 노란 줄)
-              child: Material(
+              child: AnimatedContainer(
+                duration: Duration(milliseconds: _held ? 0 : ms),
+                curve: Curves.easeOutCubic,
+                transform: Matrix4.translationValues(_dx, 0, 0),
+                child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onHorizontalDragStart: _leaving ? null : (_) => setState(() => _held = true),
+                onHorizontalDragUpdate: _leaving ? null : (d) => setState(() => _dx += d.delta.dx),
+                onHorizontalDragEnd: _leaving ? null : (d) => _release(d.velocity.pixelsPerSecond.dx),
+                onHorizontalDragCancel: () {
+                  if (_held) _release(0);
+                },
+                child: Material(
                 type: MaterialType.transparency,
                 child: Semantics(
                 container: true,
                 liveRegion: true,
+                // 화면 읽기에서도 밀지 않고 닫을 수 있게
+                onDismiss: () {
+                  _clock.stop();
+                  _hide();
+                },
                 child: DecoratedBox(
                   decoration: const BoxDecoration(color: AppColors.toast, borderRadius: BorderRadius.all(Radius.circular(Shape.button)), boxShadow: [Shape.floatShadow]),
                   child: Padding(
@@ -168,6 +219,8 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                     ),
                   ),
                 ),
+              ),
+              ),
               ),
               ),
             ),
