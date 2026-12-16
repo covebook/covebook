@@ -58,10 +58,27 @@ void main() {
       expect(yearToArchive(lib, null, const [], DateTime(2027, 1, 15)), 2026);
       expect(yearToArchive(lib, null, const [], DateTime(2028, 6, 1)), 2026);
     });
-    test('이미 있거나, 올해 손댔거나, 책이 없으면 남기지 않는다', () {
+    test('새해에 먼저 손댔어도 지난해를 남긴다(2026-12-17 QA: 새해 첫날 동기화 · 선반 닫기가 먼저면 영영 안 남았다)', () {
+      final lib = library();
+      expect(yearToArchive(lib, local(2027, 1, 1, 1), const [], DateTime(2027, 1, 2)), 2026);
+      // 모든 책을 새해에 고쳐 고친 때가 올해뿐이어도 만든 때로 안다
+      for (final id in lib.books.keys.toList()) {
+        lib.books[id] = book(id, updatedAt: local(2027, 1, 1));
+      }
+      lib.editions.clear();
+      lib.bindings.clear();
+      expect(yearToArchive(lib, local(2027, 1, 1, 1), const [], DateTime(2027, 1, 2)), 2026);
+      // 새해에 추가한 책만 있으면 남길 것이 없다
+      final fresh = Library();
+      fresh.books['n'] = MyBook(id: 'n', editionId: 'e', status: ReadStatus.want, createdAt: local(2027, 1, 1), updatedAt: local(2027, 1, 1));
+      expect(yearToArchive(fresh, local(2026, 12, 1), const [], DateTime(2027, 1, 2)), isNull);
+      expect([addedAfter(fresh.books['n']!, 2026), addedAfter(library().books['a']!, 2026)], [true, false]);
+      // 남기지 않을 책(손대지 않은 예시)만 있을 때
+      expect(yearToArchive(library(), null, const [], DateTime(2027, 1, 2), {'a', 'b', 'c'}), isNull);
+    });
+    test('이미 있거나, 책이 없으면 남기지 않는다', () {
       final lib = library();
       expect(yearToArchive(lib, null, const [2026], DateTime(2027, 1, 2)), isNull);
-      expect(yearToArchive(lib, local(2027, 1, 1, 1), const [], DateTime(2027, 1, 2)), isNull);
       expect(yearToArchive(lib, null, const [], DateTime(2026, 12, 31, 23)), isNull); // 아직 그해
       expect(yearToArchive(Library(), local(2026, 6, 1), const [], DateTime(2027, 1, 2)), isNull);
       final onlyHidden = library();

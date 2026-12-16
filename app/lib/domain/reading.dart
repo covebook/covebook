@@ -336,6 +336,9 @@ FinishDraft finishActive(Active a, num now, [num? endAt]) {
 
 // ---------- 읽기 상태·다시 읽기(지금 앱 domain/library.ts applyStatus·rereadRound) ----------
 
+/// 시작일이 완독일보다 늦으면 완독일로 당긴다(2026-12-17 QA: 오늘 '읽는 중'으로 넣은 책에 어제 날짜로 마지막 쪽까지 적으면 완독일이 시작일보다 앞섰다)
+String? _notAfter(String? started, String finished) => started != null && started.compareTo(finished) > 0 ? finished : started;
+
 /// 상태 변경 규칙. 상태는 사용자가 정하고, 자동으로는 적은 쪽이 마지막 쪽일 때만 완독으로 바꾼다(finishIfLastPage. 타이머 시간으로는 판정하지 않는다,
 /// 완독은 자동으로 되돌리지 않는다). day는 기기 현지 날짜.
 /// 같은 상태면 그대로. 읽는 중·보류로: 열린 회차를 이어 가거나(보류 해제/설정) 없으면 새 회차(완독 뒤면 다시 읽기, 진도 0쪽부터).
@@ -360,7 +363,7 @@ Library applyStatus(Library lib, String myBookId, ReadStatus status, String now,
     }
   } else if (status == ReadStatus.read) {
     if (open != null) {
-      rounds[open.id] = open.copyWith(paused: false, finishedAt: d, updatedAt: now);
+      rounds[open.id] = open.copyWith(paused: false, startedAt: _notAfter(open.startedAt, d), finishedAt: d, updatedAt: now);
     } else if (last == null) {
       final r = make();
       rounds[r.id] = r.copyWith(finishedAt: d, updatedAt: now);

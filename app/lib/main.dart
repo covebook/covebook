@@ -9,6 +9,7 @@ import 'services/error_log.dart';
 import 'services/frame_log.dart';
 
 import 'scene_config/spine_look.dart';
+import 'store/entitlement_store.dart' show EntitlementStore, iapOn;
 import 'store/skin_store.dart';
 import 'package:flutter/services.dart';
 
@@ -62,6 +63,8 @@ Future<void> main() async {
   await _startStep('굽기 준비', initBake);
   // 기기에 재 둔 책등 비율·갈피 색(책장 책 크기·갈피 색)
   await _startStep('책 크기', loadCoverMeasures);
+  // 기기에 남긴 구독 상태부터: 구독자가 켤 때마다 기본 모양으로 시작했다가 바뀌지 않게(2026-12-17 QA)
+  if (iapOn) await _startStep('구독', EntitlementStore.instance.restore);
   // 고른 스킨(선반·벽지·벽)·책 측면 모양: 책장을 굽기 전에
   await _startStep('스킨', loadSkin);
   await _startStep('책 측면', loadSpineLook);

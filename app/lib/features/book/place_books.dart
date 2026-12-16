@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/layout.dart' show placementOf;
 import '../../scene_config/skin.dart' show skinPlank;
+import '../../store/bookcase_store.dart';
 import '../../store/library_model.dart';
 import '../../store/placement_store.dart';
 import '../../ui/book_visual.dart';
@@ -125,5 +126,9 @@ Future<int> enforceShelfLimit() async {
   if (!iapOn || !IapService.instance.synced) return 0;
   final s = PlacementStore.instance;
   await s.ensure();
-  return s.closeShelvesBeyondLimit(allowedShelfSlots(e.shelves));
+  int allowed() => allowedShelfSlots(e.shelves);
+  if (s.layout!.shelves.length <= allowed()) return 0;
+  // 새해: 지난해 책장을 남기기 전에 닫으면 산 선반과 그 책이 빠진 모습이 지난해로 남는다. 남긴 뒤 홈이 다시 부른다(2026-12-17 QA)
+  if (await BookcaseStore.instance.dueYear() != null) return 0;
+  return s.closeShelvesBeyondLimit(allowed());
 }

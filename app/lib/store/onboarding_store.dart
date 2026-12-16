@@ -46,6 +46,15 @@ class Onboarding extends ChangeNotifier {
         notifyListeners();
       }();
 
+  /// 로그아웃 · 탈퇴로 폰을 비웠다: 다음 계정의 서재를 읽으면 처음부터 정한다
+  void forget() {
+    _loading = null;
+    loaded = false;
+    _stage = 'done';
+    firstBookId = null;
+    notifyListeners();
+  }
+
   /// 책장에 첫 책이 놓였다: 첫 책 차례를 끝낸다. [bookId]는 안내로 꽂은 책(첫 갈피 차례로 넘어간다, 없으면 다른 길로 책이 생긴 것이라 안내를 끝낸다)
   void finish([String? bookId]) {
     if (!active) return;

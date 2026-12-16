@@ -4,6 +4,7 @@
 // 머리줄: 벽에 새긴 그해 숫자 가운데, 오른쪽 위 공유 아이콘 하나(보이는 책장을 그대로 찍어 보낸다)
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -16,6 +17,7 @@ import '../../domain/book3.dart' show corners;
 import '../../domain/camera.dart';
 import '../../domain/place_books.dart';
 import '../../domain/shelf_row.dart';
+import '../../scene_config/skin.dart' show skinChoice;
 import '../../scene_config/spine_look.dart';
 import '../../services/share_image.dart';
 import '../../store/library_model.dart';
@@ -40,8 +42,11 @@ const _yearSize = 34.0; // 시안: 숫자 높이 약 24dp
 ShaderSlots? _gridSlots, _bakeSlots;
 
 class YearShelf extends StatefulWidget {
-  const YearShelf({super.key, required this.bookcase, required this.active, this.headerOpacity = 1});
+  const YearShelf({super.key, required this.bookcase, required this.active, this.paused = false, this.headerOpacity = 1});
   final Bookcase bookcase;
+
+  /// 꾸미는 중: 모양을 고르는 동안은 다시 굽지 않고 마친 뒤 한 번
+  final bool paused;
 
   /// 지금 보이는 쪽(시트·누르기는 이때만)
   final bool active;
@@ -76,8 +81,24 @@ class _YearShelfState extends State<YearShelf> {
     _load();
   }
 
+  /// 구운 때의 선반 · 벽지와 책장. 달라지면 다시 굽는다(2026-12-17 QA: 앱을 다시 켤 때까지 지난 책장만 옛 벽지 · 옛 선반이었다)
+  String? _bakedLook;
+  int _gen = 0;
+  Timer? _reload;
+
+  String get _look => '${skinChoice.key}|${widget.bookcase.id}|${widget.bookcase.updatedAt}|${widget.bookcase.createdAt}';
+
+  @override
+  void didUpdateWidget(YearShelf old) {
+    super.didUpdateWidget(old);
+    if (widget.paused || _bakedLook == _look) return;
+    _reload?.cancel();
+    _reload = Timer(const Duration(milliseconds: 400), _load);
+  }
+
   @override
   void dispose() {
+    _reload?.cancel();
     spineLooks.removeListener(_loadPhotos);
     for (final i in _atlases) {
       i.dispose();
@@ -87,6 +108,8 @@ class _YearShelfState extends State<YearShelf> {
   }
 
   Future<void> _load() async {
+    final gen = ++_gen, look = _look;
+    _bakedLook = look;
     final lib = await loadYearShelf(widget.bookcase);
     final shelves = placeShelves(lib, frozen: true);
     final c = BakeCase([for (var i = 0; i < shelves.length; i++) rowFromBooks(shelves[i], lib.books, rowSpace, top: i == 0, last: i == shelves.length - 1)]);
@@ -103,21 +126,37 @@ class _YearShelfState extends State<YearShelf> {
       keys.add(b.keys);
       bookKeys.add(b.bookKeys);
     }
-    if (!mounted) {
+    if (!mounted || gen != _gen) {
       for (final i in images) {
         i.dispose();
       }
       return;
     }
+    final old = [..._atlases];
     setState(() {
       _lib = lib;
       _case = c;
-      _atlases.addAll(images);
-      _spots.addAll(spots);
-      _spaces.addAll(spaces);
-      _keys.addAll(keys);
+      _atlases
+        ..clear()
+        ..addAll(images);
+      _spots
+        ..clear()
+        ..addAll(spots);
+      _spaces
+        ..clear()
+        ..addAll(spaces);
+      _keys
+        ..clear()
+        ..addAll(keys);
       _bookKeys = bookKeys;
     });
+    if (old.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final i in old) {
+          i.dispose();
+        }
+      });
+    }
     _loadPhotos();
   }
 
@@ -212,7 +251,7 @@ class _YearShelfState extends State<YearShelf> {
     final w = (size.width * dpr).ceil(), h = (size.height * dpr).ceil();
     if (w > 8192 || h > 8192) return CustomPaint(painter: painter);
     // 한 번 그려 굳힌다(표지가 올 때만 다시)
-    final key = (_photos, w, h);
+    final key = (_photos, w, h, _gen);
     if (_image == null || _imageKey != key) {
       final rec = ui.PictureRecorder();
       painter.paint(Canvas(rec)..scale(dpr), size);

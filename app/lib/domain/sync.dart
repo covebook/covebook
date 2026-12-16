@@ -386,9 +386,17 @@ Essay essayFromWire(Wire w, String imageDir, [Essay? local]) => Essay(
       updatedAt: w['updatedAt']! as String,
     );
 
-typedef Merge = ({Library lib, List<({LibKind kind, Object item, String id})> writes, List<({LibKind kind, String id})> erases, List<String> files});
+/// revives: 다른 기기가 책을 지웠는데 이 기기에서 그 책을 더 늦게 고쳐 책이 살아남을 때, 함께 지워질 뻔한 그 책의 책 정보 · 장정(다시 올려 책을 통째로 살린다)
+typedef Merge = ({
+  Library lib,
+  List<({LibKind kind, Object item, String id})> writes,
+  List<({LibKind kind, String id})> erases,
+  List<({LibKind kind, Object item, String id})> revives,
+  List<String> files,
+});
 
-/// 받은 변경을 서재에 합친다. 더 새로운 쪽이 이긴다. 받아 와야 할 사진 파일 id도 돌려준다
+/// 받은 변경을 서재에 합친다. 더 새로운 쪽이 이긴다. 받아 와야 할 사진 파일 id도 돌려준다.
+/// 살아남은 책의 책 정보 · 장정은 지우지 않는다(2026-12-17 QA: 책 줄만 되살아나 제목도 표지도 없는 책이 남았다)
 Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirty dirty = const {}]) {
   final next = Library(
     editions: {...lib.editions},
@@ -401,6 +409,7 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
   );
   final writes = <({LibKind kind, Object item, String id})>[];
   final erases = <({LibKind kind, String id})>[];
+  final erasedAt = <String, num>{};
   void apply<T extends Object>(LibKind kind, Map<String, T> table, T Function(Wire w) convert, String Function(T) updatedOf) {
     for (final raw in (pull[kind.name] as List?) ?? const []) {
       final w = (raw as Map).cast<String, Object?>();
@@ -413,6 +422,7 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
         if (local != null && _ms(updatedOf(local)) <= _ms(w['updatedAt'])) {
           table.remove(id);
           erases.add((kind: kind, id: id));
+          erasedAt[dirtyKey(kind, id)] = _ms(w['updatedAt']);
         }
         continue;
       }
@@ -430,6 +440,16 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
   apply<Session>(LibKind.sessions, next.sessions, sessionFromWire, (x) => x.updatedAt);
   apply<Bookmark>(LibKind.bookmarks, next.bookmarks, (w) => bookmarkFromWire(w, imageDir, lib.bookmarks[w['id']]), (x) => x.updatedAt);
   apply<Essay>(LibKind.essays, next.essays, (w) => essayFromWire(w, imageDir, lib.essays[w['id']]), (x) => x.updatedAt);
+  // 살아남은 책이 쓰는 책 정보 · 장정은 되살린다. 지운 때보다 늦게 고친 책만: 책의 삭제는 다음 쪽(500개씩)에 올 수도 있다
+  final revives = <({LibKind kind, Object item, String id})>[];
+  erases.removeWhere((e) {
+    if (e.kind != LibKind.editions && e.kind != LibKind.bindings) return false;
+    final at = erasedAt[dirtyKey(e.kind, e.id)]!;
+    if (!next.books.values.any((b) => (e.kind == LibKind.editions ? b.editionId : b.bindingId) == e.id && _ms(b.updatedAt) > at)) return false;
+    final item = e.kind == LibKind.editions ? next.editions[e.id] = lib.editions[e.id]! : next.bindings[e.id] = lib.bindings[e.id]!;
+    revives.add((kind: e.kind, item: item, id: e.id));
+    return true;
+  });
   final files = <String>{};
   for (final w in writes) {
     final it = w.item;
@@ -445,5 +465,5 @@ Merge mergeRemote(Library lib, Map<String, Object?> pull, String imageDir, [Dirt
       if (id != null) files.add(id);
     }
   }
-  return (lib: next, writes: writes, erases: erases, files: files.toList());
+  return (lib: next, writes: writes, erases: erases, revives: revives, files: files.toList());
 }

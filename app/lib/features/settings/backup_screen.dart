@@ -197,7 +197,8 @@ class _BackupScreenState extends State<BackupScreen> {
                             : '아직 동기화 전이에요';
     final sub = [
       if (last != null) '마지막 동기화 ${syncTimeLabel(last, DateTime.now())}',
-      if (s.lastError != null && s.state == SyncState.error) s.lastError!,
+      // 일부만 못 올렸을 때도 까닭을 보인다(저장 공간이 가득 참, 저장할 수 없는 기록)
+      if (s.lastError != null && (s.state == SyncState.error || s.pending > 0)) s.lastError!,
       // 멈춘 이유(2026-11-19 규칙: 이유 없이 '중지했어요'만 보였다). 다시 잇는 길은 정책 결정 대기(DESIGN 16-1)
       if (on && s.paused && !s.deletionPending) '로그인이 끝났거나 계정이 삭제되어 동기화를 멈췄어요. 이 기기의 기록은 그대로 있어요.',
       // 탈퇴 요청이 서버에 닿았는지 모를 때(2026-11-20: '중지했어요'와 시각만 보여 왜 멈췄는지 몰랐다)

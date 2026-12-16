@@ -12,12 +12,15 @@ import '../db/local_db.dart';
 import '../features/home/home_screen.dart' show homeSnapshotFile;
 import '../services/ambient.dart';
 import '../services/iap.dart' show IapService;
+import '../services/renewal_reminder.dart' show cancelRenewalReminder;
 import 'bookcase_store.dart';
 import 'entitlement_store.dart';
 import 'files.dart';
 import 'first_shelf.dart';
 import 'library_model.dart';
+import 'library_store.dart' show forgetLayoutWait;
 import 'no_book_photo.dart';
+import 'onboarding_store.dart';
 import 'placement_store.dart';
 import 'reading_store.dart';
 
@@ -38,7 +41,15 @@ Future<void> _emptyDir(Directory d) async {
   }
 }
 
+/// 폰 비우기를 시작했다는 표시. 비우는 도중 앱이 꺼지면 다음에 켤 때 마저 비운다(services/sync loadLocalState):
+/// 서재만 지워지고 로그인은 남으면 '로그인된 빈 서재'로 보였다(2026-12-17 QA)
+const _wipeKey = 'wipe-pending:v1';
+
+Future<void> markWipe() => KvStore.set(_wipeKey, '1');
+Future<bool> wipePending() async => await KvStore.get(_wipeKey) != null;
+
 Future<void> wipeLocalData() async {
+  await markWipe();
   // 1) 읽는 중이면 멈추고 버린다(소리도 끈다)
   await ReadingStore.instance.discardAll();
   await Ambient.instance.stop().catchError((_) {});
@@ -53,7 +64,8 @@ Future<void> wipeLocalData() async {
     await t.execute('INSERT OR IGNORE INTO sync_meta(id) VALUES(1)');
   });
   // 3) 기기 값: 설정만 남긴다(동기화 토큰·계정·진행 중 독서·마지막 백업·예시 책장 표시 등은 지운다)
-  await KvStore.removeAllExcept(keepKeys);
+  await KvStore.removeAllExcept({...keepKeys, _wipeKey});
+  forgetLayoutWait();
   // 4) 사진·표지·책장 시작 사진(책 없이 읽기 그림도 내 사진이라 함께)
   await NoBookPhoto.instance.remove();
   await _emptyDir(await imageDir());
@@ -67,8 +79,13 @@ Future<void> wipeLocalData() async {
   // reset을 먼저: clear가 알리는 순간 synced가 아직 true면 칸 수 0으로 선반을 닫는 리스너가 돈다
   IapService.instance.reset();
   await EntitlementStore.instance.clear();
+  // 다음 계정이 앞 계정의 되돌리기 · 첫 안내 · 갱신 알림을 이어받지 않게
+  PlacementStore.instance.clearHistory();
+  Onboarding.instance.forget();
+  await cancelRenewalReminder().catchError((_) {});
   resetFirstShelf();
   await LibraryModel.instance.reload();
   await PlacementStore.instance.reload();
   await BookcaseStore.instance.load();
+  await KvStore.remove(_wipeKey);
 }

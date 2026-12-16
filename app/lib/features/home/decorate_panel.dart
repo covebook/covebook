@@ -53,7 +53,14 @@ class DecorateBar extends StatelessWidget {
   // 책 배치 · 선반 · 벽지는 꾸미기 아래 칸을 통째로 바꾸는 모드라 전환 칸(DESIGN 7장 '전환 칸과 밑줄 탭', 2026-11-20 사용자 '캘린더 분석같이 버튼으로').
   // 되돌리기 · 완료는 전환 칸 오른쪽에 세로 가운데로
   @override
-  Widget build(BuildContext context) => Row(children: [
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        // 한 줄에 다 넣는 자리라 큰 글씨는 여기까지만 키우고, 좁으면 되돌리기는 그림만 둔다(화면 읽기 이름은 그대로)
+        // (2026-12-17 QA: 글자 1.3배 · 작은 화면에서 '책 배치'가 '책…'으로 잘렸다)
+        final scale = math.min(MediaQuery.textScalerOf(context).scale(10) / 10, box.maxWidth < 300 ? 1.15 : 1.3);
+        return MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: _row(box.maxWidth / scale < 312));
+      });
+
+  Widget _row(bool narrow) => Row(children: [
         Expanded(
           child: Segmented<DecorateTab>(
             items: const [(DecorateTab.books, '책 배치'), (DecorateTab.shelf, '선반'), (DecorateTab.wall, '벽지')],
@@ -76,8 +83,10 @@ class DecorateBar extends StatelessWidget {
               height: Space.hit,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 LucideIcon('Undo2', size: 20, color: canUndo ? AppColors.inkSoft : AppColors.inkFaint),
-                const SizedBox(width: Space.xs),
-                Text('되돌리기', softWrap: false, style: AppType.body.copyWith(color: canUndo ? AppColors.inkSoft : AppColors.inkFaint)),
+                if (!narrow) ...[
+                  const SizedBox(width: Space.xs),
+                  Text('되돌리기', softWrap: false, style: AppType.body.copyWith(color: canUndo ? AppColors.inkSoft : AppColors.inkFaint)),
+                ],
               ]),
             ),
           ),
@@ -117,19 +126,29 @@ class DecorateHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.xl),
-        child: Center(
-          child: Semantics(
-            liveRegion: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 2),
-              decoration: BoxDecoration(
-                color: AppColors.bg,
-                borderRadius: BorderRadius.circular(Shape.pill),
-                border: Border.all(color: AppColors.line, width: Hairline.of(context)),
-                boxShadow: const [Shape.floatShadow],
-              ),
-              child: Text(msg ?? '책을 하나 골라 주세요', style: AppType.caption.copyWith(color: msg != null ? AppColors.danger : AppColors.ink)),
+        child: FloatHint(msg ?? '책을 하나 골라 주세요', danger: msg != null),
+      );
+}
+
+/// 책장 위에 떠 있는 짧은 안내 하나(꾸미기 안내 · 서재를 처음 받는 중)
+class FloatHint extends StatelessWidget {
+  const FloatHint(this.text, {super.key, this.danger = false});
+  final String text;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Semantics(
+          liveRegion: true,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 2),
+            decoration: BoxDecoration(
+              color: AppColors.bg,
+              borderRadius: BorderRadius.circular(Shape.pill),
+              border: Border.all(color: AppColors.line, width: Hairline.of(context)),
+              boxShadow: const [Shape.floatShadow],
             ),
+            child: Text(text, style: AppType.caption.copyWith(color: danger ? AppColors.danger : AppColors.ink)),
           ),
         ),
       );

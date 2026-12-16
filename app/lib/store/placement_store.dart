@@ -23,7 +23,8 @@ class PlacementStore {
   BookMap books = {};
   /// 되돌리기 차례(오래된 것부터): 확정할 때마다 바꾸기 전 배치를 쌓는다. 여러 번 되돌릴 수 있다
   /// (2026-11-21 사용자 '되돌리기 1번밖에 안 되는 게 좀 별론데'). 너무 길어지지 않게 [_undoMax]까지
-  final List<ShelfLayout> _undo = [];
+  /// 그때 책 크기도 함께 둔다: 되돌릴 때 크기가 달라진 책이 있으면 지금 크기에 맞춰 놓는다
+  final List<({ShelfLayout layout, BookMap books})> _undo = [];
   static const _undoMax = 30;
 
   /// 책장에서 뺀 책이 있던 자리(뺄 때 배치와 그 선반에서의 차례). '책장에 진열'로 되돌리면 그 자리부터 본다(앱을 끄면 잊는다).
@@ -38,9 +39,21 @@ class PlacementStore {
 
   bool get canUndo => _undo.isNotEmpty;
 
+  /// 되돌리기와 뺀 자리 기억을 비운다: 로그아웃, 다른 기기에서 정리한 책장을 받았을 때, 앱이 선반을 닫았을 때
+  /// (2026-12-17 QA: 계정을 바꾼 뒤 '되돌리기'를 누르면 앞 계정의 배치가 새 계정 책장을 통째로 덮었다)
+  void clearHistory() {
+    _undo.clear();
+    _spots.clear();
+    lastRestored = null;
+  }
+
   /// 배치를 쓸 때마다(쓰기 시작과 끝에 하나씩) 오른다. 서재를 읽기 전에 받아 두었다가 [adopt]의 since로 넘긴다
   int get rev => _rev;
   int _rev = 0;
+
+  /// 배치를 바꾼 차례(편집 · 되돌리기 하나에 하나씩)
+  int get editMark => _edit;
+  int _edit = 0;
 
   /// 홈이 읽은 서재(책 크기·배치)를 받는다.
   /// since: 읽기 전에 받아 둔 [rev]. 읽는 동안 배치를 썼으면 읽은 배치는 그 쓰기 전 것일 수 있어 배치는 받지 않고 책만 받는다
@@ -51,28 +64,75 @@ class PlacementStore {
     layout = lib.layout;
   }
 
+  static bool _resized(ShelfLayout l, BookMap a, BookMap b) => l.placements.any((p) {
+        final x = a[p.bookId]?.dims, y = b[p.bookId]?.dims;
+        return x != null && y != null && (x.height != y.height || x.thickness != y.thickness || x.coverWidth != y.coverWidth);
+      });
+
   /// 서재를 다시 읽는다(숨긴 책을 되돌린 뒤·책 정보나 장정을 고친 뒤처럼 책이 바뀌었을 때). 홈 책장도 다시 그린다.
-  /// 책 크기(판형·쪽수)가 바뀐 책이 선반에 있으면 그 틈을 지키며 새 크기로 맞추고, 안 들어가면 끝 책을 책장에서 뺀다(지금 앱 syncBooks). 뺀 책 수
-  Future<int> reload() async {
+  /// 책 크기(판형·쪽수)가 바뀐 책이 선반에 있으면 그 틈을 지키며 새 크기로 맞추고, 안 들어가면 끝 책을 책장에서 뺀다(지금 앱 syncBooks). 뺀 책 수.
+  /// remote: 서버에서 받은 뒤. 받은 배치는 이미 새 크기에 맞춘 것이라 다시 맞추지 않는다(2026-12-17 QA: 다른 기기에서 크기를 바꾸고 옮기면
+  /// 이 기기가 옛 배치로 다시 맞춰 올려 그 기기가 옮긴 것이 되돌아갔다). 넘친 칸은 서재를 읽을 때 고친다(library_store _fitOverflowOnLoad)
+  Future<int> reload({bool remote = false}) async {
     final before = books, l = layout;
     final since = _rev;
     adopt(await loadLibrary(), since: since);
     if (l == null) return 0;
-    final resized = l.placements.any((p) {
-      final a = before[p.bookId]?.dims, b = books[p.bookId]?.dims;
-      return a != null && b != null && (a.height != b.height || a.thickness != b.thickness || a.coverWidth != b.coverWidth);
-    });
-    if (!resized) {
+    if (remote || !_resized(l, before, books)) {
       shelfRefresh.value++;
       return 0;
     }
     final fit = fitToShelf(keepGaps(l, before, books), books);
     final next = resolveLeans(fit.layout, books);
-    _undo.clear();
     layout = l;
     // 새 크기의 책은 이미 서재에 있으니 저장하지 못해도 화면은 새 크기에 맞춘 배치로 둔다
     await _write(next, keep: true);
     return fit.moved.length;
+  }
+
+  /// 서버에서 받은 배치로 바꾼다(이 기기 배치보다 새로울 때만). 저장과 화면 배치를 한 번에 바꾸고 되돌리기를 비운다.
+  /// 2026-12-17 QA: DB만 먼저 바뀌고 화면은 옛 배치인 동안 책을 옮기면 바뀐 행만 덮어써 두 배치가 섞였다. 이제 쓰기가 차례를 지키고([_inTurn]),
+  /// 받은 배치가 들어온 뒤의 옛 배치 쓰기는 버린다([_write]). 바꿨으면 true
+  Future<bool> adoptRemote(String json, String at) => _inTurn(() async {
+        final mine = await layoutWaiting() ? [for (final p in layout?.placements ?? const <BookPlacement>[]) p.bookId] : const <String>[];
+        if (!await saveRemoteLayout(json, at)) return false;
+        _strays.addAll(mine);
+        _remote++;
+        _rev++;
+        clearHistory();
+        adopt(await loadLibrary());
+        _rev++;
+        shelfRefresh.value++;
+        return true;
+      });
+
+  /// 서버의 책장을 처음 받는 동안 이 기기에서 꽂아 두었던 책(받은 책장이 그 자리를 덮었다)
+  final _strays = <String>{};
+
+  /// 그 책을 받은 책장의 빈자리에 다시 꽂는다(자리가 없으면 내 책에 남는다). 동기화가 다 받은 뒤 부른다
+  Future<void> placeStrays() async {
+    if (_strays.isEmpty) return;
+    final ids = [..._strays];
+    _strays.clear();
+    for (final id in ids) {
+      if (books.containsKey(id)) await placeOnShelf(id);
+    }
+    clearHistory(); // 앱이 스스로 꽂은 것이라 되돌리기에 두지 않는다
+  }
+
+  int _remote = 0;
+  Future<void>? _turn;
+
+  /// 배치 쓰기를 한 줄로 세운다(앞 쓰기가 없으면 바로)
+  Future<T> _inTurn<T>(Future<T> Function() f) {
+    final before = _turn;
+    final r = before == null ? f() : before.then((_) => f());
+    late final Future<void> done;
+    done = r.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_turn, done)) _turn = null;
+    });
+    _turn = done;
+    return r;
   }
 
   /// 아직 받은 게 없을 때만 읽는다
@@ -94,11 +154,15 @@ class PlacementStore {
   /// 화면 배치를 바꾸고 저장한다. 저장하지 못하면(트랜잭션이라 DB는 그대로) keep이 아니면 화면 배치도 앞 배치로 되돌린 뒤 던진다
   /// (2026-11-20 QA: 저장이 실패해도 화면은 새 배치였다가 앱을 다시 켜면 돌아왔다)
   Future<void> _write(ShelfLayout next, {bool keep = false}) async {
-    final prev = layout!;
+    final prev = layout!, remote = _remote;
     _rev++;
+    _edit++;
     layout = next;
     try {
-      await writeLayout(prev, next);
+      await _inTurn(() async {
+        if (remote != _remote) throw StateError('다른 기기에서 정리한 책장을 막 받았어요. 다시 해 주세요.');
+        await writeLayout(prev, next);
+      });
     } catch (_) {
       if (!keep && identical(layout, next)) layout = prev;
       _rev++;
@@ -109,8 +173,8 @@ class PlacementStore {
     shelfRefresh.value++;
   }
 
-  /// 확정: 기대기 결과(최종 각·상대)와 넘어진 책까지 풀어 검증한 뒤 저장. 안 되면 false
-  Future<bool> commit(ShelfLayout input) async {
+  /// 확정: 기대기 결과(최종 각·상대)와 넘어진 책까지 풀어 검증한 뒤 저장. 안 되면 false. undoable이 아니면 되돌리기에 쌓지 않는다(앱이 스스로 한 것)
+  Future<bool> commit(ShelfLayout input, {bool undoable = true}) async {
     final cur = layout;
     if (cur == null) return false;
     final next = resolveLeans(ensureShelves(_withMissing(input)), books);
@@ -119,12 +183,14 @@ class PlacementStore {
       debugPrint('[layout] 확정 거절 $errors');
       return false;
     }
-    _undo.add(cur);
-    if (_undo.length > _undoMax) _undo.removeAt(0);
+    if (undoable) {
+      _undo.add((layout: cur, books: books));
+      if (_undo.length > _undoMax) _undo.removeAt(0);
+    }
     try {
       await _write(next);
     } catch (_) {
-      if (_undo.isNotEmpty && identical(_undo.last, cur)) _undo.removeLast();
+      if (_undo.isNotEmpty && identical(_undo.last.layout, cur)) _undo.removeLast();
       rethrow;
     }
     return true;
@@ -212,7 +278,10 @@ class PlacementStore {
     final next = l == null ? null : closeShelvesBeyond(l, allowed);
     if (l == null || next == null) return 0;
     final moved = next.drawer.length - l.drawer.length;
-    return await commit(next) ? moved : 0;
+    if (!await commit(next, undoable: false)) return 0;
+    // 되돌리기로 닫은 칸이 다시 열리지 않게(2026-12-17 QA)
+    clearHistory();
+    return moved;
   }
 
   /// 선반 한 칸 더 열기(맨 끝에 빈 선반)
@@ -228,25 +297,39 @@ class PlacementStore {
     if (l == null || gone.isEmpty) return;
     books = {for (final e in books.entries) if (!gone.contains(e.key)) e.key: e.value};
     _spots.removeWhere((id, _) => gone.contains(id));
-    final next = resolveLeans(
-        normalize(ShelfLayout(l.shelves, [for (final p in l.placements) if (!gone.contains(p.bookId)) p], [for (final id in l.drawer) if (!gone.contains(id)) id])), books);
-    _undo.clear();
+    ShelfLayout without(ShelfLayout x) => resolveLeans(
+        normalize(ShelfLayout(x.shelves, [for (final p in x.placements) if (!gone.contains(p.bookId)) p], [for (final id in x.drawer) if (!gone.contains(id)) id])), books);
+    // 되돌리기 차례에서도 그 책만 뺀다(앞서 옮긴 것은 계속 되돌릴 수 있게)
+    for (var i = 0; i < _undo.length; i++) {
+      _undo[i] = (layout: without(_undo[i].layout), books: _undo[i].books);
+    }
     // 책은 이미 서재에서 빠졌으니 저장하지 못해도 화면 배치는 그 책 없이 둔다(다시 켜면 서재에 없는 책의 자리는 읽을 때 빠진다)
-    await _write(next, keep: true);
+    await _write(without(l), keep: true);
   }
 
   Future<bool> undo() async {
     if (_undo.isEmpty || layout == null) return false;
-    final prev = _undo.removeLast();
+    final was = _undo.removeLast();
+    var prev = was.layout;
+    // 그 뒤로 책 크기가 바뀌었으면 지금 크기에 맞춰 놓는다(2026-12-17 QA: 크기를 바꾸면 앞서 옮긴 것을 되돌릴 수 없는데 단추는 켜져 있었다)
+    if (_resized(prev, was.books, books)) prev = resolveLeans(fitToShelf(keepGaps(prev, was.books, books), books).layout, books);
     try {
       await _write(_withMissing(prev));
     } catch (_) {
-      _undo.add(prev);
+      _undo.add(was);
       rethrow;
     }
     // 빼기를 되돌려 책장에 다시 선 책은 기억한 자리가 필요 없다
     _spots.removeWhere((id, _) => placementOf(prev, id) != null);
     return true;
+  }
+
+  /// '책장에서 뺐어요 · 진열했어요' 토스트의 되돌리기: 그 일만 되돌린다. mark는 그 일 바로 뒤의 [editMark], out은 뺀 것인지(아니면 꽂은 것).
+  /// 그사이 다른 것을 바꿨으면 마지막 편집이 아니라 그 책만 다시 꽂거나 뺀다(2026-12-17 QA: 다른 책이 되돌아갔다)
+  Future<bool> undoShelving(String bookId, {required bool out, required int mark}) async {
+    if (mark == _edit && _undo.isNotEmpty) return undo();
+    if (layout == null || !books.containsKey(bookId)) return false;
+    return out ? placeOnShelf(bookId) : toDrawer(bookId);
   }
 }
 

@@ -104,7 +104,9 @@ const _itemNames = ['O', 'Ux', 'Vy', 'tN', 'cells', 'selfIdx'];
 const bakeUniformNames = [..._itemNames, ..._commonNames];
 const gridUniformNames = _commonNames;
 
-final _calValues = <String, C3>{
+/// 지금 고른 선반 · 벽지의 맞추기 값. 구울 때마다 새로 읽는다(처음 구울 때 값으로 굳혀 두면, 켜 둔 채 모양을 바꿔도 옛 모양의 빛으로 구워져
+/// 그대로 담겼다, 2026-12-17 QA)
+Map<String, C3> get _calValues => {
   'ECAM': cal.ECAM, 'RADF': cal.RADF, 'RADU': cal.RADU, 'RADW': cal.RADW, 'RADE': cal.RADE,
   'RADSL': cal.RADSL, 'RADSR': cal.RADSR, 'PAPER': cal.PAPER, 'ALB_WALL': cal.ALB_WALL, 'ALB_PLANK': cal.ALB_PLANK,
 };
@@ -121,8 +123,9 @@ void _setVec(ui.FragmentShader sh, int at, List<double> v) {
 /// 두 셰이더가 함께 읽는 값(둘레·맞추기 값·상자 목록·빛 격자 그림)
 void _setCommon(ui.FragmentShader sh, ShaderSlots u, BakeCase c, RowCase r, {required ui.Image? grid}) {
   _setVec(sh, u.at('env'), r.env.u);
+  final values = _calValues;
   for (final name in _calNames) {
-    _setVec(sh, u.at(name), _calValues[name]!.list);
+    _setVec(sh, u.at(name), values[name]!.list);
   }
   final box = u.at('box');
   for (var i = 0; i < r.bx.v.length; i++) {

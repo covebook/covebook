@@ -217,7 +217,8 @@ Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, 
                                     return;
                                   }
                                   // 책장에서 사라지는 일이라 토스트 + 되돌리기(DESIGN 14장)
-                                  showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => place.undo());
+                                  final mark = place.editMark;
+                                  showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => place.undoShelving(bookId, out: true, mark: mark));
                                 },
                                 child: const LucideIcon('Trash2', color: AppColors.icon),
                               ),

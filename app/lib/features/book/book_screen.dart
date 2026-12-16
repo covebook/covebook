@@ -237,7 +237,8 @@ class _BookScreenState extends State<BookScreen> {
               appAlert(context, '책장에서 빼지 못했어요', '잠시 뒤 다시 시도해 주세요.');
               return;
             }
-            showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => place.undo());
+            final mark = place.editMark;
+            showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => place.undoShelving(id, out: true, mark: mark));
           })
         else if (!hidden)
           ListItem(label: '책장에 진열', onPress: () async {
@@ -248,8 +249,8 @@ class _BookScreenState extends State<BookScreen> {
             final r = await placeWithChoice(context, [id]);
             if (!mounted) return;
             if (r.placed > 0) {
-              final spot = back && place.lastRestored == id;
-              showToast(context, spot ? '뺄 때 있던 자리에 다시 진열했어요.' : '책장 빈 자리에 진열했어요.', action: '되돌리기', onAction: () => place.undo());
+              final spot = back && place.lastRestored == id, mark = place.editMark;
+              showToast(context, spot ? '뺄 때 있던 자리에 다시 진열했어요.' : '책장 빈 자리에 진열했어요.', action: '되돌리기', onAction: () => place.undoShelving(id, out: false, mark: mark));
             } else if (r.kept > 0) {
               appAlert(context, keptTitle(full: r.full), keptNote(full: r.full));
             }

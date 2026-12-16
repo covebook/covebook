@@ -69,7 +69,7 @@ class _PlanScreenState extends State<PlanScreen> {
     _e.addListener(_changed);
     _iap.addListener(_changed);
     _iap.clearResult(); // 이전 작업의 결과가 이 화면의 결과처럼 보이지 않게
-    if (_iap.plans.isEmpty) _iap.refresh();
+    _iap.refresh(); // 다른 기기에서 이미 구독했으면 '구독 중'으로 바뀐다(2026-12-17 QA: 켜 둔 앱에서 또 결제할 수 있었다)
   }
 
   @override
@@ -200,7 +200,7 @@ class _PlusUnlockState extends State<PlusUnlock> {
   void initState() {
     super.initState();
     _iap.addListener(_changed);
-    if (_iap.plans.isEmpty) _iap.refresh();
+    _iap.refresh(); // 다른 기기에서 이미 구독했으면 '구독 중'으로 바뀐다(2026-12-17 QA: 켜 둔 앱에서 또 결제할 수 있었다)
   }
 
   @override

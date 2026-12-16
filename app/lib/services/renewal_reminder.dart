@@ -77,6 +77,12 @@ Future<void> syncRenewalReminder({String? price, DateTime? now}) async {
   }
 }
 
+/// 걸어 둔 알림을 지운다(로그아웃 · 탈퇴로 폰을 비울 때: 떠난 계정의 '갱신 예정' 알림이 떴다, 2026-12-17 QA)
+Future<void> cancelRenewalReminder() async {
+  if (!iapOn || !await _init()) return;
+  await _plugin.cancel(id: _id);
+}
+
 /// 연 구독 결제를 마친 뒤 알림 권한을 한 번만 묻는다. 거절한 사람에게 다시 묻지 않는다
 Future<void> askRenewalPermission() async {
   if (!iapOn || !await _init()) return;

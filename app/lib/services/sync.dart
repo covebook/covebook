@@ -1,6 +1,8 @@
 // 서버 동기화(지금 앱 services/sync.ts). 앱은 서버 없이도 모두 동작하는 '로컬 우선' 구조이고, 서버 주소(SYNC_URL)가 있을 때만 동기화한다.
 // 흐름: 첫 연결 때 기기 계정을 만들어 토큰을 받고, 서재 전체를 올린다 → 이후에는 바뀐 것만 올리고(push) 서버의 변경을 받는다(pull).
 // 사진은 파일 API로 따로 올리고 받는다. 충돌은 updatedAt이 더 새로운 쪽이 이긴다(domain/sync).
+// 켠 뒤 첫 동기화는 받기부터 한다: 새 폰의 빈 책장이나 오래 안 켠 기기의 낡은 책장이 서버 것을 앞서지 않게(2026-12-17 QA).
+// 한 항목 · 한 사진이 걸려도 나머지는 올리고 받는다: 서버가 rejected로 알려 준 항목만 올릴 표시를 남기고, 못 받은 사진은 적어 두었다 다시 받는다.
 // 서버 주소는 빌드 때 --dart-define=SYNC_URL=... 로 준다(시험 서재가 운영 서버에 올라가지 않게 기본은 꺼 둔다)
 library;
 
@@ -14,16 +16,18 @@ import 'package:flutter/widgets.dart';
 import '../db/kv_store.dart';
 import '../db/library_write.dart';
 import '../domain/bookcase.dart';
+import '../domain/library.dart' show Binding, Edition;
 import '../domain/sync.dart';
 import '../store/bookcase_store.dart';
-import '../store/files.dart' show imageDir;
+import '../store/files.dart' show imageDir, photosArrived;
 import '../store/library_model.dart';
 import '../domain/sample_cleanup.dart' show exampleLayoutAt;
-import '../store/library_store.dart' show layoutState, markBookcasesSynced, readBookcases, saveRemoteLayout, unsyncedBookcaseIds, writeBookcase;
+import '../store/library_store.dart' show beginLayoutWait, endLayoutWait, layoutState, layoutWaiting, markBookcasesSynced, readBookcases, unsyncedBookcaseIds, writeBookcase;
 import '../store/local_reset.dart';
 import '../store/placement_store.dart';
 import 'api_error.dart';
 import 'auth_link.dart';
+import 'error_log.dart';
 import 'error_text.dart';
 import 'native_login.dart';
 import 'photo_size.dart';
@@ -39,6 +43,7 @@ const syncTokenKey = _tokenKey;
 const _revKey = 'sync-rev:v1';
 const _epochKey = 'sync-epoch:v1';
 const _filesKey = 'sync-files:v1'; // 이미 올린 파일 id
+const _wantKey = 'sync-files-want:v1'; // 받아야 하는데 아직 못 받은 사진 id(다음 동기화에 다시 받는다)
 const _accountKey = 'account:v1'; // 소셜 연결 여부·닉네임(화면 표시용 사본)
 const _pauseKey = 'sync-paused:v1';
 
@@ -72,7 +77,8 @@ ApiError uploadError(int status, String text) {
   return ApiError(status, 'upload', '사진을 올리지 못했어요($status)');
 }
 
-Future<Object?> api(String method, String path, String? token, [Object? body]) async {
+/// wait: 응답을 기다리는 시간. 큰 서재의 올리기 · 받기는 서버가 오래 걸려 길게 준다
+Future<Object?> api(String method, String path, String? token, [Object? body, Duration wait = const Duration(seconds: 15)]) async {
   if (_base.isEmpty) throw StateError('서버 주소가 설정되지 않았어요');
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
@@ -82,8 +88,8 @@ Future<Object?> api(String method, String path, String? token, [Object? body]) a
       req.headers.contentType = ContentType.json;
       req.add(utf8.encode(jsonEncode(body)));
     }
-    final res = await req.close().timeout(const Duration(seconds: 15));
-    final text = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
+    final res = await req.close().timeout(wait);
+    final text = await res.transform(utf8.decoder).join().timeout(wait);
     if (res.statusCode < 200 || res.statusCode >= 300) throw apiErrorOf(res.statusCode, text);
     if (res.statusCode == 204 || res.statusCode == 202 || text.isEmpty) return null;
     return jsonDecode(text);
@@ -107,6 +113,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 카카오·Apple·Google 중 하나라도 연결됐는지(이 기기에 남긴 사본 기준이라 오프라인에서도 안다)
   bool get loggedIn => account.kakao || account.apple || account.google;
+
+  /// 동기화가 도는 계정인지(서버가 있는 빌드 · 로그인함 · 중지하지 않음)
+  bool get active => available && loggedIn && !paused;
 
   /// 서버에서 로그인 수단 목록을 받았는지
   bool get providersKnown => _providersChecked;
@@ -132,6 +141,15 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _timer;
   String? _verifiedToken;
   String? _dir;
+
+  /// 이번 실행에서 서버 것을 한 번 끝까지 받았는지. 받기 전에는 올리기보다 받기를 먼저 한다
+  bool _pulled = false;
+
+  /// 부모가 서버에 없어 서재 전체를 다시 올려 봤는지(이번 실행에 한 번만)
+  bool _refilled = false;
+
+  /// 새 폰 · 다시 로그인: 서버의 서재를 처음으로 받는 중. 홈이 '첫 책 꽂기' 대신 가져오는 중임을 보인다
+  bool firstPull = false;
 
   Future<String> _imageDir() async => _dir ??= Uri.directory((await imageDir()).path).toString();
 
@@ -198,9 +216,32 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         emails = _emailsOf(a['emails']);
       }
       await _loadPause();
+      // 로그아웃 · 탈퇴로 폰을 비우다 앱이 꺼졌으면 마저 비운다. 탈퇴는 서버가 받아들인 뒤라 토큰이 없고 중지 표시만 남아 있었다
+      // (2026-12-17 QA: 그 상태로는 '동기화가 중지되어 있어요'만 나와 다시 로그인할 수 없었고 앞 계정 기록도 폰에 남았다)
+      if (await wipePending() || (loginRequired && paused && !deletionPending && await KvStore.get(_tokenKey) == null)) {
+        await wipeLocalData();
+        _forgetAccount();
+      }
+      firstPull = loggedIn && await layoutWaiting();
     } catch (_) {
       // 읽지 못하면 로그인 화면이 뜬다(다시 로그인하면 계정 사본이 새로 생긴다)
     }
+  }
+
+  /// 이 폰에 남은 계정 · 중지 상태를 처음으로(폰을 비운 뒤)
+  void _forgetAccount() {
+    paused = false;
+    deletionPending = false;
+    _pauseLoaded = null;
+    _verifiedToken = null;
+    _accountChecked = false;
+    _pulled = false;
+    _refilled = false;
+    firstPull = false;
+    lastAt = null;
+    pending = 0;
+    account = (kakao: false, google: false, apple: false, nickname: '');
+    emails = const {};
   }
 
   void _setAccount(({bool kakao, bool google, bool apple, String nickname}) a, {Map<String, String>? mails}) {
@@ -257,8 +298,13 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<File> _fileOf(String id) async => File('${(await imageDir()).path}/$id');
 
-  Future<void> _uploadFiles(String token, List<String> ids) async {
-    if (ids.isEmpty) return;
+  Future<Set<String>> _wanted() async => {for (final x in jsonDecode((await KvStore.get(_wantKey)) ?? '[]') as List) '$x'};
+
+  /// 사진을 올린다. 서버가 받지 않은 사진(저장 공간 가득 참 등)은 건너뛰고 까닭과 함께 돌려준다(그 사진이 붙은 기록만 이번에 올리지 않는다).
+  /// 연결이 끊기거나 멎으면 던진다. 한 장 올릴 때마다 적어 둬 다음에 처음부터 다시 올리지 않는다
+  Future<Map<String, ApiError>> _uploadFiles(String token, List<String> ids) async {
+    final failed = <String, ApiError>{};
+    if (ids.isEmpty) return failed;
     final done = await _doneFiles();
     for (final id in ids) {
       if (done.contains(id)) continue;
@@ -266,21 +312,32 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (!f.existsSync()) continue; // 이 기기에 파일이 없으면(지워짐) 올릴 수 없다
       // 서버 한 장 한도를 넘는 사진(사진 줄이기 전에 남긴 것)은 그 자리에서 줄여 올린다. 못 줄이면 그대로 보내 서버 안내를 받는다
       if (f.lengthSync() > photoUploadMaxBytes) await _shrinkInPlace(f);
-      final client = HttpClient();
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
       try {
-        final req = await client.putUrl(Uri.parse('$_base/files/${Uri.encodeComponent(id)}'));
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        req.headers.set(HttpHeaders.contentTypeHeader, _mime(id));
-        await req.addStream(f.openRead());
-        final res = await req.close();
-        final text = await res.transform(utf8.decoder).join();
-        if (res.statusCode < 200 || res.statusCode >= 300) throw uploadError(res.statusCode, text);
+        // 느린 연결(초당 40KB)로도 다 올릴 시간은 준다. 그보다 멎어 있으면 끊는다(동기화 · 로그아웃이 끝나지 않았다)
+        await () async {
+          final req = await client.putUrl(Uri.parse('$_base/files/${Uri.encodeComponent(id)}'));
+          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+          req.headers.set(HttpHeaders.contentTypeHeader, _mime(id));
+          await req.addStream(f.openRead());
+          final res = await req.close();
+          final text = await res.transform(utf8.decoder).join();
+          if (res.statusCode < 200 || res.statusCode >= 300) throw uploadError(res.statusCode, text);
+        }()
+            .timeout(Duration(seconds: 30 + f.lengthSync() ~/ 40000));
+      } on ApiError catch (e) {
+        if (e.status == 401 || e.status >= 500) rethrow;
+        failed[id] = e;
+        continue;
+      } on TimeoutException {
+        throw StateError('사진을 올리는 동안 연결이 멎었어요. 다시 시도해 주세요.');
       } finally {
-        client.close();
+        client.close(force: true);
       }
       done.add(id);
+      await KvStore.set(_filesKey, jsonEncode(done.toList()));
     }
-    await KvStore.set(_filesKey, jsonEncode(done.toList()));
+    return failed;
   }
 
   /// 큰 사진을 같은 이름 그대로 줄인 JPEG로 바꾼다(가로세로 비율은 같아 갈피의 사진 비율은 그대로다)
@@ -289,31 +346,75 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (await shrinkPhoto(f.path, tmp) != null) await File(tmp).rename(f.path);
   }
 
-  Future<void> _downloadFiles(String token, List<String> ids) async {
-    if (ids.isEmpty) return;
-    final done = await _doneFiles();
-    for (final id in ids) {
-      final f = await _fileOf(id);
-      if (f.existsSync()) continue;
-      final client = HttpClient();
-      try {
-        final req = await client.getUrl(Uri.parse('$_base/files/${Uri.encodeComponent(id)}'));
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        final res = await req.close();
-        if (res.statusCode != 200) {
-          await res.drain<void>();
-          throw ApiError(res.statusCode, 'download', '사진을 받지 못했어요(${res.statusCode})');
-        }
-        await res.pipe(f.openWrite());
-      } catch (e) {
-        if (f.existsSync()) f.deleteSync();
-        rethrow;
-      } finally {
-        client.close();
+  /// 사진 한 장을 받는다. 다 받은 뒤에만 제 이름으로 바꾼다
+  /// (2026-12-17 QA: 받다가 앱이 꺼지면 반쪽 파일이 남아 계속 깨진 사진이었고, 그 기록을 고치면 서버 사진까지 반쪽으로 덮였다)
+  Future<void> _download(String token, String id, File f) async {
+    const wait = Duration(seconds: 20);
+    final part = File('${f.path}.part');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(Uri.parse('$_base/files/${Uri.encodeComponent(id)}')).timeout(wait);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final res = await req.close().timeout(wait);
+      if (res.statusCode != 200) {
+        await res.drain<void>().timeout(wait);
+        throw ApiError(res.statusCode, 'download', '사진을 받지 못했어요(${res.statusCode})');
       }
-      done.add(id); // 서버에 있는 파일이니 다시 올리지 않는다
+      await res.timeout(wait).pipe(part.openWrite());
+      final n = part.lengthSync();
+      if (n == 0 || (res.contentLength >= 0 && res.contentLength != n)) throw StateError('사진을 다 받지 못했어요');
+      part.renameSync(f.path);
+    } finally {
+      client.close(force: true);
+      if (part.existsSync()) part.deleteSync();
     }
-    await KvStore.set(_filesKey, jsonEncode(done.toList()));
+  }
+
+  /// 사진을 네 장씩 받는다. 못 받은 사진은 적어 두고(_wantKey) 넘어간다: 한 장 때문에 서재를 못 받지 않게. 새로 받은 수를 돌려준다
+  Future<int> _downloadFiles(String token, Iterable<String> ids) async {
+    final todo = <(String, File)>[];
+    for (final id in {...ids}) {
+      final f = await _fileOf(id);
+      if (!f.existsSync()) todo.add((id, f));
+    }
+    if (todo.isEmpty) return 0;
+    final got = <String>{}, gone = <String>{};
+    var next = 0, misses = 0;
+    Future<void> worker() async {
+      while (next < todo.length && misses < 4) {
+        final (id, f) = todo[next++];
+        try {
+          await _download(token, id, f);
+          got.add(id);
+          misses = 0;
+        } on ApiError catch (e) {
+          if (e.status == 401) rethrow;
+          if (e.status == 404) gone.add(id); // 서버에 없는 사진은 다시 받지 않는다
+        } catch (_) {
+          misses++; // 연결이 안 좋으면 이번에는 그만 받는다
+        }
+      }
+    }
+
+    try {
+      await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+    } finally {
+      // 서버에 있는 파일이니 다시 올리지 않는다
+      if (got.isNotEmpty) await KvStore.set(_filesKey, jsonEncode({...await _doneFiles(), ...got}.toList()));
+      final want = {...await _wanted(), for (final (id, _) in todo) id}..removeAll(got)..removeAll(gone);
+      await KvStore.set(_wantKey, jsonEncode(want.toList()));
+    }
+    return got.length;
+  }
+
+  /// 지난번에 못 받은 사진을 다시 받는다
+  Future<void> _downloadWanted(String token) async {
+    final want = await _wanted();
+    if (want.isEmpty) return;
+    final used = _filesIn(buildPush(LibraryModel.instance.lib, fullDirty(LibraryModel.instance.lib), await _imageDir()).body).toSet();
+    final ids = want.intersection(used);
+    if (ids.length != want.length) await KvStore.set(_wantKey, jsonEncode(ids.toList()));
+    if (await _downloadFiles(token, ids) > 0) photosArrived.value++;
   }
 
   // 서버는 지운 기록의 사진을 지운다. 다른 기기가 그 기록을 나중에 고쳐 되살리면 서버가 그 사진 id를 돌려준다:
@@ -334,10 +435,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   // 기기에서 지워져 올릴 수 없는 사진은 연결을 뺀다(서버 외래키에 걸려 동기화가 통째로 막히지 않게)
   Future<void> _dropMissingFiles(Map<String, List<Wire>> body) async {
-    final done = await _doneFiles();
+    // 서버에는 있는데 아직 못 받은 사진은 빼지 않는다(빼면 서버가 그 사진을 지운다)
+    final known = {...await _doneFiles(), ...await _wanted()};
     final gone = <String>{};
     for (final id in _filesIn(body)) {
-      if (!done.contains(id) && !(await _fileOf(id)).existsSync()) gone.add(id);
+      if (!known.contains(id) && !(await _fileOf(id)).existsSync()) gone.add(id);
     }
     if (gone.isEmpty) return;
     void clear(String kind, List<String> keys) {
@@ -364,24 +466,56 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------- 올리기·받기 ----------
-  Future<void> _pushBatch(String token, Map<String, Object?> body) async {
-    final r = await api('POST', '/sync/push', token, body) as Map?;
+  /// 올리기 한 번의 결과: 서버가 받지 않은 항목(키 "kind:id" → 까닭)
+  Future<Map<String, ApiError>> _pushBatch(String token, Map<String, Object?> body) async {
+    final r = await api('POST', '/sync/push', token, {...body, 'partial': true}, const Duration(seconds: 90)) as Map?;
     // 서버의 최신 값이 이긴 항목은 이전 커서 밖에 있을 수 있다. 확인 표시 전에 처음부터 다시 읽는다
     if ((r?['skipped'] as List?)?.isNotEmpty ?? false) await KvStore.set(_revKey, '0');
+    return {
+      for (final x in (r?['rejected'] as List?) ?? const [])
+        if (x is Map) '${x['id']}': ApiError(400, '${x['code']}', (x['message'] as String?) ?? '저장할 수 없는 기록이에요'),
+    };
   }
 
-  Future<void> _pushOnce(String token) async {
+  /// 사진을 먼저 올리고 묶음을 올린다. 못 올린 사진이 붙은 기록은 이번 묶음에서 빼고 걸린 것으로 돌려준다
+  Future<Map<String, ApiError>> _pushWithFiles(String token, Map<String, List<Wire>> rows, [Map<String, Object?> more = const {}]) async {
+    final failed = await _uploadFiles(token, _filesIn(rows));
+    final held = <String, ApiError>{};
+    final body = failed.isEmpty
+        ? rows
+        : {
+            for (final e in rows.entries)
+              e.key: [
+                for (final w in e.value)
+                  if (_filesIn({e.key: [w]}).where(failed.containsKey).firstOrNull case final id?) ...() {
+                    held['${e.key}:${w['id']}'] = failed[id]!;
+                    return const <Wire>[];
+                  }() else w,
+              ],
+          };
+    if (more.isEmpty && !body.values.any((l) => l.isNotEmpty)) return held;
+    return {...held, ...await _pushBatch(token, {...body, ...more})};
+  }
+
+  Future<Map<String, ApiError>> _pushOnce(String token) async {
     final model = LibraryModel.instance;
+    await model.load();
     await model.flushPending();
-    final pendingRows = await readPending();
+    var pendingRows = await readPending();
     final dirty = {for (final e in pendingRows.entries) e.key: (deleted: e.value.deleted, at: e.value.at)};
     final dir = await _imageDir();
     final built = buildPush(model.lib, dirty, dir);
+    if (built.count != dirty.length) {
+      // 서재에 이미 없는 항목의 올릴 표시는 보낼 것이 없다(다른 기기가 지운 항목): 치우고 나머지를 올린다
+      final have = {for (final e in built.body.entries) for (final w in e.value) '${e.key}:${w['id']}'};
+      final stale = {for (final e in pendingRows.entries) if (!have.contains(e.key)) e.key: e.value};
+      await acknowledgePending(stale, null);
+      pendingRows = {for (final e in pendingRows.entries) if (have.contains(e.key)) e.key: e.value};
+    }
     // 감상을 모르는 서버에는 감상을 빼고 보낸다. 보내지 않은 감상은 확인하지 않아 서버가 알게 되면 그때 올라간다
     final body = _essaysSupported ? built.body : withoutEssays(built.body);
     final ackable = _essaysSupported ? pendingRows : ackableWithoutEssays(pendingRows);
     await _dropMissingFiles(body);
-    if (built.count != dirty.length) throw StateError('올릴 서재 기록을 찾지 못했어요');
     final saved = await layoutState();
     // 예시 책장 자리(exampleLayoutAt)는 올리지 않는다: 새 폰에서 로그인하면 받기 전에 올라가 진짜 책장을 덮을 수 있다
     final layout = saved.dirty && saved.json != null && saved.at != exampleLayoutAt ? {'layoutJson': saved.json, 'version': 2, 'updatedAt': saved.at ?? DateTime.now().toUtc().toIso8601String()} : null;
@@ -390,15 +524,18 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final unsynced = _bookcasesSupported ? await unsyncedBookcaseIds() : <String>{};
     final cases = unsynced.isEmpty ? <Bookcase>[] : [for (final c in await readBookcases()) if (unsynced.contains(c.id)) c];
     final bookcases = cases.isEmpty ? null : [for (final c in cases) bookcaseToWire(c)];
-    final sentCases = [for (final c in cases) c.id];
-    if (built.count == 0 && layout == null && bookcases == null) {
-      await acknowledgePending(pendingRows, layoutRevision);
-      return;
+    final more = {'layout': ?layout, 'bookcases': ?bookcases};
+    final rejected = <String, ApiError>{};
+    // 서버가 받은 항목만 확인한다. 걸린 항목은 올릴 표시를 남겨 다음에 다시 올린다
+    Future<void> ack(Iterable<MapEntry<String, ({bool deleted, String at, int revision})>> rows, {bool rest = true}) async {
+      await acknowledgePending({for (final e in rows) if (!rejected.containsKey(e.key)) e.key: e.value}, rest && !rejected.containsKey('layout') ? layoutRevision : null);
+      if (rest) await markBookcasesSynced([for (final c in cases) if (!rejected.containsKey('bookcases:${c.id}')) c.id]);
     }
-    // 보낼 것이 감상뿐인데 서버가 감상을 모르면 빈 요청을 보내지 않는다
-    if (!body.values.any((l) => l.isNotEmpty) && layout == null && bookcases == null) {
-      await acknowledgePending(ackable, layoutRevision);
-      return;
+
+    // 보낼 것이 없거나 감상뿐인데 서버가 감상을 모르면 빈 요청을 보내지 않는다
+    if (!body.values.any((l) => l.isNotEmpty) && more.isEmpty) {
+      await ack(ackable.entries);
+      return rejected;
     }
     // 서버는 종류별 한 요청에 1,000개까지만 받는다. 큰 서재는 참조 순서대로 나눠 보내고 성공한 묶음만 확인한다
     const kinds = ['editions', 'books', 'bindings', 'rounds', 'sessions', 'bookmarks', 'essays'];
@@ -407,22 +544,18 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         final items = body[kind] ?? const <Wire>[];
         for (var off = 0; off < items.length; off += 1000) {
           final chunk = items.sublist(off, (off + 1000).clamp(0, items.length));
-          final batch = {kind: chunk};
-          await _uploadFiles(token, _filesIn(batch));
-          await _pushBatch(token, batch);
+          rejected.addAll(await _pushWithFiles(token, {kind: chunk}));
           final sent = {for (final it in chunk) '$kind:${it['id']}'};
-          await acknowledgePending({for (final e in pendingRows.entries) if (sent.contains(e.key)) e.key: e.value}, null);
+          await ack(pendingRows.entries.where((e) => sent.contains(e.key)), rest: false);
         }
       }
-      if (layout != null || bookcases != null) await _pushBatch(token, {'layout': ?layout, 'bookcases': ?bookcases});
-      await acknowledgePending(const {}, layoutRevision);
-      await markBookcasesSynced(sentCases);
-      return;
+      if (more.isNotEmpty) rejected.addAll(await _pushBatch(token, more));
+      await ack(const []);
+      return rejected;
     }
-    await _uploadFiles(token, _filesIn(body));
-    await _pushBatch(token, {...body, 'layout': ?layout, 'bookcases': ?bookcases});
-    await acknowledgePending(ackable, layoutRevision);
-    await markBookcasesSynced(sentCases);
+    rejected.addAll(await _pushWithFiles(token, body, more));
+    await ack(ackable.entries);
+    return rejected;
   }
 
   Future<void> _pullAll(String token) async {
@@ -431,61 +564,80 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // 처음부터 받는 동안은 연도 책장을 남기지 않는다. 끝까지 받으면 지운다
     if (since == 0) await KvStore.set(pullAllKey, '1');
     final model = LibraryModel.instance;
+    await model.load();
     final dir = await _imageDir();
     var booksChanged = false;
-    for (var guard = 0; guard < 200; guard++) {
-      final p = (await api('GET', '/sync/pull?since=$since&limit=500', token))! as Map<String, Object?>;
-      if (p['bookcases'] is List) _bookcasesSupported = true;
-      if (serverKnowsEssays(p)) _essaysSupported = true;
-      // 새 서버에서 예전 커서가 놓쳤을 수 있는 기록을 한 번 처음부터 다시 받는다
-      if (((p['syncEpoch'] as num?) ?? 0) >= 2 && epoch < 2) {
-        await KvStore.set(_revKey, '0');
-        await KvStore.set(_epochKey, '2');
-        epoch = 2;
-        if (since != 0) {
-          since = 0;
-          await KvStore.set(pullAllKey, '1');
-          continue;
+    try {
+      for (var guard = 0; guard < 200; guard++) {
+        final p = (await api('GET', '/sync/pull?since=$since&limit=500', token, null, const Duration(seconds: 45)))! as Map<String, Object?>;
+        if (p['bookcases'] is List) _bookcasesSupported = true;
+        if (serverKnowsEssays(p)) _essaysSupported = true;
+        // 새 서버에서 예전 커서가 놓쳤을 수 있는 기록을 한 번 처음부터 다시 받는다
+        if (((p['syncEpoch'] as num?) ?? 0) >= 2 && epoch < 2) {
+          await KvStore.set(_revKey, '0');
+          await KvStore.set(_epochKey, '2');
+          epoch = 2;
+          if (since != 0) {
+            since = 0;
+            await KvStore.set(pullAllKey, '1');
+            continue;
+          }
+        }
+        final tried = <String>{};
+        var applied = false;
+        for (var retry = 0; retry < 20; retry++) {
+          await model.flushPending();
+          final pendingRows = await readPending();
+          final m = mergeRemote(model.lib, p, dir, {for (final e in pendingRows.entries) e.key: (deleted: e.value.deleted, at: e.value.at)});
+          final files = [for (final id in m.files) if (!tried.contains(id)) id];
+          if (files.isNotEmpty) {
+            await _downloadFiles(token, files); // 사진을 먼저 받아 두고 서재에 반영한다(못 받은 사진은 적어 두고 나중에)
+            tried.addAll(files);
+            continue; // 받는 동안 바뀐 로컬 기록을 다시 비교한다
+          }
+          if (m.writes.isNotEmpty || m.erases.isNotEmpty) {
+            await model.applyRemote(m.writes, m.erases);
+            booksChanged = true;
+          }
+          if (m.revives.isNotEmpty) {
+            final at = nowIso();
+            await model.revive([
+              for (final r in m.revives)
+                (kind: r.kind, id: r.id, item: switch (r.item) { final Edition e => e.renewed(at), final Binding b => b.renewed(at), final x => x }),
+            ]);
+          }
+          applied = true;
+          break;
+        }
+        if (!applied) throw StateError('변경을 받아오지 못했어요. 다시 시도해 주세요');
+        // 받은 배치는 저장과 화면을 한 번에 바꾼다(placement_store adoptRemote)
+        if (p['layout'] case final Map<String, Object?> l?) await PlacementStore.instance.adoptRemote(l['layoutJson']! as String, l['updatedAt']! as String);
+        if (p['bookcases'] case final List<Object?> list when list.isNotEmpty) {
+          for (final c in list.map(bookcaseFromWire).whereType<Bookcase>()) {
+            await writeBookcase(c, synced: true);
+          }
+          await BookcaseStore.instance.load();
+        }
+        since = ((p['rev'] as num?) ?? since).toInt();
+        await KvStore.set(_revKey, '$since');
+        if (p['more'] != true) {
+          await KvStore.remove(pullAllKey);
+          await endLayoutWait();
+          break;
         }
       }
-      final downloaded = <String>{};
-      var applied = false;
-      for (var retry = 0; retry < 20; retry++) {
-        await model.flushPending();
-        final pendingRows = await readPending();
-        final m = mergeRemote(model.lib, p, dir, {for (final e in pendingRows.entries) e.key: (deleted: e.value.deleted, at: e.value.at)});
-        final files = [for (final id in m.files) if (!downloaded.contains(id)) id];
-        if (files.isNotEmpty) {
-          await _downloadFiles(token, files); // 사진을 먼저 받아 두고 서재에 반영한다
-          downloaded.addAll(files);
-          continue; // 받는 동안 바뀐 로컬 기록을 다시 비교한다
-        }
-        if (m.writes.isNotEmpty || m.erases.isNotEmpty) {
-          await model.applyRemote(m.writes, m.erases);
-          booksChanged = true;
-        }
-        applied = true;
-        break;
-      }
-      if (!applied) throw StateError('변경을 받아오지 못했어요. 다시 시도해 주세요');
-      if (p['layout'] case final Map<String, Object?> l?) {
-        if (await saveRemoteLayout(l['layoutJson']! as String, l['updatedAt']! as String)) booksChanged = true;
-      }
-      if (p['bookcases'] case final List<Object?> list when list.isNotEmpty) {
-        for (final c in list.map(bookcaseFromWire).whereType<Bookcase>()) {
-          await writeBookcase(c, synced: true);
-        }
-        await BookcaseStore.instance.load();
-      }
-      since = ((p['rev'] as num?) ?? since).toInt();
-      await KvStore.set(_revKey, '$since');
-      if (p['more'] != true) {
-        await KvStore.remove(pullAllKey);
-        break;
-      }
+    } finally {
+      // 받은 책·배치로 책장을 다시 그린다. 중간에 끊겨도 받은 데까지 보인다
+      if (booksChanged) await PlacementStore.instance.reload(remote: true);
     }
-    // 받은 책·배치로 책장을 다시 그린다
-    if (booksChanged) await PlacementStore.instance.reload();
+    _pulled = true;
+    if (firstPull) {
+      firstPull = false;
+      notifyListeners();
+    }
+    // 받는 동안 이 기기에서 꽂은 책은 받은 책장의 빈자리에 다시 꽂는다
+    await PlacementStore.instance.placeStrays();
+    await _downloadWanted(token);
   }
 
   Future<void> _requireSafeServer(String token) async {
@@ -517,28 +669,63 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _runningDone = Completer<void>();
     _set(state: SyncState.syncing, error: null);
     try {
-      var token = await _ensureToken();
-      for (var attempt = 0; attempt < 2; attempt++) {
+      final token = await _ensureToken();
+      // 올리기와 받기 가운데 하나가 서버에서 거절돼도 다른 하나는 한다(2026-12-17 QA: 올리기가 걸리면 받기까지 영영 멈췄다). 연결 문제 · 인증 만료는 바로 그만둔다
+      ApiError? failed;
+      Future<void> tolerate(Future<void> Function() f) async {
         try {
-          await _requireSafeServer(token);
-          await _pushOnce(token);
-          await _pullAll(token);
-          break;
+          await f();
         } on ApiError catch (e) {
-          if (e.status == 401) {
-            if (!deletionPending) await _pauseCloud();
-            throw StateError('계정 인증이 만료됐거나 삭제되어 동기화를 중지했어요. 기기의 기록은 남아 있어요.');
-          }
-          if (e.code == 'missing_files' && attempt == 0) {
-            await _forgetUploaded(e.files); // 서버가 정리한 사진을 되살린 기록이 쓴다 → 다시 올린다
-            continue;
-          }
-          if (e.code == 'missing_reference' && attempt == 0) {
+          if (e.status == 401) rethrow;
+          failed ??= e;
+        }
+      }
+
+      var rejected = const <String, ApiError>{};
+      try {
+        await _requireSafeServer(token);
+        // 켠 뒤 처음이거나, 해가 바뀌어 지난해 책장을 남겨야 하면 받기부터
+        if (!_pulled || await BookcaseStore.instance.dueYear() != null) {
+          _pulled = false;
+          await tolerate(() => _pullAll(token));
+        }
+        // 해가 바뀌었으면 그해 책장을 남긴다: 가장 최근 모습을 받은 뒤, 올리기 전에
+        if (_pulled) {
+          await BookcaseStore.instance.checkYear(afterPull: true).catchError((Object e, StackTrace st) {
+            ErrorLog.instance.capture(e, st);
+            return null;
+          });
+        }
+        await tolerate(() async {
+          for (var attempt = 0; attempt < 2; attempt++) {
+            try {
+              rejected = await _pushOnce(token);
+              if (attempt > 0 || _refilled || !rejected.values.any((e) => e.code == 'missing_reference')) return;
+            } on ApiError catch (e) {
+              if (attempt > 0 || (e.code != 'missing_files' && e.code != 'missing_reference')) rethrow;
+              if (e.code == 'missing_files') {
+                await _forgetUploaded(e.files); // 서버가 정리한 사진을 되살린 기록이 쓴다 → 다시 올린다
+                continue;
+              }
+            }
+            _refilled = true;
             await queueAllChanges(fullDirty(LibraryModel.instance.lib)); // 부모가 서버에 없다 → 전부 올려 참조를 채운다
-            token = await _ensureToken();
-            continue;
           }
-          rethrow;
+        });
+        await tolerate(() => _pullAll(token));
+      } on ApiError catch (e) {
+        if (e.status == 401) {
+          if (!deletionPending) await _pauseCloud();
+          throw StateError('계정 인증이 만료됐거나 삭제되어 동기화를 중지했어요. 기기의 기록은 남아 있어요.');
+        }
+        rethrow;
+      }
+      if (failed != null) throw failed!;
+      // 서버가 받지 않은 항목: 나머지는 다 올렸다. 까닭을 동기화 화면에 보이고(올리지 못한 변경 수와 함께) 무엇이 걸리는지 오류 기록으로 남긴다
+      if (rejected.isNotEmpty) {
+        lastError = rejected.values.first.message;
+        for (final c in {for (final e in rejected.entries) '${e.key.split(':').first} ${e.value.code}'}) {
+          ErrorLog.instance.capture(StateError('push rejected $c'), null);
         }
       }
       _set(state: SyncState.idle, lastAt: DateTime.now().toUtc().toIso8601String());
@@ -554,8 +741,6 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       _running = false;
       BookcaseStore.instance.syncBusy = false;
       await _refreshPending().catchError((_) {});
-      // 동기화 중에는 연도 책장을 남기지 않았다: 끝나면 한 번 확인한다
-      if (state == SyncState.idle) BookcaseStore.instance.checkYear().catchError((_) => null);
       _runningDone?.complete();
       _runningDone = null;
       if (_again) {
@@ -563,6 +748,13 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         _schedule(const Duration(seconds: 1));
       }
     }
+  }
+
+  /// 새해에 지난해 책장을 남기기 전에 서버의 가장 최근 모습부터 받는다(store/bookcase_store). 동기화가 켜져 있으면 true(받은 뒤 syncNow가 남긴다)
+  Future<bool> pullForYear() async {
+    if (!active) return false;
+    await syncNow();
+    return true;
   }
 
   /// 서버 계정만 삭제한다. 요청 전에 동기화를 영구 중지하고, 진행 중인 쓰기가 끝난 뒤 요청한다.
@@ -575,10 +767,17 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _loadPause();
       final token = await KvStore.get(_tokenKey);
       if (token == null) throw StateError('삭제할 서버 계정 인증이 없어요');
+      final retry = deletionPending;
       await _pauseCloud(deleting: true);
       await _runningDone?.future;
-      await api('DELETE', '/me', token, {'confirmation': 'DELETE', if (reason.isNotEmpty) 'reason': reason});
-      // 서버 접수 확인을 먼저 기록한다. 이후 정리 도중 종료돼도 삭제 대기 상태로 갇히지 않는다
+      try {
+        await api('DELETE', '/me', token, {'confirmation': 'DELETE', if (reason.isNotEmpty) 'reason': reason});
+      } on ApiError catch (e) {
+        // 다시 요청했는데 서버가 이 계정을 모른다: 지난 요청이 받아들여졌고 응답만 잃은 것이다
+        if (!(retry && e.status == 401)) rethrow;
+      }
+      // 서버 접수 확인을 먼저 기록한다. 이후 정리 도중 종료돼도 삭제 대기 상태로 갇히지 않는다(폰 비우기가 남았으면 다음에 켤 때 마저 한다)
+      if (loginRequired) await markWipe();
       await KvStore.set(_pauseKey, '1');
       deletionPending = false;
       await KvStore.remove(_tokenKey);
@@ -590,10 +789,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (loginRequired) {
         // 로그인 없이는 앱을 쓰지 않으므로 이 폰의 기록도 지우고 로그인 화면으로 돌아간다
         await wipeLocalData();
-        paused = false;
-        _pauseLoaded = null;
-        lastAt = null;
-        pending = 0;
+        _forgetAccount();
         _set(state: SyncState.idle, error: null);
       } else {
         _set(state: SyncState.off, error: null);
@@ -624,15 +820,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       _again = false;
       await _runningDone?.future;
       await wipeLocalData(); // 토큰·계정 사본·중지 표시도 함께 지운다
-      paused = false;
-      deletionPending = false;
-      _pauseLoaded = null;
-      _verifiedToken = null;
-      _accountChecked = false;
-      lastAt = null;
-      pending = 0;
-      account = (kakao: false, google: false, apple: false, nickname: '');
-      emails = const {};
+      _forgetAccount();
       _set(state: SyncState.idle, error: null);
     } finally {
       _linking = false;
@@ -650,6 +838,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     paused = false;
     _verifiedToken = null;
     _accountChecked = false;
+    _pulled = false;
+    _refilled = false;
     _setAccount((kakao: false, google: false, apple: false, nickname: ''));
     _set(state: SyncState.idle, error: null);
     await syncNow();
@@ -673,7 +863,21 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _runningDone?.future;
       await _loadPause();
       if (paused) throw StateError('동기화가 중지되어 있어요. 먼저 동기화를 다시 시작해 주세요.');
-      final token = await _ensureToken();
+      final saved = await KvStore.get(_tokenKey);
+      var token = await _ensureToken();
+      // 지난 로그인의 응답만 잃었으면(끊김 · 시간 초과) 남아 있는 기기 토큰은 서버에서 이미 지워졌다: 새로 만들어 이어 간다
+      // (2026-12-17 QA: 누를 때마다 인증 오류가 나고 앱 데이터를 지우기 전에는 풀 길이 없었다)
+      if (saved != null && !loggedIn) {
+        try {
+          await api('GET', '/me', token);
+        } on ApiError catch (e) {
+          if (e.status != 401) rethrow;
+          for (final k in [_tokenKey, _revKey, _filesKey, _wantKey]) {
+            await KvStore.remove(k);
+          }
+          token = await _ensureToken();
+        }
+      }
       // 앱 안 로그인(SDK)이 되면 그 토큰을 서버가 확인한다. SDK가 실패하면(설정·기기 문제) 브라우저 흐름으로 넘어간다
       Map? c;
       if (nativeLoginServer && nativeLoginAvailable(provider)) {
@@ -708,9 +912,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await LibraryModel.instance.flushPending();
         await queueAllChanges(fullDirty(LibraryModel.instance.lib));
       }
+      // 빈 폰으로 로그인했다: 서버의 책장을 다 받을 때까지 이 폰의 책장이 앞서지 않게 하고, 홈은 가져오는 중임을 보인다
+      if (!loggedIn && LibraryModel.instance.lib.books.isEmpty) {
+        await beginLayoutWait();
+        firstPull = true;
+      }
       final newToken = c['token']! as String;
       await KvStore.set(_tokenKey, newToken);
       _verifiedToken = null;
+      _pulled = false;
+      _refilled = false;
       _setAccount(
         switched
             ? (kakao: provider == 'kakao', google: provider == 'google', apple: provider == 'apple', nickname: nickname)
@@ -757,6 +968,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   void start() {
     if (_started || _base.isEmpty) return;
     _started = true;
+    BookcaseStore.instance.pullFirst = pullForYear;
     _refreshProviders();
     _loadPause().catchError((Object e) => _set(state: SyncState.error, error: '$e'));
     _refreshPending().catchError((_) {});

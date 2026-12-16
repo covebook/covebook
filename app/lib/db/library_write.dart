@@ -193,6 +193,8 @@ Future<void> applyRemoteChanges(List<LocalChange> changes) async {
       } else {
         await _writeItem(tx, c.kind, c.item!);
       }
+      // 받은 쪽이 더 새로우니 이 항목의 올릴 표시는 뜻이 없다(2026-12-17 QA: 다른 기기가 지운 항목의 표시가 남아 동기화가 계속 실패했다)
+      await tx.rawDelete('DELETE FROM sync_outbox WHERE kind=? AND id=?', [c.kind.name, c.id]);
     }
   });
 }

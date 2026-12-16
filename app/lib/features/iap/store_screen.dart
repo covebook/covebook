@@ -93,7 +93,7 @@ class _StoreScreenState extends State<StoreScreen> {
     _iap.addListener(_changed);
     _e.addListener(_changed);
     shelfRefresh.addListener(_changed);
-    if (_iap.details.isEmpty) _iap.refresh();
+    _iap.refresh(); // 다른 기기에서 사거나 구독했을 수 있다(2026-12-17 QA: 켜 둔 앱에서 또 결제할 수 있었다)
   }
 
   @override
@@ -113,13 +113,18 @@ class _StoreScreenState extends State<StoreScreen> {
   }
 
   void _apply(SkinChoice c) {
+    final from = skinChoice;
     setSkin(c);
-    saveSkin(c);
+    saveSkin(c, from: from);
   }
 
   void _pick(SkinChoice next) {
+    final shown = _shown;
     setState(() => _shown = next);
-    if (!skinLocked(next)) _apply(next);
+    if (!skinLocked(next)) return _apply(next);
+    // 잠긴 모양을 보던 중에 고른 무료 부분은 저장한다(꾸미기 _pickSkin과 같게)
+    final kept = keepFree(skinChoice, shown, next);
+    if (shown != skinChoice && kept != skinChoice) _apply(kept);
   }
 
   void _setTab(StoreTab t) {

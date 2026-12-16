@@ -65,6 +65,22 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
   /// 지금 멈춘 쪽(0 = 지금 책장)
   int get page => _page;
 
+  /// 지난 책장이나 모아 보기에 있으면 지금 책장으로 돌아간다. 돌아갔으면 true(기기 뒤로, docs/spec/SPEC.md '기기 뒤로 가기로 돌아온다')
+  bool back() {
+    if (_page == 0 && !_wide) return false;
+    goTo(0);
+    return true;
+  }
+
+  /// 앱이 뒤로 갔다: 손가락을 뗀 것으로 본다(취소 이벤트가 안 올 수 있다)
+  void cancelTouch() {
+    _ptrs.clear();
+    if (!_pinching) return;
+    _pinching = false;
+    widget.onPinch(false);
+    _settle(_at, _zoom < 0.9 ? overviewZoom : 1);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -248,7 +264,7 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
         final active = k == _page && _zoom >= 0.99 && (_at - k).abs() < 0.01;
         final child = k == 0
             ? widget.current(headerOpacity)
-            : YearShelf(key: ValueKey(widget.bookcases[_count - k].id), bookcase: widget.bookcases[_count - k], active: active, headerOpacity: headerOpacity);
+            : YearShelf(key: ValueKey(widget.bookcases[_count - k].id), bookcase: widget.bookcases[_count - k], active: active, paused: widget.blocked, headerOpacity: headerOpacity);
         pages.add(Positioned.fill(
           key: ValueKey('page-$k'),
           child: Transform(

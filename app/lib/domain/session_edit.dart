@@ -141,7 +141,11 @@ Library updateSessionIn(Library lib, String id, SessionPatch patch, String now) 
   // 읽기 상태 · 현재 쪽 규칙(reading.dart): 도달한 쪽이나 책을 바꿨으면 그 책의 현재 쪽을 맞추고, 고친 쪽이 마지막 쪽이면 완독(완독일은 그 기록 시작한 날)
   if (changed.contains('pagesRead') || changed.contains('myBookId')) {
     out = syncPageAfterSessionChange(out, s, now);
-    if (bookId != null) out = finishIfLastPage(out, bookId, next.pagesRead, today(DateTime.parse(next.startedAt)), now);
+    // 지난 회차의 기록을 고친 것이면 지금 읽는 회차를 끝내지 않는다(2026-12-17 QA: '다시 읽기' 중에 예전 기록의 쪽을 마지막 쪽으로 고치면 새 회차가 예전 날짜로 완독됐다)
+    final now0 = bookId == null ? null : currentRound(out, bookId);
+    if (bookId != null && (roundId == null || now0 == null || roundId == now0.id)) {
+      out = finishIfLastPage(out, bookId, next.pagesRead, today(DateTime.parse(next.startedAt)), now);
+    }
   }
   return out;
 }

@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../services/cover_cache.dart';
+import '../../store/files.dart' show photosArrived;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'bookmark_tape.dart';
@@ -55,7 +56,11 @@ class _BookmarkPhotoState extends State<BookmarkPhoto> {
   Widget build(BuildContext context) {
     if (_local) {
       final path = widget.uri.startsWith('file://') ? Uri.parse(widget.uri).toFilePath() : widget.uri;
-      return Image.file(File(path), fit: widget.fit, errorBuilder: (_, _, _) => const SizedBox.shrink(), semanticLabel: '페이지 사진');
+      // 동기화가 나중에 받은 사진이면 그때 다시 읽는다(열쇠를 바꿔 새로 연다)
+      return ValueListenableBuilder(
+        valueListenable: photosArrived,
+        builder: (_, n, _) => Image.file(File(path), key: ValueKey('$path|$n'), fit: widget.fit, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox.shrink(), semanticLabel: '페이지 사진'),
+      );
     }
     return _remote == null ? const SizedBox.shrink() : RawImage(image: _remote, fit: widget.fit);
   }

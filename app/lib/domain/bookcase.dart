@@ -1,7 +1,8 @@
 // 연도 책장(지금 앱 domain/bookcase.ts): 해가 바뀔 때 그해 책장을 한 벌 남긴다(2026-11-06 사용자 계획: 2026 → 2027이 되면 2026 책장을 고정).
 // 남기는 것: 책장 구조(선반 순서, 책 자리·자세 그대로), 책마다 덮어쓰는 값(상태·별점·한 줄 감상·갈피 색·읽은 쪽)과 그때 장정(줄을 복사해 새 id로).
 // 남기지 않는 것: 판본·회차·독서 기록·갈피. 원래 표에서 그해 날짜로 고른다(bookcaseLibrary). 연도 책장에 있는 책을 지우면 숨긴다.
-// 언제: 서재를 마지막으로 손댄 해가 올해보다 앞이고 그해 책장이 아직 없을 때(yearToArchive). 연도는 기기 현지 시각으로 센다.
+// 언제: 올해보다 앞선 해에 손댄 것이 있고 그해 책장이 아직 없을 때(yearToArchive). 연도는 기기 현지 시각으로 센다.
+// 새해에 먼저 고쳤어도 남긴다(2026-12-17 QA: 새해 첫날 동기화 · 선반 닫기가 먼저 일어나면 지난해 책장이 영영 안 남았다). 새해에 추가한 책은 뺀다(addedAfter)
 // 한 사용자에 한 해 한 벌: id는 해로 정한다(bookcaseIdOf)
 library;
 
@@ -50,43 +51,53 @@ String bookcaseIdOf(int year) => 'bc-$year';
 /// 그해 장정 복사본 id: 해와 책으로 정한다(두 기기가 같은 해를 남겨도 줄이 늘지 않는다)
 String archivedBindingId(String bookcaseId, String bookId) => '$bookcaseId-$bookId';
 
-/// 서재를 마지막으로 손댄 해(기기 현지): 서재 항목과 배치의 마지막 시각 중 가장 늦은 것. 없으면 null.
-/// 미래 시각(기기 시계가 틀렸던 기록)은 세지 않는다
-int? lastActiveYear(Library lib, String? layoutAt, DateTime now) {
-  DateTime? latest;
+/// 서재를 마지막으로 손댄 해(기기 현지): 서재 항목과 배치의 시각 중 가장 늦은 것. 없으면 null.
+/// 미래 시각(기기 시계가 틀렸던 기록)은 세지 않는다. past: 올해 것도 세지 않는다(올해보다 앞선 해 가운데 마지막으로 손댄 해)
+int? lastActiveYear(Library lib, String? layoutAt, DateTime now, {bool past = false}) {
+  int? latest;
   void see(String? iso) {
     final t = iso == null ? null : DateTime.tryParse(iso);
     if (t == null || t.isAfter(now)) return;
-    if (latest == null || t.isAfter(latest!)) latest = t;
+    final y = t.toLocal().year;
+    if (past && y >= now.year) return;
+    if (latest == null || y > latest!) latest = y;
   }
 
   see(layoutAt);
   for (final e in lib.editions.values) {
     see(e.updatedAt);
   }
+  // 고친 때는 올해로 덮이니 만든 때도 본다
   for (final b in lib.books.values) {
+    see(b.createdAt);
     see(b.updatedAt);
   }
   for (final r in lib.rounds.values) {
+    see(r.createdAt);
     see(r.updatedAt);
   }
   for (final s in lib.sessions.values) {
+    see(s.createdAt);
     see(s.updatedAt);
   }
   for (final m in lib.bookmarks.values) {
+    see(m.createdAt);
     see(m.updatedAt);
   }
   for (final b in lib.bindings.values) {
     see(b.updatedAt);
   }
-  return latest?.toLocal().year;
+  return latest;
 }
 
-/// 지금 남겨야 할 해. 마지막으로 손댄 해가 올해보다 앞이고, 그해 책장이 없고, 남길 책이 있을 때만
-int? yearToArchive(Library lib, String? layoutAt, List<int> existingYears, DateTime now) {
-  final year = lastActiveYear(lib, layoutAt, now);
-  if (year == null || year >= now.year || existingYears.contains(year)) return null;
-  return lib.books.values.any((b) => b.hiddenAt == null) ? year : null;
+/// 그해가 지난 뒤에 추가한 책(그해 책장에 넣지 않는다)
+bool addedAfter(MyBook b, int year) => (DateTime.tryParse(b.createdAt)?.toLocal().year ?? 0) > year;
+
+/// 지금 남겨야 할 해: 올해보다 앞선 해 가운데 마지막으로 손댄 해. 그해 책장이 없고, 남길 책이 있을 때만(skip은 남기지 않을 책)
+int? yearToArchive(Library lib, String? layoutAt, List<int> existingYears, DateTime now, [Set<String> skip = const {}]) {
+  final year = lastActiveYear(lib, layoutAt, now, past: true);
+  if (year == null || existingYears.contains(year)) return null;
+  return lib.books.values.any((b) => b.hiddenAt == null && !addedAfter(b, year) && !skip.contains(b.id)) ? year : null;
 }
 
 /// 지금 서재·배치로 그해 책장을 만든다. skip: 남기지 않을 책(손대지 않은 예시 책 등). 숨긴 책은 넣지 않는다.

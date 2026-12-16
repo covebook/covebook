@@ -66,8 +66,11 @@ class Edition {
   final num? pageCount, widthMm, heightMm;
   final BookArtParams? art;
 
+  /// 고친 때만 바꾼 사본
+  Edition renewed(String updated) => withArt(art, updated);
+
   /// 장정 값만 바꾼 사본
-  Edition withArt(BookArtParams art, String updated) => Edition(
+  Edition withArt(BookArtParams? art, String updated) => Edition(
         id: id,
         title: title,
         authors: authors,
@@ -547,8 +550,11 @@ class Binding {
   final num seed;
   final String? inkColor, accentColor, layout, material, coverArtUri, coverArtId, spineArtUri;
 
+  /// 고친 때만 바꾼 사본
+  Binding renewed(String updated) => copyAs(id, myBookId, updated);
+
   /// 다른 id·책으로 옮긴 같은 장정(연도 책장의 그해 장정 복사본)
-  Binding copyAs(String newId, String bookId) => Binding(
+  Binding copyAs(String newId, String bookId, [String? updated]) => Binding(
         id: newId,
         myBookId: bookId,
         spineColor: spineColor,
@@ -557,7 +563,7 @@ class Binding {
         status: status,
         seed: seed,
         createdAt: createdAt,
-        updatedAt: updatedAt,
+        updatedAt: updated ?? updatedAt,
         inkColor: inkColor,
         accentColor: accentColor,
         layout: layout,

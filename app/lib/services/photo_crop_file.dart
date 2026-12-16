@@ -119,6 +119,9 @@ Future<void> keepCropSource(String photoUri, String sourceUri, PhotoCrop crop) a
 
 String _ext(String path) => RegExp(r'\.(jpe?g|png|webp|heic)$', caseSensitive: false).firstMatch(path)?.group(1)?.toLowerCase() ?? 'jpg';
 
+/// 기록에 적힌 원본 주소(source) → 지금 원본 폴더의 그 파일
+Future<File> _originalOf(String source) async => File('${(await _originals()).path}/${_pathOf(source).split('/').last}');
+
 /// 저장한 사진(photoUri)의 원본과 자르기 값(없거나 원본 파일이 지워졌으면 null)
 Future<CropSource?> readCropSource(String photoUri) async {
   if (photoUri.startsWith('http')) return null;
@@ -128,8 +131,10 @@ Future<CropSource?> readCropSource(String photoUri) async {
     final j = jsonDecode(await f.readAsString());
     if (j is! Map) return null;
     final s = j['source'], c = PhotoCrop.fromJson(j['crop']);
-    if (s is! String || c == null || !File(_pathOf(s)).existsSync()) return null;
-    return (uri: s, crop: c);
+    if (s is! String || c == null) return null;
+    // 아이폰은 앱을 올리면 앱 폴더 주소가 바뀐다: 원본은 늘 지금 원본 폴더에서 이름으로 찾는다(store/files localImage와 같은 까닭)
+    final o = await _originalOf(s);
+    return o.existsSync() ? (uri: Uri.file(o.path).toString(), crop: c) : null;
   } catch (_) {
     return null;
   }
@@ -143,8 +148,9 @@ Future<void> dropCropSource(String photoUri, {String? keep}) async {
     final j = jsonDecode(await f.readAsString());
     final s = j is Map ? j['source'] : null;
     await f.delete();
-    if (s is String && s != keep) {
-      final o = File(_pathOf(s));
+    if (s is String) {
+      final o = await _originalOf(s);
+      if (keep != null && _pathOf(keep) == o.path) return;
       if (o.existsSync()) await o.delete();
     }
   } catch (_) {

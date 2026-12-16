@@ -16,6 +16,7 @@ import '../domain/layout.dart';
 import '../domain/layout_engine.dart' show checkSpace, fitOverflow, frontsToLine;
 import '../domain/shelf_scene.dart' show resolveLeans;
 import '../domain/types.dart';
+import 'files.dart' show localImage, rememberImageBase;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 
@@ -88,16 +89,16 @@ Book _bookOf(Map<String, Object?> r) => Book(
         (r['width_mm'] as num?)?.toDouble() ?? 128,
         (r['height_mm'] as num?)?.toDouble() ?? 188,
         (r['page_count'] as num?)?.toInt() ?? 250,
-        spineRatioOf(r['cover_uri'] as String?),
+        spineRatioOf(localImage(r['cover_uri'] as String?)),
       ),
       heightMm: r['shelf_height_mm'] as num?,
       thickMm: r['shelf_thick_mm'] as num?,
     ),
     // 기본 정면 장정 그림을 골랐으면 실제 표지 사진은 쓰지 않는다(지금 앱 previewBook·toShelfBook)
-    coverArtUri: isCoverArtworkId(r['bd_art_id'] as String?) ? null : (r['cover_art_uri'] as String?) ?? coverAtSize(r['cover_uri'] as String?, 'L'),
+    coverArtUri: isCoverArtworkId(r['bd_art_id'] as String?) ? null : localImage(r['cover_art_uri'] as String?) ?? coverAtSize(localImage(r['cover_uri'] as String?), 'L'),
     material: r['bd_material'] as String?,
     coverArtId: isCoverArtworkId(r['bd_art_id'] as String?) ? r['bd_art_id'] as String : null,
-    coverUri: r['cover_uri'] as String?,
+    coverUri: localImage(r['cover_uri'] as String?),
     inkColor: r['ink_color'] as String?,
     ribbonColor: r['ribbon_color'] as String?,
     // 책등 조판 변형: 장정 값 → 판본 추천 장정 값 → 기본(지금 앱 toShelfBook layoutArt)
@@ -108,6 +109,7 @@ Book _bookOf(Map<String, Object?> r) => Book(
 /// 서재 전체를 읽는다(지금 앱 bootStores의 서재 읽기와 같은 값)
 Future<Library> loadLibrary() async {
   final db = await openLibrary();
+  await rememberImageBase();
   final rows = await db.rawQuery('''
     SELECT $_bookCols, b.ribbon_color,
            (SELECT COUNT(*) FROM bookmarks m WHERE m.my_book_id = b.id) AS quotes
@@ -144,7 +146,7 @@ Future<ShelfLayout> _fitOverflowOnLoad(ShelfLayout layout, List<Book> books) asy
   if (fit == null) return layout;
   final next = resolveLeans(fit.layout, map);
   if (checkSpace(next, map) != null) return layout;
-  await saveLayout(layout, next);
+  await saveLayout(layout, next, auto: true);
   debugPrint('[layout] 넘친 칸을 고쳤어요: ${fit.moved.length}권을 서랍으로');
   return next;
 }
@@ -164,7 +166,7 @@ Future<ShelfLayout> _frontsToLineOnce(ShelfLayout layout, List<Book> books) asyn
   }
   if (layout.placements.isEmpty) return layout;
   final moved = frontsToLine(layout, {for (final b in books) b.id: b});
-  if (!identical(moved, layout)) await saveLayout(layout, moved);
+  if (!identical(moved, layout)) await saveLayout(layout, moved, auto: true);
   await KvStore.set(_frontsToLineKey, '1');
   _frontsToLineDone = true;
   return moved;
@@ -272,8 +274,12 @@ Future<ShelfLayout> loadLayout([String? bookcaseId]) async {
 }
 
 /// 편집한 배치를 쓴다(지금 앱 storeLayout처럼 앞 배치와 견줘 바뀐 행만, 동기화할 변경으로 표시).
-/// 앞 배치에 없던 책(숨긴 책 등)의 행은 건드리지 않는다
-Future<void> saveLayout(ShelfLayout prev, ShelfLayout next) async {
+/// 앞 배치에 없던 책(숨긴 책 등)의 행은 건드리지 않는다.
+/// auto: 서재를 읽으며 앱이 스스로 고친 것. 고친 때와 올릴 표시를 그대로 둔다(2026-12-17 QA: 자동 고치기가 '마지막으로 손댄 해'를 새해로 바꿔
+/// 지난해 책장이 안 남았고, 다른 기기에서 막 정리한 책장보다 새것이 되어 그것을 덮었다).
+/// 첫 받기를 기다리는 동안([layoutWaitKey])도 때를 남기지 않는다: 서버의 진짜 책장이 이긴다([endLayoutWait]가 정한다)
+Future<void> saveLayout(ShelfLayout prev, ShelfLayout next, {bool auto = false}) async {
+  final quiet = auto || await layoutWaiting();
   final a = _layoutRows(prev), b = _layoutRows(next);
   bool same(Map<String, Object?>? x, Map<String, Object?> y) => x != null && y.entries.every((e) => x[e.key] == e.value);
   final db = await openLibrary();
@@ -291,12 +297,57 @@ Future<void> saveLayout(ShelfLayout prev, ShelfLayout next) async {
     for (final id in a.shelves.keys) {
       if (!b.shelves.containsKey(id)) await t.delete('shelves', where: 'id = ?', whereArgs: [id]);
     }
-    await t.rawUpdate('UPDATE sync_meta SET revision=revision+1 WHERE id=1');
-    final rev = (await t.rawQuery('SELECT revision FROM sync_meta WHERE id=1')).first['revision'];
-    await t.rawUpdate('UPDATE sync_meta SET layout_at=?, layout_dirty=1, layout_revision=? WHERE id=1', [DateTime.now().toUtc().toIso8601String(), rev]);
+    if (!quiet) await _touchLayout(t);
   });
-  localDataChanged.value++;
+  if (!quiet) localDataChanged.value++;
 }
+
+/// 배치를 지금 고친 것으로(올릴 변경 표시)
+Future<void> _touchLayout(DatabaseExecutor t) async {
+  await t.rawUpdate('UPDATE sync_meta SET revision=revision+1 WHERE id=1');
+  final rev = (await t.rawQuery('SELECT revision FROM sync_meta WHERE id=1')).first['revision'];
+  await t.rawUpdate('UPDATE sync_meta SET layout_at=?, layout_dirty=1, layout_revision=? WHERE id=1', [DateTime.now().toUtc().toIso8601String(), rev]);
+}
+
+/// 새 폰 · 다시 로그인: 서버의 책장을 아직 끝까지 받지 않았다는 표시. 빈 서재로 로그인할 때 켜고 첫 받기가 끝나면 끈다(services/sync).
+/// 그동안 이 기기에서 꽂은 책은 때를 남기지 않아(1970) 서버 책장을 덮지 않는다(2026-12-17 QA: 받기 전에 한 권을 꽂으면 서버의 책장이 통째로 그 한 권만 남았다)
+const layoutWaitKey = 'layout-wait:v1';
+bool? _waiting;
+
+/// 첫 받기를 기다리는 중인지
+Future<bool> layoutWaiting() async {
+  if (_waiting != null) return _waiting!;
+  try {
+    return _waiting = await KvStore.get(layoutWaitKey) != null;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> beginLayoutWait() async {
+  await KvStore.set(layoutWaitKey, '1');
+  _waiting = true;
+}
+
+/// 첫 받기가 끝났다. 서버에 책장이 없었으면(새 계정) 그동안 이 기기에서 정리한 책장을 올릴 것으로 표시한다
+Future<void> endLayoutWait() async {
+  if (!await layoutWaiting()) return;
+  final db = await openLibrary();
+  final touched = await db.transaction((t) async {
+    final at = (await t.rawQuery('SELECT layout_at FROM sync_meta WHERE id = 1')).firstOrNull?['layout_at'];
+    final placed = ((await t.rawQuery('SELECT COUNT(*) c FROM shelf_placements WHERE shelf_id IS NOT NULL')).first['c'] as int?) ?? 0;
+    final shelves = ((await t.rawQuery('SELECT COUNT(*) c FROM shelves')).first['c'] as int?) ?? 0;
+    if ((at != null && at != exampleLayoutAt) || (placed == 0 && shelves <= homeShelfCount)) return false;
+    await _touchLayout(t);
+    return true;
+  });
+  await KvStore.remove(layoutWaitKey);
+  _waiting = false;
+  if (touched) localDataChanged.value++;
+}
+
+/// 로그아웃으로 기기 값을 지운 뒤(표시도 함께 지워졌다)
+void forgetLayoutWait() => _waiting = null;
 
 // ---------- 연도 책장(지금 앱 local-db readBookcases·writeBookcase) ----------
 
@@ -377,6 +428,7 @@ Future<String?> layoutChangedAt() async {
 /// 배치는 남긴 그대로(서재에 없는 책의 자리만 뺀다)
 Future<Library> loadYearShelf(Bookcase c) async {
   final db = await openLibrary();
+  await rememberImageBase();
   final end = DateTime(c.year + 1).toUtc().toIso8601String();
   final rows = await db.rawQuery('''
     SELECT $_bookCols, cb.ribbon_color,

@@ -60,23 +60,36 @@ class BookcaseStore extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// 해가 바뀌었으면 그해 책장을 남긴다. 남긴 해(없으면 null). 동시에 부르면 한 번만 한다
-  Future<int?> checkYear([DateTime? now]) => _checking ??= _check(now ?? DateTime.now()).whenComplete(() => _checking = null);
+  /// 지난해 책장을 남기기 전에 서버의 가장 최근 모습부터 받는 일(services/sync가 건다: 12월에 다른 기기에서 정리한 책장이 빠지지 않게).
+  /// true를 돌려주면 받은 뒤 남기는 일까지 그쪽이 했다([checkYear] afterPull)
+  Future<bool> Function()? pullFirst;
 
-  Future<int?> _check(DateTime now) async {
-    if (syncBusy || await KvStore.get(pullAllKey) != null) return null;
+  /// 해가 바뀌었으면 그해 책장을 남긴다. 남긴 해(없으면 null). 동시에 부르면 한 번만 한다. afterPull: 동기화가 서버 것을 다 받고 부른다
+  Future<int?> checkYear({DateTime? now, bool afterPull = false}) =>
+      afterPull ? _check(now ?? DateTime.now(), true) : _checking ??= _check(now ?? DateTime.now(), false).whenComplete(() => _checking = null);
+
+  /// 아직 남기지 않은 지난해. 이게 남아 있는 동안은 책장을 앱이 스스로 줄이지 않는다(place_books enforceShelfLimit)
+  Future<int?> dueYear([DateTime? now]) async {
     final model = LibraryModel.instance;
     await model.load();
     if (!loaded) await load();
-    final year = yearToArchive(model.lib, await layoutChangedAt(), [for (final c in bookcases) c.year], now);
-    return year == null ? null : _keep(year, now);
+    return yearToArchive(model.lib, await layoutChangedAt(), [for (final c in bookcases) c.year], now ?? DateTime.now(), _pureSamples(model.lib));
   }
 
-  /// 지금 서재·배치를 그해 책장으로 남긴다. 장정 복사본은 서재 항목으로 저장한다(동기화로 올라간다)
-  Future<int?> _keep(int year, DateTime now) async {
+  Future<int?> _check(DateTime now, bool afterPull) async {
+    if ((syncBusy && !afterPull) || await KvStore.get(pullAllKey) != null) return null;
+    final year = await dueYear(now);
+    if (year == null) return null;
+    if (!afterPull && await (pullFirst?.call() ?? Future.value(false))) return bookcases.any((c) => c.year == year) ? year : null;
+    return _keep(year, now);
+  }
+
+  /// 지금 서재·배치를 그해 책장으로 남긴다. 장정 복사본은 서재 항목으로 저장한다(동기화로 올라간다). 그해가 지난 뒤 추가한 책은 뺀다
+  Future<int?> _keep(int year, DateTime now, {bool all = false}) async {
     final model = LibraryModel.instance;
     final full = model.lib;
-    final r = snapshotBookcase(full, await loadLayout(), year, now.toUtc().toIso8601String(), _pureSamples(full));
+    final skip = {..._pureSamples(full), if (!all) for (final b in full.books.values) if (addedAfter(b, year)) b.id};
+    final r = snapshotBookcase(full, await loadLayout(), year, now.toUtc().toIso8601String(), skip);
     if (r.bookcase.books.isEmpty) return null;
     await model.commitLib(full.copy(bindings: {...full.bindings, for (final b in r.bindings) b.id: b}));
     await writeBookcase(r.bookcase);
@@ -92,7 +105,7 @@ class BookcaseStore extends ChangeNotifier with WidgetsBindingObserver {
     await LibraryModel.instance.load();
     if (!loaded) await load();
     if (bookcases.any((c) => c.year == year)) return null;
-    return _keep(year, DateTime.now());
+    return _keep(year, DateTime.now(), all: true);
   }
 
   /// 앱으로 돌아올 때와 새해 자정에 확인한다

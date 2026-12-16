@@ -71,11 +71,12 @@ import '../../ui/book_key.dart';
 import '../../ui/cover_photo.dart';
 import '../../scene_config/spine_look.dart';
 import '../../scene_config/skin.dart' show SkinChoice, setSkin, skinChoice;
-import '../../store/skin_store.dart' show saveSkin, skinLocked, syncSkinEntitlement;
+import '../../store/skin_store.dart' show keepFree, saveSkin, skinLocked, syncSkinEntitlement;
 import '../../domain/ribbon_design.dart' show ribbonDesign;
 import '../../services/shelf_widget.dart';
 import 'row_tween.dart';
 import '../../store/settings_store.dart' show SettingsStore;
+import '../../services/error_log.dart' show ErrorLog;
 import '../../services/sync.dart' show SyncService;
 import '../../ui/glyph_metrics.dart';
 import '../../ui/metrics.dart';
@@ -137,7 +138,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   List<Bookcase> _bookcases = BookcaseStore.instance.bookcases;
   bool _pinching = false;
   void _bookcasesChanged() {
-    if (mounted) setState(() => _bookcases = BookcaseStore.instance.bookcases);
+    if (!mounted) return;
+    setState(() => _bookcases = BookcaseStore.instance.bookcases);
+    // 지난해 책장을 남긴 뒤에야 올해 쓸 수 있는 칸으로 맞춘다(place_books enforceShelfLimit)
+    if (iapOn) enforceShelfLimit().catchError((Object _) => 0);
+  }
+
+  bool _shelfBack() => _pagerKey.currentState?.back() ?? false;
+
+  /// 새 폰 · 다시 로그인: 서버의 서재를 처음 받는 중인지
+  bool _firstPull = SyncService.instance.firstPull;
+  void _syncChanged() {
+    if (!mounted || _firstPull == SyncService.instance.firstPull) return;
+    setState(() => _firstPull = SyncService.instance.firstPull);
+    if (!_firstPull) _refresh(); // 다 받았다: 첫 안내를 할지 이제 정한다
   }
 
   // ---------- 누르기·꾸미기(책장 편집) ----------
@@ -284,7 +298,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _autoScroll ??= Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScrollTick());
     }
     _dragGlobal = e.position;
-    _moveDrag(e.localPosition);
+    // 손가락 자리는 늘 화면 좌표에서 다시 센다: 이 이벤트의 localPosition은 닿은 순간의 스크롤로 잰 값이라, 가장자리에서 책장이 저절로 밀린 뒤에는
+    // 밀린 만큼 엉뚱한 자리로 튀었다(2026-12-17 QA)
+    _moveDrag(_contentAt(e.position) ?? e.localPosition);
   }
 
   void _grabUp(PointerUpEvent e) {
@@ -550,7 +566,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 책장을 새로 읽을 때마다: 처음이면 안내를 할지 정하고(책이 이미 있으면 안 한다), 안내 중 책장에 책이 생기면(다른 화면 · 동기화) 끝낸다
   void _syncOnboarding(Library lib) {
     final ob = Onboarding.instance, l = PlacementStore.instance.layout;
-    if (l == null) return;
+    // 서버의 서재를 받는 중이면 아직 정하지 않는다: 책이 있는 계정인데 받기 전이라 빈 책장으로 보였다(2026-12-17 QA)
+    if (l == null || _firstPull) return;
     if (!ob.loaded) {
       // 첫 갈피 차례에서 앱을 껐으면 책장이 보이고 잠깐 뒤 다시 띄운다
       ob.load(anyBooks: lib.books.isNotEmpty || l.placements.isNotEmpty).then((_) {
@@ -1199,7 +1216,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 뺀 줄은 바로 그 배치로(새로 굽기가 끝날 때까지 빈칸으로 보이게)
     final l = place.layout;
     if (l != null) _showPreview(l, {shelfId}, key: 'removed:${DateTime.now().microsecondsSinceEpoch}', bake: false);
-    showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => _undo());
+    final mark = place.editMark;
+    showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => _undoRemove(id, mark));
   }
 
   // ---------- 미리 보기(끄는 동안 바뀐 선반만 그 배치로 그린다, 지금 앱 previewShelf) ----------
@@ -1439,7 +1457,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return deg == 0 ? '똑바로 서 있어요' : '뒤로 $deg° 젖혀 있어요';
   }
 
-  bool get _canUndo => _skinPreview || _decoUndo.isNotEmpty || PlacementStore.instance.canUndo;
+  bool get _canUndo => _skinPreview || _decoUndo.any((e) => e != _placeUndo) || PlacementStore.instance.canUndo;
+
+  /// '책장에서 뺐어요' 토스트의 되돌리기: 마지막 편집이 이 빼기면 꾸미기 되돌리기와 같고, 그사이 다른 것을 바꿨으면 그 책만 다시 꽂는다
+  Future<void> _undoRemove(String id, int mark) async {
+    final s = PlacementStore.instance;
+    if (mark == s.editMark && (_decoUndo.isEmpty || _decoUndo.last == _placeUndo)) return _undo();
+    if (!await s.undoShelving(id, out: true, mark: mark)) return;
+    if (_decorating) _decoUndo.add(_placeUndo);
+    if (mounted) _computePanel();
+  }
 
   /// 되돌리기: 이번 꾸미기에서 마지막에 바꾼 것(배치·스킨·책 옆면)부터 한 번에 하나씩, 여러 번(배치는 PlacementStore가 30번까지 쌓는다,
   /// 2026-11-21 사용자 '되돌리기 1번밖에 안 되는 게 좀 별론데'). 이번에 바꾼 것이 없으면 지난 배치 편집
@@ -1449,27 +1476,44 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       if (_endSkinPreview()) setState(() {});
       return;
     }
-    final last = _decoUndo.isEmpty ? _placeUndo : _decoUndo.removeLast();
+    // 배치 되돌리기가 밖에서 비워졌으면(다른 기기에서 정리한 책장을 받음 등) 그 차례는 건너뛴다(눌러도 아무 일이 없었다, 2026-12-17 QA)
+    Object last = _placeUndo;
+    while (_decoUndo.isNotEmpty) {
+      last = _decoUndo.removeLast();
+      if (last != _placeUndo || PlacementStore.instance.canUndo) break;
+    }
+    var keepMsg = false;
     switch (last) {
       case SkinChoice prev:
         _applySkin(prev);
       case (String id, SpineLook prev):
         _applySpine(id, prev);
       case (String id, num? h, num? t):
-        await _setShelfSize(id, h, t);
+        // 안 들어가서 못 되돌렸으면 까닭 글을 남기고 차례도 그대로 둔다
+        if (!await _setShelfSize(id, h, t)) {
+          _decoUndo.add(last);
+          keepMsg = true;
+        }
       default:
         await PlacementStore.instance.undo();
     }
     if (!mounted) return;
-    setState(() => _editMsg = null);
+    if (!keepMsg) setState(() => _editMsg = null);
     _computePanel();
   }
 
   /// 선반·벽지 고르기: 책장에 바로 보이고(그리는 값) 바로 저장한다. 빛은 꾸미기를 마칠 때 다시 굽는다
   void _pickSkin(SkinChoice next) {
     if (skinLocked(next)) {
-      // 구독 모양: 책장에 보여 주기만 한다(저장하지 않는다)
-      final before = _skinBeforePreview ?? skinChoice;
+      // 구독 모양: 책장에 보여 주기만 한다(저장하지 않는다). 잠긴 모양을 보던 중에 고른 무료 부분은 저장한다: 미리 보기를 끝내도 남는다
+      // (2026-12-17 QA: 잠긴 선반을 눌러 본 뒤 고른 무료 벽지가 마칠 때 되돌아갔다)
+      var before = _skinBeforePreview ?? skinChoice;
+      final kept = keepFree(before, skinChoice, next);
+      if (_skinBeforePreview != null && kept != before) {
+        saveSkin(kept, from: before);
+        _decoUndo.add(before);
+        before = kept;
+      }
       if (!setSkin(next)) return;
       _skinBeforePreview = before;
       _skinChanged = true;
@@ -1493,7 +1537,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (before == null) return false;
     _skinBeforePreview = null;
     if (!skinLocked(skinChoice)) {
-      saveSkin(skinChoice);
+      saveSkin(skinChoice, from: before);
       _decoUndo.add(before);
       return false;
     }
@@ -1503,8 +1547,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   bool _applySkin(SkinChoice c) {
+    final from = skinChoice;
     if (!setSkin(c)) return false;
-    saveSkin(c);
+    saveSkin(c, from: from);
     _skinChanged = true;
     setState(() {});
     return true;
@@ -2046,6 +2091,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     LibraryModel.instance.addListener(_libraryChanged);
     Onboarding.instance.addListener(_onbChanged);
     BookcaseStore.instance.addListener(_bookcasesChanged);
+    SyncService.instance.addListener(_syncChanged);
+    AppNav.instance.shelfBack = _shelfBack;
     // 환불로 쓸 수 있는 선반 칸이 줄면 그 칸을 닫는다(책은 내 책에 보관)
     if (iapOn) EntitlementStore.instance.addListener(_entitlementChanged);
     // 앱을 켤 때의 구독 상태를 위젯에 알린다(구독이 앱 밖에서 끝났을 수 있다)
@@ -2069,8 +2116,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _lpDrag = false;
       if (_drag != null) _cancelDrag();
     }
+    // 머리 손잡이 · 두 손가락 줄이기도 같다: 취소 이벤트가 안 오면 손잡이가 다시 안 잡히고 책장이 안 밀린 채로 남는다(2026-12-17 QA)
+    if (state != AppLifecycleState.resumed) {
+      _headPointer = null;
+      if (_head != null) _headCancel();
+      _pagerKey.currentState?.cancelTouch();
+    }
     if (state == AppLifecycleState.resumed) {
       _retryCovers(reset: true);
+      // 뒤로 가 있는 동안 책장을 굽다 실패했으면 다시
+      if (_failed) _refresh();
     } else if (state == AppLifecycleState.paused) {
       _coverRetry?.cancel();
       _coverRetry = null;
@@ -2122,8 +2177,32 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 다음 굽기에서 줄을 서재로부터 새로 만든다(그동안 화면은 지난 줄·그림 그대로: 둘은 굽기가 끝날 때 함께 바꾼다)
   bool _rebuild = false;
 
+  /// 마지막 굽기가 예외로 끝났다(앱이 뒤로 간 사이 그림을 못 만듦 · 저장 공간이 꽉 참 등). 앞으로 올 때와 잠시 뒤 다시 한다
+  bool _failed = false;
+  int _failures = 0;
+  Timer? _failRetry;
+
+  /// 책장을 (다시) 굽는다. 예외가 나도 '굽는 중'에 갇히지 않는다(2026-12-17 QA: 한 번 실패하면 앱을 다시 켤 때까지 책 추가 · 동기화가 책장에 안 보였다)
   Future<void> _run() async {
     if (_busy) return;
+    _failRetry?.cancel();
+    _failRetry = null;
+    try {
+      await _runOnce();
+      _failed = false;
+      _failures = 0;
+    } catch (e, st) {
+      ErrorLog.instance.capture(e, st);
+      if (!mounted) return;
+      _rebuild = true;
+      _failed = true;
+      _failures++;
+      setState(() => _busy = false);
+      if (_failures <= 5) _failRetry = Timer(Duration(seconds: 2 * _failures), _refresh);
+    }
+  }
+
+  Future<void> _runOnce() async {
     setState(() {
       _busy = true;
       _state = '굽는 중…';
@@ -2343,6 +2422,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _coachCover.dispose();
     _coachSheet.dispose();
     BookcaseStore.instance.removeListener(_bookcasesChanged);
+    SyncService.instance.removeListener(_syncChanged);
+    if (AppNav.instance.shelfBack == _shelfBack) AppNav.instance.shelfBack = null;
+    _failRetry?.cancel();
     if (iapOn) EntitlementStore.instance.removeListener(_entitlementChanged);
     if (_decorating) MiniTimerPlace.instance.setHidden(false);
     for (final i in _atlases) {
@@ -2509,7 +2591,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                         ..onLongPressMoveUpdate = ((e) {
                                           if (!_lpDrag) return;
                                           _dragGlobal = e.globalPosition;
-                                          _moveDrag(e.localPosition);
+                                          _moveDrag(_contentAt(e.globalPosition) ?? e.localPosition);
                                         })
                                         ..onLongPressEnd = ((_) {
                                           if (!_lpDrag) return;
@@ -2631,7 +2713,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 꾸미는 동안은 책장을 조금 위로(꾸미기 맨 위 줄이 머리줄보다 낮다: 줄과 책장 사이가 넓었다, 2026-11-20 사용자 '밑에 책장 조금 위로 올려').
     // 배치(줄 높이 · 굽기)는 그대로 두고 그린 자리만 옮긴다(누르기 · 끌기도 같이 옮겨진다)
     Widget liftedPage(double headerOpacity) => TweenAnimationBuilder<double>(
-          tween: Tween(end: _decorating ? homeHeaderHeight - decoBarHeight : 0),
+          // 머리줄이 꾸미기 줄보다 낮으면 움직이지 않는다(머리줄을 52로 줄인 뒤로는 올라가지 않고 4 내려갔다, 2026-12-17 QA)
+          tween: Tween(end: _decorating ? math.max(0.0, homeHeaderHeight - decoBarHeight) : 0),
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           builder: (_, dy, child) => Transform.translate(offset: Offset(0, -dy), child: child),
@@ -2743,6 +2826,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 child: _decoBottom(),
               ),
           ],
+          // 새 폰에서 로그인해 서재를 받는 동안: 빈 책장에 까닭을 보인다('첫 책 꽂기' 자리, SCREENS 410)
+          if (_firstPull && ready && _shelfEmpty && !_decorating && !_placeOpen && _drag == null)
+            Positioned(
+              key: const ValueKey('first-pull'),
+              left: Space.page,
+              right: Space.page,
+              bottom: pad0.bottom + TabBarStyle.gap + TabBarStyle.height + Space.l,
+              child: const FloatHint('내 책장을 가져오는 중이에요'),
+            ),
           // 첫 책 꽂기(2026-11-27 사용자): 빈 책장이면 선반 아래 · 하단 탭 바로 위에 갈색 단추. 책장은 평소처럼 밝고 다른 탭도 그대로 누른다.
           // 작은 타이머가 떠 있으면 그 위로
           if (Onboarding.instance.active && ready && _shelfEmpty && !_decorating && !_placeOpen && _drag == null)

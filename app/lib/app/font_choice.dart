@@ -36,9 +36,28 @@ Future<void> _apply() async {
   _applied = key;
   String? custom;
   if ((s.font == 'device' || s.font == 'file') && s.fontPath != null) {
-    custom = await loadFontFile(s.fontPath!);
+    custom = await loadFontFile(await fontFilePath(s.fontPath!));
+    // 그 사이 다른 글씨체로 바꿨으면 늦게 읽힌 이 글꼴을 덮지 않는다(2026-12-17 QA: 빠르게 두 번 바꾸면 먼저 고른 글꼴이 남았다)
+    if (key != _applied) return;
   }
   _set(system: s.font == 'system', custom: custom);
+}
+
+Future<Directory> _fontDir() async {
+  final base = Platform.isIOS ? await getApplicationDocumentsDirectory() : await getApplicationSupportDirectory();
+  return Directory('${base.path}/fonts');
+}
+
+/// 저장된 글꼴 주소를 지금 앱 폴더 주소로(아이폰은 앱을 올릴 때마다 앱 폴더 주소가 바뀌어, 넣은 글꼴이 업데이트 뒤 조용히 풀렸다. 2026-12-17 QA).
+/// 휴대폰에 있는 글꼴('device')은 그 주소 그대로
+Future<String> fontFilePath(String path) async {
+  if (File(path).existsSync()) return path;
+  try {
+    final f = File('${(await _fontDir()).path}/${path.split('/').last}');
+    return f.existsSync() ? f.path : path;
+  } catch (_) {
+    return path;
+  }
 }
 
 /// 글꼴 파일을 불러 가족 이름을 돌려준다(못 읽으면 null: 앱 글꼴로 남는다)
@@ -74,8 +93,7 @@ void _set({required bool system, String? custom}) {
 Future<FontFileInfo?> keepFontFile(Uint8List bytes, String name) async {
   final info = readFontInfo(name, bytes: bytes);
   if (info == null) return null;
-  final base = Platform.isIOS ? await getApplicationDocumentsDirectory() : await getApplicationSupportDirectory();
-  final dir = Directory('${base.path}/fonts');
+  final dir = await _fontDir();
   if (!dir.existsSync()) dir.createSync(recursive: true);
   final ext = RegExp(r'\.(ttf|otf|ttc|otc)$', caseSensitive: false).firstMatch(name)?.group(1)?.toLowerCase() ?? 'ttf';
   final dest = File('${dir.path}/user_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}.$ext');

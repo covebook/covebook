@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
 import '../domain/library.dart';
+import 'files.dart' show localImage, rememberImageBase;
 
 typedef DbRow = Map<String, Object?>;
 
@@ -54,7 +55,7 @@ Edition editionOf(DbRow r, List<String> authors) {
     pageCount: _n(r['page_count']),
     widthMm: hasSize ? w : null,
     heightMm: hasSize ? h : null,
-    coverUri: _so(r['cover_uri']),
+    coverUri: localImage(_so(r['cover_uri'])),
     coverSource: _so(r['cover_source']),
     category: _so(r['category']),
     seriesTitle: _so(r['series_title']),
@@ -97,21 +98,25 @@ Binding bindingOf(DbRow r) => Binding(
       accentColor: _so(r['accent_color']),
       layout: _so(r['layout']),
       material: bindingMaterialOf(r['material']),
-      coverArtUri: _so(r['cover_art_uri']),
+      coverArtUri: localImage(_so(r['cover_art_uri'])),
       coverArtId: _so(r['cover_art_id']),
-      spineArtUri: _so(r['spine_art_uri']),
+      spineArtUri: localImage(_so(r['spine_art_uri'])),
     );
 
-Round roundOf(DbRow r) => Round(
-      id: _s(r['id']),
-      myBookId: _s(r['my_book_id']),
-      index: _n(r['idx'])!.toInt(),
-      createdAt: _s(r['created_at']),
-      updatedAt: _s(r['updated_at']),
-      startedAt: _so(r['started_on']),
-      finishedAt: _so(r['finished_on']),
-      paused: (_n(r['paused']) ?? 0) != 0,
-    );
+/// 완독일이 시작일보다 앞선 예전 저장본은 완독일에 시작한 것으로 읽는다(2026-12-17 QA, 이제는 저장할 때 당긴다: domain/reading applyStatus)
+Round roundOf(DbRow r) {
+  final started = _so(r['started_on']), finished = _so(r['finished_on']);
+  return Round(
+    id: _s(r['id']),
+    myBookId: _s(r['my_book_id']),
+    index: _n(r['idx'])!.toInt(),
+    createdAt: _s(r['created_at']),
+    updatedAt: _s(r['updated_at']),
+    startedAt: started != null && finished != null && started.compareTo(finished) > 0 ? finished : started,
+    finishedAt: finished,
+    paused: (_n(r['paused']) ?? 0) != 0,
+  );
+}
 
 Session sessionOf(DbRow r) => Session(
       id: _s(r['id']),
@@ -135,7 +140,7 @@ Bookmark bookmarkOf(DbRow r) => Bookmark(
       updatedAt: _s(r['updated_at']),
       page: _n(r['page']),
       memo: _so(r['memo']),
-      photoUri: _so(r['photo_uri']),
+      photoUri: localImage(_so(r['photo_uri'])),
       photoRatio: _n(r['photo_ratio']),
       sessionId: _so(r['session_id']),
       savedAt: _so(r['saved_at']),
@@ -171,7 +176,7 @@ List<EssayPhoto> photosOfColumn(Object? v) {
   if (v is! String || v.isEmpty) return const [];
   try {
     final l = jsonDecode(v);
-    return l is List ? [for (final x in l) if (x is Map && x['uri'] is String) EssayPhoto(x['uri'] as String, x['ratio'] is num ? x['ratio'] as num : null)] : const [];
+    return l is List ? [for (final x in l) if (x is Map && x['uri'] is String) EssayPhoto(localImage(x['uri'] as String)!, x['ratio'] is num ? x['ratio'] as num : null)] : const [];
   } catch (_) {
     return const [];
   }
@@ -205,6 +210,7 @@ const libraryTables = ['editions', 'edition_authors', 'my_books', 'rounds', 'ses
 /// 표들을 한 트랜잭션에서 읽는다(읽는 사이에 다른 쓰기가 끼어 판본 없이 책만 읽히는 일이 없게)
 Future<Library> loadFullLibrary([Database? d]) async {
   final db = d ?? await openLibrary();
+  await rememberImageBase();
   final rows = await db.transaction((t) async {
     // 감상 표는 Flutter만 있다(지금 앱 표 목록과 따로). 열 때 만들지만 다른 연결로 연 DB(시험 등)도 있게 여기서도 확인한다
     await ensureEssayTable(t);

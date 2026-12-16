@@ -27,10 +27,25 @@ Future<void> loadSkin() async {
   setSkin(shownSkin(c));
 }
 
-Future<void> saveSkin(SkinChoice c) {
-  _wanted = c;
-  return KvStore.set(_key, c.key);
+/// from: 고르기 전에 화면에 보이던 조합. 주면 바뀐 부분(선반 · 틀 · 벽지)만 고른 값에 합친다
+/// (2026-12-17 QA: 구독이 끝나 기본 모양으로 보이는 동안 무료 벽지를 바꾸면, 저장해 둔 구독 선반이 기본값으로 덮여 다시 구독해도 돌아오지 않았다)
+Future<void> saveSkin(SkinChoice c, {SkinChoice? from}) {
+  _wanted = from == null
+      ? c
+      : SkinChoice(
+          plank: c.plank == from.plank ? _wanted.plank : c.plank,
+          frame: c.frame == from.frame ? _wanted.frame : c.frame,
+          wall: c.wall == from.wall ? _wanted.wall : c.wall,
+        );
+  return KvStore.set(_key, _wanted.key);
 }
+
+/// 잠긴 모양을 미리 보는 중(shown)에 next를 골랐을 때, 미리 보기를 끝내도 남길 조합: 이번에 바꾼 부분이 무료면 saved에 합친다
+SkinChoice keepFree(SkinChoice saved, SkinChoice shown, SkinChoice next) => SkinChoice(
+      plank: next.plank != shown.plank && !paidPlanks.contains(next.plank) ? next.plank : saved.plank,
+      frame: next.frame != shown.frame && !paidFrames.contains(next.frame) ? next.frame : saved.frame,
+      wall: next.wall != shown.wall && !paidWalls.contains(next.wall) ? next.wall : saved.wall,
+    );
 
 /// 구독 상태가 바뀌었을 때 보이는 모양을 다시 맞춘다. 모양이 바뀌었으면 true(부른 쪽이 책장을 다시 굽는다)
 bool syncSkinEntitlement() {

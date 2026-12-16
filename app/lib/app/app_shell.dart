@@ -170,7 +170,12 @@ class _AppShellState extends State<AppShell> {
       // 해가 바뀌었으면 그해 책장을 남긴다(다른 저장보다 먼저: 새해에 먼저 고치면 마지막으로 손댄 해가 올해가 되어 지난해가 안 남는다).
       // 시험 빌드(QA_SEED_YEAR)는 지금 책장을 그 해 책장으로 남긴다
       final books = BookcaseStore.instance;
-      final first = _qaSeedYear > 0 ? books.seedYear(_qaSeedYear) : books.checkYear();
+      // 동기화하는 계정은 서버의 가장 최근 모습을 받은 뒤 동기화가 남긴다(services/sync syncNow): 12월에 다른 기기에서 정리한 책장이 빠지지 않게
+      final first = _qaSeedYear > 0
+          ? books.seedYear(_qaSeedYear)
+          : SyncService.instance.active
+              ? Future<int?>.value()
+              : books.checkYear();
       first.catchError((Object e) {
         // ignore: avoid_print
         print('연도 책장 확인 실패 $e');
@@ -187,9 +192,9 @@ class _AppShellState extends State<AppShell> {
           enforceShelfLimit().catchError((Object _) => 0).whenComplete(() {
             if (mounted) checkIapNotice(context);
           });
-          // 연 구독이면 갱신 전 기기 알림을 지금 상태에 맞게 다시 건다(L9)
-          final sub = EntitlementStore.instance.subscription;
-          syncRenewalReminder(price: sub == null ? null : iapPriceOf(IapService.instance, sub));
+          // 연 구독이면 갱신 전 기기 알림을 지금 상태에 맞게 다시 건다(L9). 켜 둔 동안 바뀌어도(해지하고 돌아옴) 바로 맞춘다
+          _renewal();
+          EntitlementStore.instance.addListener(_renewal);
         });
         watchCommunityOpen();
         // 표지 색·두께·갈피 색 맞추기는 켠 뒤 조금 있다 뒤에서(지금 앱 _layout: 3초 뒤)
@@ -202,6 +207,11 @@ class _AppShellState extends State<AppShell> {
     reading.load().then((_) {
       if (mounted) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_settleLeftover()));
     }, onError: (_) {});
+  }
+
+  void _renewal() {
+    final sub = EntitlementStore.instance.subscription;
+    syncRenewalReminder(price: sub == null ? null : iapPriceOf(IapService.instance, sub));
   }
 
   // 다른 화면에서 탭을 바꾸라고 했을 때
@@ -270,6 +280,8 @@ class _AppShellState extends State<AppShell> {
       _select(AppTab.shelf);
       return;
     }
+    // 지난해 책장을 보고 있으면 올해로 돌아온다(2026-12-17 QA: 앱이 뒤로 나갔다)
+    if (AppNav.instance.shelfBack?.call() ?? false) return;
     if (Platform.isAndroid) {
       _app.invokeMethod<bool>('moveToBack').catchError((_) => SystemNavigator.pop().then((_) => false));
     }
@@ -286,6 +298,7 @@ class _AppShellState extends State<AppShell> {
     QuietCard.instance.onAction = null;
     IdleBars.instance.stop();
     AppNav.instance.removeListener(_nav);
+    EntitlementStore.instance.removeListener(_renewal);
     ReadingStore.instance.onInterrupted = null;
     shelfReady.removeListener(_shelfChanged);
     _coverTimer?.cancel();

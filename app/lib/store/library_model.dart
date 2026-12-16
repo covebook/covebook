@@ -121,6 +121,12 @@ class LibraryModel extends ChangeNotifier {
     await done;
   }
 
+  /// 다른 기기가 지웠지만 이 기기에서 더 늦게 고쳐 살아남은 책의 책 정보 · 장정을 올릴 변경으로 다시 저장한다(동기화, domain/sync Merge.revives)
+  Future<void> revive(List<({LibKind kind, Object item, String id})> items) => commitLib(lib.copy(
+        editions: {...lib.editions, for (final r in items) if (r.item case final Edition e) r.id: e},
+        bindings: {...lib.bindings, for (final r in items) if (r.item case final Binding b) r.id: b},
+      ));
+
   Library _withBookmarks(Map<String, Bookmark> bookmarks) =>
       lib.copy(bookmarks: bookmarks);
 
