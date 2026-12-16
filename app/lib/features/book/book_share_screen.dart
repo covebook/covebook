@@ -190,7 +190,7 @@ class _BookShareScreenState extends State<BookShareScreen> {
     // 비어 있는 항목이 하나라도 있으면 한 문장으로(낱말 단위로 줄바꿈). 안내 문장이라 마침표(docs/design/DESIGN.md 9장).
     // 2026-12-16 QA: 항목마다 세 문장이라 길었다
     final missing = [
-      if (!has['note']! || !has['rating']! || !has['time']! || !has['period']!) '비어 있는 항목을 누르면 바로 적을 수 있어요.',
+      if (!has['note']! || !has['rating']! || !has['time']! || !has['period']!) '비어 있는 항목을 누르면 바로 채울 수 있어요.',
     ];
     return Screen(
       title: '책 공유',
