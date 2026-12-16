@@ -286,7 +286,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     final insets = MediaQuery.paddingOf(context);
     final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
     // 넘김 점 칸: 위 틈 6 + 점 10 + 12 + 개수 글 + 아래 여백
-    final dotsH = 6 + 10 + Space.m + MediaQuery.textScalerOf(context).scale(TypeSpecs.sub.line) + size.height * 0.03;
+    final dotsH = 6 + 10 + Space.s + MediaQuery.textScalerOf(context).scale(TypeSpecs.sub.line) + Space.s;
     return Material(
       color: AppColors.bg,
       child: Padding(
@@ -325,9 +325,10 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                         final d = cardData(lib, list[i]);
                         return _CardPage(
                           key: ValueKey(list[i].id),
-                          top: scale > 1.2 ? 18 : math.max(24, math.min(62, size.height * 0.073 - 4)),
-                          // 카드 아래 그림자 몫(38)과 점 칸 위 틈이 겹치는 만큼 뺀다(조금 긴 갈피에서도 점이 보이게)
-                          bottom: list.length < 2 ? 28 : dotsH - Space.l,
+                          // 여러 장이면 위를 조금 줄여, 문장 네 줄에 메모가 있는 갈피까지는 점이 제자리에 있게 한다(2026-12-16 사용자 '위치는 밑에쪽에 고정')
+                          top: scale > 1.2 ? 18 : math.max(24, math.min(list.length < 2 ? 62 : Space.xl, size.height * 0.073 - 4)),
+                          // 카드 아래 그림자 몫(38)은 점 칸과 겹쳐도 된다(카드 끝과 점 사이 12 + 6만 남긴다)
+                          bottom: list.length < 2 ? 28 : dotsH - (_cardShade - Space.m),
                           onRest: (rest) => _rest.put(list[i].id, rest),
                           child: Center(child: d == null ? const SizedBox.shrink() : BookmarkCard(data: d, showMemo: true, width: math.min(size.width, 440), seed: list[i].id, onBook: () => openBook(context, list[i].myBookId))),
                         );
@@ -348,7 +349,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                               child: Column(children: [
                                 // 넘김 점은 이 책의 갈피 색
                                 PageDots(count: list.length, index: at, color: markInk(lib, cur.myBookId), max: 12, gap: 10, pager: pages),
-                                const SizedBox(height: Space.m),
+                                const SizedBox(height: Space.s),
                                 // 공통 규칙: 개수는 '갈피 N개' 어순, 글자는 sub(2026-11-19. 'N개의 갈피' caption이었다)
                                 Text('갈피 ${list.length}개', maxLines: 1, style: AppType.sub),
                               ]),
@@ -650,6 +651,9 @@ class _EditBookmarkState extends State<_EditBookmark> {
     );
   }
 }
+
+/// 갈피 카드 아래 끝에서 카드 칸 끝까지(그림자 · 뒤 종이 몫, bookmark_card.dart의 아래 여백)
+const _cardShade = 38.0;
 
 /// 갈피마다 아래로 남은 길이. 그리는 중(크기 알림)에 와도 되게 다음 프레임에 알린다
 class _Rests extends ChangeNotifier {
