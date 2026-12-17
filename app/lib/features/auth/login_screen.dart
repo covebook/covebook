@@ -146,12 +146,6 @@ class _LoginScreenState extends State<LoginScreen> {
   // 나이를 묻지 않는다(2026-12-18 사용자: 만 14세 미만도 가입). 계정 제공과 기록 보관에 필요한 정보만 처리해 법정대리인 동의가 필요한 처리가 없다
   // (개인정보 보호법 제22조의2는 동의에 근거한 처리에 적용). 동의가 필요한 처리를 더하면 그 전에 법정대리인 동의 절차를 만든다. 처리방침 '만 14세 미만 아동'
   Future<void> _login(String provider) async {
-<<<<<<< Updated upstream
-    // 다시 연결하는 사람은 이미 회원이라 나이를 또 묻지 않는다
-    if (widget.relink == null && !await _confirmAge()) return;
-    if (!mounted) return;
-=======
->>>>>>> Stashed changes
     setState(() => _busy = provider);
     try {
       final r = await (provider == 'apple'

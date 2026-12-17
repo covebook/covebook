@@ -968,10 +968,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         if (back != null && (back.scheme != 'chaekjang' || back.host != 'auth' || back.path != '/$provider')) return fail('로그인 응답 주소가 올바르지 않아요');
         if (back == null) return fail('로그인을 취소했어요', cancelled: true);
         final q = back.queryParameters;
-<<<<<<< Updated upstream
         if (q['error'] == 'mismatch') return fail('처음 쓰던 계정이 아니에요. 전에 로그인한 계정으로 다시 연결해 주세요');
-        if (q['error'] != null) return fail(q['error'] == 'denied' ? '로그인을 취소했어요' : '로그인을 마치지 못했어요. 잠시 뒤 다시 시도해 주세요', cancelled: q['error'] == 'denied');
-=======
         // expired: 로그인 창을 오래 열어 두어 서버의 로그인 요청이 끝났다(서버 안내 페이지의 '앱으로 돌아가기')
         if (q['error'] != null) {
           return fail(switch (q['error']) {
@@ -980,7 +977,6 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             _ => '로그인을 마치지 못했어요. 잠시 뒤 다시 시도해 주세요',
           }, cancelled: q['error'] == 'denied');
         }
->>>>>>> Stashed changes
         final ticket = q['ticket'];
         if (ticket == null) return fail('로그인 응답을 읽지 못했어요');
         c = (await api('POST', '/auth/$provider/claim', token, {'ticket': ticket}))! as Map;
