@@ -175,11 +175,15 @@ func TestAccountDeletion(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("verified webhook %d", w.Code)
 	}
+	// 카카오에서 끊어도 계정은 지우지 않는다. 다시 연결할 때까지 막고, 같은 계정으로 돌아오게 연결은 둔다(relink_test.go)
 	if w := req("GET", "/me", otherToken, nil); w.Code != 200 {
 		t.Fatalf("unlink deleted account: %d", w.Code)
 	}
-	if err = db.QueryRow(ctx, "SELECT count(*) FROM auth_identities WHERE provider='kakao' AND subject=$1", subject).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("identity remains: %d %v", n, err)
+	if w := req("GET", "/sync/pull?since=0", otherToken, nil); w.Code != 401 {
+		t.Fatalf("unlinked account still syncs: %d", w.Code)
+	}
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM auth_identities WHERE provider='kakao' AND subject=$1", subject).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("identity lost: %d %v", n, err)
 	}
 }
 

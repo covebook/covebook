@@ -60,7 +60,7 @@ const notMerged = "NOT EXISTS (SELECT 1 FROM account_predecessors ap WHERE ap.so
 // (2026-12-17 사용자 '로그인 창을 그냥 닫으면 회원가입이 안 된 걸로 봐야 되는 거 아닌가'). 회원 목록 · 가입자 수 · 첫 책과 재방문 비율이 모두 이 조건을 쓴다.
 // 로그인이 끊겼어도(카카오 · 애플에서 연결을 끊음) 책이 있으면 쓰던 회원이고, 운영자와 정지한 계정도 늘 센다
 const isMember = notMerged + ` AND (EXISTS (SELECT 1 FROM auth_identities ai WHERE ai.user_id = u.id)
-	OR u.role <> 'user' OR u.suspended_at IS NOT NULL OR EXISTS (SELECT 1 FROM my_books mb WHERE mb.user_id = u.id))`
+	OR u.role <> 'user' OR u.suspended_at IS NOT NULL OR u.relink IS NOT NULL OR EXISTS (SELECT 1 FROM my_books mb WHERE mb.user_id = u.id))`
 
 const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id=u.id))"
 

@@ -585,10 +585,23 @@ func (s *Server) kakaoUnlink(w http.ResponseWriter, r *http.Request) error {
 	if !kakaoSubject.MatchString(subject) {
 		return bad
 	}
-	// 공급자 연결 해제는 해당 로그인만 제거한다. 서재 삭제는 앱의 명시적 요청으로만 한다.
-	if _, err := s.DB.Exec(r.Context(), "DELETE FROM auth_identities WHERE provider='kakao' AND subject=$1", subject); err != nil {
+	// 카카오 쪽에서 끊었다고 서재를 지우지 않는다. 다른 로그인이 없으면 다시 연결할 때까지 막는다(relink.go). 삭제는 앱의 회원탈퇴로만 한다.
+	// 카카오 계정 자체가 없어진 경우(탈퇴 · 강제 탈퇴)에는 같은 회원번호로 돌아올 수 없다
+	reason := r.FormValue("referrer_type")
+	ctx := r.Context()
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer tx.Rollback(ctx)
+	known, blocked, err := disconnect(ctx, tx, "kakao", subject, reason == "ACCOUNT_DELETE" || reason == "FORCED_ACCOUNT_DELETE")
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	log.Printf("kakao unlink: account_found=%t blocked=%t", known, blocked)
 	w.WriteHeader(http.StatusOK)
 	return nil
 }

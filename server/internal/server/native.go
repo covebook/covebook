@@ -24,6 +24,9 @@ var loginFailed = apiError{401, "login_failed", "로그인을 확인하지 못�
 
 // 로그인을 계정에 잇는다: 처음 보는 로그인이면 source 계정에 붙이고, 이미 있으면 그 계정. 이메일·닉네임은 새 값이 있을 때만 바꾼다
 func linkIdentity(ctx context.Context, tx pgx.Tx, provider, subject, email, nickname string, source int64) (int64, error) {
+	if err := checkRelink(ctx, tx, source, provider, subject); err != nil {
+		return 0, err
+	}
 	var mail any
 	if email != "" {
 		mail = email
@@ -42,7 +45,7 @@ func linkIdentity(ctx context.Context, tx pgx.Tx, provider, subject, email, nick
 
 func (s *Server) nativeLogin(w http.ResponseWriter, r *http.Request) error {
 	provider := r.PathValue("provider")
-	source, err := s.user(r)
+	source, err := s.loginUser(r)
 	if err != nil {
 		return err
 	}

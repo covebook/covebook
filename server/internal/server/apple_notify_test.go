@@ -233,13 +233,24 @@ func TestAppleNotifications(t *testing.T) {
 		}
 	}
 	check("이메일 알림", id, sub, st{1, 1, 0, 1, 1})
-	// 연결 끊기: 로그아웃시키고 애플 토큰을 지운다. 계정과 애플 연결은 남는다(다시 로그인하면 같은 계정). 다시 와도 같다
+	blocked := func(id int64) string {
+		t.Helper()
+		var v string
+		if err := db.QueryRow(ctx, "SELECT COALESCE(relink,'') FROM users WHERE id=$1", id).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// 연결 끊기: 다시 연결할 때까지 막고(relink.go) 애플 토큰을 지운다. 계정과 애플 연결은 남는다(다시 로그인하면 같은 계정). 다시 와도 같다
 	id, sub = account("revoked", false)
 	for i := 0; i < 2; i++ {
 		if w := send(opt{typ: "consent-revoked", sub: sub}); w.Code != 200 {
 			t.Fatalf("consent-revoked: %d %s", w.Code, w.Body)
 		}
-		check("연결 끊기", id, sub, st{1, 1, 0, 0, 0})
+		check("연결 끊기", id, sub, st{1, 1, 0, 1, 0})
+		if blocked(id) != "apple" {
+			t.Fatalf("연결을 끊은 계정이 막히지 않았다: %q", blocked(id))
+		}
 	}
 	// 다시 애플로 로그인하면 새 기기 계정에서 같은 계정으로 돌아온다
 	var device int64
@@ -263,6 +274,18 @@ func TestAppleNotifications(t *testing.T) {
 	}
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if blocked(id) != "" {
+		t.Fatalf("다시 로그인했는데 풀리지 않았다: %q", blocked(id))
+	}
+	// 연결 끊기 + 다른 로그인 수단 있음: 막지 않고 애플 연결만 지운다
+	id, sub = account("revoked-linked", true)
+	if w := send(opt{typ: "consent-revoked", sub: sub}); w.Code != 200 {
+		t.Fatalf("consent-revoked(linked): %d %s", w.Code, w.Body)
+	}
+	check("연결 끊기(다른 수단 있음)", id, sub, st{1, 0, 1, 1, 0})
+	if blocked(id) != "" {
+		t.Fatalf("다른 로그인이 있는데 막혔다: %q", blocked(id))
 	}
 	// 애플 계정 삭제 + 다른 로그인 수단 있음: 애플 연결만 지운다. 계정과 로그인은 남는다
 	id, sub = account("deleted-linked", true)

@@ -133,7 +133,8 @@ func random(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// auth는 로그인 토큰이 누구 것인지 준다. 정지된 계정이면 번호와 함께 accountSuspended를 준다(받아 줄 곳은 userAny가 가린다)
+// auth는 로그인 토큰이 누구 것인지 준다. 정지된 계정이면 번호와 함께 accountSuspended를, 공급자 쪽에서
+// 연결을 끊은 계정이면 relink_*(relink.go)를 준다. 받아 줄 곳은 userAny와 loginUser가 가린다
 func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	if !strings.HasPrefix(header, "Bearer ") {
 		return 0, unauthorized
@@ -145,7 +146,8 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	var user int64
 	var created time.Time
 	var stale, stopped bool
-	err := s.DB.QueryRow(ctx, "SELECT u.id,u.created_at,t.last_used_at < now()-interval '1 hour',u.suspended_at IS NOT NULL FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1", hash(token)).Scan(&user, &created, &stale, &stopped)
+	var relink *string
+	err := s.DB.QueryRow(ctx, "SELECT u.id,u.created_at,t.last_used_at < now()-interval '1 hour',u.suspended_at IS NOT NULL,u.relink FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1", hash(token)).Scan(&user, &created, &stale, &stopped, &relink)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, unauthorized
 	}
@@ -157,6 +159,9 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	}
 	if stopped {
 		return user, accountSuspended
+	}
+	if err = relinkError(relink); err != nil {
+		return user, err
 	}
 	// 요청마다 쓰지 않게 마지막 사용 시각은 한 시간에 한 번만 고친다(그 사이 요청은 위의 읽기 한 번)
 	if !stale {
@@ -172,10 +177,10 @@ func (s *Server) user(r *http.Request) (int64, error) {
 	return s.auth(r.Context(), r.Header.Get("Authorization"))
 }
 
-// userAny는 정지된 계정도 받는다. 정지 중에도 막지 않는 곳에서만 쓴다: 내 정보, 문의, 회원탈퇴, 결제(admin_moderation.go)
+// userAny는 정지된 계정과 연결이 끊긴 계정도 받는다. 그때도 막지 않는 곳에서만 쓴다: 내 정보, 문의, 회원탈퇴, 결제(admin_moderation.go)
 func (s *Server) userAny(r *http.Request) (int64, error) {
 	user, err := s.user(r)
-	if errors.Is(err, accountSuspended) {
+	if errors.Is(err, accountSuspended) || needsRelink(err) {
 		return user, nil
 	}
 	return user, err

@@ -33,7 +33,7 @@ func (s *Server) providers(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) googleStart(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.loginUser(r)
 	if err != nil {
 		return err
 	}
@@ -138,6 +138,10 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer tx.Rollback(r.Context())
 	result, err := linkIdentity(r.Context(), tx, "google", identity.Subject, identity.Email, identity.Nickname, source)
+	if errors.Is(err, relinkMismatch) {
+		http.Redirect(w, r, redirectParam(ret, "error", "mismatch"), http.StatusFound)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -156,6 +160,10 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 }
 
 func recordSwitch(ctx context.Context, tx pgx.Tx, source, target int64) error {
+	// 로그인을 마쳤으니 '다시 연결' 막음을 푼다(relink.go)
+	if _, err := tx.Exec(ctx, "UPDATE users SET relink=NULL WHERE id=$1 AND relink IS NOT NULL", target); err != nil {
+		return err
+	}
 	if source == target {
 		return nil
 	}
@@ -199,7 +207,7 @@ func recordSwitch(ctx context.Context, tx pgx.Tx, source, target int64) error {
 }
 
 func (s *Server) googleClaim(w http.ResponseWriter, r *http.Request) error {
-	source, err := s.user(r)
+	source, err := s.loginUser(r)
 	if err != nil {
 		return err
 	}

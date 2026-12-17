@@ -37,7 +37,7 @@ func redirectParam(raw, key, val string) string {
 	return raw + sep + key + "=" + url.QueryEscape(val)
 }
 func (s *Server) kakaoStart(w http.ResponseWriter, r *http.Request) error {
-	user, e := s.user(r)
+	user, e := s.loginUser(r)
 	if e != nil {
 		return e
 	}
@@ -223,6 +223,10 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer tx.Rollback(ctx)
 	result, e := linkIdentity(ctx, tx, "kakao", who.Subject, who.Email, who.Nickname, user)
+	if errors.Is(e, relinkMismatch) {
+		http.Redirect(w, r, redirectParam(ret, "error", "mismatch"), 302)
+		return nil
+	}
 	if e != nil {
 		return e
 	}
@@ -244,7 +248,7 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 func (s *Server) kakaoClaim(w http.ResponseWriter, r *http.Request) error {
-	user, e := s.user(r)
+	user, e := s.loginUser(r)
 	if e != nil {
 		return e
 	}

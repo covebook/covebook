@@ -19,7 +19,7 @@ func (s *Server) appleClient() (*appleauth.Client, error) {
 func (s *Server) appleEnabled() bool { _, err := s.appleClient(); return err == nil }
 
 func (s *Server) appleStart(w http.ResponseWriter, r *http.Request) error {
-	user, err := s.user(r)
+	user, err := s.loginUser(r)
 	if err != nil {
 		return err
 	}
@@ -109,6 +109,10 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer tx.Rollback(r.Context())
 	result, err := linkIdentity(r.Context(), tx, "apple", identity.Subject, identity.Email, "", source)
+	if errors.Is(err, relinkMismatch) {
+		http.Redirect(w, r, redirectParam(ret, "error", "mismatch"), http.StatusFound)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -130,7 +134,7 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) appleClaim(w http.ResponseWriter, r *http.Request) error {
-	source, err := s.user(r)
+	source, err := s.loginUser(r)
 	if err != nil {
 		return err
 	}
@@ -244,8 +248,8 @@ func (s *Server) appleNotification(w http.ResponseWriter, r *http.Request) error
 }
 
 // applyAppleNotification은 확인을 마친 애플 로그인 알림을 계정에 반영한다(이슈 #52, 2026-12-06 결정).
-//   - consent-revoked(사용자가 애플 설정에서 이 앱 연결을 끊음): 그 계정을 모든 기기에서 로그아웃시키고 저장한 애플 토큰을 지운다.
-//     기록과 애플 연결(sub)은 그대로 둔다. 다시 애플로 로그인하면 같은 sub라 같은 계정으로 돌아온다
+//   - consent-revoked(사용자가 애플 설정에서 이 앱 연결을 끊음): 저장한 애플 토큰을 지우고, 다시 연결할 때까지 앱을 막는다(relink.go).
+//     기록과 애플 연결(sub)은 그대로 둔다. 다시 애플로 로그인하면 같은 sub라 같은 계정으로 돌아온다. 다른 로그인이 있으면 애플 연결만 지운다
 //   - account-deleted(애플 계정 자체를 지움): 다른 로그인 수단(카카오 · 구글)이 있으면 계정은 두고 애플 연결과 토큰만 지운다.
 //     없으면 앱 안 탈퇴(DELETE /me)와 같은 절차로 지운다(결제 기록 보존 같은 탈퇴 규칙도 그대로)
 //   - email-disabled · email-enabled · 모르는 종류: 아무것도 바꾸지 않는다
@@ -274,10 +278,14 @@ func (s *Server) applyAppleNotification(ctx context.Context, kind, subject strin
 		return true, "", err
 	}
 	if kind == "consent-revoked" {
-		if _, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE user_id=$1", user); err != nil {
+		_, blocked, err := disconnect(ctx, tx, "apple", subject, false)
+		if err != nil {
 			return true, "", err
 		}
-		return true, "signed_out", tx.Commit(ctx)
+		if action = "apple_unlinked"; blocked {
+			action = "relink"
+		}
+		return true, action, tx.Commit(ctx)
 	}
 	var others int
 	if err = tx.QueryRow(ctx, "SELECT count(*) FROM auth_identities WHERE user_id=$1 AND NOT (provider='apple' AND subject=$2)", user, subject).Scan(&others); err != nil {
