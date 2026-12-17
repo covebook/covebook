@@ -56,6 +56,14 @@ String? iapPriceOf(IapService iap, IapSubscription sub) {
   return plans.where((p) => p.planId == sub.planId).firstOrNull?.price;
 }
 
+/// 다음 결제일부터 바뀔 요금제(애플 요금제 변경 예약). 바뀔 것이 없거나 그 요금제를 가려낼 수 없으면 null.
+/// 애플은 요금제마다 상품이 따로라 상품 ID로 하나가 정해진다
+IapPlan? iapNextPlanOf(IapService iap, IapSubscription sub) {
+  if (sub.nextProductId.isEmpty || !sub.autoRenew) return null;
+  final plans = [for (final p in iap.plans) if (p.details.id == sub.nextProductId) p];
+  return plans.length == 1 ? plans.first : null;
+}
+
 /// 내 구독의 요금제 이름. 어느 요금제인지 모르면 스토어 상품 이름
 String iapPlanNameOf(IapService iap, IapSubscription sub) {
   final plans = [for (final p in iap.plans) if (p.details.id == sub.productId) p];
@@ -177,7 +185,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
     final route = sub?.route ?? iapRoute;
     final store = storeName(route);
     // 구글은 구독 상품 하나에 요금제가 여럿이다. 상품 ID로 찾으면 다른 요금제의 가격이 나올 수 있어 요금제 ID로 찾는다
-    final price = sub == null ? null : iapPriceOf(_iap, sub);
+    // 요금제 변경 예약(애플): 다음 결제일에는 새 요금제의 가격이 결제된다
+    final next = sub == null ? null : iapNextPlanOf(_iap, sub);
+    final price = sub == null ? null : next?.price ?? iapPriceOf(_iap, sub);
     final grace = sub?.graceUntil;
     final inGrace = sub != null && sub.active && grace != null && grace.isAfter(sub.expiresAt);
     // 결제 재시도 중(고지 문구 T16): 권한은 없지만 구독은 살아 있다. 결제 수단을 고치면 이어지고, 그대로 두면 나중에 결제될 수 있어
@@ -213,6 +223,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
             ListItem(label: inGrace ? '이용 가능 기한' : sub.autoRenew ? '다음 결제일' : '이용 종료일', value: iapDate(inGrace ? grace : sub.expiresAt)),
             if (sub.autoRenew && !inGrace && price != null) ListItem(label: '결제 금액', value: price),
           ]),
+          if (next != null && !inGrace)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.s),
+              child: WordText('${iapDate(sub.expiresAt)}부터 책장한켠 플러스 ${next.name}으로 바뀌어요. 그때 ${next.price}이 결제돼요.', style: AppType.sub),
+            ),
           if (inGrace)
             Padding(
               padding: const EdgeInsets.only(top: Space.s),
