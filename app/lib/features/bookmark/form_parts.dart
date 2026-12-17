@@ -6,6 +6,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+export '../../store/draft_store.dart' show Draft, DraftKeys;
+export '../../ui/auto_draft.dart';
 export '../../ui/draft_guard.dart';
 import '../../services/photos.dart' show deniedMessage;
 import '../../ui/feedback.dart' show errorText;

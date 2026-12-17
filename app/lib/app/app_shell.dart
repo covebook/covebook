@@ -16,6 +16,7 @@ import '../features/iap/subscription_screen.dart' show iapPriceOf;
 import '../services/usage_log.dart';
 import '../services/reading_widget.dart';
 import '../services/renewal_reminder.dart' show syncRenewalReminder;
+import '../store/draft_store.dart' show DraftStore;
 import '../store/entitlement_store.dart' show EntitlementStore;
 import '../domain/reading.dart' show FinishDraft, withJosa;
 import '../features/book/my_books_tab.dart' show MyBooksTab;
@@ -41,6 +42,7 @@ import '../store/finish_reading.dart' show pauseReading, resumeReading, saveDraf
 import '../store/bookcase_store.dart';
 import '../store/library_model.dart';
 import '../store/no_book_photo.dart';
+import '../store/photo_sweep.dart' show sweepPhotos;
 import '../store/mini_timer_store.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
@@ -212,6 +214,7 @@ class _AppShellState extends State<AppShell> {
         // 표지 색·두께·갈피 색 맞추기는 켠 뒤 조금 있다 뒤에서(지금 앱 _layout: 3초 뒤)
         Future<void>.delayed(const Duration(seconds: 3), _matchCovers);
         SyncService.instance.booksPulled.addListener(_matchCovers);
+        unawaited(_sweepFiles());
       });
     });
     reading.load().then((_) {
@@ -373,6 +376,21 @@ class _AppShellState extends State<AppShell> {
   }
 
   /// 표지 색 · 두께 · 갈피 색 맞추기: 켠 뒤 한 번, 그리고 서버에서 책을 받을 때마다
+  /// 지운 기록의 사진과 쓰던 글을 정리한다(2026-12-17 사용자 '지워'). 켜고 한참 뒤 조용히, 서재를 제대로 읽었을 때만
+  Future<void> _sweepFiles() async {
+    final m = LibraryModel.instance;
+    try {
+      await m.load();
+      final atStart = m.lib;
+      await Future<void>.delayed(const Duration(seconds: 15));
+      if (!mounted || !m.loaded || m.error != null) return;
+      await DraftStore.instance.sweep(m.lib);
+      await sweepPhotos(atStart, now: () => m.lib, keep: {?SettingsStore.instance.noBookPhoto});
+    } catch (e) {
+      debugPrint('[photos] 쓰지 않는 사진 정리 실패(다음 시작 때 다시) $e');
+    }
+  }
+
   void _matchCovers() => unawaited(backfillCoverColors().catchError((Object e) {
         // ignore: avoid_print
         print('표지 색 맞추기 실패(다음 시작 때 다시) $e');

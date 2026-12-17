@@ -289,7 +289,7 @@ class EssayEditScreen extends StatefulWidget {
   State<EssayEditScreen> createState() => _EssayEditScreenState();
 }
 
-class _EssayEditScreenState extends State<EssayEditScreen> {
+class _EssayEditScreenState extends State<EssayEditScreen> with AutoDraft {
   final _model = LibraryModel.instance;
   late final Essay? _old = widget.id == null ? null : _model.lib.essays[widget.id];
   late String? _bookId = _old?.myBookId ?? (widget.book != null && _model.lib.books[widget.book] != null ? widget.book : null);
@@ -307,6 +307,41 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
   bool get _dirty => _old == null
       ? (_title.trim().isNotEmpty || _body.trim().isNotEmpty || _photos.isNotEmpty)
       : (_title.trim() != (_old.title ?? '') || _body != _old.body || !listEquals(_photos, _old.photos));
+
+  // ── 임시 저장(AutoDraft): 고칠 때는 고친 칸만 ──
+  @override
+  late final String draftKey = widget.id != null ? DraftKeys.editEssay(widget.id!) : DraftKeys.newEssay(widget.book);
+
+  @override
+  Draft? get draft {
+    if (!_dirty) return null;
+    final old = _old;
+    return {
+      if (old == null) 'book': _bookId,
+      if (old == null || _title.trim() != (old.title ?? '')) 'title': _title,
+      if (old == null || _body != old.body) 'body': _body,
+      if (old == null ? _photos.isNotEmpty : !listEquals(_photos, old.photos)) 'photos': [for (final p in _photos) {'uri': p.uri, 'ratio': p.ratio}],
+    };
+  }
+
+  @override
+  void applyDraft(Draft d) {
+    final book = d['book'] as String?;
+    if (_old == null && book != null && _model.lib.books[book] != null) _bookId = book;
+    _title = (d['title'] as String?) ?? _title;
+    _body = (d['body'] as String?) ?? _body;
+    final photos = d['photos'] as List?;
+    if (photos != null) _photos = [for (final p in photos.cast<Map>()) EssayPhoto(p['uri'] as String, p['ratio'] as num?)];
+  }
+
+  @override
+  void resetDraft() {
+    if (_old == null) _bookId = widget.book != null && _model.lib.books[widget.book] != null ? widget.book : null;
+    _title = _old?.title ?? '';
+    _body = _old?.body ?? '';
+    _photos = [...?_old?.photos];
+    _photoNote = null;
+  }
 
   Future<void> _addPhotos() async {
     final r = await pickPhotos(essayPhotoMax - _photos.length);
@@ -337,9 +372,11 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
       final photos = await _keptPhotos();
       if (old != null) {
         await _model.updateEssay(old.id, title: _title, body: _body, photos: photos, was: old);
+        endDraft();
         if (mounted) Navigator.of(context).pop();
       } else {
         final id = await _model.addEssay(myBookId: book, title: _title, body: _body, photos: photos);
+        endDraft();
         if (mounted) {
           Navigator.of(context).pushReplacement(MaterialPageRoute<void>(settings: const RouteSettings(name: '/essay'), builder: (_) => EssayScreen(id: id)));
         }
@@ -357,7 +394,7 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
     final lib = _model.lib;
     final b = _bookId == null ? null : lib.books[_bookId];
     final e = b == null ? null : lib.editions[b.editionId];
-    // 쓰던 글 지킴: 갈피 남기기 · 갈피 수정과 같은 부품(form_parts). 새로 쓰기는 '쓰던 내용…', 수정은 '고친 내용…'(공통 규칙 12장).
+    // 쓰던 글 지킴: 갈피 남기기 · 갈피 수정과 같은 부품(form_parts). 새로 쓰기는 묻지 않고 임시 저장, 수정은 '수정을 그만할까요?'(공통 규칙 12장).
     // 저장 뒤 닫기는 pop이라 묻지 않는다
     final screen = Screen(
         title: _old == null ? '감상 쓰기' : '감상 수정',
@@ -368,6 +405,7 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
         ]),
         children: [
           const SizedBox(height: Space.m),
+          ...draftNotice(editing: _old != null),
           SelectField(
             label: '책',
             value: e?.title,
@@ -407,7 +445,9 @@ class _EssayEditScreenState extends State<EssayEditScreen> {
           if (_error != null) NoticeText(_error!, error: true),
         ],
       );
-    return _old == null ? DraftGuard(dirty: () => _dirty, saving: _saving, child: screen) : DraftGuard.edit(dirty: () => _dirty, saving: _saving, child: screen);
+    return _old == null
+        ? DraftGuard.keep(dirty: () => _dirty && !draftEnded, onKept: () => draftLeft(context), saving: _saving, child: screen)
+        : DraftGuard.edit(dirty: () => _dirty, saving: _saving, onDiscard: endDraft, child: screen);
   }
 }
 

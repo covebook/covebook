@@ -507,7 +507,7 @@ class _EditBookmark extends StatefulWidget {
   State<_EditBookmark> createState() => _EditBookmarkState();
 }
 
-class _EditBookmarkState extends State<_EditBookmark> {
+class _EditBookmarkState extends State<_EditBookmark> with AutoDraft {
   late final _firstPage = widget.m.page != null ? '${widget.m.page}' : '';
   late String _text = widget.m.text, _page = _firstPage, _memo = widget.m.memo ?? '';
   late ({String? uri, num? ratio, bool changed}) _photo = (uri: widget.m.photoUri, ratio: widget.m.photoRatio, changed: false);
@@ -518,6 +518,45 @@ class _EditBookmarkState extends State<_EditBookmark> {
 
   /// 이 화면에서 자르거나 바꾼 사진의 원본(저장하면 기기에 남긴다). 저장된 사진의 원본은 자를 때 읽는다(readCropSource)
   PageSource? _source;
+
+  // ── 임시 저장(AutoDraft): 고친 칸만 남긴다(그사이 다른 기기에서 고친 다른 칸을 덮지 않게) ──
+  @override
+  late final String draftKey = DraftKeys.editBookmark(widget.m.id);
+
+  @override
+  Draft? get draft {
+    if (!_dirty) return null;
+    final uri = _photo.uri;
+    return {
+      if (_text != widget.m.text) 'text': _text,
+      if (_page != _firstPage) 'page': _page,
+      if (_memo != (widget.m.memo ?? '')) 'memo': _memo,
+      if (_photo.changed) 'photos': [if (uri != null) {'uri': uri, 'ratio': _photo.ratio}],
+    };
+  }
+
+  @override
+  void applyDraft(Draft d) {
+    _text = (d['text'] as String?) ?? _text;
+    _page = (d['page'] as String?) ?? _page;
+    _memo = (d['memo'] as String?) ?? _memo;
+    final photos = d['photos'] as List?;
+    if (photos != null) {
+      final p = photos.firstOrNull as Map?;
+      // 사진을 뺀 것이면 글이 남아 있을 때만(글도 사진도 없는 갈피가 되지 않게)
+      if (p != null || _text.trim().isNotEmpty) _photo = (uri: p?['uri'] as String?, ratio: p?['ratio'] as num?, changed: true);
+      _source = null;
+    }
+  }
+
+  @override
+  void resetDraft() {
+    _text = widget.m.text;
+    _page = _firstPage;
+    _memo = widget.m.memo ?? '';
+    _photo = (uri: widget.m.photoUri, ratio: widget.m.photoRatio, changed: false);
+    _source = null;
+  }
 
   bool get _dirty => _text != widget.m.text || _page != _firstPage || _memo != (widget.m.memo ?? '') || _photo.changed;
 
@@ -594,6 +633,7 @@ class _EditBookmarkState extends State<_EditBookmark> {
       if (_photo.changed && old != null && old != photoUri) {
         await dropCropSource(old, keep: _source?.uri).catchError((Object e) => debugPrint('[crop] 옛 원본을 지우지 못함 $e'));
       }
+      endDraft();
       if (mounted) widget.onDone();
     } catch (e) {
       // 갈피 남기기와 같은 모양: 고친 글이 있는 화면이라 화면 안 글(공통 규칙 11장. 원인과 상관없이 '사진을 옮기지 못했어요' + 예외 원문 확인창이었다)
@@ -616,12 +656,14 @@ class _EditBookmarkState extends State<_EditBookmark> {
       dirty: () => _dirty,
       saving: _saving,
       onLeave: widget.onDone,
+      onDiscard: endDraft,
       child: Screen(
         title: isPhoto ? '사진 갈피 수정' : '갈피 수정',
         // 공통 규칙: 저장 단추는 '○○ 저장'(2026-11-19. '저장'이었다)
         footer: Btn(label: '갈피 저장', size: 'xlarge', busy: _saving, disabled: _text.trim().isEmpty && _photo.uri == null, onPress: _save),
         children: [
           const SizedBox(height: Space.m),
+          ...draftNotice(editing: true),
           // 책 칸은 갈피 남기기 · 감상 수정과 같은 고르는 칸(쓴 갈피의 책은 바꾸지 않는다. 회색 글 한 줄이었다)
           if (ed != null) SelectField(label: '책', value: ed.title, sub: ed.authors.isNotEmpty ? authorLine(ed.authors) : null, placeholder: '', disabled: true, onPress: () {}),
           if (_photo.uri != null)

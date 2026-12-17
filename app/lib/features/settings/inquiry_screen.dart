@@ -11,8 +11,10 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/inquiry.dart';
-import '../../ui/draft_guard.dart';
+import '../../store/draft_store.dart' show Draft, DraftKeys;
 import '../../ui/alert.dart';
+import '../../ui/auto_draft.dart';
+import '../../ui/draft_guard.dart';
 import '../../ui/feedback.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
@@ -46,7 +48,7 @@ class InquiryScreen extends StatefulWidget {
   State<InquiryScreen> createState() => _InquiryScreenState();
 }
 
-class _InquiryScreenState extends State<InquiryScreen> {
+class _InquiryScreenState extends State<InquiryScreen> with AutoDraft {
   String _kind = inquiryKinds.first.id;
   String _body = '';
   InquiryQuota? _quota;
@@ -56,6 +58,26 @@ class _InquiryScreenState extends State<InquiryScreen> {
   bool _sending = false;
   bool _tried = false;
   String? _error;
+
+  // 임시 저장(AutoDraft): 보내기 전까지 종류와 글을 남긴다
+  @override
+  final String draftKey = DraftKeys.inquiry;
+
+  @override
+  Draft? get draft => _body.trim().isEmpty ? null : {'kind': _kind, 'body': _body};
+
+  @override
+  void applyDraft(Draft d) {
+    if (inquiryKinds.any((k) => k.id == d['kind'])) _kind = d['kind']! as String;
+    _body = (d['body'] as String?) ?? '';
+  }
+
+  @override
+  void resetDraft() {
+    _kind = inquiryKinds.first.id;
+    _body = '';
+    _tried = false;
+  }
 
   int get _left => _quota == null ? 1 : (_quota!.limit - _quota!.used).clamp(0, _quota!.limit);
   bool get _canSend => !_sending && _body.trim().isNotEmpty && _body.trim().runes.length <= inquiryBodyMax && _left > 0;
@@ -109,6 +131,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
     });
     try {
       await sendInquiry(kind: _kind, body: _body);
+      endDraft();
       if (!mounted) return;
       final nav = Navigator.of(context);
       nav.pop();
@@ -158,6 +181,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
       ]),
       children: [
         const SizedBox(height: Space.m),
+        ...draftNotice(),
         SelectField(label: '종류', value: inquiryKinds.firstWhere((k) => k.id == _kind).label, placeholder: '종류를 골라 주세요', onPress: _pickKind),
         Field(
           label: '내용',
@@ -189,7 +213,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
         ],
       ],
     );
-    return DraftGuard(dirty: () => _body.trim().isNotEmpty, saving: _sending, child: screen);
+    return DraftGuard.keep(dirty: () => _body.trim().isNotEmpty && !draftEnded, onKept: () => draftLeft(context), saving: _sending, child: screen);
   }
 }
 

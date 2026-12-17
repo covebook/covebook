@@ -112,7 +112,7 @@ void main() {
   });
 
   test('로그아웃 때 지울 기기 값: 동기화·계정·독서·백업 기록은 지우고 설정은 남긴다', () {
-    for (final k in ['sync-token:v1', 'sync-rev:v1', 'sync-files:v1', 'sync-paused:v1', 'sync-relink:v1', 'sync-epoch:v1', 'account:v1', 'reading-state:v2', 'active-reading:v1', 'finished-reading:v1', 'last-backup:v1', 'sync-pulling-all:v1']) {
+    for (final k in ['sync-token:v1', 'sync-rev:v1', 'sync-files:v1', 'sync-paused:v1', 'sync-relink:v1', 'sync-epoch:v1', 'account:v1', 'reading-state:v2', 'active-reading:v1', 'finished-reading:v1', 'last-backup:v1', 'sync-pulling-all:v1', 'draft:inquiry', 'draft:essay-new:']) {
       expect(wipesKey(k), isTrue, reason: k);
     }
     for (final k in ['app-settings:v1', 'cover-accents-v2', 'yes24-spine-ratios-v1']) {

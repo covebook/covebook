@@ -258,7 +258,7 @@ void main() {
     expect(playing(t), isTrue);
   });
 
-  screenTest('갈피 추가는 아래에서 올라오는 시트: 타이머는 그대로, 적던 글이 있으면 바깥을 눌러도 묻는다', (t) async {
+  screenTest('갈피 추가는 아래에서 올라오는 시트: 타이머는 그대로, 적던 글이 있으면 바깥을 눌러 닫아도 임시 저장한다', (t) async {
     begin();
     await open(t);
     await t.tap(find.bySemanticsLabel('갈피 추가'));
@@ -270,12 +270,14 @@ void main() {
     await t.enterText(find.byType(TextField).first, '적던 문장');
     await t.pump();
     await t.tapAt(const Offset(200, 20));
-    await t.pumpAndSettle();
-    expect(find.text('그만 쓸까요?'), findsOneWidget);
-    await t.tap(find.text('확인'));
-    await t.pumpAndSettle();
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 100)); // 알림은 시계로 사라져 pumpAndSettle이면 다 지나간다
+    }
+    expect(find.text('그만 쓸까요?'), findsNothing);
+    expect(find.text('쓰던 글을 임시 저장했어요.'), findsOneWidget);
     expect(find.byType(NewBookmarkScreen), findsNothing);
     expect(find.text('00:22:30'), findsOneWidget);
+    await t.pumpAndSettle();
   });
 
   for (final (name, size, text, book) in [

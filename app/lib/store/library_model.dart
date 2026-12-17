@@ -13,6 +13,7 @@ import '../domain/reading.dart';
 import '../domain/session_edit.dart';
 import 'library_read.dart';
 import 'first_shelf.dart';
+import 'photo_sweep.dart';
 
 const Object _keep = Object();
 
@@ -68,12 +69,15 @@ class LibraryModel extends ChangeNotifier {
   /// 화면은 바로 바꾸고 저장은 차례대로. 저장하지 못하면(트랜잭션이라 DB는 그대로) 화면도 DB 값으로 되돌린 뒤 던진다
   /// (2026-11-20 QA: 지우기가 실패해 '삭제하지 못했어요'가 떠도 화면에서는 책 · 독서 기록 · 갈피가 사라져 있다가 앱을 다시 켜면 돌아왔다)
   Future<void> _commit(Library next, List<LocalChange> changes) {
+    final photos = {for (final c in changes) ...photosOf(_itemIn(_lib, c.kind, c.id))};
     _lib = next;
     notifyListeners();
     final w = _writes.catchError((_) {}).then((_) => writeChanges(changes));
     _writes = w.then((_) {
       error = null;
       _saved = _applied(_saved, changes);
+      // 지웠거나 바꾼 사진은 폰에서도 지운다(2026-12-17). 화면이 보는 서재(저장 중인 고치기)와 기기의 서재 어디에도 없을 때만
+      if (photos.isNotEmpty) dropPhotos(photos, used: () => {...photosIn(_lib), ...photosIn(_saved)}).ignore();
     }, onError: (Object e) {
       error = e;
       _lib = _restored(_lib, _saved, changes);
@@ -522,6 +526,16 @@ class LibraryModel extends ChangeNotifier {
     return _commit(_withBookmarks({...lib.bookmarks, id: next}), [LocalChange.put(LibKind.bookmarks, id, next, t)]);
   }
 }
+
+Object? _itemIn(Library l, LibKind k, String id) => switch (k) {
+      LibKind.editions => l.editions[id],
+      LibKind.books => l.books[id],
+      LibKind.rounds => l.rounds[id],
+      LibKind.sessions => l.sessions[id],
+      LibKind.bookmarks => l.bookmarks[id],
+      LibKind.bindings => l.bindings[id],
+      LibKind.essays => l.essays[id],
+    };
 
 /// 저장이 끝난 변경을 얹은 서재(기기 DB에 있는 값을 따라간다)
 Library _applied(Library base, List<LocalChange> changes) {

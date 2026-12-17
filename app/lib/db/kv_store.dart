@@ -30,6 +30,12 @@ abstract final class KvStore {
 
   static Future<void> remove(String key) async => (await _open()).rawDelete('DELETE FROM storage WHERE key = ?', [key]);
 
+  /// prefix로 시작하는 키 모두
+  static Future<List<String>> keys(String prefix) async {
+    final r = await (await _open()).rawQuery('SELECT key FROM storage WHERE substr(key, 1, ?) = ?', [prefix.length, prefix]);
+    return [for (final x in r) x['key']! as String];
+  }
+
   /// keep에 든 키(기기 설정)만 남기고 모두 지운다(로그아웃)
   static Future<void> removeAllExcept(Set<String> keep) async {
     final d = await _open();

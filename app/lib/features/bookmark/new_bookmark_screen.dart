@@ -3,7 +3,7 @@
 //   (2026-12-01 사용자 시안). 고른 구절만 문장 칸에 채우고, 고친 뒤 저장한다. 인식은 기기 안에서 사진 하나에 한 번(사진은 밖으로 보내지 않는다),
 //   인식하지 못한 부분을 지어내지 않는다. 사진은 원본 구도 그대로 흰 테두리 · 테이프로 보이고, 형광펜은 문장 고르기에서만 그린다.
 // - 사진을 고른 뒤 '사진만 저장'을 켜면 글자 없이 종이·테이프 갈피 모양의 사진으로 저장한다. 끄면 원본 사진을 함께 보관할지 고른다.
-// 저장에 실패하면 글·사진을 그대로 두고 다시 시도할 수 있다. 적은 것이 있으면 나가기 전에 묻는다(form_parts DraftGuard)
+// 저장에 실패하면 글·사진을 그대로 두고 다시 시도할 수 있다. 적던 것은 자동으로 임시 저장하고 다시 열면 이어 쓴다(ui/auto_draft, 2026-12-17)
 // 2026-11-16 QA 은서: 사진만 저장이면 숨은 인식 글을 저장하지 않는다(F2). 처음 방식은 사진 줄 모양으로 고르고(시면 줄바꿈 그대로, F6),
 // 줄 끝 낱말 잇기를 고를 수 있다(F5). 사진의 쪽번호는 쪽수 칸이 비면 채운다. 고친 글은 방식을 바꿔도 지키고 다시 나누는 길을 알린다(F8).
 // 비교하기 쉽게 사진은 잘라 내지 않고 다 보인다(F9). 저장할 때 첫 줄 들여쓰기를 지킨다(F10). 빈 결과·책 없음은 이유를 보인다(F14·F15).
@@ -76,7 +76,7 @@ class NewBookmarkScreen extends StatefulWidget {
 
 typedef _Photo = ({String uri, double? ratio});
 
-class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
+class _NewBookmarkScreenState extends State<NewBookmarkScreen> with AutoDraft {
   final _model = LibraryModel.instance;
   late String? _bookId = widget.book != null && _model.lib.books[widget.book] != null ? widget.book : null;
   late String _text = widget.text ?? '';
@@ -112,6 +112,64 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
   bool get _asPhoto => _photo != null && _photoOnly;
   bool get _canSave => _bookId != null && !_saving && (_asPhoto || _text.trim().isNotEmpty);
   bool get _dirty => _text.trim().isNotEmpty || _memo.trim().isNotEmpty || _photo != null;
+  // ── 임시 저장(AutoDraft) ── 사진의 글자 인식과 고른 구절은 남기지 않는다(다시 열면 '사진에서 문장 고르기'로 또 고를 수 있다)
+  String? _session;
+
+  @override
+  late final String draftKey = DraftKeys.newBookmark(widget.book);
+
+  @override
+  Draft? get draft {
+    if (!_dirty) return null;
+    final p = _photo;
+    return {
+      'book': _bookId,
+      'session': widget.session ?? _session,
+      'text': _text,
+      'page': _page,
+      'memo': _memo,
+      'photoOnly': _photoOnly,
+      'keepPhoto': _keepPhoto,
+      if (p != null) 'photos': [{'uri': p.uri, 'ratio': p.ratio}],
+    };
+  }
+
+  @override
+  void applyDraft(Draft d) {
+    final book = d['book'] as String?;
+    if (book != null && _model.lib.books[book] != null) _bookId = book;
+    _session = d['session'] as String?;
+    _text = (d['text'] as String?) ?? '';
+    _page = (d['page'] as String?) ?? '';
+    _memo = (d['memo'] as String?) ?? '';
+    final photos = (d['photos'] as List?) ?? const [];
+    _photo = photos.isEmpty ? null : (uri: (photos.first as Map)['uri'] as String, ratio: ((photos.first as Map)['ratio'] as num?)?.toDouble());
+    _photoOnly = d['photoOnly'] == true && _photo != null;
+    _keepPhoto = d['keepPhoto'] != false;
+    _generated = null;
+    _textVersion++;
+  }
+
+  @override
+  void resetDraft() {
+    _bookId = widget.book != null && _model.lib.books[widget.book] != null ? widget.book : null;
+    _session = null;
+    _text = widget.text ?? '';
+    _page = widget.page ?? '';
+    _memo = '';
+    _photo = null;
+    _source = null;
+    _scan = null;
+    _layout = null;
+    _span = null;
+    _generated = null;
+    _photoPage = null;
+    _modeNote = false;
+    _photoOnly = widget.photoOnly;
+    _keepPhoto = true;
+    _textVersion++;
+  }
+
   bool get _edited => _generated == null ? _text.trim().isNotEmpty : _text != _generated;
 
   void _setText(String t) => setState(() {
@@ -329,7 +387,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
           debugPrint('[crop] 원본을 남기지 못함 $e');
         }
       }
-      final s = widget.session;
+      final s = widget.session ?? _session;
       final session = s != null && _model.lib.sessions[s]?.myBookId == bookId ? s : null;
       final id = await _model.addBookmark(
         myBookId: bookId,
@@ -344,6 +402,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
         boardX: widget.boardX,
         boardY: widget.boardY,
       );
+      endDraft();
       if (!mounted) return;
       if (widget.sheet) return Navigator.of(context).pop(id);
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark'), builder: (_) => BookmarkDetailScreen(id: id)));
@@ -376,6 +435,7 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
     ]);
     final children = [
       if (!widget.sheet) const SizedBox(height: Space.m),
+      ...draftNotice(),
       SelectField(
         label: '책',
         value: e?.title,
@@ -447,8 +507,9 @@ class _NewBookmarkScreenState extends State<NewBookmarkScreen> {
       Field(key: _memoKey, label: markMemoLabel, value: _memo, onChange: (t) => setState(() => _memo = t), placeholder: markMemoHint, multiline: true, minHeight: markMemoHeight, maxLength: markMemoMax),
       if (_saveError != null) NoticeText(_saveError!, error: true),
     ];
-    return DraftGuard(
-      dirty: () => _dirty,
+    return DraftGuard.keep(
+      dirty: () => _dirty && !draftEnded,
+      onKept: () => draftLeft(context),
       saving: _saving,
       child: widget.sheet
           ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [

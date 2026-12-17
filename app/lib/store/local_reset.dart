@@ -19,6 +19,7 @@ import '../scene_config/spine_look.dart' show loadSpineLook;
 import 'account_prefs.dart';
 import 'bookcase_store.dart';
 import 'entitlement_store.dart';
+import 'draft_store.dart' show draftDir;
 import 'files.dart';
 import 'first_shelf.dart';
 import 'library_model.dart';
@@ -77,6 +78,7 @@ Future<void> wipeLocalData() async {
   // 4) 사진·표지·책장 시작 사진(책 없이 읽기 그림도 내 사진이라 함께)
   await NoBookPhoto.instance.remove();
   await _emptyDir(await imageDir());
+  await _emptyDir(await draftDir());
   await _emptyDir(Directory('${(await getTemporaryDirectory()).path}/covers'));
   try {
     final snap = await homeSnapshotFile();
