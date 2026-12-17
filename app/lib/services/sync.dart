@@ -47,6 +47,7 @@ const _filesKey = 'sync-files:v1'; // 이미 올린 파일 id
 const _wantKey = 'sync-files-want:v1'; // 받아야 하는데 아직 못 받은 사진 id(다음 동기화에 다시 받는다)
 const _accountKey = 'account:v1'; // 소셜 연결 여부·닉네임(화면 표시용 사본)
 const _pauseKey = 'sync-paused:v1';
+const _relinkKey = 'sync-relink:v1'; // 카카오 · Apple 설정에서 연결을 끊은 계정(SyncService.relink)
 
 
 String get _base => syncBase.replaceAll(RegExp(r'/+$'), '');
@@ -124,6 +125,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   String? lastAt, lastError;
   int pending = 0;
   bool paused = false, deletionPending = false;
+
+  /// 카카오 · Apple 설정에서 이 앱의 연결을 끊었다(서버 401 relink_*): 'kakao' · 'apple'은 그 계정으로 다시 로그인해야 하고, 'any'는 카카오 계정 자체가
+  /// 없어져 어느 로그인이든 된다. null이면 연결됨. 값이 있는 동안 앱을 막고(features/auth AuthGate) 이 폰의 기록은 그대로 둔다
+  /// (2026-12-17 사용자 '다시 연결하라고 하고 앱 사용 못 하게 해')
+  String? relink;
   ({bool kakao, bool google, bool apple, String nickname}) account = (kakao: false, google: false, apple: false, nickname: '');
   ({bool kakao, bool google, bool apple, bool accountDeletion}) providers = (kakao: false, google: false, apple: false, accountDeletion: false);
 
@@ -193,6 +199,13 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await KvStore.set(_pauseKey, deleting ? 'delete-pending' : '1');
   }
 
+  Future<void> _setRelink(String? v) async {
+    if (relink == v) return;
+    relink = v;
+    notifyListeners();
+    await (v == null ? KvStore.remove(_relinkKey) : KvStore.set(_relinkKey, v));
+  }
+
   Future<void> _refreshProviders() async {
     try {
       final a = (await api('GET', '/auth/providers', null) as Map?) ?? const {};
@@ -222,6 +235,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         account = (kakao: a['kakao'] == true, google: a['google'] == true, apple: a['apple'] == true, nickname: (a['nickname'] as String?) ?? '');
         emails = _emailsOf(a['emails']);
       }
+      relink = await KvStore.get(_relinkKey);
       await _loadPause();
       // 로그아웃 · 탈퇴로 폰을 비우다 앱이 꺼졌으면 마저 비운다. 탈퇴는 서버가 받아들인 뒤라 토큰이 없고 중지 표시만 남아 있었다
       // (2026-12-17 QA: 그 상태로는 '동기화가 중지되어 있어요'만 나와 다시 로그인할 수 없었고 앞 계정 기록도 폰에 남았다)
@@ -239,6 +253,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   void _forgetAccount() {
     paused = false;
     deletionPending = false;
+    relink = null;
     _pauseLoaded = null;
     _verifiedToken = null;
     _accountChecked = false;
@@ -757,11 +772,17 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         if (revived && failed == null) await push();
       } on ApiError catch (e) {
         if (e.status == 401) {
+          // 연결만 끊긴 계정: 멈추지 않고 앱을 막는다. 다른 폰에서 다시 연결하면 다음 동기화에서 저절로 풀린다
+          if (e.code.startsWith('relink_')) {
+            await _setRelink(e.code.substring('relink_'.length));
+            rethrow;
+          }
           if (!deletionPending) await _pauseCloud();
           throw StateError('계정 인증이 만료됐거나 삭제되어 동기화를 중지했어요. 기기의 기록은 남아 있어요.');
         }
         rethrow;
       }
+      await _setRelink(null); // 서버가 이 계정을 받아 주었다
       if (failed != null) throw failed!;
       // 서버가 받지 않은 항목: 나머지는 다 올렸다. 까닭을 동기화 화면에 보이고(올리지 못한 변경 수와 함께) 무엇이 걸리는지 오류 기록으로 남긴다
       if (rejected.isNotEmpty) {
@@ -944,6 +965,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         if (back != null && (back.scheme != 'chaekjang' || back.host != 'auth' || back.path != '/$provider')) return fail('로그인 응답 주소가 올바르지 않아요');
         if (back == null) return fail('로그인을 취소했어요', cancelled: true);
         final q = back.queryParameters;
+        if (q['error'] == 'mismatch') return fail('처음 쓰던 계정이 아니에요. 전에 로그인한 계정으로 다시 연결해 주세요');
         if (q['error'] != null) return fail(q['error'] == 'denied' ? '로그인을 취소했어요' : '로그인을 마치지 못했어요. 잠시 뒤 다시 시도해 주세요', cancelled: q['error'] == 'denied');
         final ticket = q['ticket'];
         if (ticket == null) return fail('로그인 응답을 읽지 못했어요');
@@ -966,6 +988,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       }
       final newToken = c['token']! as String;
       await KvStore.set(_tokenKey, newToken);
+      await _setRelink(null);
       _verifiedToken = null;
       _pulled = false;
       _refilled = false;

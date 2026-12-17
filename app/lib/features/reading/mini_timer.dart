@@ -21,6 +21,7 @@ import '../../app/idle_bars.dart';
 import '../../db/kv_store.dart';
 import '../../domain/library.dart' show formatDurationPrecise;
 import '../../domain/reading.dart';
+import '../../services/sync.dart';
 import '../../store/mini_timer_store.dart';
 import '../../store/reading_store.dart';
 import '../../store/settings_store.dart';
@@ -105,6 +106,7 @@ class _MiniTimerState extends State<MiniTimer> {
     _reading.addListener(_changed);
     _place.addListener(_changed);
     IdleBars.instance.addListener(_changed);
+    SyncService.instance.addListener(_relinkChanged);
     KvStore.get(_posKey).then((v) {
       final p = v?.split(',').map(double.tryParse).toList();
       if (mounted && p != null && p.length == 2 && !p.contains(null)) setState(() => _moved = (right: p[0]!, bottom: p[1]!));
@@ -120,7 +122,15 @@ class _MiniTimerState extends State<MiniTimer> {
     _reading.removeListener(_changed);
     _place.removeListener(_changed);
     IdleBars.instance.removeListener(_changed);
+    SyncService.instance.removeListener(_relinkChanged);
     super.dispose();
+  }
+
+  /// 연결이 끊긴 계정이면 앱이 막혀 있다(login_screen AuthGate): 그 위에 뜨지 않게
+  bool _blocked = SyncService.instance.relink != null;
+  void _relinkChanged() {
+    final v = SyncService.instance.relink != null;
+    if (v != _blocked && mounted) setState(() => _blocked = v);
   }
 
   void _changed() {
@@ -164,7 +174,7 @@ class _MiniTimerState extends State<MiniTimer> {
     final dismissed = _dismissed != null && _dismissed == _reading.active?.id && !_reading.running;
     // 책장 탭에서 가만히 있어 아래를 비운 동안(IdleBars)도 숨긴다(책장만 보이게, 2026-11-25)
     final idle = IdleBars.instance.down && _place.route == '/' && _place.tab == '/';
-    final hidden = _reading.active == null || _reading.stale || dismissed || idle || miniTimerHidden(path, running: _reading.running) || (_place.hidden && _place.route == '/') || _place.modal || keyboard;
+    final hidden = _blocked || _reading.active == null || _reading.stale || dismissed || idle || miniTimerHidden(path, running: _reading.running) || (_place.hidden && _place.route == '/') || _place.modal || keyboard;
     // 화면이 바뀌거나 숨으면 접어 둔다(다시 나타날 때 늘 원)
     final key = '$path|$hidden';
     if (key != _lastKey) {

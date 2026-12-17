@@ -87,6 +87,46 @@ Future<void> startAccountRemoval(BuildContext context, {ValueChanged<bool>? onBu
   showWithdrawNotice(context, sub, onContinue: ask);
 }
 
+/// 로그아웃 흐름('계정 및 동기화'와 다시 연결하는 로그인 화면이 함께 쓴다): 이 폰의 기록을 지우고 로그인 화면으로
+/// (2026-11-16 사용자: 로그아웃하면 폰에서 지움). 올리지 못한 변경이 있으면 먼저 알린다
+void startLogout(BuildContext context, {ValueChanged<bool>? onBusy}) => appAlert(
+      context,
+      '로그아웃할까요?',
+      '이 폰에 있는 책, 독서 기록, 갈피, 감상, 사진을 지우고 로그인 화면으로 돌아가요. 서버에 올라간 기록은 그대로라 다시 로그인하면 받아 와요.'
+          '${ReadingStore.instance.active != null ? ' 지금 읽는 중인 시간은 저장되지 않아요.' : ''}',
+      [
+        const AlertButton('취소', style: AlertStyle.cancel),
+        AlertButton('로그아웃', style: AlertStyle.destructive, onPress: () => _doLogout(context, onBusy)),
+      ],
+    );
+
+Future<void> _doLogout(BuildContext context, ValueChanged<bool>? onBusy, {bool force = false}) async {
+  final sync = SyncService.instance;
+  final nav = Navigator.of(context, rootNavigator: true);
+  onBusy?.call(true);
+  try {
+    if (!force) {
+      final left = await sync.flushBeforeLogout();
+      if (left > 0) {
+        if (!context.mounted) return;
+        // 연결이 끊긴 계정은 인터넷이 돼도 올릴 수 없다: 다시 연결하는 길을 알린다
+        final how = sync.relink != null ? '다시 연결하면 올릴 수 있어요.' : '인터넷 연결을 확인하고 다시 시도해 주세요.';
+        appAlert(context, '아직 올리지 못한 변경이 있어요', '서버에 올리지 못한 변경 $left개가 있어요. 지금 로그아웃하면 이 변경은 사라져요. $how', [
+          const AlertButton('취소', style: AlertStyle.cancel),
+          AlertButton('그래도 로그아웃', style: AlertStyle.destructive, onPress: () => _doLogout(context, onBusy, force: true)),
+        ]);
+        return;
+      }
+    }
+    await sync.logout();
+    nav.popUntil((r) => r.isFirst);
+  } catch (e) {
+    if (context.mounted) appAlert(context, '로그아웃하지 못했어요', errorText(e));
+  } finally {
+    onBusy?.call(false);
+  }
+}
+
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
 
@@ -127,41 +167,9 @@ class _BackupScreenState extends State<BackupScreen> {
         if (mounted) setState(() => _loggingIn = b);
       });
 
-  // 로그아웃: 이 폰의 기록을 지우고 로그인 화면으로(2026-11-16 사용자: 로그아웃하면 폰에서 지움). 올리지 못한 변경이 있으면 먼저 알린다
-  void _logout() => appAlert(
-        context,
-        '로그아웃할까요?',
-        '이 폰에 있는 책, 독서 기록, 갈피, 감상, 사진을 지우고 로그인 화면으로 돌아가요. 서버에 올라간 기록은 그대로라 다시 로그인하면 받아 와요.'
-            '${ReadingStore.instance.active != null ? ' 지금 읽는 중인 시간은 저장되지 않아요.' : ''}',
-        [
-          const AlertButton('취소', style: AlertStyle.cancel),
-          AlertButton('로그아웃', style: AlertStyle.destructive, onPress: () => _doLogout()),
-        ],
-      );
-
-  Future<void> _doLogout({bool force = false}) async {
-    final nav = Navigator.of(context, rootNavigator: true);
-    setState(() => _loggingIn = true);
-    try {
-      if (!force) {
-        final left = await _sync.flushBeforeLogout();
-        if (left > 0) {
-          if (!mounted) return;
-          appAlert(context, '아직 올리지 못한 변경이 있어요', '서버에 올리지 못한 변경 $left개가 있어요. 지금 로그아웃하면 이 변경은 사라져요. 인터넷 연결을 확인하고 다시 시도해 주세요.', [
-            const AlertButton('취소', style: AlertStyle.cancel),
-            AlertButton('그래도 로그아웃', style: AlertStyle.destructive, onPress: () => _doLogout(force: true)),
-          ]);
-          return;
-        }
-      }
-      await _sync.logout();
-      nav.popUntil((r) => r.isFirst);
-    } catch (e) {
-      if (mounted) appAlert(context, '로그아웃하지 못했어요', errorText(e));
-    } finally {
-      if (mounted) setState(() => _loggingIn = false);
-    }
-  }
+  void _logout() => startLogout(context, onBusy: (b) {
+        if (mounted) setState(() => _loggingIn = b);
+      });
 
   void _resume() => appAlert(context, '새 계정으로 동기화할까요?', '새 서버 계정을 만들고 이 기기에 남은 기록과 사진을 다시 올려요.', [
         const AlertButton('취소', style: AlertStyle.cancel),
