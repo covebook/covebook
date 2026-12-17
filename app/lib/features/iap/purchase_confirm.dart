@@ -151,10 +151,10 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
 
   Widget _row(String label, Widget value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: Space.rowS),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // 이름과 값이 한 줄에 안 들어가면(큰 글씨 · 좁은 화면) 값이 아래 줄로 내려간다: 날짜가 '2027 / 년 / 12월'처럼 좁은 칸에서 꺾이지 않게(2026-12-17 아이폰 SE 큰 글씨)
+        child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: Space.l, runSpacing: Space.xs, children: [
           Text(label, style: AppType.row.copyWith(color: AppColors.inkSoft)),
-          const SizedBox(width: Space.l),
-          Expanded(child: Align(alignment: Alignment.centerRight, child: value)),
+          value,
         ]),
       );
 
@@ -227,7 +227,7 @@ Future<bool> showShelfConfirm(BuildContext context, {required int year, required
     fit: true,
     builder: (_) => _ConfirmBody(
       rows: [
-        ('대상', Text('$year년 책장', textAlign: TextAlign.right, style: AppType.row)),
+        ('대상', WordText('$year년 책장', textAlign: TextAlign.right, style: AppType.row)),
         ('추가 후', ShelfGrowth(from: now, to: now + product.shelves, style: AppType.row)),
       ],
       price: price,
@@ -278,7 +278,7 @@ Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice sk
       builder: (sheetContext) => _ConfirmBody(
         rows: [
           ('요금제', WordText('책장한켠 플러스 ${plan.name}', textAlign: TextAlign.right, style: AppType.row)),
-          ('다음 결제 예정일', Text(iapDate(nextBillingDay(DateTime.now(), plan.period)), textAlign: TextAlign.right, style: AppType.row)),
+          ('다음 결제 예정일', WordText(iapDate(nextBillingDay(DateTime.now(), plan.period)), textAlign: TextAlign.right, style: AppType.row)),
         ],
         price: plan.price,
         terms: [
