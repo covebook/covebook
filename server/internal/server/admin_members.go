@@ -250,7 +250,7 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 			(SELECT count(*) FROM inquiries WHERE user_id=u.id),
 			COALESCE(u.last_screen,''),
 			(SELECT max(started_at) FROM sessions WHERE user_id=u.id AND deleted_at IS NULL),
-			(SELECT count(*) FROM api_tokens WHERE user_id=u.id),
+			(SELECT count(*) FROM api_tokens WHERE user_id=u.id AND revoked_at IS NULL),
 			(SELECT max(last_used_at) FROM api_tokens WHERE user_id=u.id),
 			(SELECT count(*) FROM events WHERE user_id=u.id AND at > now()-interval '30 days'),
 			(SELECT count(DISTINCT (at AT TIME ZONE 'Asia/Seoul')::date) FROM events WHERE user_id=u.id AND at > now()-interval '30 days')

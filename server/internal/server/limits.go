@@ -79,6 +79,16 @@ func liveCount(ctx context.Context, tx pgx.Tx, user int64, k kind) (int, error) 
 	return n, err
 }
 
+// 지운 줄까지 친 행 수의 한도(살아 있는 줄 한도의 몇 배까지). 만들고 지우기를 되풀이해 표를 끝없이 키우는 것을 막는다
+const deadRowsFactor = 3
+
+// rowCount는 지운 줄까지 친 k 행 수
+func rowCount(ctx context.Context, tx pgx.Tx, user int64, k kind) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, "SELECT count(*) FROM "+k.table+" WHERE user_id=$1", user).Scan(&n)
+	return n, err
+}
+
 // fileUsage는 이 사용자가 올린 사진 파일 합계(except는 같은 이름으로 다시 올리는 파일: 덮어쓰니 빼고 센다)
 func fileUsage(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row

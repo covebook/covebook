@@ -577,6 +577,18 @@ paths:
         "200": { description: 연결을 지웠다(본문 없음) }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/logout:
+    post:
+      tags: [인증]
+      operationId: logout
+      summary: 로그아웃
+      description: |
+        지금 쓰는 로그인 토큰 하나를 못 쓰게 한다. 다른 기기의 로그인과 서재는 그대로다. 모르는 토큰이어도 같은 답을 준다.
+        로그아웃하지 않아도 한 해 동안 쓰지 않은 토큰은 받지 않는다(401).
+      responses:
+        "204":
+          description: 끝냈다
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /me:
     get:
       tags: [인증]

@@ -184,6 +184,9 @@ func parseLayoutRows(shelves []*wireShelf, placements []*wirePlacement, drawer [
 		if t := roundInt(x.Tilt); t != nil && (*t == 7 || *t == -7) {
 			tilt = *t
 		}
+		if x.StackID != nil && !validLayoutID(*x.StackID) {
+			x.StackID = nil
+		}
 		r := spot{book: x.BookID, shelf: x.ShelfID, pose: x.Pose, position: &position, tilt: &tilt, stackID: x.StackID, stackOrder: roundInt(x.StackOrder), pos: finite(x.Pos),
 			depth: finite(x.Depth), spin: finite(x.Spin), pitch: finite(x.Pitch), dx: finite(x.StackDx), dz: finite(x.StackDz),
 			wall: x.WallLean != nil && *x.WallLean, flip: x.Flip != nil && *x.Flip, overhang: x.Overhang != nil && *x.Overhang}

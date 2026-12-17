@@ -16,11 +16,19 @@ import (
 
 const (
 	maxPrefs       = 1000  // 요청 하나
-	maxPrefRunes   = 20000 // 값 하나(읽기 목록이 가장 길다)
+	maxPrefRunes   = 20000 // 읽기 목록
+	maxPrefShort   = 500   // 나머지 값(고른 선반 · 벽지 · 옆면 이름). 책마다 하나씩 쌓이므로 짧아야 한다
 	maxPrefsOfUser = 30100 // 계정 하나: 책마다 하나(책 한도 30000) + 나머지
 )
 
 var prefKey = regexp.MustCompile(`^(skin|spine|read-list|spine:[A-Za-z0-9_.:~-]{1,80})$`)
+
+func prefRunes(key string) int {
+	if key == "read-list" {
+		return maxPrefRunes
+	}
+	return maxPrefShort
+}
 
 type wirePref struct {
 	Key       string `json:"key"`
@@ -43,7 +51,7 @@ func pushPrefs(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessage, 
 	applied := 0
 	for _, p := range list {
 		at, e := time.Parse(time.RFC3339Nano, p.UpdatedAt)
-		if e != nil || !prefKey.MatchString(p.Key) || utf8.RuneCountInString(p.Value) > maxPrefRunes || have+applied >= maxPrefsOfUser {
+		if e != nil || !prefKey.MatchString(p.Key) || utf8.RuneCountInString(p.Value) > prefRunes(p.Key) || have+applied >= maxPrefsOfUser {
 			if e = out.reject("prefs:"+p.Key, bad); e != nil {
 				return 0, e
 			}

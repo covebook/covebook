@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"image"
@@ -195,6 +196,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 
 // 인기 책(책 추가 첫 화면): YES24 베스트셀러를 한 시간 캐시한다(약관이 허용하는 일시 캐싱, 사람마다 부르지 않게). 못 받으면 지난 목록으로 답한다
 const popularTTL = time.Hour
+const popularRetry = 30 * time.Second // 받지 못했으면 이만큼 지나서 다시 부른다
 
 func (s *Server) popular(w http.ResponseWriter, _ *http.Request) error {
 	if bookSource() != "yes24" {
@@ -208,7 +210,27 @@ func (s *Server) popular(w http.ResponseWriter, _ *http.Request) error {
 		writeJSON(w, 200, map[string]any{"items": items})
 		return nil
 	}
-	fresh, err := s.yes24Popular()
+	// 로그인 없이 부를 수 있는 곳이라, 받는 동안과 막 실패한 뒤에는 YES24를 다시 부르지 않는다
+	s.popularMu.Lock()
+	defer s.popularMu.Unlock()
+	s.searchMu.Lock()
+	if s.popularItems != nil && s.popularAt.After(at) {
+		items = s.popularItems
+		s.searchMu.Unlock()
+		writeJSON(w, 200, map[string]any{"items": items})
+		return nil
+	}
+	failed := time.Since(s.popularFailed) < popularRetry
+	s.searchMu.Unlock()
+	var fresh []searchItem
+	err := error(upstream)
+	if !failed {
+		if fresh, err = s.yes24Popular(); err != nil {
+			s.searchMu.Lock()
+			s.popularFailed = time.Now()
+			s.searchMu.Unlock()
+		}
+	}
 	if err != nil {
 		if items != nil {
 			writeJSON(w, 200, map[string]any{"items": items})
@@ -361,7 +383,15 @@ func (s *Server) coverColor(url string) string {
 	if res.StatusCode != 200 {
 		return ""
 	}
-	img, _, e := image.Decode(io.LimitReader(res.Body, 5<<20))
+	raw, e := io.ReadAll(io.LimitReader(res.Body, 5<<20))
+	if e != nil {
+		return ""
+	}
+	// 작은 파일이 풀면 수 GB가 되는 그림을 막는다
+	if c, _, e := image.DecodeConfig(bytes.NewReader(raw)); e != nil || c.Width <= 0 || c.Height <= 0 || c.Width*c.Height > 20_000_000 {
+		return ""
+	}
+	img, _, e := image.Decode(bytes.NewReader(raw))
 	if e != nil {
 		return ""
 	}

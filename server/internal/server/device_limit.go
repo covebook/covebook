@@ -51,6 +51,9 @@ var deviceRule = limitRule{deviceClientMax, deviceClientWindow, deviceGlobalMax,
 // 책 목록 가져오기는 한 번에 세 줄씩 쉬지 않고 찾아 1분에 수백 번이 된다: 그보다 위로 둔다
 var searchRule = limitRule{900, time.Minute, 3000, time.Minute}
 
+// 모르는 토큰으로 온 계정 삭제 요청(DELETE /me): 다른 서버가 받은 삭제인지 저장소를 뒤져 보므로 아무나 되풀이하지 못하게 센다
+var eraseRule = limitRule{30, time.Hour, 120, time.Minute}
+
 var errDeviceBusy = apiError{429, "too_many_requests", "요청이 많아요. 잠시 뒤 다시 시도해 주세요."}
 
 // allow는 지금 이 접속처가 계정을 하나 더 만들어도 되는지 본다. 안 되면 몇 초 뒤에 다시 올 수 있는지 돌려준다

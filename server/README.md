@@ -72,6 +72,17 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - 사업자 정보는 `IAP_SELLER_JSON`으로 넣고 `/iap/me`의 `seller`로 나간다. 값은 저장소에 적지 않는다
 - 결정 기록: `../docs/adr/0002-iap-design.md`(설계), `../docs/adr/0003-iap-compliance.md`(법규)
 
+## 공격을 막는 문턱
+
+2026-12-18 보안 점검에서 정리했다. 값은 코드에 있다(`guard.go`, `device_limit.go`, `limits.go`). 시험은 `security_test.go`.
+
+- 로그인: 브라우저 로그인의 `callback`은 계정을 바꾸지 않는다. 확인한 신원을 한 번 쓰는 표에 적어 두고, 로그인을 시작한 앱이 자기 토큰으로 표를 낼 때(`claim`) 붙인다(`login.go`). 새 로그인 수단을 더할 때도 이 순서를 지킨다.
+- 로그아웃: `POST /auth/logout`이 그 토큰을 못 쓰게 한다. 한 해 동안 쓰지 않은 토큰도 받지 않는다.
+- 요청 폭주: 계정마다 1분 요청 수, 동시에 도는 동기화 · 사진 수, 하루에 올리는 양을 센다. 로그인을 마치지 않은 기기 계정은 하루 양이 훨씬 작다.
+- 큰 응답: 받기(`/sync/pull`)는 개수와 크기 둘 다로 나눠 준다. 앱은 `more`가 참이면 이어서 받는다.
+- 접속 주소: 앞단이 Cloudflare 주소일 때만 `CF-Connecting-IP`를 믿는다(`adminClient`).
+- 본문은 보통 1MB까지, 서재 올리기만 16MB까지다. 밖에서 부르는 웹훅은 보낸 쪽을 확인한 뒤에 본문을 읽는다.
+
 ## 검증과 남은 작업
 
 `go test ./...`로 일반 시험을 실행하고, **전용 테스트 DB**를 준비한 뒤 `TEST_DATABASE_URL=postgres://... go test ./...`로 PostgreSQL 통합 시험을 실행한다. Flyway V7 DB를 V8로 올리는 시험은 빈 DB를 하나 더 만들어 `TEST_EMPTY_DATABASE_URL`로 넘긴다. 이 시험은 계정과 데이터를 생성하므로 실제 데이터베이스를 지정하지 않는다.

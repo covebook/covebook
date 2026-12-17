@@ -31,11 +31,18 @@ type Server struct {
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
 	searchLimit       deviceLimiter // 책 검색의 속도 제한
+	eraseLimit        deviceLimiter // 모르는 토큰으로 온 계정 삭제 요청의 속도 제한
+	userLimit         deviceLimiter // 계정 하나의 요청 수(guard.go)
+	syncSlots         slots
+	fileSlots         slots
+	pushed, uploaded  traffic
 	ConfigError       error
 	searchMu          sync.Mutex
 	searchCache       map[string]searchEntry
 	popularItems      []searchItem
 	popularAt         time.Time
+	popularMu         sync.Mutex // 인기 책을 새로 받는 동안 한 요청만 YES24를 부른다
+	popularFailed     time.Time
 	googleOnce        sync.Once
 	googleVerifier    *oidc.IDTokenVerifier
 	deletionMu        sync.RWMutex
@@ -59,6 +66,9 @@ var upstream = apiError{502, "upstream_error", "외부 서비스 응답이 없�
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store") // 중간 서버나 브라우저가 남의 응답을 들고 있지 않게
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -106,6 +116,8 @@ func requestDeadline(next http.Handler) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
+		// 본문을 아주 천천히 보내며 붙들고 있는 연결도 같은 때에 끊는다(ctx는 본문 읽기를 멈추지 못한다)
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limit))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -117,8 +129,16 @@ func wrap(h handler) http.HandlerFunc {
 		}
 	}
 }
-func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 16<<20))
+
+// 본문 크기: 보통 요청은 1MB, 서재 올리기(sync.go push)만 16MB
+const (
+	bodyMax     = 1 << 20
+	bodyMaxPush = 16 << 20
+)
+
+func decode(r *http.Request, v any) error { return decodeUpTo(r, v, bodyMax) }
+func decodeUpTo(r *http.Request, v any, max int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, max))
 	if err := dec.Decode(v); err != nil {
 		return bad
 	}
@@ -133,21 +153,25 @@ func random(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// auth는 로그인 토큰이 누구 것인지 준다. 정지된 계정이면 번호와 함께 accountSuspended를, 공급자 쪽에서
+// bearer는 Authorization 머리에서 로그인 토큰을 꺼낸다
+func bearer(header string) (string, bool) {
+	raw, ok := strings.CutPrefix(header, "Bearer ")
+	token := strings.TrimSpace(raw)
+	return token, ok && token != "" && len(token) <= 200
+}
+
+// auth는 로그인 토큰이 누구 것인지 준다. 로그아웃한 토큰과 한 해 동안 쓰지 않은 토큰은 받지 않는다. 정지된 계정이면 번호와 함께 accountSuspended를, 공급자 쪽에서
 // 연결을 끊은 계정이면 relink_*(relink.go)를 준다. 받아 줄 곳은 userAny와 loginUser가 가린다
 func (s *Server) auth(ctx context.Context, header string) (int64, error) {
-	if !strings.HasPrefix(header, "Bearer ") {
-		return 0, unauthorized
-	}
-	token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-	if token == "" || len(token) > 200 {
+	token, ok := bearer(header)
+	if !ok {
 		return 0, unauthorized
 	}
 	var user int64
 	var created time.Time
 	var stale, stopped bool
 	var relink *string
-	err := s.DB.QueryRow(ctx, "SELECT u.id,u.created_at,t.last_used_at < now()-interval '1 hour',u.suspended_at IS NOT NULL,u.relink FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1", hash(token)).Scan(&user, &created, &stale, &stopped, &relink)
+	err := s.DB.QueryRow(ctx, "SELECT u.id,u.created_at,t.last_used_at < now()-interval '1 hour',u.suspended_at IS NOT NULL,u.relink FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.last_used_at > now()-interval '1 year'", hash(token)).Scan(&user, &created, &stale, &stopped, &relink)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, unauthorized
 	}
@@ -156,6 +180,9 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	}
 	if s.deletionBlocked(user, created) {
 		return 0, unauthorized
+	}
+	if err = s.userAllowed(user); err != nil {
+		return 0, err
 	}
 	if stopped {
 		return user, accountSuspended
@@ -167,7 +194,7 @@ func (s *Server) auth(ctx context.Context, header string) (int64, error) {
 	if !stale {
 		return user, nil
 	}
-	tag, err := s.DB.Exec(ctx, "UPDATE api_tokens SET last_used_at=now() WHERE token_hash=$1", hash(token))
+	tag, err := s.DB.Exec(ctx, "UPDATE api_tokens SET last_used_at=now() WHERE token_hash=$1 AND revoked_at IS NULL", hash(token))
 	if err == nil && tag.RowsAffected() == 0 {
 		return 0, unauthorized
 	}
@@ -321,6 +348,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /auth/apple/claim", wrap(s.appleClaim))
 	m.HandleFunc("POST /auth/apple/notifications", wrap(s.appleNotification))
 	m.HandleFunc("POST /auth/{provider}/native", wrap(s.nativeLogin))
+	m.HandleFunc("POST /auth/logout", wrap(s.logout))
 	m.HandleFunc("GET /me", wrap(s.me))
 	m.HandleFunc("DELETE /me", wrap(s.deleteAccount))
 	m.HandleFunc("GET /auth/kakao/unlink", wrap(s.kakaoUnlink))
@@ -342,7 +370,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /auth/kakao/claim", wrap(s.kakaoClaim))
 	s.routeCommunity(m)
 	s.IAP.Routes(m)
-	return requestDeadline(s.adminAudit(m))
+	return secure(requestDeadline(s.adminAudit(m)))
 }
 func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 	// community: 커뮤니티를 열어 두었다(앱은 이것으로 커뮤니티 화면을 켠다. 닫혀 있거나 예전 서버면 없음)
@@ -351,7 +379,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 }
 func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
-	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}}
+	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}, eraseLimit: deviceLimiter{rule: eraseRule}, userLimit: deviceLimiter{rule: userRule}, syncSlots: slots{max: syncSlots}, fileSlots: slots{max: fileSlots}}
 	s.alerts = newAlerterFromEnv()
 	kit, accErr := s.newIAPKit()
 	s.IAP = kit

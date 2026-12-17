@@ -474,6 +474,7 @@ func (s *Server) StartDeletionWorker(ctx context.Context) {
 			s.eventsCleanup(jobCtx)       // 90일 지난 화면 기록 지우기(events.go)
 			s.clientErrorsCleanup(jobCtx) // 30일 지난 앱 오류 기록 지우기(client_errors.go)
 			s.adminAuditCleanup(jobCtx)   // 3년 지난 운영자 조작 기록 지우기(admin_audit.go)
+			s.loginCleanup(jobCtx)        // 끝내지 않은 로그인의 이메일 · 이름 지우기(login.go)
 			s.supportCleanup(jobCtx)      // 닫은 뒤 3년 지난 결제 문의 기록 지우기(admin_support.go)
 			cancel()
 			if err != nil && ctx.Err() == nil {
@@ -548,7 +549,10 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	s.deletionMu.RUnlock()
-	if !receipt {
+	if !receipt && !s.knownToken(r.Context(), tokenHash) { // 살아 있는 토큰이면 아직 지운 적 없는 계정이다
+		if err := s.eraseLimit.allowed(w, r); err != nil {
+			return err
+		}
 		// 재시도가 다른 인스턴스에 도착하면 독립 저장소의 영수증과 원본 저널을 대조한다.
 		if marker, e := s.storageRead(r.Context(), receiptPrefix+tokenHash); e == nil && len(marker) < 256 && deletionJournalKey.Match(marker) {
 			if raw, e := s.storageRead(r.Context(), string(marker)); e == nil && len(raw) <= 4096 {
@@ -575,10 +579,22 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) error {
 	w.WriteHeader(http.StatusAccepted)
 	return nil
 }
+
+// knownToken은 지금 쓸 수 있는 로그인 토큰인지 본다. 확인하지 못하면 아니라고 본다
+func (s *Server) knownToken(ctx context.Context, tokenHash string) bool {
+	var ok bool
+	err := s.DB.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM api_tokens WHERE token_hash=$1 AND revoked_at IS NULL)", tokenHash).Scan(&ok)
+	return err == nil && ok
+}
 func (s *Server) kakaoUnlink(w http.ResponseWriter, r *http.Request) error {
 	admin, app := os.Getenv("KAKAO_ADMIN_KEY"), os.Getenv("KAKAO_APP_ID")
 	header := r.Header.Get("Authorization")
-	if admin == "" || app == "" || r.FormValue("app_id") != app || subtle.ConstantTimeCompare([]byte(header), []byte("KakaoAK "+admin)) != 1 {
+	// 본문은 카카오가 보낸 것이 맞는지 확인한 뒤에 읽는다(먼저 읽으면 아무나 큰 본문으로 메모리와 디스크를 채울 수 있다)
+	if admin == "" || app == "" || subtle.ConstantTimeCompare([]byte(header), []byte("KakaoAK "+admin)) != 1 {
+		return unauthorized
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if r.FormValue("app_id") != app {
 		return unauthorized
 	}
 	subject := r.FormValue("user_id")

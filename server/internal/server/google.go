@@ -132,12 +132,7 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, redirectParam(ret, "error", "failed"), http.StatusFound)
 		return nil
 	}
-	tx, err := s.DB.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
-	result, err := linkIdentity(r.Context(), tx, "google", identity.Subject, identity.Email, identity.Nickname, source)
+	err = s.loginFits(r.Context(), source, loginIdentity{provider: "google", subject: identity.Subject})
 	if errors.Is(err, relinkMismatch) {
 		http.Redirect(w, r, redirectParam(ret, "error", "mismatch"), http.StatusFound)
 		return nil
@@ -149,10 +144,7 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(r.Context(), "INSERT INTO google_login_tickets(ticket_hash,source_user_id,result_user_id) VALUES($1,$2,$3)", hash(ticket), source, result); err != nil {
-		return err
-	}
-	if err = tx.Commit(r.Context()); err != nil {
+	if _, err = s.DB.Exec(r.Context(), "INSERT INTO google_login_tickets(ticket_hash,source_user_id,subject,email,nickname) VALUES($1,$2,$3,$4,$5)", hash(ticket), source, identity.Subject, identity.Email, identity.Nickname); err != nil {
 		return err
 	}
 	http.Redirect(w, r, redirectParam(ret, "ticket", ticket), http.StatusFound)
@@ -207,46 +199,9 @@ func recordSwitch(ctx context.Context, tx pgx.Tx, source, target int64) error {
 }
 
 func (s *Server) googleClaim(w http.ResponseWriter, r *http.Request) error {
-	source, err := s.loginUser(r)
-	if err != nil {
-		return err
-	}
-	var body struct {
-		Ticket string `json:"ticket"`
-	}
-	if err = decode(r, &body); err != nil {
-		return err
-	}
-	if body.Ticket == "" || len(body.Ticket) > 200 {
-		return bad
-	}
-	tx, err := s.DB.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
-	var result int64
-	err = tx.QueryRow(r.Context(), "DELETE FROM google_login_tickets WHERE ticket_hash=$1 AND source_user_id=$2 AND expires_at>now() RETURNING result_user_id", hash(body.Ticket), source).Scan(&result)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return expired
-	}
-	if err != nil {
-		return err
-	}
-	if err = recordSwitch(r.Context(), tx, source, result); err != nil {
-		return err
-	}
-	token, err := issueToken(r.Context(), tx, result)
-	if err != nil {
-		return err
-	}
-	var nickname string
-	if err = tx.QueryRow(r.Context(), "SELECT COALESCE(nickname,'') FROM users WHERE id=$1", result).Scan(&nickname); err != nil {
-		return err
-	}
-	if err = tx.Commit(r.Context()); err != nil {
-		return err
-	}
-	writeJSON(w, 200, map[string]any{"userId": result, "token": token, "switched": result != source, "nickname": nickname})
-	return nil
+	return s.claimLogin(w, r, func(tx pgx.Tx, ticket string, source int64) (loginIdentity, error) {
+		id := loginIdentity{provider: "google"}
+		err := tx.QueryRow(r.Context(), "DELETE FROM google_login_tickets WHERE ticket_hash=$1 AND source_user_id=$2 AND expires_at>now() RETURNING COALESCE(subject,''),COALESCE(email,''),COALESCE(nickname,'')", ticket, source).Scan(&id.subject, &id.email, &id.nickname)
+		return id, err
+	})
 }

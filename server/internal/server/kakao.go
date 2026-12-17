@@ -217,12 +217,7 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, redirectParam(ret, "error", "failed"), 302)
 		return nil
 	}
-	tx, e := s.DB.Begin(ctx)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback(ctx)
-	result, e := linkIdentity(ctx, tx, "kakao", who.Subject, who.Email, who.Nickname, user)
+	e = s.loginFits(ctx, user, loginIdentity{provider: "kakao", subject: who.Subject})
 	if errors.Is(e, relinkMismatch) {
 		http.Redirect(w, r, redirectParam(ret, "error", "mismatch"), 302)
 		return nil
@@ -234,61 +229,20 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	tag, e := tx.Exec(ctx, "UPDATE kakao_logins SET ticket_hash=$1,result_user_id=$2 WHERE state_hash=$3 AND ticket_hash IS NULL", hash(ticket), result, hash(state))
+	tag, e := s.DB.Exec(ctx, "UPDATE kakao_logins SET ticket_hash=$1,subject=$2,email=$3,nickname=$4 WHERE state_hash=$5 AND ticket_hash IS NULL", hash(ticket), who.Subject, who.Email, who.Nickname, hash(state))
 	if e != nil {
 		return e
 	}
 	if tag.RowsAffected() != 1 {
 		return expired
 	}
-	if e = tx.Commit(ctx); e != nil {
-		return e
-	}
 	http.Redirect(w, r, redirectParam(ret, "ticket", ticket), 302)
 	return nil
 }
 func (s *Server) kakaoClaim(w http.ResponseWriter, r *http.Request) error {
-	user, e := s.loginUser(r)
-	if e != nil {
-		return e
-	}
-	var body struct {
-		Ticket string `json:"ticket"`
-	}
-	if e = decode(r, &body); e != nil {
-		return e
-	}
-	if body.Ticket == "" || len(body.Ticket) > 200 {
-		return bad
-	}
-	ctx := r.Context()
-	tx, e := s.DB.Begin(ctx)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback(ctx)
-	var result int64
-	e = tx.QueryRow(ctx, "DELETE FROM kakao_logins WHERE ticket_hash=$1 AND user_id=$2 AND created_at>now()-interval '10 minutes' RETURNING result_user_id", hash(body.Ticket), user).Scan(&result)
-	if errors.Is(e, pgx.ErrNoRows) {
-		return expired
-	}
-	if e != nil {
-		return e
-	}
-	if e = recordSwitch(ctx, tx, user, result); e != nil {
-		return e
-	}
-	token, e := issueToken(ctx, tx, result)
-	if e != nil {
-		return e
-	}
-	var nick string
-	if e = tx.QueryRow(ctx, "SELECT COALESCE(nickname,'') FROM users WHERE id=$1", result).Scan(&nick); e != nil {
-		return e
-	}
-	if e = tx.Commit(ctx); e != nil {
-		return e
-	}
-	writeJSON(w, 200, map[string]any{"userId": result, "token": token, "switched": user != result, "nickname": nick})
-	return nil
+	return s.claimLogin(w, r, func(tx pgx.Tx, ticket string, source int64) (loginIdentity, error) {
+		id := loginIdentity{provider: "kakao"}
+		err := tx.QueryRow(r.Context(), "DELETE FROM kakao_logins WHERE ticket_hash=$1 AND user_id=$2 AND created_at>now()-interval '10 minutes' RETURNING COALESCE(subject,''),COALESCE(email,''),COALESCE(nickname,'')", ticket, source).Scan(&id.subject, &id.email, &id.nickname)
+		return id, err
+	})
 }

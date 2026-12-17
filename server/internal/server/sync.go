@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/jackc/pgx/v5"
@@ -188,11 +189,23 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var body map[string]json.RawMessage
-	if err = decode(r, &body); err != nil {
+	ctx := r.Context()
+	if err = s.allowUpload(ctx, &s.pushed, user, pushPerDay); err != nil {
 		return err
 	}
-	ctx := r.Context()
+	leave, err := s.syncSlots.enter(ctx, user)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	var body map[string]json.RawMessage
+	counted := &countBody{ReadCloser: r.Body}
+	r.Body = counted
+	err = decodeUpTo(r, &body, bodyMaxPush)
+	s.pushed.add(user, counted.n, time.Now())
+	if err != nil {
+		return err
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -304,6 +317,28 @@ var upsertSQL = func() map[string]string {
 	return out
 }()
 
+// 받기 한 번에 내려 주는 양: 종류마다 글자 크기, 값(sync_prefs.go)의 글자 크기, 연도 책장 수
+const (
+	pullKindBytes = 4 << 20
+	pullPrefBytes = 2 << 20
+	pullBookcases = 5
+)
+
+// pageEnd는 값과 연도 책장을 어디까지 내려 줄지 정한다. over면 last까지만 주고 앱이 이어서 받는다
+func pageEnd(ctx context.Context, tx pgx.Tx, user, since int64) (last int64, over bool, err error) {
+	// 값마다 넘기 바로 앞까지. 첫 줄은 커도 준다(안 그러면 영영 못 넘어간다)
+	err = tx.QueryRow(ctx, `WITH p AS (
+			SELECT rev, sum(octet_length(value)) OVER (ORDER BY rev) AS total, row_number() OVER (ORDER BY rev) AS n FROM account_prefs WHERE user_id=$1 AND rev>$2
+		), c AS (
+			SELECT rev, row_number() OVER (ORDER BY rev) AS n FROM bookcases WHERE user_id=$1 AND rev>$2
+		), ends AS (
+			SELECT (SELECT max(rev) FROM p WHERE total<=$3 OR n=1) AS last WHERE EXISTS (SELECT 1 FROM p WHERE total>$3 AND n>1)
+			UNION ALL
+			SELECT (SELECT max(rev) FROM c WHERE n<=$4) WHERE EXISTS (SELECT 1 FROM c WHERE n>$4)
+		) SELECT COALESCE(min(last),0), count(*)>0 FROM ends`, user, since, pullPrefBytes, pullBookcases).Scan(&last, &over)
+	return last, over, err
+}
+
 type syncRow struct {
 	rev  int64
 	data map[string]any
@@ -335,6 +370,11 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request) error {
 		limit = 1000
 	}
 	ctx := r.Context()
+	leave, err := s.syncSlots.enter(ctx, user)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err
@@ -343,13 +383,25 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request) error {
 	data := map[string][]syncRow{}
 	cut := int64(math.MaxInt64)
 	more := false
+	// 한 번에 내려 주는 양도 막는다: 개수만 세면 긴 글로 채운 서재 하나를 받는 데 서버 메모리가 수백 MB 든다.
+	// 값 · 연도 책장은 한 줄이 클 수 있어 먼저 어디까지 줄지 정한다
+	if last, over, e := pageEnd(ctx, tx, user, since); e != nil {
+		return e
+	} else if over {
+		cut, more = last, true
+	}
 	for _, k := range kinds {
 		rows, e := tx.Query(ctx, "SELECT rev,row_to_json(t) FROM "+k.table+" t WHERE user_id=$1 AND rev>$2 ORDER BY rev LIMIT $3", user, since, limit+1)
 		if e != nil {
 			return e
 		}
 		list := []syncRow{}
+		size, full := 0, false
 		for rows.Next() {
+			if size > pullKindBytes {
+				full = true
+				break
+			}
 			var v syncRow
 			var raw []byte
 			if e = rows.Scan(&v.rev, &raw); e != nil {
@@ -360,16 +412,16 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request) error {
 				rows.Close()
 				return e
 			}
+			size += len(raw)
 			list = append(list, v)
 		}
-		e = rows.Err()
 		rows.Close()
-		if e != nil {
+		if e = rows.Err(); e != nil {
 			return e
 		}
-		if len(list) > limit {
+		if full || len(list) > limit {
 			more = true
-			list = list[:limit]
+			list = list[:min(limit, len(list))]
 			if list[len(list)-1].rev < cut {
 				cut = list[len(list)-1].rev
 			}

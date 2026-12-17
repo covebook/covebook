@@ -198,6 +198,11 @@ func adminClient(r *http.Request) string {
 		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
 		for i := len(parts) - 1; i >= 0; i-- {
 			if ip := net.ParseIP(strings.TrimSpace(parts[i])); ip != nil && !inner(ip) {
+				// Cloudflare가 대신 온 것이면 그 뒤의 사람을 센다. 안 그러면 같은 길목으로 온 사람들이 모두 한 사람으로 세어진다.
+				// CF-Connecting-IP는 Cloudflare가 덮어쓰는 값이라 그 주소에서 온 요청일 때만 믿는다
+				if real := net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); real != nil && !inner(real) && fromCloudflare(ip) {
+					return real.String()
+				}
 				return ip.String()
 			}
 		}

@@ -16,9 +16,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
-var fileID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,80}$`)
+// 점으로 시작하는 이름은 받지 않는다('..'은 윗 폴더라 다른 자리를 가리킨다)
+var fileID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$`)
 
 func (s *Server) objectClient(ctx context.Context) (*s3.Client, error) {
 	region := os.Getenv("S3_REGION")
@@ -53,6 +55,14 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) error {
 	if !fileID.MatchString(id) || (typ != "image/jpeg" && typ != "image/png" && typ != "image/webp" && typ != "image/heic") {
 		return bad
 	}
+	if err = s.allowUpload(r.Context(), &s.uploaded, user, filePerDay); err != nil {
+		return err
+	}
+	leave, err := s.fileSlots.enter(r.Context(), user)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	// 사진 저장 공간 한도(limits.go): 이미 가득 찼으면 본문을 받지 않고 거절한다
 	if used, e := fileUsage(r.Context(), s.DB, user, id); e != nil {
 		return e
@@ -60,6 +70,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) error {
 		return storageFull()
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, 10*1024*1024+1))
+	s.uploaded.add(user, int64(len(data)), time.Now())
 	if err != nil {
 		return err
 	}
@@ -133,6 +144,11 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	leave, err := s.fileSlots.enter(r.Context(), user)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	var typ, key, sha string
 	err = s.DB.QueryRow(r.Context(), "SELECT content_type,storage_key,sha256 FROM files WHERE user_id=$1 AND id=$2", user, r.PathValue("id")).Scan(&typ, &key, &sha)
 	if err != nil {

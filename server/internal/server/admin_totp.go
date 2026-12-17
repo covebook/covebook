@@ -179,6 +179,29 @@ func adminPendingUser(ticket string, spend bool) (int64, bool) {
 	return p.user, true
 }
 
+// 한 사람이 15분(adminFailWindow) 안에 틀릴 수 있는 코드 수
+const adminTOTPFailLimit = 10
+
+func totpFailKey(user int64) string { return "t\n" + strconv.FormatInt(user, 10) }
+
+func adminTOTPAllowed(user int64, now time.Time) bool {
+	adminLogin.Lock()
+	defer adminLogin.Unlock()
+	f := adminLogin.fails[totpFailKey(user)]
+	return f.n < adminTOTPFailLimit || now.Sub(f.first) >= adminFailWindow
+}
+
+func adminTOTPFailed(user int64, now time.Time) {
+	adminLogin.Lock()
+	defer adminLogin.Unlock()
+	f := adminLogin.fails[totpFailKey(user)]
+	if f.n == 0 || now.Sub(f.first) >= adminFailWindow {
+		f = adminFails{first: now}
+	}
+	f.n++
+	adminLogin.fails[totpFailKey(user)] = f
+}
+
 var totpAgain = apiError{401, "admin_login_again", "시간이 지났거나 여러 번 틀렸어요. Google 로그인부터 다시 해 주세요."}
 
 // adminTOTPSetup은 처음 등록할 비밀 키를 준다. POST /admin/login/totp/setup {"pending":"..."}
@@ -235,6 +258,11 @@ func (s *Server) adminTOTPLogin(w http.ResponseWriter, r *http.Request) error {
 		return totpAgain
 	}
 	name := "user:" + strconv.FormatInt(user, 10)
+	// 구글 로그인을 되풀이해 새 표를 받으며 코드를 계속 맞혀 보지 못하게, 표가 바뀌어도 사람마다 센다
+	if !adminTOTPAllowed(user, time.Now()) {
+		log.Printf("admin login: who=%q ok=false (totp limited)", name)
+		return adminLoginBusy
+	}
 	tx, err := s.DB.Begin(r.Context())
 	if err != nil {
 		return err
@@ -260,6 +288,7 @@ func (s *Server) adminTOTPLogin(w http.ResponseWriter, r *http.Request) error {
 	}
 	step, ok := totpMatch(secret, strings.TrimSpace(in.Code), time.Now(), last)
 	if !ok {
+		adminTOTPFailed(user, time.Now())
 		log.Printf("admin login: who=%q ok=false (totp)", name)
 		s.auditLogin(name, user, "/admin/login/totp", http.StatusUnauthorized, "totp: wrong code")
 		return apiError{401, "admin_totp_wrong", "코드가 맞지 않아요. 인증 앱의 지금 코드를 넣어 주세요."}
@@ -272,6 +301,7 @@ func (s *Server) adminTOTPLogin(w http.ResponseWriter, r *http.Request) error {
 	}
 	adminLogin.Lock()
 	delete(adminLogin.pending, hash(in.Pending))
+	delete(adminLogin.fails, totpFailKey(user))
 	adminLogin.Unlock()
 	session, err := adminNewSession(name, user, time.Now())
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/jackc/pgx/v5"
 	"time"
+	"unicode/utf8"
 )
 
 // 연도 책장(V17) 올리기·받기. 해가 바뀔 때 앱이 그해 책장을 한 벌 만들어 올린다.
@@ -80,7 +81,8 @@ func pushBookcases(ctx context.Context, tx pgx.Tx, user int64, raw json.RawMessa
 
 // 한 해 한 벌(받은 것 1, 이미 그해가 있으면 0)
 func pushBookcase(ctx context.Context, tx pgx.Tx, user int64, c *wireBookcase, out *pushOut) (int, error) {
-	if c.Year < 2000 || c.Year > 9999 {
+	// 앞날의 책장은 없다(한 해에 한 벌이라 이것이 계정 하나의 책장 수 한도도 된다). 해가 바뀌는 때의 시차를 봐 한 해 넉넉히
+	if c.Year < 2000 || c.Year > out.now.Year()+1 {
 		return 0, bad
 	}
 	created, e := time.Parse(time.RFC3339Nano, c.CreatedAt)
@@ -112,6 +114,12 @@ func pushBookcase(ctx context.Context, tx pgx.Tx, user int64, c *wireBookcase, o
 			continue
 		}
 		known[b.BookID] = true
+		if b.Note != nil && utf8.RuneCountInString(*b.Note) > textMax["books.note"].max {
+			return 0, tooLong(textMax["books.note"])
+		}
+		if b.RibbonColor != nil && utf8.RuneCountInString(*b.RibbonColor) > textMaxDefault {
+			return 0, tooLong(textLimit{textMaxDefault, "글은"})
+		}
 		rating := halfStar(b.Rating)
 		page := roundInt(b.CurrentPage)
 		if page != nil && *page < 0 {

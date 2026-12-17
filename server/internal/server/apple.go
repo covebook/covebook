@@ -103,12 +103,7 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, redirectParam(ret, "error", "failed"), http.StatusFound)
 		return nil
 	}
-	tx, err := s.DB.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
-	result, err := linkIdentity(r.Context(), tx, "apple", identity.Subject, identity.Email, "", source)
+	err = s.loginFits(r.Context(), source, loginIdentity{provider: "apple", subject: identity.Subject})
 	if errors.Is(err, relinkMismatch) {
 		http.Redirect(w, r, redirectParam(ret, "error", "mismatch"), http.StatusFound)
 		return nil
@@ -116,17 +111,11 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(r.Context(), "INSERT INTO apple_tokens(user_id,subject,sealed_refresh) VALUES($1,$2,$3) ON CONFLICT(subject) DO UPDATE SET sealed_refresh=EXCLUDED.sealed_refresh,client_id=NULL", result, identity.Subject, identity.SealedRefresh); err != nil {
-		return err
-	}
 	ticket, err := random(32)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(r.Context(), "INSERT INTO apple_login_tickets(ticket_hash,source_user_id,result_user_id) VALUES($1,$2,$3)", hash(ticket), source, result); err != nil {
-		return err
-	}
-	if err = tx.Commit(r.Context()); err != nil {
+	if _, err = s.DB.Exec(r.Context(), "INSERT INTO apple_login_tickets(ticket_hash,source_user_id,subject,email,sealed_refresh) VALUES($1,$2,$3,$4,$5)", hash(ticket), source, identity.Subject, identity.Email, identity.SealedRefresh); err != nil {
 		return err
 	}
 	http.Redirect(w, r, redirectParam(ret, "ticket", ticket), http.StatusFound)
@@ -134,48 +123,11 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) appleClaim(w http.ResponseWriter, r *http.Request) error {
-	source, err := s.loginUser(r)
-	if err != nil {
-		return err
-	}
-	var body struct {
-		Ticket string `json:"ticket"`
-	}
-	if err = decode(r, &body); err != nil {
-		return err
-	}
-	if body.Ticket == "" || len(body.Ticket) > 200 {
-		return bad
-	}
-	tx, err := s.DB.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
-	var result int64
-	err = tx.QueryRow(r.Context(), "DELETE FROM apple_login_tickets WHERE ticket_hash=$1 AND source_user_id=$2 AND expires_at>now() RETURNING result_user_id", hash(body.Ticket), source).Scan(&result)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return expired
-	}
-	if err != nil {
-		return err
-	}
-	if err = recordSwitch(r.Context(), tx, source, result); err != nil {
-		return err
-	}
-	token, err := issueToken(r.Context(), tx, result)
-	if err != nil {
-		return err
-	}
-	var nickname string
-	if err = tx.QueryRow(r.Context(), "SELECT COALESCE(nickname,'') FROM users WHERE id=$1", result).Scan(&nickname); err != nil {
-		return err
-	}
-	if err = tx.Commit(r.Context()); err != nil {
-		return err
-	}
-	writeJSON(w, 200, map[string]any{"userId": result, "token": token, "switched": result != source, "nickname": nickname})
-	return nil
+	return s.claimLogin(w, r, func(tx pgx.Tx, ticket string, source int64) (loginIdentity, error) {
+		id := loginIdentity{provider: "apple"}
+		err := tx.QueryRow(r.Context(), "DELETE FROM apple_login_tickets WHERE ticket_hash=$1 AND source_user_id=$2 AND expires_at>now() RETURNING COALESCE(subject,''),COALESCE(email,''),COALESCE(sealed_refresh,'')", ticket, source).Scan(&id.subject, &id.email, &id.sealed)
+		return id, err
+	})
 }
 
 // appleNotificationMax는 애플 서버 알림 본문의 최대 크기다

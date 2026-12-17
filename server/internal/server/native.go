@@ -103,31 +103,12 @@ func (s *Server) nativeLogin(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	result, err := linkIdentity(ctx, tx, provider, subject, email, nickname, source)
-	if err != nil {
-		return err
-	}
+	id := loginIdentity{provider: provider, subject: subject, email: email, nickname: nickname, sealed: sealed}
 	if provider == "apple" {
-		if _, err = tx.Exec(ctx, "INSERT INTO apple_tokens(user_id,subject,sealed_refresh,client_id) VALUES($1,$2,$3,$4) ON CONFLICT(subject) DO UPDATE SET sealed_refresh=EXCLUDED.sealed_refresh,client_id=EXCLUDED.client_id", result, subject, sealed, appleauth.NativeID()); err != nil {
-			return err
-		}
+		bundle := appleauth.NativeID()
+		id.clientID = &bundle
 	}
-	if err = recordSwitch(ctx, tx, source, result); err != nil {
-		return err
-	}
-	token, err := issueToken(ctx, tx, result)
-	if err != nil {
-		return err
-	}
-	var nick string
-	if err = tx.QueryRow(ctx, "SELECT COALESCE(nickname,'') FROM users WHERE id=$1", result).Scan(&nick); err != nil {
-		return err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return err
-	}
-	writeJSON(w, 200, map[string]any{"userId": result, "token": token, "switched": result != source, "nickname": nick})
-	return nil
+	return s.finishLogin(ctx, w, tx, source, id)
 }
 
 func trimName(v string) string {

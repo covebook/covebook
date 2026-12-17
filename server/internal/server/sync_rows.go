@@ -347,6 +347,13 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 			return 0, e
 		}
 	}
+	rowsBefore := 0
+	if len(list) > 0 {
+		var e error
+		if rowsBefore, e = rowCount(ctx, tx, user, k); e != nil {
+			return 0, e
+		}
+	}
 	var affected []int64
 	err := savepoint(ctx, tx, func(sp pgx.Tx) (e error) {
 		affected, e = writeRows(ctx, sp, list)
@@ -416,6 +423,16 @@ func pushKind(ctx context.Context, tx pgx.Tx, user int64, k kind, items []map[st
 			return 0, e
 		}
 		if l, ok := kindMax[k.name]; ok && after > before && after > l.max {
+			return 0, tooMany(l)
+		}
+	}
+	if l, ok := kindMax[k.name]; ok && len(list) > 0 && rowsBefore+len(list) > l.max*deadRowsFactor {
+		// 새 줄이 늘었을 때만 막는다(있는 줄을 고치거나 지우는 것은 언제나 된다)
+		rows, e := rowCount(ctx, tx, user, k)
+		if e != nil {
+			return 0, e
+		}
+		if rows > rowsBefore && rows > l.max*deadRowsFactor {
 			return 0, tooMany(l)
 		}
 	}
