@@ -42,6 +42,16 @@ Future<void> open(WidgetTester t, {Size size = const Size(390, 844), double text
   await t.pump();
 }
 
+/// 설정 · 진행 중 독서는 화면이 기다리지 않고 저장한다. 시험이 끝나기 전에 그 저장을 마저 보낸다: 남아 있으면 sqflite의 '오래 잠겨 있다'
+/// 경고 타이머(10초)가 함께 남아, Flutter 3.50부터 '시험 끝난 뒤 타이머가 남았다'로 모두 실패했다(2026-12-17 범수)
+void screenTest(String name, Future<void> Function(WidgetTester t) body) => testWidgets(name, (t) async {
+      await body(t);
+      for (var i = 0; i < 3; i++) {
+        await t.runAsync(() => Future<void>.delayed(Duration.zero));
+        await t.pump();
+      }
+    });
+
 void main() {
   setUp(() async {
     databaseFactory = databaseFactorySqflitePlugin;
@@ -71,7 +81,7 @@ void main() {
   });
   tearDown(() => ReadingStore.instance.active = null);
 
-  testWidgets('처음에는 책 표지 배경과 무음, 시간은 시 · 분 · 초', (t) async {
+  screenTest('처음에는 책 표지 배경과 무음, 시간은 시 · 분 · 초', (t) async {
     begin();
     await open(t);
     expect(find.byType(CoverBackdrop), findsOneWidget);
@@ -82,7 +92,7 @@ void main() {
     expect(find.bySemanticsLabel('배경 멈추기'), findsNothing);
   });
 
-  testWidgets('시트가 떠 있는 사이 밖에서 독서가 끝나면(전화) 시트는 두고, 시트가 닫힐 때 타이머 화면도 닫힌다', (t) async {
+  screenTest('시트가 떠 있는 사이 밖에서 독서가 끝나면(전화) 시트는 두고, 시트가 닫힐 때 타이머 화면도 닫힌다', (t) async {
     begin();
     final nav = GlobalKey<NavigatorState>();
     await t.pumpWidget(MaterialApp(navigatorKey: nav, home: const Text('시작한 화면')));
@@ -103,7 +113,7 @@ void main() {
     expect(find.text('시작한 화면'), findsOneWidget);
   });
 
-  testWidgets('책을 고르는 사이에 전화로 독서가 끝나면 고른 책으로 새로 읽고, 고르지 않으면 닫힌다', (t) async {
+  screenTest('책을 고르는 사이에 전화로 독서가 끝나면 고른 책으로 새로 읽고, 고르지 않으면 닫힌다', (t) async {
     final nav = GlobalKey<NavigatorState>();
     await t.pumpWidget(MaterialApp(navigatorKey: nav, home: const Text('시작한 화면')));
     for (final pick in [true, false]) {
@@ -135,7 +145,7 @@ void main() {
     }
   });
 
-  testWidgets('갈피를 남긴 알림은 시계와 단추를 덮지 않는다(큰 글씨 · 작은 화면, 2026-12-17 QA 영숙 F5)', (t) async {
+  screenTest('갈피를 남긴 알림은 시계와 단추를 덮지 않는다(큰 글씨 · 작은 화면, 2026-12-17 QA 영숙 F5)', (t) async {
     for (final text in [1.0, 1.5, 2.0]) {
       begin();
       t.view.physicalSize = const Size(360, 640) * 2;
@@ -166,7 +176,7 @@ void main() {
     }
   });
 
-  testWidgets('타이머 화면이 맨 위일 때 밖에서 끝나면 그 화면만 닫힌다', (t) async {
+  screenTest('타이머 화면이 맨 위일 때 밖에서 끝나면 그 화면만 닫힌다', (t) async {
     begin();
     final nav = GlobalKey<NavigatorState>();
     await t.pumpWidget(MaterialApp(navigatorKey: nav, home: const Text('첫 화면')));
@@ -180,7 +190,7 @@ void main() {
     expect(find.text('책 정보'), findsOneWidget);
   });
 
-  testWidgets('스피커를 누르면 마지막으로 쓴 소리 배경으로 넘어가고, 다시 누르면 배경은 두고 소리만 끈다', (t) async {
+  screenTest('스피커를 누르면 마지막으로 쓴 소리 배경으로 넘어가고, 다시 누르면 배경은 두고 소리만 끈다', (t) async {
     begin();
     await open(t);
     await t.tap(find.bySemanticsLabel('소리 꺼짐, 눌러서 창가의 빗소리 켜기'));
@@ -196,7 +206,7 @@ void main() {
     expect(find.bySemanticsLabel('소리 꺼짐, 눌러서 창가의 빗소리 켜기'), findsOneWidget);
   });
 
-  testWidgets('손으로 넘기면 배경과 소리가 같이 바뀌고(표지 위에서 밀어도), 마지막으로 쓴 배경을 기억한다', (t) async {
+  screenTest('손으로 넘기면 배경과 소리가 같이 바뀌고(표지 위에서 밀어도), 마지막으로 쓴 배경을 기억한다', (t) async {
     begin();
     await open(t);
     await t.fling(find.text('00:22:30'), const Offset(-300, 0), 1200);
@@ -218,7 +228,7 @@ void main() {
     expect(timerScene, (page: 'fire', muted: false));
   });
 
-  testWidgets('새 독서는 다시 책 표지 · 무음, 책을 바꿔 이어 재면 보던 배경 그대로', (t) async {
+  screenTest('새 독서는 다시 책 표지 · 무음, 책을 바꿔 이어 재면 보던 배경 그대로', (t) async {
     begin();
     showTimerPage('fire');
     expect(timerScene.page, 'fire');
@@ -231,7 +241,7 @@ void main() {
     expect(soundWantedFor('ss2'), isTrue);
   });
 
-  testWidgets('소리 배경을 누르면 영상이 멈추고 다시 누르면 움직인다. 단추를 누르는 것은 배경 멈추기가 아니다', (t) async {
+  screenTest('소리 배경을 누르면 영상이 멈추고 다시 누르면 움직인다. 단추를 누르는 것은 배경 멈추기가 아니다', (t) async {
     begin();
     showTimerPage('rain');
     await open(t);
@@ -248,7 +258,7 @@ void main() {
     expect(playing(t), isTrue);
   });
 
-  testWidgets('갈피 추가는 아래에서 올라오는 시트: 타이머는 그대로, 적던 글이 있으면 바깥을 눌러도 묻는다', (t) async {
+  screenTest('갈피 추가는 아래에서 올라오는 시트: 타이머는 그대로, 적던 글이 있으면 바깥을 눌러도 묻는다', (t) async {
     begin();
     await open(t);
     await t.tap(find.bySemanticsLabel('갈피 추가'));
@@ -276,7 +286,7 @@ void main() {
     ('가로', const Size(844, 390), 1.0, 'bk1'),
     ('책 없이', const Size(390, 844), 1.0, null),
   ]) {
-    testWidgets('$name: 넘치지 않고 정지 · 스피커 · 갈피가 모두 있다', (t) async {
+    screenTest('$name: 넘치지 않고 정지 · 스피커 · 갈피가 모두 있다', (t) async {
       begin(book: book);
       await open(t, size: size, text: text);
       expect(t.takeException(), isNull);
