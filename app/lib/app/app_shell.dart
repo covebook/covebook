@@ -14,6 +14,7 @@ import '../features/book/place_books.dart' show enforceShelfLimit;
 import '../features/iap/notice.dart' show checkIapNotice;
 import '../features/iap/subscription_screen.dart' show iapPriceOf;
 import '../services/usage_log.dart';
+import '../services/cover_cache.dart' show forgetDecodedCovers;
 import '../services/reading_widget.dart';
 import '../services/renewal_reminder.dart' show syncRenewalReminder;
 import '../store/draft_store.dart' show DraftStore;
@@ -231,6 +232,7 @@ class _AppShellState extends State<AppShell> {
     _lifecycle = AppLifecycleListener(
       onHide: _popups.left,
       onResume: () {
+        forgetDecodedCovers();
         _popups.back();
         YearNotices.instance.refresh().whenComplete(_offerPopup);
       },

@@ -46,6 +46,12 @@ Future<File?> coverFileOf(String uri) async {
 /// 이미 읽어 둔 그림(없으면 null)
 ui.Image? coverInMemory(String uri) => _memory[uri];
 
+/// 앱이 다시 앞으로 오면 읽어 둔 그림을 잊는다(파일은 그대로라 다음에 열 때 새로 읽는다).
+/// 실기기 QA(2026-12-17): 결제 창과 앱 전환기를 여러 번 오간 뒤 타이머 표지 한쪽과 흐린 배경이 분홍으로 깨졌고, 같은 표지를 다시 열어도
+/// 그대로였다가 앱을 다시 켜니 나았다. 받은 파일은 멀쩡해 메모리의 그림이 깨진 것으로 본다. 원인은 못 찾았고, 깨진 그림이 다시 켤 때까지
+/// 남지 않게만 한다. 이미 화면에 있는 그림은 그 화면이 가진 것이라 그대로다(버리지 않는다: 쓰는 곳이 있을 수 있다)
+void forgetDecodedCovers() => _memory.clear();
+
 void _remember(String uri, ui.Image img) {
   _memory.remove(uri);
   _memory[uri] = img;
