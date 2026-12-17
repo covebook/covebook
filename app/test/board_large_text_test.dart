@@ -41,16 +41,22 @@ void main() {
   }
 
   testWidgets('좁은 화면 큰 글씨에서 구역 머리의 개수는 한 덩이로 다음 줄에 간다', (t) async {
-    await t.pumpWidget(MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
-        child: Center(child: SizedBox(width: 335, child: SectionHead(title: '검색 결과', count: '8권', link: '여러 권 고르기', onLink: () {}))),
-      ),
-    ));
-    final p = t.renderObject<RenderParagraph>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('검색 결과')).first);
-    final text = p.text.toPlainText();
-    double y(String c) => p.getBoxesForSelection(TextSelection(baseOffset: text.lastIndexOf(c), extentOffset: text.lastIndexOf(c) + 1)).first.top;
-    expect((y('8') - y('권')).abs(), lessThan(4));
+    var wrapped = false;
+    // '8'만 들어가고 '권'은 안 들어가는 폭을 지나가게 조금씩 넓혀 본다
+    for (var w = 420.0; w < 560; w += 6) {
+      await t.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
+          child: Center(child: SizedBox(width: w, child: SectionHead(title: '검색 결과', count: '8권', link: '여러 권 고르기', onLink: () {}))),
+        ),
+      ));
+      final p = t.renderObject<RenderParagraph>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('검색 결과')).first);
+      final text = p.text.toPlainText();
+      double y(String c) => p.getBoxesForSelection(TextSelection(baseOffset: text.lastIndexOf(c), extentOffset: text.lastIndexOf(c) + 1)).first.top;
+      wrapped |= y('8') > y('과') + 20;
+      expect((y('8') - y('권')).abs(), lessThan(4), reason: '폭 $w');
+    }
+    expect(wrapped, isTrue); // 줄이 바뀌는 폭을 실제로 지났는지
   });
 }
 
