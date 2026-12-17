@@ -211,7 +211,12 @@ func (s *Server) popular(w http.ResponseWriter, _ *http.Request) error {
 		return nil
 	}
 	// 로그인 없이 부를 수 있는 곳이라, 받는 동안과 막 실패한 뒤에는 YES24를 다시 부르지 않는다
-	s.popularMu.Lock()
+	if items == nil {
+		s.popularMu.Lock()
+	} else if !s.popularMu.TryLock() { // 누가 새로 받는 중이면 기다리지 않고 지난 목록을 준다
+		writeJSON(w, 200, map[string]any{"items": items})
+		return nil
+	}
 	defer s.popularMu.Unlock()
 	s.searchMu.Lock()
 	if s.popularItems != nil && s.popularAt.After(at) {

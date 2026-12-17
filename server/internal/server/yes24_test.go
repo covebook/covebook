@@ -342,6 +342,19 @@ func TestYes24PopularKeepsLastOnFailure(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "모순") {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
+	// 막 실패했으면 다시 부르지 않는다. 보여 줄 목록이 없어도 마찬가지다(로그인 없이 부르는 곳이라 호출 한도를 채울 수 있었다)
+	calls := len(seen)
+	s.popularItems = nil
+	for range 5 {
+		w = httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/books/popular", nil))
+		if w.Code != 502 {
+			t.Fatalf("status %d %s", w.Code, w.Body)
+		}
+	}
+	if len(seen) != calls {
+		t.Fatalf("실패한 뒤 %d번 더 불렀다", len(seen)-calls)
+	}
 }
 
 func TestPopularWithoutKeyIsEmpty(t *testing.T) {
