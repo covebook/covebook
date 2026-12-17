@@ -551,6 +551,17 @@ void main() {
     await _pump(t, const PurchaseHistoryScreen(items: []));
     expect(find.text('구매한 것이 없어요.'), findsOneWidget);
     expect(find.text('내역 복사'), findsNothing);
+    expect(find.textContaining('구매 복원으로 옮겨 온'), findsNothing);
+  });
+
+  testWidgets('구매 내역: 구독은 있는데 구독 결제가 없으면(복원으로 옮겨 옴) 지난 결제가 어디 있는지 알린다', (t) async {
+    EntitlementStore.instance.apply({
+      'entitlements': ['plus'],
+      'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
+    }, save: false);
+    await _pump(t, const PurchaseHistoryScreen(items: []));
+    expect(find.text('구매한 것이 없어요.'), findsOneWidget);
+    expect(find.text('구매 복원으로 옮겨 온 구독이에요. 지난 결제는 결제했던 계정의 구매 내역에 있어요.'), findsOneWidget);
   });
 
   testWidgets('사업자 정보: 서버가 준 항목만 정해진 순서로', (t) async {

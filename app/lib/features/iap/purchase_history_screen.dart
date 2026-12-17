@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/iap.dart';
+import '../../store/entitlement_store.dart';
 import '../../ui/feedback.dart' show showToast;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
@@ -72,6 +73,9 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
   Widget build(BuildContext context) {
     final items = _items;
     final store = storeName(iapRoute);
+    // 구매 복원으로 다른 계정에서 옮겨 온 구독(ADR-0002 D8): 지난 결제는 결제했던 계정의 원장에 남고, 옮긴 뒤의 갱신부터 이 계정에 쌓인다.
+    // 구독은 있는데 구독 결제가 한 줄도 없으면 그 경우로 보고 까닭을 알린다(2026-12-18 사용자 결정: 기록은 옮기지 않고 안내만)
+    final moved = items != null && EntitlementStore.instance.subscription != null && !items.any((i) => i.kind == 'subscription');
     return Screen(title: '구매 내역', children: [
       if (items == null && !_failed)
         const Padding(padding: EdgeInsets.only(top: Space.section), child: Loading())
@@ -99,6 +103,11 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
         const SizedBox(height: Space.s),
         Btn(label: '내역 복사', kind: 'secondary', size: 'l', onPress: () => _copy(items)),
       ],
+      if (moved)
+        Padding(
+          padding: const EdgeInsets.only(top: Space.s),
+          child: WordText('구매 복원으로 옮겨 온 구독이에요. 지난 결제는 결제했던 계정의 구매 내역에 있어요.', style: AppType.sub),
+        ),
       const SizedBox(height: Space.item),
       WordText('영수증과 결제 금액은 $store 주문 내역에서도 볼 수 있어요.', style: AppType.sub),
       TextLink(label: '$store 주문 내역 열기', start: true, onPress: () => launchUrl(storeRefundUrl(iapRoute), mode: LaunchMode.externalApplication).then((_) {}, onError: (_) {})),
