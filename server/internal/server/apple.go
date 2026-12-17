@@ -75,13 +75,13 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	state := r.PostForm.Get("state")
 	if state == "" || len(state) > 200 {
-		return expired
+		return loginExpiredPage(w, "apple")
 	}
 	var source int64
 	var ret, nonceHash, verifier string
 	err := s.DB.QueryRow(r.Context(), "DELETE FROM apple_logins WHERE state_hash=$1 AND expires_at>now() RETURNING user_id,return_url,nonce_hash,upstream_verifier", hash(state)).Scan(&source, &ret, &nonceHash, &verifier)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return expired
+		return loginExpiredPage(w, "apple")
 	}
 	if err != nil {
 		return err
@@ -95,7 +95,7 @@ func (s *Server) appleCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	nonceBytes, err := hex.DecodeString(nonceHash)
 	if err != nil {
-		return expired
+		return loginExpiredPage(w, "apple")
 	}
 	client, _ := s.appleClient()
 	identity, err := client.Exchange(r.Context(), code, nonceBytes)

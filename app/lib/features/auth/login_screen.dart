@@ -143,21 +143,15 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// 만 14세 이상인지 직접 확인받는다(2026-12-11, 개인정보 보호법 제22조의2: 만 14세 미만은 법정대리인 동의가 필요해 받지 않는다. 약관 (계정)).
-  /// 로그인 단추를 누를 때마다 묻는다: 로그인은 처음 설치했을 때와 로그아웃 뒤에만 하므로 기기에 기억해 두지 않는다. 미리 골라 둔 답이 없고, 밖을 누르면 '아니에요'와 같다
-  Future<bool> _confirmAge() async {
-    var ok = false;
-    await appAlert(context, '만 14세 이상인가요?', '책장한켠은 만 14세 이상만 가입할 수 있어요.', [
-      const AlertButton('아니에요', style: AlertStyle.cancel),
-      AlertButton('만 14세 이상이에요', onPress: () => ok = true),
-    ]);
-    return ok;
-  }
-
+  // 나이를 묻지 않는다(2026-12-18 사용자: 만 14세 미만도 가입). 계정 제공과 기록 보관에 필요한 정보만 처리해 법정대리인 동의가 필요한 처리가 없다
+  // (개인정보 보호법 제22조의2는 동의에 근거한 처리에 적용). 동의가 필요한 처리를 더하면 그 전에 법정대리인 동의 절차를 만든다. 처리방침 '만 14세 미만 아동'
   Future<void> _login(String provider) async {
+<<<<<<< Updated upstream
     // 다시 연결하는 사람은 이미 회원이라 나이를 또 묻지 않는다
     if (widget.relink == null && !await _confirmAge()) return;
     if (!mounted) return;
+=======
+>>>>>>> Stashed changes
     setState(() => _busy = provider);
     try {
       final r = await (provider == 'apple'

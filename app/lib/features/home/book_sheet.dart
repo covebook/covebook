@@ -119,6 +119,7 @@ Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, 
                                           height: (_coverW * ratio).roundToDouble(),
                                           radius: Shape.cover,
                                         ),
+<<<<<<< Updated upstream
                                       )
                                     : Column(
                                         children: [
@@ -145,6 +146,19 @@ Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, 
                                         child: MetaText(status ?? statusLabel[b.status]!, style: AppType.caption),
                                       ),
                                       if ((b.note ?? '').isNotEmpty)
+=======
+                                ),
+                                const SizedBox(width: 18),
+                                Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(right: canRemove ? Space.hit : 0),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        // 시트 머리 책 제목은 bookTitle(DESIGN 3-1)
+                                        Semantics(header: true, child: WordText(e.title, style: AppType.bookTitle)),
+                                        // 지난 책장은 '2025년 | 완독': 세로줄은 옅게, 화면 읽기는 쉼표로(MetaText)
+>>>>>>> Stashed changes
                                         Padding(
                                           padding: const EdgeInsets.only(top: Space.s),
                                           child: Text(

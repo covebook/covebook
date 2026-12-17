@@ -14,6 +14,20 @@ import (
 
 var expired = apiError{400, "login_expired", "로그인 시간이 지났어요. 다시 시도해 주세요"}
 
+// loginExpiredPage는 브라우저로 연 로그인 콜백(카카오·구글·애플)이 만료됐을 때의 안내다. JSON 오류를 그대로 내면 앱의 웹 로그인 창에
+// 원문과 깨진 한글이 보였다(실기기 QA 2026-12-17). 상태는 400 그대로, 앱으로 돌아가는 링크를 둔다(앱은 error=expired를 받아 안내한다)
+func loginExpiredPage(w http.ResponseWriter, provider string) error {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusBadRequest)
+	_, _ = io.WriteString(w, `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>책장한켠</title>
+<style>body{margin:0;padding:48px 24px;font:17px/1.6 -apple-system,system-ui,sans-serif;color:#191f28;text-align:center}a{display:inline-block;margin-top:24px;padding:14px 24px;border-radius:10px;background:#6b5446;color:#fff;text-decoration:none}</style></head>
+<body><p>로그인 시간이 지났어요.<br>앱으로 돌아가 다시 시도해 주세요.</p><a href="chaekjang://auth/`+provider+`?error=expired">앱으로 돌아가기</a></body></html>`)
+	return nil
+}
+
 func callbackURL() string {
 	return strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/") + "/auth/kakao/callback"
 }
@@ -181,7 +195,7 @@ func cleanEmail(v string) string {
 func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 	state := r.URL.Query().Get("state")
 	if state == "" || len(state) > 200 {
-		return expired
+		return loginExpiredPage(w, "kakao")
 	}
 	// 운영자 로그인(/admin/login/kakao)이 시작한 요청이면 거기서 끝낸다
 	if s.adminKakaoCallback(w, r, state) {
@@ -192,7 +206,7 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 	var ret string
 	e := s.DB.QueryRow(ctx, "UPDATE kakao_logins SET exchange_started=true WHERE state_hash=$1 AND exchange_started=false AND ticket_hash IS NULL AND created_at>now()-interval '10 minutes' RETURNING user_id,return_url", hash(state)).Scan(&user, &ret)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return expired
+		return loginExpiredPage(w, "kakao")
 	}
 	if e != nil {
 		return e
@@ -234,7 +248,7 @@ func (s *Server) kakaoCallback(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	if tag.RowsAffected() != 1 {
-		return expired
+		return loginExpiredPage(w, "kakao")
 	}
 	http.Redirect(w, r, redirectParam(ret, "ticket", ticket), 302)
 	return nil

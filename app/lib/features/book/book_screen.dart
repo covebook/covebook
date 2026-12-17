@@ -405,7 +405,7 @@ class _BookScreenState extends State<BookScreen> {
             // 위 줄에 제목이 없는 화면이라 책 제목을 화면 읽기 머리로(docs/design/DESIGN.md 15장)
             Padding(
               padding: const EdgeInsets.only(top: Space.l),
-              child: Semantics(header: true, child: Text(e.title, textAlign: TextAlign.center, style: AppType.bookHeadTitle)),
+              child: Semantics(header: true, child: WordText(e.title, textAlign: TextAlign.center, style: AppType.bookHeadTitle)),
             ),
             if (e.authors.isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(authorLine(e.authors), textAlign: TextAlign.center, style: AppType.bookHeadAuthor)),

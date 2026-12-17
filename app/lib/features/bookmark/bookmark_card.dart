@@ -457,7 +457,7 @@ class BookmarkCard extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.only(right: compact && onToggleSaved != null ? 40 : 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(data.title, style: _srcTitle, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
+              WordText(data.title, style: _srcTitle, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
               Builder(builder: _authorDate),
             ]),

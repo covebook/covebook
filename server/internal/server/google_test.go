@@ -139,7 +139,7 @@ func TestGoogleLogin(t *testing.T) {
 		if w.Code != 302 {
 			t.Fatalf("callback %d %s", w.Code, w.Body)
 		}
-		if replay := req("GET", "/auth/google/callback?state="+url.QueryEscape(state)+"&code=test", "", nil); replay.Code != 400 {
+		if replay := req("GET", "/auth/google/callback?state="+url.QueryEscape(state)+"&code=test", "", nil); replay.Code != 400 || !strings.Contains(replay.Body.String(), "앱으로 돌아가기") {
 			t.Fatalf("state replay %d", replay.Code)
 		}
 		target, e := url.Parse(w.Header().Get("Location"))
@@ -195,5 +195,19 @@ func TestGoogleLogin(t *testing.T) {
 	}
 	if w = req("POST", "/auth/google/start", first, map[string]string{"returnUrl": "https://attacker.example", "accountLifecycle": "1"}); w.Code != 400 {
 		t.Fatalf("invalid return %d", w.Code)
+	}
+}
+
+// 만료된 로그인 콜백은 브라우저(앱의 웹 로그인 창)에 보이므로 JSON이 아니라 글자가 깨지지 않는 안내 페이지와 앱으로 돌아가는 링크다
+func TestLoginCallbackExpiredPage(t *testing.T) {
+	for _, provider := range []string{"google", "kakao", "apple"} {
+		w := httptest.NewRecorder()
+		if err := loginExpiredPage(w, provider); err != nil {
+			t.Fatal(err)
+		}
+		body := w.Body.String()
+		if w.Code != 400 || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(body, "로그인 시간이 지났어요") || !strings.Contains(body, "chaekjang://auth/"+provider+"?error=expired") {
+			t.Fatalf("%s: %d %q %s", provider, w.Code, w.Header().Get("Content-Type"), body)
+		}
 	}
 }

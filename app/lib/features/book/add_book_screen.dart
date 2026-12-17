@@ -279,7 +279,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
           const SizedBox(width: Space.l),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_draft.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: AppType.bookTitle),
+              WordText(_draft.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: AppType.bookTitle),
               if (_draft.authors.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_draft.authors, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.bookAuthor)),
               // 결과 한 줄은 여러 권 추가 결과 시트와 같은 본문 글(2026-11-19 공통 규칙: 단추 글자 역할 · 갈색이었다)
               Padding(

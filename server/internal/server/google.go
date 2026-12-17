@@ -105,7 +105,7 @@ func (s *Server) googleExchange(ctx context.Context, code, verifier, nonceHash s
 func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	state := r.URL.Query().Get("state")
 	if state == "" || len(state) > 200 {
-		return expired
+		return loginExpiredPage(w, "google")
 	}
 	// 운영자 로그인(admin_login.go)이 시작한 요청이면 거기서 끝낸다
 	if s.adminGoogleCallback(w, r, state) {
@@ -115,7 +115,7 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	var ret, nonceHash, verifier string
 	err := s.DB.QueryRow(r.Context(), "DELETE FROM google_logins WHERE state_hash=$1 AND expires_at>now() RETURNING user_id,return_url,nonce_hash,upstream_verifier", hash(state)).Scan(&source, &ret, &nonceHash, &verifier)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return expired
+		return loginExpiredPage(w, "google")
 	}
 	if err != nil {
 		return err
