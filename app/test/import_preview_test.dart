@@ -10,6 +10,7 @@ import 'package:chaekjang/services/api_error.dart';
 import 'package:chaekjang/services/book_list_ai.dart';
 import 'package:chaekjang/services/book_search.dart';
 import 'package:chaekjang/store/library_model.dart';
+import 'package:chaekjang/ui/draft_guard.dart';
 import 'package:chaekjang/ui/kit.dart';
 import 'package:chaekjang/ui/tap_settle.dart';
 import 'package:flutter/material.dart';
@@ -93,6 +94,34 @@ void main() {
     await _tap(t, find.text('모두 넣기'));
     expect(find.text('3권 추가'), findsOneWidget);
     expect(find.text('모두 넣기'), findsNothing);
+  });
+
+  testWidgets('하나를 빼고 나머지를 추가하면: 다 추가했다고 알리고, 뺀 책이 남아 있어도 묻지 않고 나간다', (t) async {
+    final got = <String>[];
+    await _open(
+        t,
+        ImportDeps(
+          pick: () async => (name: 'a.csv', bytes: utf8.encode('제목,저자,상태\n소년이 온다,한강,읽고 싶음\n데미안,헤르만 헤세,읽고 싶음\n')),
+          search: _search,
+          aiReady: () async => false,
+          add: (_, picks, {marks = const {}}) async {
+            got.addAll(picks.map((p) => p.book.title));
+            return (ids: ['bk9'], added: {0}, left: 0, placed: 1, kept: 0, full: false, failed: <String>[], error: null);
+          },
+        ));
+    await _tap(t, find.bySemanticsLabel('‘데미안’ 빼기'));
+    await _tap(t, find.text('1권 추가'));
+    expect(got, ['소년이 온다']);
+    await _tap(t, find.text('계속 추가'));
+    expect(find.text('고른 책을 모두 추가했어요.'), findsOneWidget);
+    expect(find.textContaining('모두 뺐어요'), findsNothing);
+    final d = t.widget<DraftGuard>(find.byType(DraftGuard));
+    expect(d.dirty(), isFalse, reason: '안 넣기로 한 책만 남았다');
+    // 뺀 책을 다시 넣으면 남은 책이 되어 묻는다. 이미 넣은 책은 그대로라고 알린다
+    await t.pump(const Duration(seconds: 1));
+    await _tap(t, find.bySemanticsLabel('‘데미안’ 다시 넣기'));
+    expect(t.widget<DraftGuard>(find.byType(DraftGuard)).dirty(), isTrue);
+    expect(t.widget<DraftGuard>(find.byType(DraftGuard)).body, '추가한 책은 그대로 있고, 남은 책은 추가되지 않아요.');
   });
 
   testWidgets('수정: 상태 · 별점 · 다른 책으로 바꾸기, 이미 있는 책으로 바꾸면 넣지 않는다', (t) async {

@@ -93,7 +93,7 @@ import '../../ui/theme.dart';
 import '../../ui/a11y_text.dart';
 import '../book/add_book_screen.dart' show openAddBook;
 import '../book/binding_screen.dart' show openBindingEditor;
-import '../book/place_books.dart' show keptNote, keptTitle, placeWithChoice;
+import '../book/place_books.dart' show keptNote, keptTitle, placeInYear, placeWithChoice;
 import '../bookmark/book_picker.dart' show pickBook;
 import '../../store/onboarding_store.dart';
 import '../../store/reading_store.dart' show ReadingStore;
@@ -640,9 +640,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     final onb = Onboarding.instance.active;
     try {
       if (_yearEdit case final e?) {
-        // 지난해 책장: 빈 자리에만 꽂는다(선반을 더 열지 않는다)
-        final ok = await e.store.placeOnShelf(id);
-        if (!mounted) return;
+        // 지난해 책장: 자리가 없으면 그해에 산 칸까지 선반을 열 수 있다
+        final ok = await placeInYear(context, e.store, e.year, id);
+        if (!mounted || ok == null) return;
         if (!ok) {
           appAlert(context, '빈 자리가 없어요', '${e.year}년 책장이 꽉 찼어요. 다른 책을 빼거나 옮긴 뒤 다시 꽂아 주세요.');
           return;

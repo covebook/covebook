@@ -67,7 +67,9 @@ class _Engraved extends CustomPainter {
     for (final (color, dy, blur) in [(_dark, 1.6 * k, 1.4 * k), (_light, -1.1 * k, 1.0 * k)]) {
       canvas.saveLayer(bounds, Paint()..blendMode = BlendMode.srcATop);
       canvas.drawRect(bounds, Paint()..color = color);
+      // 불투명도가 꼭 1이면 안 된다: 안드로이드 에뮬에서 다 파낼 화소가 2×2씩 안 지워져 획 안쪽에 흰 점이 남았다(2026-12-17)
       canvas.saveLayer(bounds, Paint()
+        ..color = const Color.fromRGBO(0, 0, 0, 0.97)
         ..blendMode = BlendMode.dstOut
         ..imageFilter = ImageFilter.blur(sigmaX: math.max(0.01, blur), sigmaY: math.max(0.01, blur)));
       tp.paint(canvas, at + Offset(0, dy));

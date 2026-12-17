@@ -3,8 +3,10 @@ import 'package:chaekjang/domain/bookcase.dart';
 import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/domain/types.dart';
+import 'package:chaekjang/features/book/place_books.dart' show placeInYear;
 import 'package:chaekjang/features/home/year_pager.dart';
 import 'package:chaekjang/features/home/year_shelf.dart' show YearHeader;
+import 'package:chaekjang/store/placement_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/store/year_notice.dart';
 import 'package:flutter/material.dart';
@@ -37,6 +39,23 @@ const _kept = Bookcase(
   layout: ShelfLayout([Shelf('s1', 0)], [BookPlacement(bookId: 'a', shelfId: 's1', order: 0)], ['b']),
   books: [BookcaseBook(bookId: 'a', status: ReadStatus.read, rating: 4), BookcaseBook(bookId: 'b', status: ReadStatus.reading, currentPage: 80)],
 );
+
+/// 마지막 선반까지 찬 지난해 책장: 선반을 새로 열어야 꽂힌다
+class _Full extends PlacementStore {
+  _Full(int shelves) : super.of(read: () async => throw UnimplementedError(), writeLayout: (_, _) async {}) {
+    layout = ShelfLayout([for (var i = 0; i < shelves; i++) Shelf('s$i', i)], const [], const []);
+  }
+  var opened = 0;
+
+  @override
+  Future<bool> placeOnShelf(String bookId) async => opened > 0;
+
+  @override
+  Future<bool> addShelf() async {
+    opened++;
+    return true;
+  }
+}
 
 void main() {
   group('고칠 수 있는 기간', () {
@@ -145,6 +164,41 @@ void main() {
       expect(t.getTopLeft(find.text('올해 책장')).dx, greaterThanOrEqualTo(800));
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('지난해 책장이 꽉 찼으면: 그해에 쓸 수 있는 칸이 남았을 때만 선반을 열지 묻는다', (t) async {
+      late BuildContext at;
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (c) {
+        at = c;
+        return const SizedBox();
+      }))));
+      final left = _Full(2), all = _Full(3);
+      bool? got;
+      // 남은 칸이 없으면 묻지 않고 자리가 없다고 한다
+      expect(await placeInYear(at, all, 2026, 'a'), isFalse);
+      expect(all.opened, 0);
+      // 한 칸 남았으면 묻는다: 열면 꽂힌다
+      placeInYear(at, left, 2026, 'a').then((v) => got = v);
+      await t.pumpAndSettle();
+      expect(find.textContaining('지금 열 수 있는 선반은'), findsOneWidget);
+      await t.tap(find.text('선반 열고 진열하기'));
+      await t.pumpAndSettle();
+      expect(got, isTrue);
+      expect(left.opened, 1);
+      // 열지 않기로 하면 그대로 둔다
+      final keep = _Full(2);
+      var done = false;
+      placeInYear(at, keep, 2026, 'a').then((v) {
+        done = true;
+        got = v;
+      });
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(find.text('보관만 하기'));
+      await t.pumpAndSettle();
+      expect(done, isTrue);
+      expect(got, isNull);
+      expect(keep.opened, 0);
     });
 
     testWidgets('고칠 수 있는 동안만 꾸미기 · 책장에 꽂기가 보인다', (t) async {

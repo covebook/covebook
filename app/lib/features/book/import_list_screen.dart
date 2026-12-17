@@ -73,11 +73,12 @@ typedef PickedFile = ({String name, List<int> bytes});
 /// 화면 밖의 일(파일 고르기 · 책 검색 · AI). 시험에서만 바꾼다
 @visibleForTesting
 class ImportDeps {
-  const ImportDeps({this.pick = _pickFile, this.search = searchBooks, this.aiReady = aiImportReady, this.aiRead = readBookListWithAi});
+  const ImportDeps({this.pick = _pickFile, this.search = searchBooks, this.aiReady = aiImportReady, this.aiRead = readBookListWithAi, this.add = addBooks});
   final Future<PickedFile?> Function() pick;
   final Future<SearchResult> Function(String query) search;
   final Future<bool> Function() aiReady;
   final Future<AiBookList> Function(List<int> bytes) aiRead;
+  final Future<BulkResult> Function(BuildContext context, List<BulkPick> picks, {Map<int, BulkMark> marks}) add;
 }
 
 // 확장자 거르기는 기기마다 CSV·엑셀 형식을 다르게 알아 파일이 흐리게 막히기도 해서 모든 파일을 보이고 고른 뒤 확인한다
@@ -313,7 +314,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
     final chosen = [for (final l in _lines) if (_toAdd(l)) l];
     if (chosen.isEmpty || _saving) return;
     setState(() => _saving = true);
-    final r = await addBooks(context, [for (final l in chosen) (book: l.book!, status: l.status)],
+    final r = await widget.deps.add(context, [for (final l in chosen) (book: l.book!, status: l.status)],
         marks: {for (final (i, l) in chosen.indexed) i: (finishedAt: l.finishedAt, rating: l.rating)});
     if (!mounted) return;
     // 실제로 더한 줄만 '추가한 책'으로. 실패한 책 · '그만하기'로 안 한 책은 '찾은 책'에 남는다
@@ -341,8 +342,11 @@ class _ImportListScreenState extends State<ImportListScreen> {
     if (l.rating != null && LibraryModel.instance.lib.books[id]?.rating == null) await LibraryModel.instance.updateBook(id, rating: l.rating);
   }
 
-  /// 나갈 때 물을지: 넣을 수 있는 책이나 아직 찾을 줄이 남았으면
-  bool get _dirty => !_saving && _lines.any((l) => !l.added && !l.same && (!l.searched || l.fail != null || (l.book != null && l.ownedId == null)));
+  /// 나갈 때 물을지: 넣을 수 있는 책이나 아직 찾을 줄이 남았으면. 한 번 추가한 뒤에 남은 '뺀 책'은 안 넣기로 한 책이라 묻지 않는다
+  bool get _dirty {
+    final done = _lines.any((l) => l.added);
+    return !_saving && _lines.any((l) => !l.added && !l.same && !(done && l.out) && (!l.searched || l.fail != null || (l.book != null && l.ownedId == null)));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -362,7 +366,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
     return DraftGuard(
       dirty: () => _dirty,
       title: '가져오기를 그만할까요?',
-      body: '지금 나가면 찾은 책은 추가되지 않아요.',
+      body: added.isEmpty ? '지금 나가면 찾은 책은 추가되지 않아요.' : '추가한 책은 그대로 있고, 남은 책은 추가되지 않아요.',
       child: Screen(
         title: '책 목록 가져오기',
         // 화면 아래 주요 단추 xlarge. 단추 글자는 하는 일 이름, 꺼진 이유는 단추 위 안내 글(DESIGN 5-2 · 9장)
@@ -372,7 +376,13 @@ class _ImportListScreenState extends State<ImportListScreen> {
                 if (n == 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: Space.s),
-                    child: NoticeText(out.isEmpty ? '추가할 수 있는 책이 없어요.' : '모두 뺐어요. 넣을 책을 ‘뺀 책’에서 다시 넣어 주세요.', center: true),
+                    child: NoticeText(
+                        added.isNotEmpty
+                            ? '고른 책을 모두 추가했어요.'
+                            : out.isEmpty
+                                ? '추가할 수 있는 책이 없어요.'
+                                : '모두 뺐어요. 넣을 책을 ‘뺀 책’에서 다시 넣어 주세요.',
+                        center: true),
                   ),
                 Btn(label: n == 0 ? '추가' : '$n권 추가', size: 'xlarge', disabled: n == 0, busy: _saving, onPress: _addAll),
               ]),

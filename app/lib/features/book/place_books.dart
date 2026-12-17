@@ -66,6 +66,16 @@ Future<({int placed, int kept, bool full, bool blocked})> placeWithChoice(BuildC
   }
 }
 
+/// 지난해 책장을 고치는 동안 한 권 꽂기(2026-12-17). 자리가 없으면 올해 책장처럼 선반을 열지 묻는다: 그해에 산 칸까지다
+/// (세 칸을 사고 한 칸만 연 채 해가 바뀌면 남은 칸을 열 길이 없었다). 꽂았으면 true, 자리가 없으면 false, 열지 않기로 했으면 null
+Future<bool?> placeInYear(BuildContext context, PlacementStore s, int year, String id) async {
+  if (await s.placeOnShelf(id)) return true;
+  final free = s.lastBlocked ? 0 : openableShelfCount(s.layout!.shelves.length, iapOn ? EntitlementStore.instance.shelvesFor(year) : 0);
+  if (free == 0 || !context.mounted) return false;
+  if (await _askNoRoom(context, [id], free) != true) return null;
+  return await s.addShelf() && await s.placeOnShelf(id);
+}
+
 /// 책장에 못 놓고 보관했을 때 결과 제목·설명(책 추가 결과·전체 책 진열이 같이 쓴다)
 String keptTitle({required bool full}) => full ? '책장이 꽉 차서 내 책에 보관했어요' : '내 책에만 보관했어요';
 /// 꽉 찼을 때 칸 수는 지금 쓸 수 있는 칸(무료 칸 + 산 칸, '꽉 참' 판단과 같은 값). 2026-12-16 전에는 무료 세 칸으로 고정이었다
