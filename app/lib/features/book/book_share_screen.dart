@@ -70,14 +70,20 @@ class _BookShareScreenState extends State<BookShareScreen> {
     final a = await loadShareAssets();
     // 숨긴 책은 책장 자료에 없다: 서재에서 따로 읽는다('책을 찾을 수 없어요'가 떴다, 2026-12-17 QA)
     final book = place.books[widget.id] ?? (_hidden = await loadBook(widget.id));
-    final uri = coverAtSize(book?.coverArtUri ?? book?.coverUri, 'XL');
+    final raw = book?.coverArtUri ?? book?.coverUri;
+    final uri = coverAtSize(raw, 'XL');
     if (!mounted) return;
     setState(() {
       _assets = a;
       _coverWaiting = uri != null;
     });
     if (uri == null) return;
-    final img = await loadCover(uri);
+    // 큰 표지를 못 받으면(오프라인 등) 기기에 있는 다른 크기로: 표지 없는 흰 책으로 공유되지 않게(읽기 장면과 같은 순서, 2026-12-17 아이폰 점검)
+    ui.Image? img;
+    for (final u in {uri, raw!, coverAtSize(raw, 'M')!, coverAtSize(raw, 'L')!}) {
+      img = await loadCover(u);
+      if (img != null) break;
+    }
     if (!mounted) return;
     setState(() {
       _assets = a.withCover(img);
