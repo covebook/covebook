@@ -43,6 +43,24 @@ bool boardTextCut(BuildContext context, String text, double w) {
   return cut;
 }
 
+/// 접힌 글 카드가 지금 글자 크기로 그려질 높이(큰 글씨에서 쪽지 자리를 띄울 때 쓴다). 아래 카드의 여백 26 · 8 · 12와 같다. 사진 카드(글 없음)는 0
+double boardNoteHeight(BuildContext context, String text, double w) {
+  if (text.trim().isEmpty) return 0;
+  double at(String s, TextStyle style, int lines) {
+    final tp = TextPainter(
+      text: TextSpan(text: s, style: DefaultTextStyle.of(context).style.merge(style)),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: lines,
+    )..layout(maxWidth: math.max(1, w - _padX));
+    final h = tp.height;
+    tp.dispose();
+    return h;
+  }
+
+  return 26 + at(text, _quote, boardMaxLines) + 8 + at('p. 1', _soft, 1) + 12;
+}
+
 /// 접힌 글: 일곱째 줄까지 + 끝에 '…'(2026-12-02 댓글 답 '일곱째 줄 끝에서 …'). 줄바꿈 자리에서 끊긴 글은 그림이 '…'를 달지 않아서 직접 단다.
 /// '…'가 줄을 넘기면 그림의 줄임(ellipsis)이 일곱째 줄 끝을 맞춘다
 String boardFoldedText(BuildContext context, String text, double w) {

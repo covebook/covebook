@@ -3067,7 +3067,8 @@ class SectionHead extends StatelessWidget {
             Semantics(
               header: true,
               child: Text.rich(TextSpan(text: title, style: AppType.section, children: [
-                if (count != null) TextSpan(text: '  $count', style: AppType.count),
+                // 개수는 한 덩이로 다음 줄에 간다('8 / 권'으로 갈라지지 않게, 2026-12-17 아이폰 SE 큰 글씨)
+                if (count != null) TextSpan(text: '  ${keepAll(count!)}', style: AppType.count),
               ])),
             ),
             if (note != null) Padding(padding: const EdgeInsets.only(top: 2), child: WordText(note!, style: AppType.sub)),

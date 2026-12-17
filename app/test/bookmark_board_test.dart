@@ -21,6 +21,22 @@ void main() {
         }
       }
     });
+    test('글자가 크면 카드가 길어지는 만큼 자리도 띄운다, 보통 글씨의 자리는 그대로(2026-12-17 아이폰 큰 글씨: 쪽지끼리 겹쳤다)', () {
+      double tall(BoardMark m, double w) => boardCardSize(text: m.text).h * 2;
+      final marks = [for (var i = 0; i < 12; i++) mk(i + 1, text: i % 3 == 0 ? '새는 알에서 나오려고 투쟁한다. 알은 세계다.' : '천천히 읽어야 보이는 문장이 있다.')];
+      expect(boardSpots(marks, tallOf: (_, _) => 0), boardSpots(marks));
+      final big = boardRects(boardSpots(marks, tallOf: tall));
+      for (var i = 0; i < big.length; i++) {
+        for (var j = i + 1; j < big.length; j++) {
+          expect(overlap(big[i], big[j]), isFalse);
+        }
+      }
+      // 옮긴 갈피의 위 끝은 글자 크기와 상관없이 같은 자리
+      final at1 = boardSpots([mk(1, boardX: 50, boardY: 80)]).single, at2 = boardSpots([mk(1, boardX: 50, boardY: 80)], tallOf: tall).single;
+      expect(at2.top, at1.top);
+      expect(at2.tall, greaterThan(at1.tall));
+      expect(boardBounds([at2]).y1, greaterThan(boardBounds([at1]).y1));
+    });
     test('갈피가 늘어도 이미 놓인 갈피는 움직이지 않는다', () {
       final a = boardSpots([mk(1), mk(2), mk(3)]);
       final b = boardSpots([mk(1), mk(2), mk(3), mk(4), mk(5)]);

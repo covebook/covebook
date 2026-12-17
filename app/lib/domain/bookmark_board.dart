@@ -24,20 +24,23 @@ const boardMinW = 150.0;
 const boardMaxW = 420.0;
 const _notePad = 36.0; // 글 카드 좌우 안쪽 여백 합
 
-/// 카드 자리(중심)와 크기
+/// 카드 자리(중심)와 크기. h는 보통 글씨로 잰 높이다: 저장하는 자리(중심)가 글자 크기와 상관없이 같은 곳을 가리키게 한다.
+/// tall은 지금 글자 크기로 그려질 높이. 카드는 위 끝을 그대로 두고 아래로 길어진다(2026-12-17 QA: 큰 글씨에서 쪽지끼리 겹쳤다)
 class BoardSpot {
-  const BoardSpot(this.id, this.x, this.y, this.w, this.h, this.rot, this.placed);
+  const BoardSpot(this.id, this.x, this.y, this.w, this.h, this.rot, this.placed, [double? tall]) : tall = tall ?? h;
   final String id;
-  final double x, y, w, h, rot;
+  final double x, y, w, h, rot, tall;
   final bool placed;
 
-  BoardSpot at(double x, double y) => BoardSpot(id, x, y, w, h, rot, placed);
+  double get top => y - h / 2;
+
+  BoardSpot at(double x, double y) => BoardSpot(id, x, y, w, h, rot, placed, tall);
 
   @override
-  bool operator ==(Object other) => other is BoardSpot && other.id == id && other.x == x && other.y == y && other.w == w && other.h == h && other.rot == rot && other.placed == placed;
+  bool operator ==(Object other) => other is BoardSpot && other.id == id && other.x == x && other.y == y && other.w == w && other.h == h && other.rot == rot && other.placed == placed && other.tall == tall;
 
   @override
-  int get hashCode => Object.hash(id, x, y, w, h, rot, placed);
+  int get hashCode => Object.hash(id, x, y, w, h, rot, placed, tall);
 
   @override
   String toString() => 'BoardSpot($id, $x, $y, $w×$h, $rot, $placed)';
@@ -120,9 +123,11 @@ BoardView boardZoomAt(BoardView v, double k, double px, double py) => BoardView(
 bool _overlaps(({double x, double y, double w, double h}) a, ({double x, double y, double w, double h}) b, [double gap = 6]) =>
     (a.x - b.x).abs() < (a.w + b.w) / 2 + gap && (a.y - b.y).abs() < (a.h + b.h) / 2 + gap;
 
-({double x, double y, double w, double h}) _r(BoardSpot s) => (x: s.x, y: s.y, w: s.w, h: s.h);
+({double x, double y, double w, double h}) _r(BoardSpot s) => (x: s.x, y: s.y + (s.tall - s.h) / 2, w: s.w, h: s.tall);
 
-List<BoardSpot> boardSpots(List<BoardMark> marks) {
+/// tallOf: 큰 글씨일 때 카드가 실제로 그려질 높이(화면이 글을 재서 준다). 길어지는 만큼 자동으로 놓는 자리도 띄운다(손으로 옮긴 갈피는 그 자리 그대로)
+List<BoardSpot> boardSpots(List<BoardMark> marks, {double Function(BoardMark m, double w)? tallOf}) {
+  double tallAt(BoardMark m, ({double w, double h}) s) => tallOf == null ? s.h : math.max(s.h, tallOf(m, s.w));
   final sorted = [...marks]..sort((a, b) {
       final c = a.createdAt.compareTo(b.createdAt);
       return c != 0 ? c : a.id.compareTo(b.id);
@@ -132,7 +137,7 @@ List<BoardSpot> boardSpots(List<BoardMark> marks) {
       if (m.hasSpot)
         () {
           final s = _sizeOf(m);
-          return BoardSpot(m.id, m.boardX!.toDouble(), m.boardY!.toDouble(), s.w, s.h, (m.boardRot ?? boardRotOf(m.id)).toDouble(), true);
+          return BoardSpot(m.id, m.boardX!.toDouble(), m.boardY!.toDouble(), s.w, s.h, (m.boardRot ?? boardRotOf(m.id)).toDouble(), true, tallAt(m, s));
         }(),
   ];
   final out = [...placed];
@@ -142,20 +147,22 @@ List<BoardSpot> boardSpots(List<BoardMark> marks) {
     // 손으로 옮긴 갈피도 제 칸은 차지한다(옮겼다고 다른 갈피가 밀려 오지 않게)
     final size = _sizeOf(m);
     final c = colY[0] <= colY[1] ? 0 : 1;
-    final slotY = colY[c] + size.h / 2;
-    colY[c] += size.h + _rowGap;
+    final tall = tallAt(m, size);
+    final slotY = colY[c] + tall / 2;
+    colY[c] += tall + _rowGap;
     if (m.hasSpot) continue;
-    var spot = (x: colX[c] + (_hash(m.id, 2) * 2 - 1) * _jitterX, y: slotY + (_hash(m.id, 3) * 2 - 1) * _jitterY, w: size.w, h: size.h);
+    var spot = (x: colX[c] + (_hash(m.id, 2) * 2 - 1) * _jitterX, y: slotY + (_hash(m.id, 3) * 2 - 1) * _jitterY, w: size.w, h: tall);
     // 손으로 옮겨 둔 갈피를 덮지 않게 그 아래로 내린다
     var pushed = false;
     for (var guard = 0; guard < placed.length + 1; guard++) {
       final hit = placed.where((p) => _overlaps(spot, _r(p))).firstOrNull;
       if (hit == null) break;
-      spot = (x: spot.x, y: hit.y + (hit.h + spot.h) / 2 + _rowGap, w: spot.w, h: spot.h);
+      final o = _r(hit);
+      spot = (x: spot.x, y: o.y + (o.h + spot.h) / 2 + _rowGap, w: spot.w, h: spot.h);
       pushed = true;
     }
     if (pushed) colY[c] = math.max(colY[c], spot.y + spot.h / 2 + _rowGap);
-    out.add(BoardSpot(m.id, spot.x, spot.y, size.w, size.h, boardRotOf(m.id), false));
+    out.add(BoardSpot(m.id, spot.x, spot.y + (size.h - tall) / 2, size.w, size.h, boardRotOf(m.id), false, tall));
   }
   return out;
 }
@@ -164,9 +171,9 @@ BoardBounds boardBounds(List<BoardSpot> spots) {
   if (spots.isEmpty) return (x0: 0, y0: 0, x1: boardCardW, y1: boardCardW);
   return (
     x0: spots.map((s) => s.x - s.w / 2).reduce(math.min),
-    y0: spots.map((s) => s.y - s.h / 2).reduce(math.min),
+    y0: spots.map((s) => s.top).reduce(math.min),
     x1: spots.map((s) => s.x + s.w / 2).reduce(math.max),
-    y1: spots.map((s) => s.y + s.h / 2).reduce(math.max),
+    y1: spots.map((s) => s.top + s.tall).reduce(math.max),
   );
 }
 

@@ -337,8 +337,9 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
   BoardView _v = const BoardView(0, 0, 1);
   bool _ready = false, _shown = false;
 
-  // 갈피·자리(서재가 바뀔 때만 다시 계산)
+  // 갈피·자리(서재나 글자 크기가 바뀔 때만 다시 계산)
   Library? _for;
+  double _text = 1;
   List<Bookmark> _marks = const [];
   List<BoardSpot> _spots = const [];
   Map<String, BoardSpot> _spotOf = const {};
@@ -388,10 +389,12 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
   }
 
   void _sync(Library lib) {
-    if (identical(lib, _for)) return;
+    final text = MediaQuery.textScalerOf(context).scale(18) / 18; // 문장 글자(18) 기준 배율
+    if (identical(lib, _for) && text == _text) return;
     _for = lib;
+    _text = text;
     _marks = lib.books[widget.id] != null ? bookmarksOf(lib, widget.id) : const [];
-    _spots = boardSpots([for (final m in _marks) BoardMark.of(m)]);
+    _spots = boardSpots([for (final m in _marks) BoardMark.of(m)], tallOf: text > 1 ? (m, w) => boardNoteHeight(context, m.text, w) : null);
     _spotOf = {for (final s in _spots) s.id: s};
     _bounds = boardBounds(_spots);
   }
