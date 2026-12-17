@@ -14,10 +14,10 @@ class TapSettle {
   TapSettle._();
 
   /// 바뀐 화면이 보이고 나서 같은 자리를 다시 받을 때까지
-  static const seen = Duration(milliseconds: 250);
+  static const seen = Duration(milliseconds: 300);
 
   /// 두드리는 손가락의 간격(이보다 빨리 이어 누르면 한 번의 두드림으로 본다)
-  static const again = Duration(milliseconds: 350);
+  static const again = Duration(milliseconds: 400);
 
   /// 시험이 바꾸는 시계
   static Duration Function() clock = _watch.call;

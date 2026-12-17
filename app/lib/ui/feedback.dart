@@ -155,6 +155,9 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
         if (_leaving) return;
         _clock.stop();
         _hide();
+        // 걷힌 알림 밑의 단추가 이어 누른 손가락에 눌리지 않게(저장이 느리면 새 알림이 뜨기 전에 밑의 '읽기'가 눌렸다)
+        TapSettle.changed();
+        Timer(const Duration(milliseconds: 200), TapSettle.changed);
         widget.onAction?.call();
       },
       child: Semantics(

@@ -3848,14 +3848,19 @@ class PageDots extends StatelessWidget {
 
   static const _big = 10.0, _small = 7.0;
 
+  /// 점 줄의 폭(옆 단추와 겹치는지 볼 때)
+  static double widthOf(int count, {int max = 7, double gap = 8}) {
+    final n = math.min(count, max);
+    return n * _small + (n - 1) * gap + (_big - _small);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = pager;
     if (p != null) {
-      final n = math.min(count, max);
       return ExcludeSemantics(
         child: CustomPaint(
-          size: Size(n * _small + (n - 1) * gap + (_big - _small), _big),
+          size: Size(widthOf(count, max: max, gap: gap), _big),
           painter: _PageDotsPainter(p, count: count, index: index, max: max, gap: gap, color: color),
         ),
       );

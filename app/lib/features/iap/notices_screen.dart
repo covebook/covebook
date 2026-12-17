@@ -41,6 +41,14 @@ class _NoticesScreenState extends State<NoticesScreen> {
   /// 둘 중 하나라도 못 받았다. 받은 쪽은 그대로 보이고 아래에 다시 시도를 둔다
   bool _failed = false;
 
+  /// 이 화면에서 열어 본 안내: 돌아오면 점이 없다
+  final _opened = <int>{};
+
+  void _open(HomePopup p) {
+    openNews(context, p);
+    setState(() => _opened.add(p.id));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -90,7 +98,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
     final rows = <(DateTime?, Widget)>[
       for (final n in _items ?? const <IapNotice>[])
         if (n.text case (final title, final body)) (n.createdAt, _Row(title: title, body: body, at: n.createdAt, unread: n.unread)),
-      for (final p in _news ?? const <HomePopup>[]) (p.at, _Row(title: p.title, body: p.body, at: p.at, unread: p.unread, onPress: () => openNews(context, p))),
+      for (final p in _news ?? const <HomePopup>[]) (p.at, _Row(title: p.title, body: p.body, at: p.at, unread: p.unread && !_opened.contains(p.id), onPress: () => _open(p))),
     ];
     final order = [for (var i = 0; i < rows.length; i++) i]
       ..sort((a, b) {

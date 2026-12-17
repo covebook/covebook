@@ -173,6 +173,9 @@ void main() {
       expect(find.byType(NewsScreen), findsNothing);
       expect(AppNav.instance.tab, AppTab.books);
       AppNav.instance.tab = null;
+      // 열어 본 안내는 목록에 돌아오면 점이 없다
+      expect(find.bySemanticsLabel(RegExp('^새 알림,')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^겨울 벽지가 나왔어요')), findsOneWidget);
     }
   });
 

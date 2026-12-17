@@ -6,15 +6,17 @@ import 'package:chaekjang/store/library_model.dart';
 import 'package:chaekjang/ui/kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String at(int d) => '2026-11-1${d}T01:00:00.000Z';
 const texts = ['새는 알에서 나오려고 투쟁한다. 알은 세계다. 태어나려는 자는 하나의 세계를 깨뜨려야 한다.', '내 안에서 솟아 나오려는 것, 바로 그것을 나는 살아 보려 했다.', '천천히 읽어야 보이는 문장이 있다.', '삶은 누구에게나 한 번뿐이다'];
 
-Library lib() => Library(
+Library lib({int books = 1}) => Library(
       editions: {'e1': Edition(id: 'e1', title: '모순', authors: const ['양귀자'], source: 'photo', createdAt: at(1), updatedAt: at(1))},
-      books: {'b1': MyBook(id: 'b1', editionId: 'e1', status: ReadStatus.reading, createdAt: at(1), updatedAt: at(1))},
-      bookmarks: {for (var i = 0; i < texts.length; i++) 'm$i': Bookmark(id: 'm$i', myBookId: 'b1', text: texts[i], page: 40 + i, createdAt: at(i + 1), updatedAt: at(i + 1))},
+      books: {for (var i = 1; i <= books; i++) 'b$i': MyBook(id: 'b$i', editionId: 'e1', status: ReadStatus.reading, createdAt: at(1), updatedAt: at(1))},
+      bookmarks: {for (var i = 0; i < texts.length; i++) 'm$i': Bookmark(id: 'm$i', myBookId: 'b1', text: texts[i], page: 40 + i, createdAt: at(i + 1), updatedAt: at(i + 1)),
+        for (var i = 2; i <= books; i++) 'n$i': Bookmark(id: 'n$i', myBookId: 'b$i', text: '글', createdAt: at(1), updatedAt: at(1))},
     );
 
 void main() {
@@ -39,6 +41,29 @@ void main() {
       }
     });
   }
+
+  // 2026-12-17 QA: 글자 2배에서 책 넘김 점이 '전체 보기' · '+ 갈피' 단추 위에 겹쳤다
+  testWidgets('책 넘김 점은 아래 단추와 겹치지 않는다', (t) async {
+    await (FontLoader('PretendardSemiBold')..addFont(rootBundle.load('assets/fonts/Pretendard-SemiBold.otf'))).load();
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    for (final width in [360.0, 412.0]) {
+      for (final scale in [1.0, 1.15, 1.3, 1.5, 2.0]) {
+        t.view.physicalSize = Size(width * 3, 2400);
+        t.view.devicePixelRatio = 3;
+        t.platformDispatcher.textScaleFactorTestValue = scale;
+        LibraryModel.instance.useForTest(lib(books: 9));
+        await t.pumpWidget(MaterialApp(key: ValueKey((width, scale)), home: const BookmarkBoardScreen(first: 'b1')));
+        await t.pumpAndSettle();
+        final dots = t.getRect(find.byType(PageDots));
+        for (final label in ['전체 보기', '갈피']) {
+          final b = t.getRect(find.widgetWithText(Btn, label));
+          expect(dots.overlaps(b), isFalse, reason: '폭 $width 글자 $scale: 점 $dots, $label $b');
+        }
+        if (scale == 1) expect((dots.center.dy - t.getRect(find.widgetWithText(Btn, '전체 보기')).center.dy).abs(), lessThan(3), reason: '보통 글자는 단추와 한 줄');
+      }
+    }
+  });
 
   testWidgets('좁은 화면 큰 글씨에서 구역 머리의 개수는 한 덩이로 다음 줄에 간다', (t) async {
     var wrapped = false;

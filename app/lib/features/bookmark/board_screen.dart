@@ -48,6 +48,24 @@ const _turnMs = 240;
 const _hold = Duration(milliseconds: 280);
 // 아래 단추 줄 높이(작은 단추 40 + 누르는 자리 위아래 = 48. 44로 셌다, 2026-11-19)
 const _barH = Space.hit;
+
+/// 아래 줄의 실제 크기: 글자를 키우면 단추가 높아지고(height), 책 넘김 점이 '전체 보기' 단추에 닿으면 점을 단추 줄 위로 올린다(dotsUp).
+/// (2026-12-17 QA: 글자 2배에서 점이 양쪽 단추 위에 겹쳤다)
+({double height, bool dotsUp}) _barOf(BuildContext context, int pages) {
+  final tp = TextPainter(
+    text: TextSpan(text: '전체 보기', style: DefaultTextStyle.of(context).style.merge(AppType.buttonSmall)),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final end = Space.page + tp.width + 2 * 16; // 왼쪽 단추(medium, 옆 여백 16)의 오른쪽 끝
+  final height = math.max(_barH, tp.height + 16 + Space.hit - ControlSize.buttonS);
+  tp.dispose();
+  return (height: height, dotsUp: pages > 1 && MediaQuery.sizeOf(context).width / 2 - end < PageDots.widthOf(pages) / 2 + Space.xs);
+}
+
+/// 단추 줄 위로 올린 점 줄의 높이
+const _dotsUpH = Space.xl;
 const _slop = 6.0;
 const _tapSlop = 8.0;
 // '더보기' · '접기'로 치는 카드 아래 끝 높이(보드 좌표: 쪽수 줄 글 19.5 + 위 8 + 아래 여백 12에 손가락 여유).
@@ -229,6 +247,7 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
     // 하늘은 볼 때마다 지금 시각으로(시간대가 넘어가면 _skyTimer가 다시 그린다)
     final sky = _skyOn ? boardSkyAt(DateTime.now()) : null;
     final dark = sky?.dark ?? false;
+    final bar = _barOf(context, pages.length);
     final head = NavBar(title: '갈피 보드', onDark: dark, right: _skyButton(sky));
     final page = Material(
       color: AppColors.bg,
@@ -270,8 +289,8 @@ class _BoardScreenState extends State<BookmarkBoardScreen> with SingleTickerProv
           Positioned(
             left: 0,
             right: 0,
-            bottom: insets.bottom + 16,
-            height: _barH,
+            bottom: insets.bottom + 16 + (bar.dotsUp ? bar.height : 0),
+            height: bar.dotsUp ? _dotsUpH : _barH,
             child: Center(
               // 화면 낭독: 끌지 않고 위아래 조절 동작으로 넘긴다
               child: Semantics(
@@ -399,7 +418,11 @@ class _BoardPageState extends State<_BoardPage> with TickerProviderStateMixin {
     _bounds = boardBounds(_spots);
   }
 
-  double get _bottomBar => MediaQuery.paddingOf(context).bottom + 16 + _barH; // 아래 '전체 보기·+ 갈피' 줄이 덮는 높이
+  /// 아래 '전체 보기·+ 갈피' 줄(큰 글씨면 그 위 점 줄까지)이 덮는 높이
+  double get _bottomBar {
+    final bar = _barOf(context, widget.host._pages.length);
+    return MediaQuery.paddingOf(context).bottom + 16 + bar.height + (bar.dotsUp ? _dotsUpH : 0);
+  }
 
   // 처음 열 때: 마지막에 보던 곳, 없으면 전체 보기
   Future<void> _open() async {
