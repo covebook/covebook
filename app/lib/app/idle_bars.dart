@@ -13,6 +13,8 @@ import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../ui/tap_settle.dart';
+
 class IdleBars extends ChangeNotifier {
   IdleBars._();
   static final instance = IdleBars._();
@@ -91,6 +93,8 @@ class IdleBars extends ChangeNotifier {
     if (v == down) return;
     down = v;
     notifyListeners();
+    // 올라온 하단 탭이 그려지기 전에 또 누르면 밑의 잠긴 선반(스토어)이 눌렸다(2026-12-17 QA 민혁)
+    if (!v) TapSettle.changed();
     // 시스템 아래 막대도 함께(위 상태 표시줄은 그대로). 올릴 때는 앱 기본(가장자리까지 그리기)으로
     if (v) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: const [SystemUiOverlay.top]).ignore();

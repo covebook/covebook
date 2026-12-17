@@ -27,6 +27,7 @@ import 'features/home/home_screen.dart' show bootAt, homeSnapshotFile;
 import 'ui/bake.dart';
 import 'store/mini_timer_store.dart';
 import 'ui/kit.dart' show KeyboardRefocusGuard, Shape, Space;
+import 'ui/tap_settle.dart';
 import 'ui/theme.dart';
 import 'services/iap.dart' show configureIap;
 
@@ -79,6 +80,7 @@ Future<void> main() async {
 final appNavigator = GlobalKey<NavigatorState>();
 final _miniTimerObserver = MiniTimerObserver();
 final _refocusGuard = KeyboardRefocusGuard();
+final _tapSettle = TapSettleObserver();
 // 화면별 이용 기록(services/usage_log.dart): 연 화면 이름만 서버에 보낸다
 final _usageObserver = UsageObserver();
 
@@ -180,7 +182,7 @@ class ChaekjangApp extends StatelessWidget {
         localizationsDelegates: const [KoMaterialLocalizations.delegate],
         navigatorKey: appNavigator,
         // _refocusGuard: 돌아온 화면 입력칸이 초점을 되찾아 키보드가 저절로 뜨지 않게(ui/kit.dart, 2026-11-16 QA 영숙 F14)
-        navigatorObservers: [_miniTimerObserver, _refocusGuard, _usageObserver],
+        navigatorObservers: [_miniTimerObserver, _refocusGuard, _tapSettle, _usageObserver],
         // 서버가 있는 빌드는 로그인해야 책장이 열린다(2026-11-16)
         home: const AuthGate(child: AppShell()),
         // 공통 작은 타이머: 모든 화면 위에 한 겹(읽기 화면·읽기 탭에서는 숨는다)
@@ -202,11 +204,14 @@ class ChaekjangApp extends StatelessWidget {
                 systemNavigationBarContrastEnforced: false,
               ),
               // 인터넷이 없으면 앱 전체(모든 화면 · 작은 타이머) 위를 막는다(서버 있는 빌드, 2026-11-21 사용자 '인터넷이 없으면 막자')
-              child: NetGate(
-                child: Stack(children: [
-                  ?child,
-                  Material(type: MaterialType.transparency, child: MiniTimer(navigator: appNavigator)),
-                ]),
+              // 빨리 두 번 누른 둘째 누르기가 그사이 바뀐 화면의 단추에 닿지 않게(ui/tap_settle.dart, 2026-12-17 QA)
+              child: TapSettleGuard(
+                child: NetGate(
+                  child: Stack(children: [
+                    ?child,
+                    Material(type: MaterialType.transparency, child: MiniTimer(navigator: appNavigator)),
+                  ]),
+                ),
               ),
             ),
           );

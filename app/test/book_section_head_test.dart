@@ -2,6 +2,7 @@
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/book/book_screen.dart';
 import 'package:chaekjang/store/library_model.dart';
+import 'package:chaekjang/ui/keep_all.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,7 +27,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(find.text('평가'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
-    for (final title in ['한줄평', '감상  1개']) {
+    for (final title in ['한줄평', '감상  ${keepAll('1개')}']) {
       final r = t.getRect(find.text(title));
       expect(r.height, lessThan(40), reason: '$title 높이 ${r.height}');
       expect(r.width, greaterThan(40), reason: '$title 넓이 ${r.width}');

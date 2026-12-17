@@ -44,7 +44,21 @@ Future<void> keepShortReading(FinishDraft d) => LibraryModel.instance.addSession
 /// 칸 글자를 넘기지 않으면 초안에 남은 것(쪽 · 메모, 시작 쪽은 그 책의 지금 쪽)을 쓴다. 독서 끝 화면이 저장 단추에서 막는 쪽
 /// (전체 쪽수보다 큼 · 시작 쪽보다 앞)은 빼고 시간과 메모는 남긴다. 저장하면 true.
 /// 1분이 안 되고 적은 것도 없으면 기록하지 않는다(false. 부른 쪽이 '1분이 안 돼 기록하지 않았어요'를 알리고 '기록하기'를 준다)
-Future<bool> saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages, String? memo}) async {
+Future<bool> saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages, String? memo}) {
+  final job = _saveDraftAsIs(draft, startPage: startPage, pages: pages, memo: memo);
+  final wait = job.then<void>((_) {}, onError: (Object _) {});
+  _saving = wait;
+  return job.whenComplete(() {
+    if (identical(_saving, wait)) _saving = null;
+  });
+}
+
+/// 지금 기록하는 중인 독서가 있으면 끝날 때까지 기다린다(실패해도 끝난다: 그 기록은 초안으로 남는다).
+/// 2026-12-17 QA 민혁: 정지 바로 뒤에 다시 읽기를 누르면, 저장이 끝나기 전이라 초안이 남은 것으로 보고 '끝낸 독서가 없어요' 화면을 열었다
+Future<void> draftSettled() => _saving ?? Future.value();
+Future<void>? _saving;
+
+Future<bool> _saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages, String? memo}) async {
   final model = LibraryModel.instance;
   await model.load();
   final n = draft.notes;

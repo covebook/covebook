@@ -57,6 +57,8 @@ Future<bool> confirmReread(BuildContext context, String bookId) async {
 /// 그 책(null은 책 없이)으로 읽기. 다 정한 뒤 [show]가 장면(finish: false)이나 독서 끝(finish: true)을 연다
 Future<void> beginReading(BuildContext context, String? bookId, {required void Function({required bool finish}) show}) async {
   final reading = ReadingStore.instance;
+  await draftSettled();
+  if (!context.mounted) return;
   if (reading.pending != null) return show(finish: true);
   final cur = reading.active;
   // 지금 재는 책이 아니면(새로 시작 · 책 바꾸기) 완독한 책은 다시 읽기를 먼저 묻는다

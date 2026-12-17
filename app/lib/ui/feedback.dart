@@ -16,6 +16,7 @@ import '../store/settings_store.dart';
 import 'alert.dart';
 import 'josa.dart';
 import 'kit.dart';
+import 'tap_settle.dart';
 import 'theme.dart';
 
 /// 토스트를 얼마나 보이나 = TDS Toast duration: 짧은 확인은 기본 3초, 되돌리기(단추)가 있으면 5초(theme.dart Motion)
@@ -39,6 +40,8 @@ void showToast(BuildContext context, String text, {String? action, VoidCallback?
   handle.entry = entry;
   _current = handle;
   overlay.insert(entry);
+  // 앞 알림의 단추를 두드리던 손가락이 새 알림의 단추를 누르지 않게('기록하기' → '달력에서 보기', 2026-12-17 QA 민혁)
+  if (action != null) TapSettle.changed();
   SemanticsService.sendAnnouncement(View.of(context), action == null ? text : '$text $action 단추가 있어요', Directionality.of(context));
   HapticFeedback.selectionClick();
 }

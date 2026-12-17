@@ -19,6 +19,7 @@ import '../../ui/alert.dart';
 import '../../ui/book_visual.dart';
 import '../../ui/feedback.dart';
 import '../../ui/kit.dart';
+import '../../ui/tap_settle.dart';
 import '../../ui/theme.dart';
 import '../bookmark/board_screen.dart' show openBookmarkBoard;
 import '../bookmark/bookmark_detail_screen.dart' show openBookmark;
@@ -579,6 +580,7 @@ class _BookScreenState extends State<BookScreen> {
             _note.text = b.note ?? '';
             _noteWas = note.isEmpty ? null : note;
             setState(() => _noteEdit = true);
+            TapSettle.changed(); // 같은 자리의 '쓰기'가 '완료'로 바뀐다
           }
         },
       ),
@@ -637,6 +639,7 @@ class _BookScreenState extends State<BookScreen> {
           _memo.text = b.memo ?? '';
           _memoWas = memo.isEmpty ? null : memo;
           setState(() => _memoEdit = true);
+          TapSettle.changed();
         },
       ),
       if (_memoEdit)
