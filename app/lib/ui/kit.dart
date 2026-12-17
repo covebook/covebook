@@ -1765,17 +1765,18 @@ class Segmented<T> extends StatelessWidget {
 
   static TextStyle _label(bool selected) => AppType.bodySmall.face(selected ? AppFonts.uiBold : AppFonts.ui).copyWith(color: selected ? AppColors.ink : AppColors.inkSoft);
 
-  /// 칸 폭이 모두 같을 때 가장 긴 이름(고른 칸의 굵은 글자)이 잘리지 않는 전체 폭. 기기 글자 크기를 따른다.
+  /// 칸 폭이 모두 같을 때 가장 긴 이름이 잘리지 않는 전체 폭. 기기 글자 크기를 따른다. 고른 칸(굵게)과 아닌 칸 중 넓은 쪽으로 잰다('책 배치'는 보통 글자가 조금 넓다).
   /// 폭을 정해 둔 자리(꾸미기 제목 줄 오른쪽)에서 쓴다: 정해 둔 숫자는 글자를 조금만 키워도 잘렸다
   static double fitWidth(BuildContext context, Iterable<String> labels) {
     final scaler = MediaQuery.textScalerOf(context);
     // Text처럼 둘레 기본 글자 모양(자간 등)과 합쳐 잰다
-    final style = DefaultTextStyle.of(context).style.merge(_label(true));
     var w = 0.0;
-    for (final l in labels) {
-      final tp = TextPainter(text: TextSpan(text: l, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout();
-      w = math.max(w, tp.width);
-      tp.dispose();
+    for (final style in [for (final on in [true, false]) DefaultTextStyle.of(context).style.merge(_label(on))]) {
+      for (final l in labels) {
+        final tp = TextPainter(text: TextSpan(text: l, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout();
+        w = math.max(w, tp.width);
+        tp.dispose();
+      }
     }
     return labels.length * (w.ceilToDouble() + 2 * _cellPad) + 2 * _trackPad;
   }

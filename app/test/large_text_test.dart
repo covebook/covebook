@@ -1,4 +1,6 @@
 // 큰 글씨 · 작은 화면(2026-12-17 QA 영숙): 그래프 눈금 · 달력 숫자 · 갈피 카드 날짜 · 꾸미기 되돌리기가 잘리거나 좁지 않은지
+import 'dart:io';
+
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/bookmark/bookmark_card.dart';
 import 'package:chaekjang/features/home/decorate_panel.dart';
@@ -7,6 +9,7 @@ import 'package:chaekjang/features/stats/stats_widgets.dart';
 import 'package:chaekjang/ui/kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> show(WidgetTester t, Widget child, {double text = 1, double width = 320}) async {
@@ -79,6 +82,30 @@ void main() {
       final p = t.renderObjectList<RenderParagraph>(find.byType(RichText)).firstWhere((p) => p.text.toPlainText(includeSemanticsLabels: false).replaceAll('⁠', '').contains('12월 11일'));
       expect(p.didExceedMaxLines, isFalse, reason: '$text배');
     }
+  });
+
+  testWidgets('꾸미기 맨 위 줄: 실제 글꼴로 어느 폭 · 글자 크기에서도 탭 이름이 한 줄이다(360 화면에서 책 배 / 치로 접혔다)', (t) async {
+    await t.runAsync(() async {
+      for (final (family, file) in [('PretendardRegular', 'Pretendard-Regular'), ('PretendardSemiBold', 'Pretendard-SemiBold')]) {
+        await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(File('assets/fonts/$file.otf').readAsBytesSync())))).load();
+      }
+    });
+    // 화면 폭 320 · 360 · 375 · 393 · 412에서 양옆 24를 뺀 폭
+    for (final width in [272.0, 312.0, 327.0, 345.0, 364.0]) {
+      for (final text in [1.0, 1.15, 1.3, 2.0]) {
+        for (final tab in DecorateTab.values) {
+          await show(t, DecorateBar(tab: tab, onTab: (_) {}, canUndo: true, onUndo: () {}, onDone: () {}), text: text, width: width);
+          expect(t.takeException(), isNull, reason: '$width · $text배');
+          for (final name in ['책 배치', '선반', '벽지', '완료']) {
+            final p = t.renderObject<RenderParagraph>(find.descendant(of: find.text(name), matching: find.byType(RichText)));
+            expect(p.size.height, lessThan(p.getMaxIntrinsicHeight(1000) * 1.2), reason: '$width · $text배 $name');
+          }
+        }
+      }
+    }
+    // 가장 흔한 360 화면 · 보통 글씨에서는 '되돌리기' 글자가 남는다
+    await show(t, DecorateBar(tab: DecorateTab.books, onTab: (_) {}, canUndo: true, onUndo: () {}, onDone: () {}), width: 312);
+    expect(find.text('되돌리기'), findsOneWidget);
   });
 
   testWidgets('꾸미기 되돌리기 · 완료: 그림만 남아도 누르는 폭이 넉넉하다', (t) async {

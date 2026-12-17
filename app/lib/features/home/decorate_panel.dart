@@ -54,16 +54,31 @@ class DecorateBar extends StatelessWidget {
   // 되돌리기 · 완료는 전환 칸 오른쪽에 세로 가운데로
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        // 한 줄에 다 넣는 자리라 큰 글씨는 여기까지만 키우고, 좁으면 되돌리기는 그림만 둔다(화면 읽기 이름은 그대로)
-        // (2026-12-17 QA: 글자 1.3배 · 작은 화면에서 '책 배치'가 '책…'으로 잘렸다)
-        final scale = math.min(MediaQuery.textScalerOf(context).scale(10) / 10, box.maxWidth < 300 ? 1.15 : 1.3);
-        return MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: _row(box.maxWidth / scale < 312));
+        // 한 줄에 다 넣는 자리라 큰 글씨는 여기까지만 키우고, 탭 이름이 다 안 들어가면 되돌리기는 그림만 둔다(화면 읽기 이름은 그대로).
+        // 들어가는지는 글자를 재서 정한다(2026-12-17 QA: 작은 화면에서 '책…'으로 잘렸고, 폭을 숫자로 짐작했더니 360 화면에서 '책 배 / 치'로 접혔다)
+        final scale = math.min(MediaQuery.textScalerOf(context).scale(10) / 10, box.maxWidth < 300 ? 1.1 : 1.3);
+        return MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: Builder(builder: (context) => _row(box.maxWidth < _fullWidth(context))));
       });
+
+  static const _tabs = [(DecorateTab.books, '책 배치'), (DecorateTab.shelf, '선반'), (DecorateTab.wall, '벽지')];
+  static const _undoIcon = 20.0;
+
+  /// 되돌리기를 글자까지 다 보이는 데 필요한 폭: 탭 + 되돌리기(왼쪽 16 · 그림 · 사이 4 · 글자) + 완료(누르는 자리 48)
+  static double _fullWidth(BuildContext context) {
+    double text(String s) {
+      final tp = TextPainter(text: TextSpan(text: s, style: DefaultTextStyle.of(context).style.merge(AppType.body)), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
+      final w = tp.width;
+      tp.dispose();
+      return w.ceilToDouble();
+    }
+
+    return Segmented.fitWidth(context, [for (final (_, label) in _tabs) label]) + Space.l + _undoIcon + Space.xs + text('되돌리기') + math.max(Space.hit, text('완료'));
+  }
 
   Widget _row(bool narrow) => Row(children: [
         Expanded(
           child: Segmented<DecorateTab>(
-            items: const [(DecorateTab.books, '책 배치'), (DecorateTab.shelf, '선반'), (DecorateTab.wall, '벽지')],
+            items: _tabs,
             value: tab,
             onChange: onTab,
             // 머리줄 안이라 낮은 칸(회색 칸 36): 옆 되돌리기 · 완료와 높이를 맞춘다(2026-11-20 사용자 '세로 높이 좀 길지 않나')
@@ -82,14 +97,15 @@ class DecorateBar extends StatelessWidget {
             child: SizedBox(
               height: Space.hit,
               child: Padding(
-                padding: const EdgeInsets.only(left: Space.l, right: Space.s),
+                // 오른쪽은 '완료'의 누르는 자리 왼쪽 빈 곳(약 18)이 띄운다. 그림만 남으면 누르는 폭을 44까지 넓힌다(320 화면에 탭 이름까지 드는 폭)
+                padding: EdgeInsets.only(left: Space.l, right: narrow ? Space.s : 0),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                LucideIcon('Undo2', size: 20, color: canUndo ? AppColors.inkSoft : AppColors.inkFaint),
-                if (!narrow) ...[
-                  const SizedBox(width: Space.xs),
-                  Text('되돌리기', softWrap: false, style: AppType.body.copyWith(color: canUndo ? AppColors.inkSoft : AppColors.inkFaint)),
-                ],
-              ]),
+                  LucideIcon('Undo2', size: _undoIcon, color: canUndo ? AppColors.inkSoft : AppColors.inkFaint),
+                  if (!narrow) ...[
+                    const SizedBox(width: Space.xs),
+                    Text('되돌리기', softWrap: false, style: AppType.body.copyWith(color: canUndo ? AppColors.inkSoft : AppColors.inkFaint)),
+                  ],
+                ]),
               ),
             ),
           ),
