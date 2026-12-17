@@ -12,7 +12,7 @@ info:
       `message`는 사용자에게 그대로 보여도 되는 한국어 문장이다. 앱은 `code`로 분기한다.
     - 예외 둘: `409 missing_files`는 `error.files`(없는 사진 id 목록)가 더 붙고, `409 iap_target_busy`는 최상위에 `retryAfter`(초)가 더 붙는다.
     - 요청 본문은 JSON(`Content-Type: application/json`)이다. 기본 상한은 16MiB(`decode`), 결제 경로는 1MiB, 관리자 로그인 계열은 1~4KiB, `/events`는 16KiB, `/errors`는 64KiB.
-      상한을 넘거나 JSON이 깨지면 `400 bad_request`다. 본문 크기 때문에 413을 주는 곳은 사진 올리기뿐이다.
+      상한을 넘거나 JSON이 깨지면 `400 bad_request`다. 본문 크기 때문에 413을 주는 곳은 사진 올리기와 책 목록 파일 읽기(`/books/import`)뿐이다.
     - 서버 DB 줄은 `deleted_at`으로 지운 표시만 한다. 시각은 RFC 3339(UTC 또는 +09:00)다.
     - 없는 경로·허용하지 않는 메서드는 Go 표준 `ServeMux`의 평문 404·405이고 위 JSON 모양이 아니다(확인 필요: 앞단 프록시가 바꾸는지).
     - 속도 제한은 일부 경로에만 있다. 각 경로 설명에 적었다(서버 한 대의 메모리에서 세므로 서버를 다시 켜면 0부터다).
@@ -621,7 +621,7 @@ paths:
       description: |
         종류마다 항목 배열을 보낸다. 사용자 한 명의 동기화 쓰기는 직렬화된다. 저장할 수 없는 항목은 그 항목만 빼고 나머지를 반영한 뒤 `rejected`로 알린다.
         범위를 벗어난 숫자는 비우고, 회차의 완독일이 시작일보다 앞서면 시작일을 완독일로 맞춘다(`sync_rows.go`).
-        - 종류: `editions`, `books`, `bindings`, `rounds`, `sessions`, `bookmarks`, `essays`(각 최대 1000개/요청), `layout`(선반 배치 한 벌), `bookcases`(연도 책장, 최대 50개)
+        - 종류: `editions`, `books`, `bindings`, `rounds`, `sessions`, `bookmarks`, `essays`(각 최대 1000개/요청), `layout`(선반 배치 한 벌), `bookcases`(연도 책장, 최대 50개), `prefs`(꾸미기 · 목록, 최대 1000개)
         - 각 항목은 `id`(80자 이하)와 `updatedAt`(RFC 3339)이 필수이고 `deleted: true`면 지운 표시다.
           서버 줄의 `updatedAt`이 더 새로우면 그 항목은 반영하지 않는다(마지막 쓴 쪽이 이긴다).
         - 칸 이름과 형식은 종류마다 다르다(`server/internal/server/sync.go`의 `kinds`). 여기서는 항목 모양을 열어 둔다.
@@ -649,8 +649,19 @@ paths:
                 bookcases:
                   type: array
                   maxItems: 50
-                  description: 연도 책장. 한 해에 한 벌, 처음 올린 것이 남는다(같은 해를 다시 올리면 `skipped`)
+                  description: 연도 책장. 한 해에 한 벌, 처음 올린 것이 남는다(같은 해를 다시 올리면 `skipped`). 다음 해 1월 7일까지 고친 것(`updatedAt`이 `createdAt`보다 늦다)은 더 늦게 고친 쪽으로 바꾼다
                   items: { type: object, additionalProperties: true }
+                prefs:
+                  type: array
+                  maxItems: 1000
+                  description: 계정에 저장하는 꾸미기 · 목록(V41). `key`는 `skin`(선반 · 틀 · 벽지) · `spine` · `spine:<책 id>`(책 옆면 모양) · `read-list`(읽기 탭 목록), `value`는 20000자 이하. `updatedAt`이 더 늦은 쪽이 남는다
+                  items:
+                    type: object
+                    required: [key, value, updatedAt]
+                    properties:
+                      key: { type: string }
+                      value: { type: string, maxLength: 20000 }
+                      updatedAt: { type: string, format: date-time }
                 partial:
                   type: boolean
                   description: 응답의 `rejected`를 읽는 앱은 true. 너무 긴 글과 없는 참조도 요청을 거절하지 않고 그 항목만 뺀다
@@ -735,6 +746,10 @@ paths:
                   essays: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
                   layout: { type: [object, "null"], additionalProperties: true, description: 바뀐 것이 없으면 null }
                   bookcases: { type: array, items: { type: object, additionalProperties: true } }
+                  prefs:
+                    type: array
+                    description: 계정에 저장한 꾸미기 · 목록 가운데 바뀐 것(`key` · `value` · `updatedAt`). 이 칸이 있는 서버에만 앱이 올린다
+                    items: { type: object, additionalProperties: true }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   "/files/{id}":
@@ -854,6 +869,68 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "404": { $ref: "#/components/responses/NotFound" }
         "502": { $ref: "#/components/responses/Upstream" }
+  /books/import:
+    post:
+      tags: [도서 검색]
+      operationId: importBookList
+      summary: 책 목록 파일을 AI로 읽기
+      description: |
+        앱이 스스로 읽지 못한 파일(열 이름이 없는 글 · 옛 인코딩)의 글을 Google Gemini API로 보내 책 목록만 읽는다. 앱은 사용자가 알림을 보고 누른 때만 부른다.
+        - 로그인(소셜 계정)한 사람만. 한 계정 하루 10번, 서버 전체 한 시간 200번까지(넘으면 429와 Retry-After). 읽을 수 없어 거절한 파일은 세지 않는다.
+        - 파일은 256KB, 글이 있는 줄 600줄, 4만 자까지(넘으면 413). 글자는 UTF-8 · UTF-16(BOM) · CP949를 읽는다.
+        - 파일의 글은 자료로만 다룬다. 책 목록이 아니면 422이고, 제목 · 저자 · 출판사 · ISBN · 날짜 · 별점은 보낸 글에 실제로 있는 것만 돌려준다.
+        - 파일과 모델의 답은 저장하지 않고 로그에도 남기지 않는다.
+        - Google 키(`LLM_KEYS`)와 `GEMINI_MODEL`이 없는 서버는 503이다(앱은 `/healthz`의 `llmKeys`가 0이면 단추를 보이지 않는다).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: byte, description: 파일 내용(base64) }
+      responses:
+        "200":
+          description: 파일에서 읽은 책. 아직 서재에 넣지 않았다(앱이 책 검색으로 찾아 보여 주고 사용자가 확인한 것만 넣는다)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [books, unread]
+                properties:
+                  books: { type: array, items: { $ref: "#/components/schemas/ImportedBook" } }
+                  unread: { type: integer, minimum: 0, description: 시간이 모자라거나 실패해 읽지 못한 줄 수 }
+              example:
+                books:
+                  - { line: 3, title: 여름의 숲, author: 가짜 작가, publisher: "", isbn: "", status: read, finished: "2026-03-05", rating: "4/5" }
+                unread: 0
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NeedsSocial" }
+        "413":
+          description: 파일이 크다(`import_too_large`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: 글자 파일이 아니다(`not_text`) 또는 책 목록이 아니다(`not_book_list`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: 오늘 한도를 다 썼다(`import_limit`) 또는 서버 전체 한도를 넘었다(`too_many_requests`)
+          headers:
+            Retry-After: { schema: { type: integer }, description: 다시 시도할 때까지 초 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "502": { $ref: "#/components/responses/Upstream" }
+        "503":
+          description: AI 키가 없는 서버(`ai_off`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   # ---------------------------------------------------------------- 이용 기록
   /events:
@@ -5041,6 +5118,19 @@ components:
       properties:
         code: { type: string, description: 앱이 분기에 쓰는 안정된 이름, example: bad_request }
         message: { type: string, description: 사용자에게 보여도 되는 한국어 문장, example: 요청 형식이 올바르지 않아요 }
+    ImportedBook:
+      type: object
+      description: 목록 파일에서 읽은 책 한 줄. 모르는 칸은 빈 글자다
+      required: [line, title, author, publisher, isbn, status, finished, rating]
+      properties:
+        line: { type: integer, minimum: 1, description: 파일에서 몇 번째 줄 }
+        title: { type: string, maxLength: 200, description: ISBN만 적힌 줄이면 비어 있다 }
+        author: { type: string, maxLength: 200 }
+        publisher: { type: string, maxLength: 200 }
+        isbn: { type: string, description: ISBN-13 또는 ISBN-10 숫자 }
+        status: { type: string, enum: ["", want, reading, read, paused] }
+        finished: { type: string, description: 다 읽은 날(`YYYY-MM-DD`) }
+        rating: { type: string, description: 파일에 적힌 별점 글자 그대로(만점은 앱이 판단한다) }
     ErrorResponse:
       type: object
       description: 모든 오류의 공통 모양. 일부는 칸이 더 붙는다(`error.files`, 최상위 `retryAfter`)

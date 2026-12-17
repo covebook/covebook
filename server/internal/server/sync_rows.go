@@ -20,7 +20,7 @@ import (
 )
 
 type rejectedRow struct {
-	ID      string `json:"id"` // "books:<id>" · "bookcases:<id>" · "layout"
+	ID      string `json:"id"` // "books:<id>" · "bookcases:<id>" · "prefs:<key>" · "layout"
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	why     string // 서버 기록용

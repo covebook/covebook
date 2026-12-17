@@ -326,6 +326,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /books/search", wrap(s.search))
 	m.HandleFunc("GET /books/popular", wrap(s.popular))
 	m.HandleFunc("GET /books/{isbn}", wrap(s.book))
+	m.HandleFunc("POST /books/import", wrap(s.bookImport(geminiFromEnv())))
 	m.HandleFunc("GET /inquiries/today", wrap(s.inquiryToday))
 	m.HandleFunc("POST /inquiries", wrap(s.postInquiry))
 	m.HandleFunc("GET /inquiries", wrap(s.myInquiries))

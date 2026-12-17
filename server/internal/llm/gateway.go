@@ -18,11 +18,17 @@ import (
 )
 
 type Request struct {
+	// System은 모델이 지킬 지시(Gemini systemInstruction, OpenAI system 메시지). 사용자가 준 글은 여기 넣지 않고 Prompt에만 넣는다
+	System    string
 	Prompt    string
 	Image     []byte
 	MIMEType  string
 	JSON      bool
 	MaxTokens int
+	// Temperature가 nil이면 제공자 기본값
+	Temperature *float64
+	// Schema는 Gemini responseSchema 모양(형 이름은 대문자). JSON과 함께 쓴다. OpenAI에는 보내지 않는다(json_object만)
+	Schema map[string]any
 }
 type Response struct{ Text, Provider, KeyLabel string }
 type key struct{ provider, secret, label, model string }
@@ -163,18 +169,34 @@ func (g *Gateway) call(ctx context.Context, k key, input Request) (string, error
 		gen := map[string]any{}
 		if input.JSON {
 			gen["responseMimeType"] = "application/json"
+			if input.Schema != nil {
+				gen["responseSchema"] = input.Schema
+			}
+		}
+		if input.Temperature != nil {
+			gen["temperature"] = *input.Temperature
 		}
 		if input.MaxTokens > 0 {
 			gen["maxOutputTokens"] = input.MaxTokens
 		}
 		body = map[string]any{"contents": []any{map[string]any{"parts": parts}}, "generationConfig": gen}
+		if input.System != "" {
+			body["systemInstruction"] = map[string]any{"parts": []any{map[string]any{"text": input.System}}}
+		}
 	} else {
 		endpoint = "https://api.openai.com/v1/chat/completions"
 		parts := []any{map[string]any{"type": "text", "text": input.Prompt}}
 		if len(input.Image) > 0 {
 			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + input.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(input.Image)}})
 		}
-		body = map[string]any{"model": k.model, "messages": []any{map[string]any{"role": "user", "content": parts}}}
+		messages := []any{}
+		if input.System != "" {
+			messages = append(messages, map[string]any{"role": "system", "content": input.System})
+		}
+		body = map[string]any{"model": k.model, "messages": append(messages, map[string]any{"role": "user", "content": parts})}
+		if input.Temperature != nil {
+			body["temperature"] = *input.Temperature
+		}
 		if input.JSON {
 			body["response_format"] = map[string]any{"type": "json_object"}
 		}

@@ -8,7 +8,9 @@ import (
 )
 
 // 연도 책장(V17) 올리기·받기. 해가 바뀔 때 앱이 그해 책장을 한 벌 만들어 올린다.
-// 한 사용자에 한 해 한 벌이고 처음 올린 것이 남는다(보기 전용이라 고치지 않는다. 같은 해를 다시 올리면 skipped).
+// 한 사용자에 한 해 한 벌이고 처음 올린 것이 남는다(앱이 스스로 남긴 것을 다른 기기가 또 올리면 skipped).
+// 다음 해 1월 7일까지는 사람이 고칠 수 있다(2026-12-17 사용자 '1월 7일까지 수정 가능하게'): updatedAt이 createdAt보다 늦으면 고친 것으로 보고
+// 더 늦게 고친 쪽으로 통째로 바꾼다. 그 뒤에 고친 것은 받지 않는다(고친 때로 본다: 1월 6일에 고치고 10일에 올려도 받는다)
 // 형식: {id, year, createdAt, updatedAt, shelves, placements, drawer, books:[{bookId, bindingId, status, rating, note, ribbonColor, currentPage}]}
 // 선반·책 자리는 지금 책장과 같은 형식과 같은 검사(parseLayoutRows)를 쓴다. 책 목록에 없는 책의 자리는 버린다.
 // 책과 장정은 서버에 있어야 한다(외래키). 없으면 missing_reference로 앱이 서재 전체를 다시 올린 뒤 다시 보낸다.
@@ -37,6 +39,11 @@ type wireBookcase struct {
 }
 
 var bookStatuses = map[string]bool{"want": true, "reading": true, "read": true, "paused": true}
+
+// 그해 책장을 고칠 수 있는 끝: 다음 해 1월 7일이 세계 어디서나 끝나는 때(기기 현지 날짜로 세는 앱이 막는다. 서버는 넉넉히)
+func bookcaseEditEnd(year int) time.Time {
+	return time.Date(year+1, time.January, 8, 12, 0, 0, 0, time.UTC)
+}
 
 func emptyToNil(s *string) *string {
 	if s == nil || *s == "" {
@@ -142,8 +149,23 @@ func pushBookcase(ctx context.Context, tx pgx.Tx, user int64, c *wireBookcase, o
 		return 0, e
 	}
 	if tag.RowsAffected() == 0 {
-		out.skipped = append(out.skipped, "bookcases:"+c.ID)
-		return 0, nil
+		updated = notFuture(updated, out.now)
+		if updated.After(created) && updated.Before(bookcaseEditEnd(c.Year)) {
+			tag, e = tx.Exec(ctx, "UPDATE bookcases SET updated_at=$4,rev=nextval('sync_rev_seq') WHERE user_id=$1 AND id=$2 AND year=$3 AND updated_at<$4", user, c.ID, c.Year, updated)
+			if e != nil {
+				return 0, e
+			}
+		}
+		if tag.RowsAffected() == 0 {
+			out.skipped = append(out.skipped, "bookcases:"+c.ID)
+			return 0, nil
+		}
+		// 자리는 책 · 선반을 지우면 함께 지워진다(외래키)
+		for _, t := range []string{"bookcase_placements", "bookcase_books", "bookcase_shelves"} {
+			if _, e = tx.Exec(ctx, "DELETE FROM "+t+" WHERE user_id=$1 AND bookcase_id=$2", user, c.ID); e != nil {
+				return 0, e
+			}
+		}
 	}
 	b := &pgx.Batch{}
 	b.Queue("INSERT INTO bookcase_shelves(user_id,bookcase_id,id,position) SELECT $1,$2,s.id,s.position FROM unnest($3::text[],$4::int[]) AS s(id,position)", user, c.ID, rows.shelfIDs, rows.shelfPos)

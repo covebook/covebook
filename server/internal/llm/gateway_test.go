@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -67,5 +68,47 @@ func TestKeyConfiguration(t *testing.T) {
 	g, e := New("AIzaabc,sk-test", "", "model", nil)
 	if e != nil || g.Available() != 1 {
 		t.Fatalf("gateway=%+v error=%v", g, e)
+	}
+}
+
+// 지시는 시스템 자리에, 사용자의 글은 사용자 자리에만 들어간다. 온도 0도 빠지지 않고 보낸다
+func TestSystemTemperatureSchema(t *testing.T) {
+	var sent []map[string]any
+	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		body := map[string]any{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		sent = append(sent, body)
+		reply := `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"{}"}]}}]}`
+		if strings.Contains(r.URL.Host, "openai") {
+			reply = `{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply)), Header: make(http.Header)}, nil
+	})}
+	zero := 0.0
+	for _, keys := range []string{"gemini:one", "openai:one"} {
+		g, err := New(keys, "gemini-model", "openai-model", client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range []Request{{System: "지시", Prompt: "글", JSON: true, Temperature: &zero, Schema: map[string]any{"type": "OBJECT"}}, {Prompt: "글"}} {
+			if _, err = g.Generate(context.Background(), r); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	str := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	if got := str(sent[0]); got != `{"contents":[{"parts":[{"text":"글"}]}],"generationConfig":{"responseMimeType":"application/json","responseSchema":{"type":"OBJECT"},"temperature":0},"systemInstruction":{"parts":[{"text":"지시"}]}}` {
+		t.Error(got)
+	}
+	if got := str(sent[1]); got != `{"contents":[{"parts":[{"text":"글"}]}],"generationConfig":{}}` {
+		t.Error(got)
+	}
+	if got := str(sent[2]["messages"]); got != `[{"content":"지시","role":"system"},{"content":[{"text":"글","type":"text"}],"role":"user"}]` || sent[2]["temperature"] != 0.0 {
+		t.Error(got, sent[2]["temperature"])
+	}
+	if _, has := sent[3]["temperature"]; has || len(sent[3]["messages"].([]any)) != 1 {
+		t.Error(str(sent[3]))
 	}
 }

@@ -243,6 +243,14 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 		}
 		applied += n
 	}
+	// 계정에 저장하는 꾸미기 · 목록(sync_prefs.go)
+	if raw := body["prefs"]; len(raw) > 0 && string(raw) != "null" {
+		n, e := pushPrefs(ctx, tx, user, raw, out)
+		if e != nil {
+			return e
+		}
+		applied += n
+	}
 	if len(out.rejected) > 0 {
 		// 무엇을 왜 못 받았는지(글 내용은 남기지 않는다). 앱이 보낼 수 있는 값이면 sync_rows.go에서 바로잡아야 한다
 		for i, x := range out.rejected {
@@ -259,7 +267,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var rev int64
-	e := tx.QueryRow(ctx, `SELECT COALESCE(MAX(r),0) FROM (SELECT MAX(rev) r FROM editions WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM my_books WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bindings WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM rounds WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM sessions WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bookmarks WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM essays WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM shelf_layouts WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bookcases WHERE user_id=$1) t`, user).Scan(&rev)
+	e := tx.QueryRow(ctx, `SELECT COALESCE(MAX(r),0) FROM (SELECT MAX(rev) r FROM editions WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM my_books WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bindings WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM rounds WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM sessions WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bookmarks WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM essays WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM shelf_layouts WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM bookcases WHERE user_id=$1 UNION ALL SELECT MAX(rev) FROM account_prefs WHERE user_id=$1) t`, user).Scan(&rev)
 	if e != nil {
 		return e
 	}
@@ -461,6 +469,14 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request) error {
 	out["bookcases"] = bookcases
 	if br > max {
 		max = br
+	}
+	prefs, pr, e := readPrefs(ctx, tx, user, since, cut)
+	if e != nil {
+		return e
+	}
+	out["prefs"] = prefs
+	if pr > max {
+		max = pr
 	}
 	out["rev"] = max
 	if err = tx.Commit(ctx); err != nil {

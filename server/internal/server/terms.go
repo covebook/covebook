@@ -163,7 +163,7 @@ nav{margin-bottom:24px;font-size:15px}
 <nav><a href="/">← 책장한켠</a></nav>
 <h1>책장한켠 · Covebook 이용약관</h1>
 <div class="meta">
-  <p>시행일은 정식 출시 때 정합니다.</p>
+  <p>시행일: 2026년 12월 15일</p>
   <p>적용 앱: 책장한켠 / Covebook (Android·iOS, 앱 ID app.covebook)</p>
   <p>앱 안에서는 '내 정보 › 이용약관'에서 같은 글을 볼 수 있습니다. 개인정보 처리는 <a href="/privacy">개인정보 처리방침</a>을 따릅니다.</p>
 </div>
