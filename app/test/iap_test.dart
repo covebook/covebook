@@ -284,6 +284,53 @@ void main() {
     await _shot(t, '3-subscription-grace');
   });
 
+  testWidgets('구독 관리: 결제 재시도 중이면 끝난 구독이 아니라 결제 확인 필요와 해지 단추(권한은 없다)', (t) async {
+    EntitlementStore.instance.apply({
+      'entitlements': <String>[],
+      'subscription': {
+        'route': iapRoute, 'productId': 'plus', 'state': 'inactive', 'active': false, 'autoRenew': true,
+        'expiresAt': '2027-01-18T03:00:00Z', 'billingRetry': true,
+      },
+    }, save: false);
+    await _pump(t, const SubscriptionScreen());
+    expect(find.text('결제 확인 필요'), findsOneWidget);
+    expect(find.textContaining('구독이 끝났어요'), findsNothing);
+    expect(find.textContaining('이용이 멈췄어요'), findsOneWidget);
+    expect(find.textContaining('계속 이용할 수 있어요'), findsNothing);
+    expect(find.textContaining('에서 해지하기'), findsOneWidget);
+    expect(find.text('요금제 보기'), findsNothing);
+    await _shot(t, '3-subscription-retry');
+  });
+
+  testWidgets('구독 관리: 월간을 쓰다 연간을 사면 다음 결제일부터 바뀐다고 알리고 금액은 연간 가격', (t) async {
+    IapService.instance.plans = [
+      IapPlan(details: _detail('plus.month', '플러스', '월 가격'), period: 'month'),
+      IapPlan(details: _detail('plus.year', '플러스', '연 가격'), period: 'year'),
+    ];
+    EntitlementStore.instance.apply({
+      'entitlements': ['plus'],
+      'subscription': {
+        'route': iapRoute, 'productId': 'plus.month', 'state': 'paid', 'active': true, 'autoRenew': true,
+        'expiresAt': '2027-01-18T03:00:00Z', 'nextProductId': 'plus.year',
+      },
+    }, save: false);
+    await _pump(t, const SubscriptionScreen());
+    expect(find.text('이용 중'), findsOneWidget);
+    expect(find.text('연 가격'), findsOneWidget);
+    expect(find.text('월 가격'), findsNothing);
+    expect(find.textContaining('으로 바뀌어요. 그때 연 가격이 결제돼요.'), findsOneWidget);
+    // 해지 예약이면 바뀔 일이 없어 알리지 않는다
+    EntitlementStore.instance.apply({
+      'entitlements': ['plus'],
+      'subscription': {
+        'route': iapRoute, 'productId': 'plus.month', 'state': 'paid', 'active': true, 'autoRenew': false,
+        'expiresAt': '2027-01-18T03:00:00Z', 'nextProductId': 'plus.year',
+      },
+    }, save: false);
+    await t.pumpAndSettle();
+    expect(find.textContaining('으로 바뀌어요'), findsNothing);
+  });
+
   testWidgets('구독 관리: 구독이 없어도 구매 복원과 환불 안내가 있다', (t) async {
     await _pump(t, const SubscriptionScreen());
     expect(find.text('구독하고 있지 않아요.'), findsOneWidget);

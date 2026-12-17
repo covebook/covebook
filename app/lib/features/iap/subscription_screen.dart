@@ -56,6 +56,14 @@ String? iapPriceOf(IapService iap, IapSubscription sub) {
   return plans.where((p) => p.planId == sub.planId).firstOrNull?.price;
 }
 
+/// 다음 결제일부터 바뀔 요금제(애플 요금제 변경 예약). 바뀔 것이 없거나 그 요금제를 가려낼 수 없으면 null.
+/// 애플은 요금제마다 상품이 따로라 상품 ID로 하나가 정해진다
+IapPlan? iapNextPlanOf(IapService iap, IapSubscription sub) {
+  if (sub.nextProductId.isEmpty || !sub.autoRenew) return null;
+  final plans = [for (final p in iap.plans) if (p.details.id == sub.nextProductId) p];
+  return plans.length == 1 ? plans.first : null;
+}
+
 /// 내 구독의 요금제 이름. 어느 요금제인지 모르면 스토어 상품 이름
 String iapPlanNameOf(IapService iap, IapSubscription sub) {
   final plans = [for (final p in iap.plans) if (p.details.id == sub.productId) p];
@@ -177,18 +185,36 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
     final route = sub?.route ?? iapRoute;
     final store = storeName(route);
     // 구글은 구독 상품 하나에 요금제가 여럿이다. 상품 ID로 찾으면 다른 요금제의 가격이 나올 수 있어 요금제 ID로 찾는다
-    final price = sub == null ? null : iapPriceOf(_iap, sub);
+    // 요금제 변경 예약(애플): 다음 결제일에는 새 요금제의 가격이 결제된다
+    final next = sub == null ? null : iapNextPlanOf(_iap, sub);
+    final price = sub == null ? null : next?.price ?? iapPriceOf(_iap, sub);
     final grace = sub?.graceUntil;
     final inGrace = sub != null && sub.active && grace != null && grace.isAfter(sub.expiresAt);
+    // 결제 재시도 중(고지 문구 T16): 권한은 없지만 구독은 살아 있다. 결제 수단을 고치면 이어지고, 그대로 두면 나중에 결제될 수 있어
+    // 끝난 구독으로 보이지 않고 해지 단추를 둔다(QA 2026-12-17)
+    final retry = sub != null && !sub.active && sub.billingRetry;
+    final ended = sub == null || (!sub.active && !retry);
     return Screen(
       title: '구독 관리',
       children: [
-        if (sub == null || !sub.active)
+        if (ended)
           Padding(
             padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
             child: WordText(sub == null ? '구독하고 있지 않아요.' : '구독이 끝났어요. 만든 책장과 기록은 그대로 있어요.', style: AppType.body),
           )
-        else ...[
+        else if (retry) ...[
+          ListGroup(children: [
+            ListItem(label: '요금제', value: iapPlanNameOf(_iap, sub)),
+            ListItem(label: '상태', value: sub.statusLabel),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: Space.s),
+            child: WordText('결제가 이뤄지지 않아 이용이 멈췄어요. $store 계정의 결제 수단을 확인해 주세요. $store가 한동안 결제를 다시 시도하고, 결제되지 않으면 구독이 끝나요. 만든 책장과 기록은 그대로 있어요.', style: AppType.sub),
+          ),
+          const SizedBox(height: Space.section),
+          Btn(label: '$store에서 해지하기', kind: 'secondary', size: 'l', onPress: () => _manage(route, sub.productId)),
+          const SizedBox(height: Space.s),
+        ] else ...[
           ListGroup(children: [
             // 구글의 상품 이름은 월간 · 연간이 같다: 스토어가 준 요금제로 앱의 이름을 쓴다
             ListItem(label: '요금제', value: iapPlanNameOf(_iap, sub)),
@@ -197,6 +223,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
             ListItem(label: inGrace ? '이용 가능 기한' : sub.autoRenew ? '다음 결제일' : '이용 종료일', value: iapDate(inGrace ? grace : sub.expiresAt)),
             if (sub.autoRenew && !inGrace && price != null) ListItem(label: '결제 금액', value: price),
           ]),
+          if (next != null && !inGrace)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.s),
+              child: WordText('${iapDate(sub.expiresAt)}부터 책장한켠 플러스 ${next.name}으로 바뀌어요. 그때 ${next.price}이 결제돼요.', style: AppType.sub),
+            ),
           if (inGrace)
             Padding(
               padding: const EdgeInsets.only(top: Space.s),
@@ -219,7 +250,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
           const SizedBox(height: Space.s),
         ],
         // 구독하지 않은 계정: 요금제 화면으로 가는 길 하나(구독을 권하는 문장은 두지 않는다)
-        if (sub == null || !sub.active) ...[
+        if (ended) ...[
           Btn(label: '요금제 보기', kind: 'secondary', size: 'l', onPress: () => openPlans(context)),
           const SizedBox(height: Space.s),
         ],
