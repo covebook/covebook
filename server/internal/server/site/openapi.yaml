@@ -208,6 +208,24 @@ paths:
               schema: { type: string, format: binary }
         "404":
           description: 없는 파일
+  /media/shelf-demo.mp4:
+    get:
+      tags: [공개 페이지]
+      operationId: getShelfDemo
+      summary: 홈페이지 시연 영상
+      description: 홈페이지(`/`)의 '책장 꾸미기'에서 도는 소리 없는 영상. Range 요청을 받는다.
+      security: []
+      responses:
+        "200":
+          description: 영상 전체
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "206":
+          description: 요청한 구간
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
 
   # ---------------------------------------------------------------- 인증
   /auth/device:

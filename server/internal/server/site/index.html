@@ -69,6 +69,12 @@ h2{font-size:clamp(2.1rem,3.55vw,3.42rem);line-height:1.23;letter-spacing:-.052e
 .shot,.closeup,.story-caption{position:absolute;inset:0;opacity:0;transition:opacity .46s ease-out;user-select:none;pointer-events:none}
 .shot.active,.closeup.active,.story-caption.active{opacity:1;z-index:2}
 .shot:not(.active),.closeup:not(.active){transition-delay:.45s;transition-duration:.01s}
+/* 실제 조작 영상(#shelf). 영상 모드에서만 사진 다섯 장과 확대 사진을 치우고, 상태바 시계가 깎이지 않게 모서리를 작게 한다 */
+.demo,.demo-closeup{display:none}
+.video-mode .shot,.video-mode .closeup{display:none}
+.video-mode .reel{border-radius:8.5% / 3.98%}
+.video-mode .demo,.video-mode .demo-closeup{display:block;position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;user-select:none}
+.video-mode .demo{object-fit:cover;border-radius:inherit;background:#f6f5f4}
 .show{grid-area:3/2/4/3;width:100%;max-width:465px;margin-top:36px;min-width:0}
 .magnify{position:relative;aspect-ratio:1008/480;width:100%;border-radius:17px;overflow:hidden;isolation:isolate;background:#fff;box-shadow:0 3px 14px #4231220a;touch-action:pan-y}
 .closeup>div{position:absolute;left:var(--x);top:var(--y);width:var(--w)}
@@ -389,7 +395,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <p class="kicker">책장 꾸미기</p>
     <h2 id="shelf-title">좋아하는 표지는 <br>앞으로 돌려 두세요</h2>
    </div>
-   <div class="reel"><div class="shot turn active" aria-hidden="false"><span class="phone"><img src="/img/landing-turn-cfef06a4.webp" width="1320" height="2868" alt="밤 수영을 35도 돌려 책등과 표지가 보이는 책 배치 화면" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></span></div>
+   <div class="reel"><video class="demo" width="1080" height="2308" poster="/img/landing-shelf-demo-4656afdb.webp" data-src="/media/shelf-demo.mp4" muted playsinline loop preload="none" disablepictureinpicture disableremoteplayback aria-label="책장 꾸미기 시연: 책을 돌리고, 기대고, 눕혀 포개고, 선반과 벽지를 바꾸는 실제 앱 화면. 소리는 없어요"></video>
+<div class="shot turn active" aria-hidden="false"><span class="phone"><img src="/img/landing-turn-cfef06a4.webp" width="1320" height="2868" alt="밤 수영을 35도 돌려 책등과 표지가 보이는 책 배치 화면" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></span></div>
 <div class="shot lean" aria-hidden="true"><span class="phone"><img src="/img/landing-lean-06e296ca.webp" width="1320" height="2868" alt="밤 수영을 오른쪽 책에 기댄 모습" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></span></div>
 <div class="shot lay" aria-hidden="true"><span class="phone"><img src="/img/landing-lay-9a114b50.webp" width="1320" height="2868" alt="‘여름은 복숭아 냄새’를 ‘파란 지붕’ 위에 포개 놓은 모습" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></span></div>
 <div class="shot plank" aria-hidden="true"><span class="phone"><img src="/img/landing-plank-ab4d6837.webp" width="1320" height="2868" alt="밝은 나무와 오크, 호두나무, 흰색 중 흰색 선반을 고른 화면" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></span></div>
@@ -399,7 +406,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
    </button>
    <div class="show">
-    <div class="magnify" id="shelf-detail" aria-hidden="true"><div class="closeup turn active"><div style="--w:130.95238%;--x:-15.47619%;--y:-256.66667%"><img src="/img/landing-turn-cfef06a4.webp" width="1320" height="2868" alt="" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></div></div>
+    <div class="magnify" id="shelf-detail" aria-hidden="true"><canvas class="demo-closeup" width="988" height="470"></canvas><div class="closeup turn active"><div style="--w:130.95238%;--x:-15.47619%;--y:-256.66667%"><img src="/img/landing-turn-cfef06a4.webp" width="1320" height="2868" alt="" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></div></div>
 <div class="closeup lean"><div style="--w:130.95238%;--x:-15.47619%;--y:-256.66667%"><img src="/img/landing-lean-06e296ca.webp" width="1320" height="2868" alt="" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></div></div>
 <div class="closeup lay"><div style="--w:130.95238%;--x:-15.47619%;--y:-256.66667%"><img src="/img/landing-lay-9a114b50.webp" width="1320" height="2868" alt="" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></div></div>
 <div class="closeup plank"><div style="--w:130.95238%;--x:-15.47619%;--y:-155.62500%"><img src="/img/landing-plank-ab4d6837.webp" width="1320" height="2868" alt="" decoding="async" loading="lazy" fetchpriority="auto" draggable="false"></div></div>
@@ -554,22 +561,109 @@ function tick(now){
  indicator[current].style.setProperty('--percent',String(elapsed/duration));
  raf=requestAnimationFrame(tick);
 }
+
+// 실제 조작 영상. 영상이 나올 수 있으면 사진 대신 영상 하나만 돌리고, 장면 단추 · 설명 · 확대 칸을 영상 시각에 맞춘다.
+// 영상을 못 받으면 leaveVideo가 위 다섯 장 슬라이드로 되돌린다(둘이 함께 돌지 않는다).
+const demo=q('.demo'), closeup=q('.demo-closeup'), pen=closeup.getContext('2d'), poster=new Image();
+const DEMO_LENGTH=16.5, parts=[0,4.7,7.05,10.8,12.1,DEMO_LENGTH], settled=[4.1,6,10.5,11.8,13.2];
+// 확대 칸이 보일 높이(영상 1080x2308 기준): [시각, 위 y]. 손이 닿는 선반을 따라간다
+const track=[[0,848],[.6,848],[.95,805],[4.3,805],[4.5,738],[6.15,738],[6.6,560],[7,385],[7.1,385],[7.4,812],[8.7,808],[8.85,770],[10.15,770],[10.3,808],[13.65,808],[14.2,1158],[14.6,1390],[15.1,1390],[16.1,848],[DEMO_LENGTH,848]];
+const demoCopy=[['90°','책등부터 앞표지까지 원하는 만큼 보여 주세요.'],['오른쪽 13°',null],['두 권 포개기',null],['호두나무','호두나무 선반 위에서 표지 색이 더 돋보여요.'],['세이지','호두나무 선반에 연한 초록빛 벽지를 더해요.']];
+const slideCopy=labels.map(el=>[el.querySelector('span').textContent,el.querySelector('div').textContent]);
+let video=false, wanted=null, waiting=0;
+const partAt=t=>{let i=parts.length-2;while(i>0&&t<parts[i])i--;return i};
+function setCopy(copy){
+ labels.forEach((el,i)=>{
+  el.querySelector('span').textContent=copy[i][0];
+  el.querySelector('div').textContent=copy[i][1]??slideCopy[i][1];
+ });
+}
+function drawCloseup(){
+ const t=demo.currentTime, ready=demo.readyState>=2, src=ready?demo:poster;
+ if(!ready&&!poster.naturalWidth)return;
+ let k=1;while(k<track.length-1&&t>track[k][0])k++;
+ const [a,from]=track[k-1],[b,to]=track[k], y=from+(to-from)*Math.min(1,Math.max(0,(t-a)/(b-a)));
+ const scale=(ready?demo.videoWidth:poster.naturalWidth)/1080;
+ pen.drawImage(src,46*scale,y*scale,988*scale,470*scale,0,0,988,470);
+}
+function showTime(){
+ const t=Math.min(demo.currentTime,DEMO_LENGTH), n=partAt(t);
+ if(n!==current){
+  current=n;
+  labels.forEach((el,i)=>{el.classList.toggle('active',i===n);el.setAttribute('aria-hidden',String(i!==n))});
+  indicator.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===n));b.style.setProperty('--percent','0')});
+ }
+ indicator[n].style.setProperty('--percent',String((t-parts[n])/(parts[n+1]-parts[n])));
+ drawCloseup();
+}
+function follow(){showTime();raf=requestAnimationFrame(follow)}
+function loadDemo(){if(!demo.src){demo.src=demo.dataset.src;demo.load()}}
+function seekDemo(n){
+ n=(n+labels.length)%labels.length;
+ loadDemo();
+ const t=paused?settled[n]:parts[n]+.02;
+ if(demo.readyState>=1)demo.currentTime=t;else wanted=t;
+}
+function updateVideo(){
+ play.setAttribute('aria-label',paused?'영상 재생':'영상 일시정지');
+ clearTimeout(waiting);
+ if(paused||!visible||document.hidden){demo.pause();return}
+ loadDemo();
+ // 오래 기다려도 첫 장면이 오지 않으면 사진으로 돌아간다
+ if(demo.readyState<2)waiting=setTimeout(()=>{if(demo.readyState<2)leaveVideo()},12000);
+ const started=demo.play();
+ // 기기가 자동 재생을 막으면 포스터와 재생 단추를 보인다(다른 까닭의 실패는 error가 맡는다)
+ if(started)started.catch(e=>{if(video&&e.name==='NotAllowedError'){paused=true;update()}});
+ raf=requestAnimationFrame(follow);
+}
+function enterVideo(){
+ if(!demo.canPlayType||!demo.canPlayType('video/mp4; codecs="avc1.640028"'))return;
+ video=true;
+ demo.muted=true;
+ shelf.classList.add('video-mode');
+ shelf.setAttribute('aria-roledescription','시연 영상');
+ setCopy(demoCopy);
+ poster.onload=()=>{if(video&&demo.readyState<2)drawCloseup()};
+ poster.src=demo.poster;
+}
+function leaveVideo(){
+ if(!video)return;
+ video=false;
+ clearTimeout(waiting);
+ cancelAnimationFrame(raf);
+ demo.pause();
+ demo.removeAttribute('src');
+ demo.load();
+ shelf.classList.remove('video-mode');
+ shelf.setAttribute('aria-roledescription','슬라이드 쇼');
+ setCopy(slideCopy);
+ if(visible) for (const im of shelf.querySelectorAll('img')) im.loading='eager';
+ step(current);
+}
+demo.addEventListener('error',()=>{if(demo.hasAttribute('src'))leaveVideo()});
+demo.addEventListener('loadedmetadata',()=>{if(wanted!==null){demo.currentTime=wanted;wanted=null}});
+demo.addEventListener('loadeddata',()=>{clearTimeout(waiting);if(video)showTime()});
+demo.addEventListener('seeked',()=>{if(video)showTime()});
+const go=n=>video?seekDemo(n):step(n,true);
+
 function update(){
  cancelAnimationFrame(raf);
  shelf.classList.toggle('paused',paused);
+ if(video)return updateVideo();
  play.setAttribute('aria-label',paused?'자동 넘김 재생':'자동 넘김 일시정지');
  if(!paused && visible && !document.hidden) {
   last=performance.now();
   raf=requestAnimationFrame(tick);
  }
 }
-indicator.forEach((b,i)=>b.addEventListener('click',()=>step(i,true)));
+indicator.forEach((b,i)=>b.addEventListener('click',()=>go(i)));
 play.addEventListener('click',()=>{paused=!paused;update()});
 shelf.addEventListener('keydown',e=>{
  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
  e.preventDefault();
- step(current+(e.key==='ArrowLeft'?-1:1),true);
- indicator[current].focus({preventScroll:true});
+ const next=(current+(e.key==='ArrowLeft'?-1:1)+shots.length)%shots.length;
+ go(next);
+ indicator[next].focus({preventScroll:true});
 });
 let start=null;
 shelf.addEventListener('pointerdown',e=>{
@@ -579,7 +673,7 @@ shelf.addEventListener('pointercancel',()=>start=null);
 shelf.addEventListener('pointerup',e=>{
  if(!start)return;
  const dx=e.clientX-start.x,dy=e.clientY-start.y;
- if(Math.abs(dx)>38&&Math.abs(dx)>Math.abs(dy)*1.5)step(current+(dx<0?1:-1),true);
+ if(Math.abs(dx)>38&&Math.abs(dx)>Math.abs(dy)*1.5)go(current+(dx<0?1:-1));
  start=null;
 });
 document.addEventListener('visibilitychange',update);
@@ -587,11 +681,12 @@ reduced.addEventListener('change',()=>{paused=reduced.matches;update()});
 if('IntersectionObserver' in window) {
  const watch=new IntersectionObserver(([entry])=>{
    visible=entry.intersectionRatio>=.2;
-   if(visible) for (const im of shelf.querySelectorAll('img')) im.loading='eager';
+   if(visible&&!video) for (const im of shelf.querySelectorAll('img')) im.loading='eager';
    update();
  },{threshold:[0,.2]});
  watch.observe(shelf);
 }else{visible=true}
+enterVideo();
 update();
 const zoom=q('#zoom'), large=q('#zoom .large');
 for(const btn of all('.record-zoom')){

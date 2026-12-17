@@ -237,6 +237,24 @@ func TestSitePages(t *testing.T) {
 			t.Fatalf("%s should not be served", path)
 		}
 	}
+	// 시연 영상: 전체(200)와 구간(206, 아이폰 Safari가 요구한다). 홈페이지가 부르는 주소와 같아야 한다
+	if !strings.Contains(home.Body.String(), `data-src="/media/shelf-demo.mp4"`) {
+		t.Fatal("home does not use the demo video")
+	}
+	for _, c := range []struct {
+		rng          string
+		code, length int
+	}{{"", 200, 0}, {"bytes=0-1", 206, 2}, {"bytes=100-199", 206, 100}} {
+		r := httptest.NewRequest("GET", "/media/shelf-demo.mp4", nil)
+		if c.rng != "" {
+			r.Header.Set("Range", c.rng)
+		}
+		v := httptest.NewRecorder()
+		h.ServeHTTP(v, r)
+		if v.Code != c.code || v.Header().Get("Content-Type") != "video/mp4" || v.Header().Get("Accept-Ranges") != "bytes" || (c.length > 0 && v.Body.Len() != c.length) {
+			t.Fatalf("demo video %q: %d %v %d bytes", c.rng, v.Code, v.Header(), v.Body.Len())
+		}
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/nope", nil))
 	if w.Code != 404 {
