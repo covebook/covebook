@@ -402,8 +402,11 @@ func readBookList(ctx context.Context, ask askModel, lines []srcLine) (books []i
 	yes, first, err := askChunk(ctx, ask, nil, chunks[0], now)
 	if err != nil {
 		log.Printf("book import: first chunk failed (%s), chunks=%d", failKind(err), len(chunks))
-		if failKind(err) == "blocked" {
+		switch failKind(err) {
+		case "blocked":
 			return nil, 0, importNoBooks
+		case "quota", "auth": // 잔액 · 한도 · 키 문제는 다시 눌러도 같다
+			return nil, 0, importOff
 		}
 		return nil, 0, upstream
 	}

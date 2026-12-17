@@ -228,7 +228,13 @@ func TestReadBookListFailures(t *testing.T) {
 	leak := func(context.Context, llm.Request) (llm.Response, error) {
 		return llm.Response{}, fmt.Errorf("llm: 모든 키 실패: %w", &llm.Error{Kind: "quota", Status: 429, Provider: "gemini", Message: "비밀 일기"})
 	}
-	if _, _, err := readBookList(ctx, leak, src); !errors.Is(err, upstream) {
+	if _, _, err := readBookList(ctx, leak, src); !errors.Is(err, importOff) {
+		t.Fatal(err)
+	}
+	down := func(context.Context, llm.Request) (llm.Response, error) {
+		return llm.Response{}, &llm.Error{Kind: "server", Status: 503}
+	}
+	if _, _, err := readBookList(ctx, down, src); !errors.Is(err, upstream) {
 		t.Fatal(err)
 	}
 	blocked := func(context.Context, llm.Request) (llm.Response, error) {

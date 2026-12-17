@@ -146,7 +146,7 @@ func statusError(provider string, status int, msg, code string) *Error {
 	switch {
 	case code == "context_length_exceeded":
 		kind = "tokens"
-	case status == 429:
+	case status == 429 || status == 402: // 402: 선불 잔액이 떨어짐(Gemini)
 		kind = "quota"
 	case status == 401 || status == 403:
 		kind = "auth"

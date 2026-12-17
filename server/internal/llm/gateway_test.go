@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -44,6 +45,29 @@ func TestFallbackAndCooldown(t *testing.T) {
 	}
 	if len(calls) != 3 || calls[0] != "Bearer sk-first" || calls[2] != "Bearer sk-second" {
 		t.Fatalf("cooldown calls: %v", calls)
+	}
+}
+
+// 선불 잔액이 떨어지면(402) 그 키를 잠시 쉬게 하고 다음 키로 넘어간다(2026-12-17: 잘못된 요청으로 보고 거기서 멈췄다)
+func TestNoCreditFallsBack(t *testing.T) {
+	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		status, body := 200, `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`
+		if r.Header.Get("Authorization") == "" {
+			status, body = 402, `{"error":{"code":402,"message":"Your prepayment credits are depleted.","status":"RESOURCE_EXHAUSTED"}}`
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	g, e := New("gemini:one,openai:two", "gemini-model", "openai-model", client)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if out, e := g.Generate(context.Background(), Request{Prompt: "hi"}); e != nil || out.KeyLabel != "openai#1" {
+		t.Fatalf("%+v %v", out, e)
+	}
+	g, _ = New("gemini:one", "gemini-model", "", client)
+	var le *Error
+	if _, e = g.Generate(context.Background(), Request{Prompt: "hi"}); !errors.As(e, &le) || le.Kind != "quota" {
+		t.Fatal(e)
 	}
 }
 func TestBadRequestStopsFallback(t *testing.T) {
