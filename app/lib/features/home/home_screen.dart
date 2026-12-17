@@ -22,7 +22,7 @@ import '../../services/qa_probe.dart';
 import '../../services/cover_colors.dart';
 import '../../ui/alert.dart' show appAlert;
 import '../../ui/feedback.dart' show errorText, showToast;
-import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax;
+import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax, ToastAvoid;
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
 import '../iap/plan_screen.dart' show PlusUnlock;
@@ -3108,7 +3108,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: KeyedSubtree(key: _decoPanelKey, child: _decoBottom()),
+                child: ToastAvoid(child: KeyedSubtree(key: _decoPanelKey, child: _decoBottom())),
               ),
           ],
           // 새 폰에서 로그인해 서재를 받는 동안: 까닭을 보인다('첫 책 꽂기' 자리, SCREENS 410). 그사이 책을 꽂아도 다 받을 때까지 남긴다(2026-12-17 QA: 한 권만 남은 책장으로 보였다)
@@ -3144,20 +3144,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
               left: 0,
               right: 0,
               bottom: 0,
-              child: KeyedSubtree(
-                key: _coachSheetKey,
-                child: PlaceSheet(
-                  lib: LibraryModel.instance.lib,
-                  items: _placeItems(),
-                  hidden: _sheetDrag,
-                  onDragStart: _sheetDragStart,
-                  onDragMove: _sheetDragMove,
-                  onDragEnd: _endDrag,
-                  onDragCancel: _cancelDrag,
-                  onList: _liveYear != null ? null : () => openAddBook(context),
-                  onClose: _closePlace,
-                  onPlace: _tapPlace,
-                  spot: _coachId == null ? null : (id: _coachId!, key: _coachCoverKey),
+              child: ToastAvoid(
+                child: KeyedSubtree(
+                  key: _coachSheetKey,
+                  child: PlaceSheet(
+                    lib: LibraryModel.instance.lib,
+                    items: _placeItems(),
+                    hidden: _sheetDrag,
+                    onDragStart: _sheetDragStart,
+                    onDragMove: _sheetDragMove,
+                    onDragEnd: _endDrag,
+                    onDragCancel: _cancelDrag,
+                    onList: _liveYear != null ? null : () => openAddBook(context),
+                    onClose: _closePlace,
+                    onPlace: _tapPlace,
+                    spot: _coachId == null ? null : (id: _coachId!, key: _coachCoverKey),
+                  ),
                 ),
               ),
             ),

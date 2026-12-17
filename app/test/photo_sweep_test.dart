@@ -65,6 +65,14 @@ void main() {
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
   List<String> left() => [for (final f in images.listSync(recursive: true).whereType<File>()) f.path.substring(images.path.length + 1)]..sort();
 
+  /// 지우기는 저장 뒤에 따로 돈다: 다 지워질 때까지 기다렸다가(바쁜 기계에서 60ms로는 모자랐다) 남은 것을 본다
+  Future<void> expectLeft(List<String> want) async {
+    for (var i = 0; i < 100 && left().length > want.length; i++) {
+      await settle();
+    }
+    expect(left(), want);
+  }
+
   test('갈피를 지우면 사진 · 자르기 원본도 지운다. 다른 갈피가 함께 쓰는 사진은 남긴다', () async {
     for (final n in ['a.jpg', 'same.jpg', 'originals/src_1.jpg', 'originals/src_2.jpg']) {
       photo(n);
@@ -74,8 +82,7 @@ void main() {
     m.useForTest(Library(books: {'bk1': book('bk1', 'ed1')}, editions: {'ed1': ed('ed1', null)}, bookmarks: {'a': mark('a', 'a.jpg'), 'b': mark('b', 'same.jpg'), 'c': mark('c', 'same.jpg')}));
     await m.deleteBookmark('a');
     await m.deleteBookmark('b');
-    await settle();
-    expect(left(), ['originals/same.jpg.json', 'originals/src_2.jpg', 'same.jpg']);
+    await expectLeft(['originals/same.jpg.json', 'originals/src_2.jpg', 'same.jpg']);
   });
 
   test('책을 지우면 표지 · 갈피 · 감상 사진을 지운다. 숨긴 책은 남긴다', () async {
@@ -92,8 +99,7 @@ void main() {
     await settle();
     expect(left(), hasLength(5));
     await m.deleteBook('bk1', archived: false);
-    await settle();
-    expect(left(), ['other.jpg']);
+    await expectLeft(['other.jpg']);
   });
 
   test('저장하지 못해 되돌아온 기록의 사진은 지우지 않는다 · 감상에서 뺀 사진은 지운다', () async {
@@ -106,8 +112,7 @@ void main() {
     expect(left(), ['e1.jpg', 'e2.jpg']);
     m.writeChanges = (_) async {};
     await m.updateEssay('e', body: 'x', photos: [EssayPhoto('${base}e2.jpg')]);
-    await settle();
-    expect(left(), ['e2.jpg']);
+    await expectLeft(['e2.jpg']);
   });
 
   test('켤 때 정리: 주인 없는 것만. 쓰던 글 · 책 없이 읽기 · 막 넣은 사진 · 켠 뒤 다른 기기에서 지운 기록의 사진은 남긴다', () async {

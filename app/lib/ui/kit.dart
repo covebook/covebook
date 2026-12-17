@@ -937,7 +937,7 @@ class KeyboardRefocusGuard extends NavigatorObserver {
   }
 }
 
-/// 토스트가 가리면 안 되는 아래 단추 줄(Screen footer · FooterReport 줄). 맨 위 화면에서 이 줄이 화면에 보이면 토스트를 그 위에 띄운다
+/// 토스트가 가리면 안 되는 아래 줄(하단 탭 · Screen footer · FooterReport 줄). 맨 위 화면에서 이 줄이 화면에 보이면 토스트를 그 위에 띄우고, 없으면 맨 밑에 뜬다
 /// (2026-11-20 QA: 책 공유 '사진첩에 저장했어요'가 아래 '사진 저장 · 공유' 단추를 덮었다. 토스트는 하단 탭 바 높이에만 맞춰 떠 있었다)
 class ToastAvoid extends StatefulWidget {
   const ToastAvoid({super.key, required this.child});

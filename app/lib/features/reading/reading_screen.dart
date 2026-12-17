@@ -202,7 +202,9 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   }
 
   Future<void> _blur(String uri, ui.Image img) async {
-    final g = await blurCover(img);
+    await null; // 화면이 막 생기는 중(initState)에는 화면 크기를 물을 수 없다
+    if (!mounted || _coverUri != uri) return;
+    final g = await blurCover(img, MediaQuery.sizeOf(context), pixels: MediaQuery.devicePixelRatioOf(context));
     if (!mounted || _coverUri != uri) {
       g?.image.dispose();
       return;
@@ -340,7 +342,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
                   children: [
                     for (final id in timerPages)
                       id == coverPage
-                          ? CoverBackdrop(glow: _glow, bookColor: spine == null ? null : hexColor(spine))
+                          ? CoverBackdrop(glow: _glow, bookColor: spine == null ? null : hexColor(spine), still: _reduce)
                           : SceneBackdrop(key: ValueKey(id), id: id, play: animate && id == _page),
                   ],
                 ),
@@ -392,34 +394,36 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     final rest = math.max(0.0, room - coverH - gaps.fold(0.0, (s, x) => s + x));
     final controlsSide = math.max(Space.s, math.min(size.width, contentMax) / 4 - ControlSize.timerPlay / 2 - Space.hit / 2);
 
+    // 토스트(책을 바꿨어요 · 갈피를 남겼어요)는 단추 아래 맨 밑에 뜬다(2026-12-17 사용자 '나올 거면 맨 밑이 맞지 않나': 시계 위에 띄워 제목과 시간 사이에 끼었다).
+    // 단추 아래에 한 줄이 들어갈 자리가 없거나 큰 글씨라 두 줄이 되면, 단추와 시계를 덮지 않게 시계 위로(2026-12-17 QA 영숙 F5)
+    final under = gaps[2] + _Dots.height + gaps[3] + rest * 0.34;
+    final toastLow = under >= Space.hit + Space.xs * 2 + Space.s && MediaQuery.textScalerOf(context).scale(10) <= 13;
+    final controls = Column(mainAxisSize: MainAxisSize.min, children: [
+      _time(timeStyle, timeH),
+      SizedBox(height: gaps[1] + rest * 0.24),
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        _icon(
+          _soundOn ? 'Volume2' : 'VolumeX',
+          _page == coverPage
+              ? '소리 꺼짐, 눌러서 ${sceneName(_settings.scene)} 켜기'
+              : _soundOn
+                  ? '${sceneName(_page)} 켜짐, 눌러서 소리 끄기'
+                  : '소리 꺼짐, 눌러서 ${sceneName(_page)} 켜기',
+          _speaker,
+        ),
+        SizedBox(width: controlsSide),
+        _Round(playing: _reading.running || _reading.active == null, color: _page == coverPage ? _glow?.deep ?? NightColors.base : sceneDeep(_page), label: _reading.running ? '독서 끝내기' : '이어서 읽기', onPress: _playPause),
+        SizedBox(width: controlsSide),
+        _icon('BookmarkAdd', '갈피 추가', () => openNewBookmarkSheet(context, book: _bookId)),
+      ]),
+    ]);
     final column = Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
       SizedBox(height: insets.top),
       _topBar(),
       SizedBox(height: rest * 0.26),
       _book(b, title, author, coverH * ratio, coverH, titleStyle, authorStyle, textW),
       SizedBox(height: gaps[0] + rest * 0.16),
-      // 토스트(책을 바꿨어요 · 갈피를 남겼어요)는 시계 위로 뜬다(단추 줄 위로 띄우니 시계를 덮었다, 2026-12-17 QA 영숙 F5)
-      ToastAvoid(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          _time(timeStyle, timeH),
-          SizedBox(height: gaps[1] + rest * 0.24),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            _icon(
-              _soundOn ? 'Volume2' : 'VolumeX',
-              _page == coverPage
-                  ? '소리 꺼짐, 눌러서 ${sceneName(_settings.scene)} 켜기'
-                  : _soundOn
-                      ? '${sceneName(_page)} 켜짐, 눌러서 소리 끄기'
-                      : '소리 꺼짐, 눌러서 ${sceneName(_page)} 켜기',
-              _speaker,
-            ),
-            SizedBox(width: controlsSide),
-            _Round(playing: _reading.running || _reading.active == null, color: _page == coverPage ? _glow?.deep ?? NightColors.base : sceneDeep(_page), label: _reading.running ? '독서 끝내기' : '이어서 읽기', onPress: _playPause),
-            SizedBox(width: controlsSide),
-            _icon('BookmarkAdd', '갈피 추가', () => openNewBookmarkSheet(context, book: _bookId)),
-          ]),
-        ]),
-      ),
+      toastLow ? controls : ToastAvoid(child: controls),
       SizedBox(height: gaps[2] + rest * 0.08),
       _Dots(
         pager: _pager,

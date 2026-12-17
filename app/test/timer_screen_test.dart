@@ -145,6 +145,25 @@ void main() {
     }
   });
 
+  screenTest('알림은 단추 아래 맨 밑에 뜬다(제목과 시간 사이에 끼었다, 2026-12-17)', (t) async {
+    for (final size in const [Size(360, 800), Size(390, 844), Size(412, 915)]) {
+      begin();
+      await open(t, size: size);
+      showToast(t.element(find.byType(ReadingScreen)), '쓰던 글을 임시 저장했어요.', action: '지우기', onAction: () {});
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      final toast = t.getRect(find.byWidgetPredicate((w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == AppColors.toast));
+      expect(toast.bottom, closeTo(size.height - 8, 0.5), reason: '$size');
+      for (final label in ['이어서 읽기', '갈피 추가']) {
+        expect(toast.top, greaterThanOrEqualTo(t.getRect(find.bySemanticsLabel(label)).bottom), reason: '$size $label');
+      }
+      for (var i = 0; i < 60; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+  });
+
   screenTest('갈피를 남긴 알림은 시계와 단추를 덮지 않는다(큰 글씨 · 작은 화면, 2026-12-17 QA 영숙 F5)', (t) async {
     for (final text in [1.0, 1.5, 2.0]) {
       begin();

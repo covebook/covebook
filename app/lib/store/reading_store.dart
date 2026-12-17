@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 
 import '../db/kv_store.dart';
 import '../domain/reading.dart';
+import 'late_notify.dart';
 
 const _stateKey = 'reading-state:v2';
 
@@ -25,7 +26,7 @@ const _beatMs = 5000;
 
 num _now() => DateTime.now().millisecondsSinceEpoch;
 
-class ReadingStore extends ChangeNotifier with WidgetsBindingObserver {
+class ReadingStore extends ChangeNotifier with LateNotify, WidgetsBindingObserver {
   ReadingStore._() {
     WidgetsBinding.instance.addObserver(this);
   }

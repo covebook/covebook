@@ -4,12 +4,14 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import 'late_notify.dart';
+
 const miniTimerSize = 56.0;
 
 /// 타이머가 있는 화면에서 마지막 내용이 가려지지 않게 더하는 아래 여백(원 + 위아래 틈)
 const miniTimerSpace = miniTimerSize + 20;
 
-class MiniTimerPlace extends ChangeNotifier {
+class MiniTimerPlace extends ChangeNotifier with LateNotify {
   MiniTimerPlace._();
   static final instance = MiniTimerPlace._();
 
@@ -40,6 +42,16 @@ class MiniTimerPlace extends ChangeNotifier {
       _footers[page] = height;
     }
     if (old != height && identical(page, _page)) notifyListeners();
+  }
+
+  /// 떠 있는 토스트 윗변이 화면 아래 끝에서 떨어진 거리(없으면 0): 작은 타이머가 그 위로 비킨다
+  /// (2026-12-17: 토스트보다 위 겹이라 오른쪽 '되돌리기'를 가렸다)
+  double toast = 0;
+
+  void setToast(double top) {
+    if ((top - toast).abs() < 0.5) return;
+    toast = top;
+    notifyListeners();
   }
 
   String get path => route == '/' ? tab : route;

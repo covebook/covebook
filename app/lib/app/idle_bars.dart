@@ -13,9 +13,10 @@ import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../store/late_notify.dart';
 import '../ui/tap_settle.dart';
 
-class IdleBars extends ChangeNotifier {
+class IdleBars extends ChangeNotifier with LateNotify {
   IdleBars._();
   static final instance = IdleBars._();
 

@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 export '../services/error_text.dart';
 import '../services/error_text.dart';
 import '../services/share_image.dart' show ShareImageError, shareErrorTitle;
+import '../store/mini_timer_store.dart' show MiniTimerPlace;
 import '../store/settings_store.dart';
 import 'alert.dart';
 import 'josa.dart';
@@ -28,7 +29,7 @@ const _frameCap = Duration(milliseconds: 100);
 _ToastHandle? _current;
 
 /// 짧은 알림 한 줄(되돌리기 하나까지). 어느 화면(밀어 넣은 화면 · 시트 위)에서도 맨 위 겹에 떠서 보인다.
-/// 하단 탭 바 위에 띄워 탭을 막지 않고, 새 알림이 오면 앞 것을 바로 걷는다. 화면 읽기에는 글을 읽어 준다
+/// 맨 밑에 뜨되 하단 탭이나 아래 단추 줄이 보이면 그 위라 막지 않고([ToastAvoid]), 새 알림이 오면 앞 것을 바로 걷는다. 화면 읽기에는 글을 읽어 준다
 /// 왼쪽이나 오른쪽으로 밀면 시간이 남았어도 바로 치운다(2026-12-16 사용자 '우측이나 좌측으로 밀어서 없애게'). 단추가 하는 일은 하지 않는다
 /// oneLine: 글이 조금 길어도 줄을 나누지 않고 글자를 조금 줄여 한 줄로(2026-12-16 사용자 '책 읽으면 밑에 알림 뜨는 거 2줄 말고 한 줄로'). 큰 글씨에서는 줄을 나눈다
 void showToast(BuildContext context, String text, {String? action, VoidCallback? onAction, bool oneLine = false}) {
@@ -76,8 +77,8 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   double _dx = 0;
   bool _held = false, _leaving = false;
 
-  /// 이번에 그린 아래 단추 줄 높이([toastFloor])
-  double _floor = 0;
+  /// 이번에 그린 아래 단추 줄 높이([toastFloor])와 토스트 아래 끝 자리
+  double _floor = 0, _bottom = 0;
 
   @override
   void initState() {
@@ -97,6 +98,8 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
     _last = t;
     // 자판이 내려가며 아래 줄이 옮겨 갔으면 따라 옮긴다(그 순간의 자리로 굳어 단추를 덮었다, 2026-12-17 QA 영숙 F5)
     if ((toastFloor(MediaQuery.sizeOf(context).height) - _floor).abs() > 0.5) setState(() {});
+    // 작은 타이머가 이 위로 비키게
+    if (!_leaving) MiniTimerPlace.instance.setToast(_bottom + (context.size?.height ?? 0));
     // 잡고 있는 동안은 세지 않는다(밀던 알림이 손 밑에서 사라지지 않게)
     if (_held) return;
     _seen += dt > _frameCap ? _frameCap : dt;
@@ -108,6 +111,8 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    // 새 토스트로 바뀐 것이면 그 토스트가 자리를 알린다
+    if (_current == null) MiniTimerPlace.instance.setToast(0);
     _clock.dispose();
     super.dispose();
   }
@@ -115,6 +120,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   void _hide() {
     if (!mounted || _leaving) return;
     _leaving = true;
+    MiniTimerPlace.instance.setToast(0);
     setState(() => _shown = false);
     Timer(const Duration(milliseconds: 200), widget.handle.remove);
   }
@@ -123,6 +129,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   void _swipeOut(double side) {
     if (!mounted || _leaving) return;
     _leaving = true;
+    MiniTimerPlace.instance.setToast(0);
     _clock.stop();
     setState(() {
       _held = false;
@@ -174,9 +181,9 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
     return Positioned(
       left: TabBarStyle.side,
       right: TabBarStyle.side,
-      // 떠 있는 하단 탭 바 위(2026-11-16 QA 현우 F1: 바닥에 붙으면 탭을 막았다). 키보드가 열리면 키보드 위.
-      // 화면 아래 단추 줄이 보이면 그 위(ToastAvoid, 2026-11-20 책 공유 '사진 저장' 단추를 덮었다)
-      bottom: math.max((mq.viewInsets.bottom > 0 ? mq.viewInsets.bottom : mq.viewPadding.bottom + TabBarStyle.navHeight), _floor = toastFloor(mq.size.height)) + Space.s,
+      // 맨 밑. 맨 위 화면에 하단 탭이나 아래 단추 줄(ToastAvoid)이 보이면 그 위, 키보드가 열리면 키보드 위.
+      // 2026-12-17 사용자 '알림이 왜 저 위치에 나오는 거야, 맨 밑이 맞지 않나': 하단 탭이 없는 화면에서도 탭 높이만큼 떠 있었다
+      bottom: _bottom = math.max(math.max(mq.viewInsets.bottom, mq.viewPadding.bottom), _floor = toastFloor(mq.size.height)) + Space.s,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: sheetMax),

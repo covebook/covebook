@@ -5,6 +5,7 @@ import 'package:chaekjang/domain/reading.dart';
 import 'package:chaekjang/features/home/decorate_panel.dart' show RemoveZone;
 import 'package:chaekjang/features/reading/mini_timer.dart';
 import 'package:chaekjang/store/reading_store.dart';
+import 'package:chaekjang/ui/feedback.dart' show showToast;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,6 +43,22 @@ void main() {
     expect(after.dx - before.dx, closeTo(-80, 1));
     expect(after.dy - before.dy, closeTo(-120, 1));
     expect(find.bySemanticsLabel('읽기 화면으로 가기'), findsNothing, reason: '끌기는 펼치지 않는다');
+    await _end(t);
+  });
+
+  testWidgets('토스트가 떠 있는 동안 그 위로 비켰다가 돌아온다(오른쪽 되돌리기를 가렸다, 2026-12-17)', (t) async {
+    final timer = await _pump(t);
+    final before = t.getRect(timer);
+    showToast(t.element(find.byType(Scaffold)), '책장에서 뺐어요.', action: '되돌리기', onAction: () {});
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(t.getRect(timer).bottom, lessThan(t.getRect(find.text('되돌리기')).top));
+    for (var i = 0; i < 60; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('되돌리기'), findsNothing);
+    expect(t.getRect(timer).bottom, closeTo(before.bottom, 0.5));
     await _end(t);
   });
 

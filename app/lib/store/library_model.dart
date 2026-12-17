@@ -11,6 +11,7 @@ import '../domain/cover_url.dart';
 import '../domain/library.dart';
 import '../domain/reading.dart';
 import '../domain/session_edit.dart';
+import 'late_notify.dart';
 import 'library_read.dart';
 import 'first_shelf.dart';
 import 'photo_sweep.dart';
@@ -20,7 +21,7 @@ const Object _keep = Object();
 /// 고치지 않은 칸(updateBookmark 등에 그대로 두라고 넘긴다)
 const Object keepField = _keep;
 
-class LibraryModel extends ChangeNotifier {
+class LibraryModel extends ChangeNotifier with LateNotify {
   LibraryModel._();
   static final instance = LibraryModel._();
 

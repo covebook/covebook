@@ -95,6 +95,24 @@ void main() {
       expect(toast.bottom, lessThanOrEqualTo(footer.top));
     });
 
+    testWidgets('아래 단추 줄이 없는 화면에서는 맨 밑에 뜬다(하단 탭 높이만큼 떠 있었다, 2026-12-17)', (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 3;
+      t.view.viewPadding = const FakeViewPadding(bottom: 72);
+      addTearDown(t.view.reset);
+      late BuildContext ctx;
+      await t.pumpWidget(_app(Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      showToast(ctx, '저장했어요.');
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      final box = find.ancestor(of: find.text('저장했어요.'), matching: find.byType(DecoratedBox)).first;
+      expect(t.getRect(box).bottom, closeTo(800 - 24 - Space.s, 0.5));
+    });
+
     testWidgets('되돌리기 없는 토스트는 2.5초 뒤 사라지고, 새 토스트는 앞 것을 바로 걷는다', (t) async {
       late BuildContext ctx;
       await t.pumpWidget(_app(Builder(builder: (c) {

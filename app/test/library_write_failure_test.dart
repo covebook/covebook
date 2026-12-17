@@ -32,6 +32,7 @@ Future<void> fail(List<LocalChange> _) async => throw StateError('기기에 쓰�
 Future<void> ok(List<LocalChange> _) async {}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // 서재 알림이 그리는 때를 본다(store/late_notify)
   final m = LibraryModel.instance;
   var notified = 0;
   void count() => notified++;

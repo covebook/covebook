@@ -109,10 +109,10 @@ Future<void> showRefundSheet(BuildContext context, String route, {String? produc
         ],
         Padding(
           padding: const EdgeInsets.only(top: Space.item),
-          child: Btn(label: '${storeName(route)}에서 환불 신청하기', kind: 'secondary', onPress: () async {
+          child: ToastAvoid(child: Btn(label: '${storeName(route)}에서 환불 신청하기', kind: 'secondary', onPress: () async {
             final requested = await requestStoreRefund(route, productId);
             if (requested && ctx.mounted) showToast(ctx, '환불을 요청했어요. 결과는 ${storeName(route)}가 알려 줘요.');
-          }),
+          })),
         ),
       ]),
     );

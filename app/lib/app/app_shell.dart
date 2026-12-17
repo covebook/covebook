@@ -51,7 +51,7 @@ import '../store/timer_scene.dart' show soundWantedFor, tapSpeaker, timerSoundOn
 import '../ui/alert.dart';
 import '../ui/feedback.dart' show showToast;
 import '../ui/tab_icons.dart';
-import '../ui/kit.dart' show Pressable;
+import '../ui/kit.dart' show Pressable, ToastAvoid;
 import '../ui/theme.dart';
 import 'app_link.dart';
 import 'app_nav.dart';
@@ -610,6 +610,7 @@ class _AppShellState extends State<AppShell> {
                     ignoring: IdleBars.instance.down,
                     child: ExcludeSemantics(
                     excluding: IdleBars.instance.down,
+                    child: ToastAvoid(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: AppColors.white,
@@ -628,6 +629,7 @@ class _AppShellState extends State<AppShell> {
                           ],
                         ),
                       ),
+                    ),
                     ),
                     ),
                     ),

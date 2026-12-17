@@ -206,6 +206,8 @@ class _MiniTimerState extends State<MiniTimer> {
     final double right = (_moved?.right ?? 16.0).clamp(8.0, math.max(8.0, maxRight)).toDouble();
     final double bottom = (_moved?.bottom ?? restBottom).clamp(minBottom, math.max(minBottom, maxBottom)).toDouble();
     final dragging = _dragFrom != null;
+    // 토스트가 떠 있는 동안만 그 위로 비킨다(단추를 가리지 않게). 기억하는 자리는 그대로
+    final lift = dragging || _place.toast == 0 ? 0.0 : math.max(0.0, _place.toast + _gap - bottom);
     // 테두리는 화소 2개
     final hair = 2 * Hairline.of(context);
     final speed = reduce ? Duration.zero : const Duration(milliseconds: 180);
@@ -223,11 +225,12 @@ class _MiniTimerState extends State<MiniTimer> {
         ),
       // 펼친 동안 바깥을 누르면 접는다(아래 화면은 눌리지 않는다)
       if (_open) Positioned.fill(key: const ValueKey('close'), child: Semantics(button: true, label: '작은 타이머 접기', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => _open = false)))),
-      Positioned(
+      TweenAnimationBuilder<double>(
         key: const ValueKey('timer'),
-        right: right,
-        bottom: bottom,
-        height: miniTimerSize,
+        tween: Tween(begin: 0, end: lift),
+        duration: dragging ? Duration.zero : speed,
+        curve: Curves.easeOutCubic,
+        builder: (context, up, child) => Positioned(right: right, bottom: bottom + up, height: miniTimerSize, child: child!),
         child: GestureDetector(
           // 잡고 끌기: 손가락이 조금(누르기 문턱) 움직이면 바로 따라 옮기고, 놓으면 그 자리를 기억한다. 움직이지 않으면 누르기
           dragStartBehavior: DragStartBehavior.down,
@@ -241,7 +244,7 @@ class _MiniTimerState extends State<MiniTimer> {
             _dragStart = d.globalPosition;
             setState(() {
               _open = false;
-              _dragFrom = (right: right, bottom: bottom);
+              _dragFrom = (right: right, bottom: bottom + lift);
             });
           },
           onPanUpdate: (d) {
