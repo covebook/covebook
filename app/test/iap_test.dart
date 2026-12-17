@@ -284,6 +284,24 @@ void main() {
     await _shot(t, '3-subscription-grace');
   });
 
+  testWidgets('구독 관리: 결제 재시도 중이면 끝난 구독이 아니라 결제 확인 필요와 해지 단추(권한은 없다)', (t) async {
+    EntitlementStore.instance.apply({
+      'entitlements': <String>[],
+      'subscription': {
+        'route': iapRoute, 'productId': 'plus', 'state': 'inactive', 'active': false, 'autoRenew': true,
+        'expiresAt': '2027-01-18T03:00:00Z', 'billingRetry': true,
+      },
+    }, save: false);
+    await _pump(t, const SubscriptionScreen());
+    expect(find.text('결제 확인 필요'), findsOneWidget);
+    expect(find.textContaining('구독이 끝났어요'), findsNothing);
+    expect(find.textContaining('이용이 멈췄어요'), findsOneWidget);
+    expect(find.textContaining('계속 이용할 수 있어요'), findsNothing);
+    expect(find.textContaining('에서 해지하기'), findsOneWidget);
+    expect(find.text('요금제 보기'), findsNothing);
+    await _shot(t, '3-subscription-retry');
+  });
+
   testWidgets('구독 관리: 구독이 없어도 구매 복원과 환불 안내가 있다', (t) async {
     await _pump(t, const SubscriptionScreen());
     expect(find.text('구독하고 있지 않아요.'), findsOneWidget);

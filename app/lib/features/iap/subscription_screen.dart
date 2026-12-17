@@ -180,15 +180,31 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
     final price = sub == null ? null : iapPriceOf(_iap, sub);
     final grace = sub?.graceUntil;
     final inGrace = sub != null && sub.active && grace != null && grace.isAfter(sub.expiresAt);
+    // 결제 재시도 중(고지 문구 T16): 권한은 없지만 구독은 살아 있다. 결제 수단을 고치면 이어지고, 그대로 두면 나중에 결제될 수 있어
+    // 끝난 구독으로 보이지 않고 해지 단추를 둔다(QA 2026-12-17)
+    final retry = sub != null && !sub.active && sub.billingRetry;
+    final ended = sub == null || (!sub.active && !retry);
     return Screen(
       title: '구독 관리',
       children: [
-        if (sub == null || !sub.active)
+        if (ended)
           Padding(
             padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
             child: WordText(sub == null ? '구독하고 있지 않아요.' : '구독이 끝났어요. 만든 책장과 기록은 그대로 있어요.', style: AppType.body),
           )
-        else ...[
+        else if (retry) ...[
+          ListGroup(children: [
+            ListItem(label: '요금제', value: iapPlanNameOf(_iap, sub)),
+            ListItem(label: '상태', value: sub.statusLabel),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: Space.s),
+            child: WordText('결제가 이뤄지지 않아 이용이 멈췄어요. $store 계정의 결제 수단을 확인해 주세요. $store가 한동안 결제를 다시 시도하고, 결제되지 않으면 구독이 끝나요. 만든 책장과 기록은 그대로 있어요.', style: AppType.sub),
+          ),
+          const SizedBox(height: Space.section),
+          Btn(label: '$store에서 해지하기', kind: 'secondary', size: 'l', onPress: () => _manage(route, sub.productId)),
+          const SizedBox(height: Space.s),
+        ] else ...[
           ListGroup(children: [
             // 구글의 상품 이름은 월간 · 연간이 같다: 스토어가 준 요금제로 앱의 이름을 쓴다
             ListItem(label: '요금제', value: iapPlanNameOf(_iap, sub)),
@@ -219,7 +235,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
           const SizedBox(height: Space.s),
         ],
         // 구독하지 않은 계정: 요금제 화면으로 가는 길 하나(구독을 권하는 문장은 두지 않는다)
-        if (sub == null || !sub.active) ...[
+        if (ended) ...[
           Btn(label: '요금제 보기', kind: 'secondary', size: 'l', onPress: () => openPlans(context)),
           const SizedBox(height: Space.s),
         ],
