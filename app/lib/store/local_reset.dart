@@ -12,6 +12,7 @@ import '../db/local_db.dart';
 import '../features/home/home_screen.dart' show homeSnapshotFile;
 import '../services/ambient.dart';
 import '../services/iap.dart' show IapService;
+import '../services/popup.dart' show clearNews;
 import '../services/renewal_reminder.dart' show cancelRenewalReminder;
 import '../services/shelf_widget.dart' show clearShelfWidget;
 import 'bookcase_store.dart';
@@ -81,6 +82,7 @@ Future<void> wipeLocalData() async {
   // reset을 먼저: clear가 알리는 순간 synced가 아직 true면 칸 수 0으로 선반을 닫는 리스너가 돈다
   IapService.instance.reset();
   await EntitlementStore.instance.clear();
+  clearNews();
   // 다음 계정이 앞 계정의 되돌리기 · 첫 안내 · 갱신 알림을 이어받지 않게
   PlacementStore.instance.clearHistory();
   Onboarding.instance.forget();

@@ -295,6 +295,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/support", wrap(s.adminSupportList))
 	m.HandleFunc("POST /admin/support", wrap(s.adminSupportCreate))
 	m.HandleFunc("POST /admin/support/{id}", wrap(s.adminSupportUpdate))
+	m.HandleFunc("GET /popups", wrap(s.popupInbox))
 	m.HandleFunc("GET /popups/next", wrap(s.popupNext))
 	m.HandleFunc("POST /popups/{id}/events", wrap(s.popupEvent))
 	m.HandleFunc("GET /popups/images/{id}", wrap(s.popupImage))

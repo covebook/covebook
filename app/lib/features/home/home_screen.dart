@@ -26,7 +26,7 @@ import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax;
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
 import '../iap/plan_screen.dart' show PlusUnlock;
-import '../iap/notices_screen.dart' show openNotices;
+import '../iap/notices_screen.dart' show openNotices, unreadAlerts, unreadAlertsChanged;
 import '../iap/store_screen.dart' show openStore;
 import '../book/place_books.dart' show enforceShelfLimit;
 import 'shelf_access.dart' show showShelfAccess;
@@ -3219,9 +3219,9 @@ class _Header extends StatelessWidget {
           ),
           if (icons)
             ListenableBuilder(
-              listenable: EntitlementStore.instance,
+              listenable: unreadAlertsChanged,
               builder: (context, _) => _HeaderIcons(
-                unread: showStore && EntitlementStore.instance.unreadNotices > 0,
+                unread: showStore && unreadAlerts > 0,
                 items: items,
               ),
             ),

@@ -13,6 +13,7 @@ import 'package:chaekjang/features/settings/settings_screen.dart';
 import 'package:chaekjang/features/settings/terms.dart' show paidArticles, openTermsPage, termsArticles;
 import 'package:chaekjang/services/cover_colors.dart' show shelfRefresh;
 import 'package:chaekjang/services/iap.dart';
+import 'package:chaekjang/services/popup.dart' show newsUnread;
 import 'package:chaekjang/services/sync.dart' show SyncService;
 import 'package:chaekjang/store/entitlement_store.dart';
 import 'package:chaekjang/store/placement_store.dart' show PlacementStore;
@@ -99,6 +100,13 @@ void main() {
       expect(width - t.getCenter(find.bySemanticsLabel(icons.last)).dx, closeTo(36, 0.5));
       await t.tapAt(t.getRect(find.bySemanticsLabel('책장에 꽂기')).topCenter + const Offset(0, 1));
       expect(added, 1);
+      // 운영자 안내(홈 팝업)만 안 읽었어도 점이 켜진다(2026-12-17)
+      newsUnread.value = 1;
+      await t.pump();
+      expect(find.bySemanticsLabel('알림, 새 알림 있음'), on ? findsOneWidget : findsNothing);
+      newsUnread.value = 0;
+      await t.pump();
+      expect(find.bySemanticsLabel('알림, 새 알림 있음'), findsNothing);
       EntitlementStore.instance.setUnread(1);
       await t.pump();
       expect(find.bySemanticsLabel('내 정보'), findsOneWidget);

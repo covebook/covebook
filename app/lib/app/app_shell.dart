@@ -27,7 +27,6 @@ import '../features/reading/finish_screen.dart' show showReadSaved, showTooShort
 import '../features/reading/read_list.dart';
 import '../features/reading/reading_screen.dart' show closeReadingScene, readingSceneRoute;
 import '../features/record/record_tab.dart' show RecordTab;
-import '../features/settings/inquiry_screen.dart' show openInquiry;
 import '../features/stats/stats_screen.dart';
 import '../features/stats/stats_widgets.dart' show bookTitle;
 import '../services/ambient.dart';
@@ -46,10 +45,11 @@ import '../store/reading_store.dart';
 import '../store/settings_store.dart';
 import '../store/timer_scene.dart' show soundWantedFor;
 import '../ui/alert.dart';
-import '../ui/feedback.dart' show openExternal, showToast;
+import '../ui/feedback.dart' show showToast;
 import '../ui/tab_icons.dart';
 import '../ui/kit.dart' show Pressable;
 import '../ui/theme.dart';
+import 'app_link.dart';
 import 'app_nav.dart';
 import 'call_cut.dart';
 import 'idle_bars.dart';
@@ -255,23 +255,7 @@ class _AppShellState extends State<AppShell> {
       LibraryModel.instance.lib.books.isNotEmpty;
 
   void _openPopupLink(String link) {
-    if (!mounted) return;
-    switch (link) {
-      case 'books':
-        _select(AppTab.books);
-      case 'read':
-        _select(AppTab.read);
-      case 'records':
-        _select(AppTab.records);
-      case 'stats':
-        _select(AppTab.stats);
-      case 'store':
-        openStore(context);
-      case 'inquiry':
-        openInquiry(context);
-      default:
-        openExternal(context, link);
-    }
+    if (mounted) openAppLink(context, link);
   }
 
   void _renewal() {

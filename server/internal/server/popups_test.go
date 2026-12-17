@@ -139,6 +139,9 @@ func TestPopups(t *testing.T) {
 		"unknown every":     {"every": "hour"},
 		"ends before start": {"startsAt": now, "endsAt": now.Add(-time.Hour)},
 		"missing image":     {"image": strings.Repeat("a", 32)},
+		"long detail":       {"detail": strings.Repeat("가", popupDetailMax+1)},
+		"hidden detail":     {"detail": "자세한 글", "inbox": false},
+		"store in inbox":    {"button": "보기", "link": "store", "maxShows": 1, "inbox": true},
 		"store twice":       {"button": "보기", "link": "store", "maxShows": 2},
 		"store unlimited":   {"button": "보기", "link": "store", "maxShows": 0},
 	} {
@@ -270,6 +273,86 @@ func TestPopups(t *testing.T) {
 	}
 	gone(id)
 	gone(newer)
+
+	// 알림에 남기기(V40): 켜면 안 읽은 안내로 목록에 있고, 읽으면 점이 꺼지고, 끄거나 기간이 끝나도 받은 사람에게만 남고, 지우면 사라진다
+	inbox := func(token string) ([]map[string]any, int) {
+		t.Helper()
+		code, out := js("GET", "/popups?platform=ios", token, "", nil)
+		if code != 200 {
+			t.Fatalf("inbox %d %v", code, out)
+		}
+		items := []map[string]any{}
+		for _, x := range out["items"].([]any) {
+			items = append(items, x.(map[string]any))
+		}
+		return items, int(out["unread"].(float64))
+	}
+	unread := func(token string) int {
+		t.Helper()
+		code, out := js("GET", "/popups/next?platform=ios", token, "", nil)
+		if code != 200 {
+			t.Fatalf("next %d %v", code, out)
+		}
+		return int(out["unread"].(float64))
+	}
+	if code, _ := js("GET", "/popups?platform=ios", "", "", nil); code != 401 {
+		t.Fatalf("inbox without login %d", code)
+	}
+	if code, _ := js("GET", "/popups?platform=web", tok, "", nil); code != 400 {
+		t.Fatalf("inbox unknown platform %d", code)
+	}
+	id = create(map[string]any{"detail": "첫 문단\n\n둘째 문단", "button": "자세히 보기", "link": "page"})
+	if items, n := inbox(tok); len(items) != 0 || n != 0 {
+		t.Fatalf("off popup in inbox %v", items)
+	}
+	enable(id, true)
+	if items, n := inbox(tok); n != 1 || len(items) != 1 || items[0]["unread"] != true || items[0]["detail"] != "첫 문단\n\n둘째 문단" || items[0]["link"] != "page" || items[0]["at"] == nil {
+		t.Fatalf("inbox %v %d", items, n)
+	}
+	if p := next(tok, "ios"); p == nil || p["unread"] != true || p["detail"] == "" || unread(tok) != 1 {
+		t.Fatalf("next with unread %v", p)
+	}
+	event(id, tok, "shown") // 창을 보고 닫기만 하면 점은 그대로다
+	if unread(tok) != 1 {
+		t.Fatal("closing the popup should keep the dot")
+	}
+	event(id, tok, "read")
+	if items, n := inbox(tok); n != 0 || len(items) != 1 || items[0]["unread"] != false || unread(tok) != 0 || unread(other) != 1 {
+		t.Fatalf("after read %v %d", items, n)
+	}
+	enable(id, false)
+	if items, _ := inbox(tok); len(items) != 1 {
+		t.Fatal("received notice should stay after turning off")
+	}
+	if items, n := inbox(other); len(items) != 0 || n != 0 {
+		t.Fatalf("never received but in inbox %v", items)
+	}
+	_, out = js("GET", "/admin/popups", "", admin, nil)
+	if row = out["items"].([]any)[0].(map[string]any); row["read"].(float64) != 1 || row["inbox"] != true || row["detail"] == "" {
+		t.Fatalf("admin row %v", row)
+	}
+	gone(id)
+	if items, _ := inbox(tok); len(items) != 0 {
+		t.Fatal("deleted popup stays in inbox")
+	}
+	// 단추나 '다시 보지 않기'를 눌러도 읽은 것, 알림에 남기지 않는 팝업과 구매 권유는 점을 켜지 않는다
+	for _, c := range []struct {
+		over  map[string]any
+		event string
+		want  int
+	}{
+		{nil, "click", 0}, {nil, "hide", 0}, {nil, "shown", 1},
+		{map[string]any{"inbox": false}, "shown", 0},
+		{map[string]any{"button": "보기", "link": "store", "maxShows": 1}, "shown", 0},
+	} {
+		id = create(c.over)
+		enable(id, true)
+		event(id, tok, c.event)
+		if items, n := inbox(tok); n != c.want || (c.over != nil && len(items) != 0) {
+			t.Fatalf("%v %s: unread=%d items=%v", c.over, c.event, n, items)
+		}
+		gone(id)
+	}
 
 	// 그림: 종류는 내용으로 보고, 로그인 없이 받고, 안 쓰는 그림은 하루 뒤에 지운다
 	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 64)...)

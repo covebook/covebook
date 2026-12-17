@@ -1,6 +1,7 @@
 // 홈 팝업(화면 목록 411): 운영자가 관리자 화면에서 켠 안내를 책장 탭에 띄운다(2026-12-17 사용자 '홈 화면에 팝업창을 백엔드로 띄울 수 있게').
 //  - 앱을 켰을 때와 30분 넘게 떠나 있다 돌아왔을 때 한 번만 서버에 묻고, 한 번에 하나만 띄운다(services/popup.dart)
 //  - 책장이 다 뜨고 다른 창 · 꾸미기 · 읽는 중이 아닐 때만. 책이 한 권도 없으면 첫 책 꽂기 안내가 먼저라 띄우지 않는다
+//  - 알림에도 남아 종 아이콘에 빨간 점이 켜진다(services/popup.dart newsUnread). 단추나 '다시 보지 않기'를 누르면 읽은 것, 닫기만 하면 점은 남는다
 //  - 늘 닫을 수 있고(닫기 · 바깥 · 뒤로), 또 보일 수 있는 팝업이면 '다시 보지 않기'를 둔다(전자상거래법 다크패턴 규제, AGENTS.md 결제 절)
 library;
 
@@ -8,14 +9,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app/app_link.dart';
 import '../../services/popup.dart';
 import '../../ui/alert.dart';
+import 'news_screen.dart';
 
-/// 단추가 여는 앱 안 화면 이름(서버 popups.go popupLinks와 같다). 인터넷 주소는 https만.
+/// 단추가 여는 곳(서버 popups.go popupLinks와 같다): 이 안내의 페이지(page) · 앱 안 화면 · https 주소.
 /// 이 앱이 모르는 이름이면(새 서버 · 옛 앱) 단추를 두지 않는다
-const popupScreens = {'books', 'read', 'records', 'stats', 'store', 'inquiry'};
-
-bool popupLinkKnown(String link) => popupScreens.contains(link) || link.startsWith('https://');
+bool popupLinkKnown(String link) => link == 'page' || appLinkKnown(link);
 
 /// 팝업 하나를 띄운다. 닫힐 때까지 기다린다
 Future<void> showHomePopup(BuildContext context, HomePopup p, {ImageProvider? image, required void Function(String link) open, Future<void> Function(int id, String event) log = logPopup}) {
@@ -29,9 +30,13 @@ Future<void> showHomePopup(BuildContext context, HomePopup p, {ImageProvider? im
         ? null
         : AlertButton(p.button, onPress: () {
             unawaited(log(p.id, 'click'));
-            open(p.link);
+            markNewsSeen(p);
+            p.link == 'page' ? openNews(context, p) : open(p.link);
           }),
-    sub: p.again ? AlertButton('다시 보지 않기', onPress: () => unawaited(log(p.id, 'hide'))) : null,
+    sub: p.again ? AlertButton('다시 보지 않기', onPress: () {
+            unawaited(log(p.id, 'hide'));
+            markNewsSeen(p);
+          }) : null,
   );
 }
 

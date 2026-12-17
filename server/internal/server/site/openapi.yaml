@@ -954,6 +954,39 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/InquiryQuota" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /popups:
+    get:
+      tags: [홈 팝업]
+      operationId: listPopups
+      summary: 알림에 남은 안내
+      description: 앱 '알림' 목록에 남는 안내(최근에 올린 것부터 100개). 지금 보이는 팝업과 이미 받은 팝업이고, 끄거나 기간이 끝나도 받은 사람에게는 남는다. 구매 권유(스토어로 보내는 팝업)는 없다.
+      parameters:
+        - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
+      responses:
+        "200":
+          description: 안내 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        title: { type: string }
+                        body: { type: string }
+                        detail: { type: string }
+                        image: { type: string }
+                        button: { type: string }
+                        link: { type: string }
+                        at: { type: string, format: date-time, description: 올린 때 }
+                        unread: { type: boolean }
+                  unread: { type: integer, description: 안 읽은 안내 수 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /popups/next:
     get:
       tags: [홈 팝업]
@@ -976,10 +1009,14 @@ paths:
                       id: { type: integer, format: int64 }
                       title: { type: string }
                       body: { type: string }
+                      detail: { type: string, description: 이 안내의 페이지에 짧은 글 아래로 이어지는 자세한 글. 없으면 빈 글 }
                       image: { type: string, description: "`GET /popups/images/{id}`의 번호. 없으면 빈 글" }
                       button: { type: string, description: 비었으면 '확인'만 둔다 }
-                      link: { type: string, description: 앱 안 화면 이름 또는 https 주소. 모르는 이름이면 단추를 두지 않는다 }
+                      link: { type: string, description: "`page`(이 안내의 페이지) · 앱 안 화면 이름 · https 주소. 모르는 이름이면 단추를 두지 않는다" }
+                      at: { type: string, format: date-time, description: 올린 때 }
+                      unread: { type: boolean, description: 알림에 남고 아직 안 읽었다 }
                       again: { type: boolean, description: 닫아도 또 보일 수 있는 팝업인지('다시 보지 않기'를 둔다) }
+                  unread: { type: integer, description: 알림에 남은 안 읽은 안내 수(책장 머리 종의 빨간 점) }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   "/popups/{id}/events":
@@ -987,7 +1024,7 @@ paths:
       tags: [홈 팝업]
       operationId: postPopupEvent
       summary: 팝업에서 일어난 일
-      description: "`shown`은 띄웠다(본 횟수를 센다), `click`은 단추를 눌렀다, `hide`는 '다시 보지 않기'를 눌렀다."
+      description: "`shown`은 띄웠다(본 횟수를 센다), `click`은 단추를 눌렀다, `hide`는 '다시 보지 않기'를 눌렀다, `read`는 알림에서 봤다. `click`과 `hide`도 읽은 것으로 친다."
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
       requestBody:
@@ -998,7 +1035,7 @@ paths:
               type: object
               required: [event]
               properties:
-                event: { type: string, enum: [shown, click, hide] }
+                event: { type: string, enum: [shown, click, hide, read] }
       responses:
         "204": { description: 적었다 }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -2696,9 +2733,11 @@ paths:
                         id: { type: integer, format: int64 }
                         title: { type: string, maxLength: 60 }
                         body: { type: string, maxLength: 500 }
+                        detail: { type: string, maxLength: 5000, description: 이 안내의 페이지에만 보이는 자세한 글. 알림에 남기거나 단추가 `page`일 때만 }
+                        inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). `link`가 `store`면 남길 수 없다" }
                         image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
                         button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
-                        link: { type: string, maxLength: 500, description: "단추가 여는 곳: 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                        link: { type: string, maxLength: 500, description: "단추가 여는 곳: `page`(이 안내의 페이지) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
                         audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
                         platform: { type: string, enum: [all, android, ios] }
                         maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
@@ -2714,6 +2753,7 @@ paths:
                         shows: { type: integer, description: 보인 횟수 }
                         clicked: { type: integer, description: 단추를 누른 사람 }
                         hidden: { type: integer, description: "'다시 보지 않기'를 누른 사람" }
+                        read: { type: integer, description: 알림에서 읽은 사람(팝업에서 단추 · '다시 보지 않기'를 누른 사람도) }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [관리자]
@@ -2732,9 +2772,11 @@ paths:
               properties:
                 title: { type: string, maxLength: 60 }
                 body: { type: string, maxLength: 500 }
+                detail: { type: string, maxLength: 5000, description: 이 안내의 페이지에만 보이는 자세한 글. 알림에 남기거나 단추가 `page`일 때만 }
+                inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). `link`가 `store`면 남길 수 없다" }
                 image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
                 button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
-                link: { type: string, maxLength: 500, description: "단추가 여는 곳: 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                link: { type: string, maxLength: 500, description: "단추가 여는 곳: `page`(이 안내의 페이지) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
                 audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
                 platform: { type: string, enum: [all, android, ios] }
                 maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
@@ -2806,9 +2848,11 @@ paths:
               properties:
                 title: { type: string, maxLength: 60 }
                 body: { type: string, maxLength: 500 }
+                detail: { type: string, maxLength: 5000, description: 이 안내의 페이지에만 보이는 자세한 글. 알림에 남기거나 단추가 `page`일 때만 }
+                inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). `link`가 `store`면 남길 수 없다" }
                 image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
                 button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
-                link: { type: string, maxLength: 500, description: "단추가 여는 곳: 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                link: { type: string, maxLength: 500, description: "단추가 여는 곳: `page`(이 안내의 페이지) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
                 audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
                 platform: { type: string, enum: [all, android, ios] }
                 maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }

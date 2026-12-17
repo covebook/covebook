@@ -385,6 +385,20 @@ code{font:13px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgro
 .popcard .bs span{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:#6c534a;color:#fff;font-size:17px;line-height:22px;font-weight:600;padding:0 8px;text-align:center}
 .popcard .bs span.q{background:#fff;color:#333d4b;border:1px solid #e5e8eb}
 .popcard .never{text-align:center;font-size:15px;line-height:22.5px;color:#8b95a1;margin:16px 0 0}
+.popedit h4.small{font-size:12px;line-height:16px;font-weight:600;color:var(--sub);margin:20px 0 6px}
+/* 알림 한 줄과 그 안내의 페이지(앱 features/iap/notices_screen.dart · features/home/news_screen.dart와 같은 색 · 크기) */
+.newsrow{position:relative;background:#fff;border:1px solid #e5e8eb;border-radius:12px;padding:14px 46px 14px 18px;color:#191f28;word-break:keep-all}
+.newsrow::after{content:"";position:absolute;right:21px;top:50%;width:8px;height:8px;margin-top:-5px;border:solid #b0b8c1;border-width:1.6px 1.6px 0 0;transform:rotate(45deg)}
+.newsrow b{display:flex;gap:8px;align-items:flex-start;font-size:17px;line-height:25.5px;font-weight:600;overflow-wrap:anywhere}
+.newsrow b::after{content:"";flex:none;width:8px;height:8px;margin:7px 0 0 auto;border-radius:50%;background:#6c534a}
+.newsrow p{font-size:17px;line-height:25.5px;color:#6b7684;margin:4px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.newsrow small{display:block;font-size:13px;line-height:19.5px;color:#6b7684;margin:6px 0 0}
+.newspage{background:#fff;border:1px solid #e5e8eb;border-radius:var(--r);padding:24px 20px;color:#191f28;word-break:keep-all;max-height:620px;overflow-y:auto}
+.newspage img{display:block;width:100%;border-radius:12px;margin:0 0 16px}
+.newspage h4{color:#333d4b;font-size:20px;line-height:29px;font-weight:700;margin:0;overflow-wrap:anywhere}
+.newspage small{display:block;font-size:13px;line-height:19.5px;color:#6b7684;margin:4px 0 0}
+.newspage p{font-size:17px;line-height:25.5px;margin:16px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.newspage .go{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:10px;background:#6c534a;color:#fff;font-size:17px;font-weight:600;margin:24px 0 0;padding:0 8px;text-align:center}
 @media (max-width:1000px){.popedit{grid-template-columns:minmax(0,1fr)}.popphone{max-width:400px}}
 /* 지표 그림: 꺾은선 · 쌓은 막대 · 색 칸 표 · 깔때기 · 요일 × 시간 */
 .ln{fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
@@ -2187,7 +2201,8 @@ function support(status, find) {
 }
 
 // ───── 홈 팝업(V39): 앱 책장 탭에 뜨는 안내. 만들면 꺼져 있고, 켜야 보인다. 앱을 새로 올리지 않아도 된다 ─────
-var popupLinks = { '': '단추 없음 ("확인"만)', books: '내 책', read: '읽기', records: '기록', stats: '통계', store: '스토어', inquiry: '문의하기', url: '인터넷 주소' };
+// 앱 '알림'에도 남는다(V40, 2026-12-17 사용자): 종 아이콘에 빨간 점, 누르면 그 안내의 페이지(짧은 글 + 자세한 글)
+var popupLinks = { '': '단추 없음 ("확인"만)', page: '이 안내의 페이지 (자세한 글)', books: '내 책', read: '읽기', records: '기록', stats: '통계', store: '스토어', inquiry: '문의하기', url: '인터넷 주소' };
 var popupAudiences = { all: '모두', free: '플러스를 쓰지 않는 사람', plus: '플러스를 쓰는 사람', admin: '운영자만 (미리 확인)' };
 var popupPlatforms = { all: '안드로이드 · 아이폰', android: '안드로이드만', ios: '아이폰만' };
 var popupEvery = { open: '앱을 열 때마다', day: '하루에 한 번', week: '일주일에 한 번' };
@@ -2210,7 +2225,7 @@ function popups() {
   clear();
   var v = $('view');
   v.appendChild(el('div', { cls: 'bar' }, [
-    el('p', { cls: 'meta grow', text: '앱을 열어 책장이 보이면 하나씩 떠요. 여럿이 켜져 있으면 최근에 만든 것부터, 앱을 한 번 여는 동안 하나만 보여요.' }),
+    el('p', { cls: 'meta grow', text: '앱을 열어 책장이 보이면 하나씩 떠요. 여럿이 켜져 있으면 최근에 만든 것부터, 앱을 한 번 여는 동안 하나만 보여요. 앱 알림에도 남고, 안 읽은 사람의 종 아이콘에는 빨간 점이 켜져요.' }),
     btn('새 팝업 만들기', function () { popupEdit(null); }, 'main')
   ]));
   var hold = loading();
@@ -2227,7 +2242,8 @@ function popups() {
       { k: 'people', name: '본 사람', num: true },
       { k: 'shows', name: '보인 횟수', num: true },
       { k: 'clicked', name: '단추 누름', num: true, text: function (p) { return p.button ? num(p.clicked) + (p.people ? ' (' + rate(p.clicked, p.people) + ')' : '') : '단추 없음'; } },
-      { k: 'hidden', name: '다시 안 봄', num: true }
+      { k: 'hidden', name: '다시 안 봄', num: true },
+      { k: 'read', name: '읽은 사람', num: true, text: function (p) { return p.inbox ? num(p.read) : '알림 없음'; } }
     ] }));
   }).catch(function (e) { hold.remove(); failed(e); });
 }
@@ -2238,8 +2254,8 @@ function popupSwitch(p, on, done) {
   ask(on ? {
     title: '이 팝업을 켤까요?', ok: '켜기',
     body: p.startsAt && new Date(p.startsAt).getTime() > Date.now() ? '정한 시작 때부터 앱에 보여요.' : '켜면 바로 앱에 보여요.',
-    facts: [['제목', p.title], ['대상', popupAudiences[p.audience] + ', ' + popupPlatforms[p.platform]], ['한 사람에게', popupTimes(p)], ['기간', popupPeriod(p)]]
-  } : { title: '이 팝업을 끌까요?', body: '끄면 바로 안 보여요. 다시 켜도 사람마다 본 횟수는 이어져요.', ok: '끄기', facts: [['제목', p.title]] }).then(function (yes) {
+    facts: [['제목', p.title], ['대상', popupAudiences[p.audience] + ', ' + popupPlatforms[p.platform]], ['한 사람에게', popupTimes(p)], ['기간', popupPeriod(p)], ['앱 알림', p.inbox ? '남김 (종 아이콘에 빨간 점)' : '남기지 않음']]
+  } : { title: '이 팝업을 끌까요?', body: '끄면 더는 뜨지 않아요. 이미 받은 사람의 알림에는 남으니, 알림에서도 없애려면 지워 주세요. 다시 켜도 사람마다 본 횟수는 이어져요.', ok: '끄기', facts: [['제목', p.title]] }).then(function (yes) {
     if (!yes) return;
     api('POST', '/admin/popups/' + p.id + '/enabled', { enabled: on }).then(function () { toast(on ? '팝업을 켰어요.' : '팝업을 껐어요.'); done(); }).catch(failed);
   });
@@ -2247,10 +2263,13 @@ function popupSwitch(p, on, done) {
 function popupEdit(p) {
   clear();
   var v = $('view'), isNew = !p;
-  p = p || { title: '', body: '', image: '', button: '', link: '', audience: 'all', platform: 'all', maxShows: 1, every: 'day', startsAt: null, endsAt: null };
+  p = p || { title: '', body: '', detail: '', inbox: true, image: '', button: '', link: '', audience: 'all', platform: 'all', maxShows: 1, every: 'day', startsAt: null, endsAt: null };
   var image = p.image, web = p.link && !popupLinks[p.link];
   var title = input({ label: '제목', placeholder: '예: 새 책장 위젯이 나왔어요', max: 60, value: p.title });
   var text = area({ label: '내용', placeholder: '두세 문장이면 잘 읽혀요', max: 500, value: p.body });
+  var detail = area({ label: '자세한 글', placeholder: '업데이트 내용, 이벤트 안내처럼 긴 글은 여기에 적어요', max: 5000, value: p.detail });
+  var inbox = el('input', { type: 'checkbox' });
+  inbox.checked = p.inbox;
   var link = choose({ label: '단추를 누르면', value: web ? 'url' : p.link, options: options(popupLinks), change: paint });
   var address = input({ label: '인터넷 주소', placeholder: 'https://', max: 500, value: web ? p.link : '' });
   var button = input({ label: '단추 글', placeholder: '예: 보러 가기', max: 16, value: p.button });
@@ -2266,12 +2285,13 @@ function popupEdit(p) {
   var pick = btn('그림 고르기', function () { file.click(); }), drop = btn('그림 빼기', function () { image = ''; paint(); }, 'quiet');
   var fLink = el('div'), fWeb = field('인터넷 주소', address, 'https://로 시작하는 주소만'), fButton = field('단추 글', button, '16자까지');
   var fEvery = field('다시 보일 때까지', every), storeNote = el('p', { cls: 'note', text: '스토어로 보내는 팝업은 한 사람에게 한 번만 보여요. 구매를 거절한 사람에게 같은 권유를 다시 띄우지 않게 한 법 규정 때문이에요.' });
-  var sum = el('p', { cls: 'meta' }), phone = el('div', { cls: 'popphone', 'aria-hidden': 'true' });
+  var sum = el('p', { cls: 'meta' }), phone = el('div', { cls: 'popphone', 'aria-hidden': 'true' }), news = el('div', { 'aria-hidden': 'true' });
+  var inboxNote = el('small');
   var wWeb = el('div', { cls: 'wide' }, [fWeb]);
   fLink.appendChild(field('단추를 누르면', link));
   function value() {
     var l = link.value === 'url' ? address.value.trim() : link.value;
-    return { title: title.value.trim(), body: text.value.trim(), image: image, button: link.value ? button.value.trim() : '', link: l, audience: audience.value, platform: platform.value,
+    return { title: title.value.trim(), body: text.value.trim(), detail: detail.value.trim(), inbox: link.value !== 'store' && inbox.checked, image: image, button: link.value ? button.value.trim() : '', link: l, audience: audience.value, platform: platform.value,
       maxShows: link.value === 'store' ? 1 : always.checked ? 0 : Number(times.value) || 0, every: every.value, startsAt: popupTimeOut(from.value), endsAt: popupTimeOut(to.value) };
   }
   function paint() {
@@ -2282,6 +2302,8 @@ function popupEdit(p) {
     times.disabled = shop || always.checked;
     always.disabled = shop;
     if (shop) { always.checked = false; times.value = 1; }
+    inbox.disabled = shop;
+    inboxNote.textContent = shop ? '구매 권유는 결제 안내가 쌓이는 알림에 남기지 않아요' : o.inbox ? '종 아이콘에 빨간 점이 켜지고, 알림에서 누르면 이 안내의 페이지가 열려요' : '창을 닫으면 다시 볼 곳이 없어요';
     fEvery.classList.toggle('hide', o.maxShows === 1);
     drop.classList.toggle('hide', !image);
     pick.textContent = image ? '그림 바꾸기' : '그림 고르기';
@@ -2292,9 +2314,16 @@ function popupEdit(p) {
         el('div', { cls: 'bs' }, link.value ? [el('span', { cls: 'q', text: '닫기' }), el('span', { text: o.button || '단추 글' })] : [el('span', { text: '확인' })]),
         o.maxShows === 1 ? null : el('div', { cls: 'never', text: '다시 보지 않기' })])
     ]));
+    var day = new Date(Date.now() + 9 * 36e5), date = day.getUTCFullYear() + '년 ' + (day.getUTCMonth() + 1) + '월 ' + day.getUTCDate() + '일';
+    news.replaceChildren.apply(news, (o.inbox ? [el('h4', { cls: 'small', text: '알림에 남는 한 줄' }), el('div', { cls: 'newsrow' }, [el('b', { text: o.title || '제목' }), o.body ? el('p', { text: o.body }) : null, el('small', { text: date })])] : [])
+      .concat(o.inbox || o.link === 'page' ? [el('h4', { cls: 'small', text: '누르면 열리는 페이지' }), el('div', { cls: 'newspage' }, [
+        image ? el('img', { src: '/popups/images/' + image, alt: '' }) : null, el('h4', { text: o.title || '제목' }), el('small', { text: date }),
+        o.body ? el('p', { text: o.body }) : null, o.detail ? el('p', { text: o.detail }) : null,
+        link.value && link.value !== 'page' ? el('div', { cls: 'go', text: o.button || '단추 글' }) : null])] : []));
   }
-  [title, text, address, button, times, from, to].forEach(function (n) { n.addEventListener('input', paint); });
+  [title, text, detail, address, button, times, from, to].forEach(function (n) { n.addEventListener('input', paint); });
   always.addEventListener('change', paint);
+  inbox.addEventListener('change', paint);
   file.addEventListener('change', function () {
     var f = file.files[0];
     file.value = '';
@@ -2314,6 +2343,7 @@ function popupEdit(p) {
     if (!o.title) { say('제목을 적어 주세요.'); title.focus(); return; }
     if (link.value && !o.button) { say('단추 글을 적어 주세요.'); button.focus(); return; }
     if (link.value === 'url' && !/^https:\/\/./.test(o.link)) { say('주소는 https://로 시작해야 해요.'); address.focus(); return; }
+    if (o.detail && !o.inbox && o.link !== 'page') { say('자세한 글을 볼 곳이 없어요. 알림에 남기거나 단추가 이 안내의 페이지를 열게 해 주세요.'); return; }
     if (!always.checked && !(o.maxShows >= 1 && o.maxShows <= 100)) { say('한 사람에게 보일 횟수를 1~100으로 적어 주세요.'); times.focus(); return; }
     save.disabled = true;
     api('POST', '/admin/popups' + (isNew ? '' : '/' + p.id), o).then(function () { toast(isNew ? '팝업을 만들었어요. 켜야 앱에 보여요.' : '팝업을 저장했어요.'); popups(); }).catch(function (e) { save.disabled = false; failed(e); });
@@ -2329,7 +2359,7 @@ function popupEdit(p) {
     isNew ? null : btn(p.enabled ? '끄기' : '켜기', function () { popupSwitch(p, !p.enabled, popups); }),
     save
   ]));
-  if (!isNew) v.appendChild(el('div', { cls: 'popnums' }, [facts([['본 사람', num(p.people)], ['보인 횟수', num(p.shows)], ['단추 누른 사람', p.button ? num(p.clicked) : '단추 없음'], ['다시 안 보기로 한 사람', num(p.hidden)], ['마지막으로 고친 때', when(p.updatedAt), p.updatedBy]])]));
+  if (!isNew) v.appendChild(el('div', { cls: 'popnums' }, [facts([['본 사람', num(p.people)], ['보인 횟수', num(p.shows)], ['단추 누른 사람', p.button ? num(p.clicked) : '단추 없음'], ['다시 안 보기로 한 사람', num(p.hidden)], ['읽은 사람', p.inbox ? num(p.read) : '알림에 남기지 않음'], ['마지막으로 고친 때', when(p.updatedAt), p.updatedBy]])]));
   v.appendChild(el('div', { cls: 'popedit' }, [
     el('div', {}, [
       panel('보일 내용', '', [el('div', { cls: 'formgrid' }, [
@@ -2337,13 +2367,17 @@ function popupEdit(p) {
         el('div', { cls: 'wide' }, [el('div', { cls: 'field' }, [el('span', { text: '그림' }), el('div', { cls: 'rowend' }, [pick, drop, file]), el('small', { text: 'JPEG, PNG, WebP. 1MB까지. 가로 1200 × 세로 800쯤이 알맞아요. 없어도 돼요' })])]),
         fLink, fButton, wWeb
       ])]),
+      panel('앱 알림과 페이지', '', [el('div', { cls: 'formgrid' }, [
+        el('div', { cls: 'wide field' }, [el('span', { text: '앱 알림' }), el('label', { cls: 'check' }, [inbox, '알림에도 남기기']), inboxNote]),
+        el('div', { cls: 'wide' }, [field('자세한 글', detail, '5000자까지. 페이지에서 위 내용 아래로 이어져요. 비워도 돼요')])
+      ])]),
       panel('누구에게 몇 번', '', [
         el('div', { cls: 'formgrid' }, [
           el('div', { cls: 'field' }, [el('span', { text: '한 사람에게 보일 횟수' }), el('div', { cls: 'pair' }, [times, '번', el('label', { cls: 'check' }, [always, '제한 없음'])])]),
           fEvery, field('대상', audience), field('기기', platform), field('시작', from, '비우면 켠 때부터'), field('끝', to, '비우면 끌 때까지')
         ]), storeNote, sum])
     ]),
-    panel('앱에서 보이는 모습', '', [phone])
+    panel('앱에서 보이는 모습', '', [phone, news])
   ]));
   paint();
   if (isNew) title.focus();
