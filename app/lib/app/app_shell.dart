@@ -43,7 +43,7 @@ import '../store/no_book_photo.dart';
 import '../store/mini_timer_store.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
-import '../store/timer_scene.dart' show soundWantedFor;
+import '../store/timer_scene.dart' show soundWantedFor, tapSpeaker, timerSoundOn;
 import '../ui/alert.dart';
 import '../ui/feedback.dart' show showToast;
 import '../ui/tab_icons.dart';
@@ -270,6 +270,10 @@ class _AppShellState extends State<AppShell> {
       AppNav.instance.store = false;
       openStore(context);
     }
+    if (AppNav.instance.sceneSound) {
+      AppNav.instance.sceneSound = false;
+      unawaited(_openSceneFromCard(sound: true));
+    }
     final t = AppNav.instance.tab;
     if (t == null) return;
     AppNav.instance.tab = null;
@@ -334,11 +338,11 @@ class _AppShellState extends State<AppShell> {
     Ambient.instance.stop();
     if (d == null || !mounted) return;
     closeReadingScene(Navigator.of(context));
-    final title = bookTitle(LibraryModel.instance.lib, d.myBookId);
     saveDraftAsIs(d).then((saved) {
       if (!mounted) return;
       if (!saved) return showTooShort(Navigator.of(context), d);
-      showToast(context, '전화 등으로 끊겨서 ${title == null ? '' : '‘$title’ '}${withJosa(formatDurationPrecise(d.durationMs), '을', '를')} 기록했어요.');
+      // 다른 독서 알림처럼 한 줄(2026-12-16 사용자 '2줄 말고 한 줄로'). 책 제목은 뺐다: 돌아온 읽기 탭 맨 위가 그 책이다
+      showToast(context, '전화 등으로 끊겨서 ${withJosa(formatDurationPrecise(d.durationMs), '을', '를')} 기록했어요', oneLine: true);
     }, onError: (Object e) {
       if (mounted) appAlert(context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });
@@ -496,12 +500,14 @@ class _AppShellState extends State<AppShell> {
   }
 
   /// 읽는 중 카드 · 알림을 눌러 앱이 열렸다: 재는 독서가 있으면 읽기 장면으로(이미 맨 위에 있으면 그대로).
-  /// 앱이 꺼져 있다 열렸으면 저장된 독서를 읽은 뒤에 본다
-  Future<void> _openSceneFromCard() async {
+  /// 앱이 꺼져 있다 열렸으면 저장된 독서를 읽은 뒤에 본다. sound: 소리도 켠다(위젯의 스피커로 열렸을 때)
+  Future<void> _openSceneFromCard({bool sound = false}) async {
     await ReadingStore.instance.load().catchError((Object _) {});
     // 켤 때 남아 있던 독서는 기록하고 끝낸다: 그 정리를 기다린 뒤에 본다(2026-12-17 QA: 이미 끝난 독서의 멈춘 장면이 열렸다)
     await _settled.future;
+    if (sound) await SettingsStore.instance.load();
     if (!mounted || ReadingStore.instance.active == null) return;
+    if (sound && !timerSoundOn) tapSpeaker(on: false);
     final nav = Navigator.of(context, rootNavigator: true);
     var onTop = false;
     // 맨 위 화면만 본다(바로 true를 돌려 아무것도 닫지 않는다)

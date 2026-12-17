@@ -221,10 +221,14 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FRAME) {
         // 잠긴 위젯은 읽기 화면으로 바뀌지 않는다(읽기 화면이 떠 있던 중에 구독이 끝났어도)
         val mode = if (locked) MODE_SHELF else p.getString("mode$id", MODE_SHELF) ?: MODE_SHELF
         val book = p.getString("book$id", null)
+        // 세로 화면 기준 크기: 폭은 가장 좁을 때, 높이는 가장 높을 때(런처가 알려 준 dp)
+        val o = manager.getAppWidgetOptions(id)
+        val wDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
+        val hDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
         var card: RemoteViews? = null
         if (mode != MODE_SHELF) {
           // 책 읽기 화면. 앱이 그 책을 넘기지 않았으면(칸에서 빠졌으면) 책장으로 돌아간다
-          card = book?.let { b -> ReadingCard.views(context, id, b, mode == MODE_MARKS, p.getInt("idx$id", 0)) { act, code -> ReadingCard.action(context, cls, id, act, code) } }
+          card = book?.let { b -> ReadingCard.views(context, id, b, mode == MODE_MARKS, p.getInt("idx$id", 0), wDp) { act, code -> ReadingCard.action(context, cls, id, act, code) } }
           if (card == null) p.edit().putString("mode$id", MODE_SHELF).apply()
           else if (Build.VERSION.SDK_INT < 31) {
             // 칸 자리에 얹는 기능(뷰 자리 정하기)이 12부터: 그 아래는 위젯 전체(책 누르는 자리도 12부터라 보통 오지 않는다)
@@ -233,10 +237,6 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FRAME) {
           }
         }
         val views = RemoteViews(context.packageName, R.layout.shelf_widget_cut)
-        // 세로 화면 기준 크기: 폭은 가장 좁을 때, 높이는 가장 높을 때(런처가 알려 준 dp)
-        val o = manager.getAppWidgetOptions(id)
-        val wDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
-        val hDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
         val rendered = when {
           locked -> ShelfWidgetRenderer.renderLocked(context, wDp, hDp)
           kind == ShelfWidgetKind.CUT -> ShelfWidgetRenderer.renderCut(context, wDp, hDp)

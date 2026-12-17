@@ -86,6 +86,15 @@ class AppNav extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 소리를 켠 타이머 화면을 열어 달라는 요청(앱 틀이 읽고 비운다)
+  bool sceneSound = false;
+
+  /// 재는 독서의 소리를 켜고 타이머 화면으로(앱이 꺼져 있을 때 위젯의 스피커를 눌렀다, 2026-12-17)
+  void goSceneWithSound() {
+    sceneSound = true;
+    notifyListeners();
+  }
+
   /// 읽기 탭으로 가서 그 책을 맨 앞에(시작은 재생을 눌러서)
   void goRead(String bookId) {
     readBook = bookId;

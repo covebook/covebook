@@ -133,6 +133,9 @@ const scenes = [
 /// 장면 이름(밤의 창가는 소리 쪽 이름으로 부른다: 머리줄·분위기 줄·시트가 같은 이름)
 String sceneName(String id) => id == 'rain' ? '창가의 빗소리' : scenes.where((s) => s.id == id).firstOrNull?.name ?? '';
 
+/// 위젯처럼 좁은 자리에 쓰는 소리 이름
+String sceneShortName(String id) => id == 'rain' ? '빗소리' : sceneName(id);
+
 /// 소리 크기(소리 막대가 있을 때의 처음 값 그대로). 더 크고 작게는 휴대폰 음량으로
 const _volume = 0.6;
 

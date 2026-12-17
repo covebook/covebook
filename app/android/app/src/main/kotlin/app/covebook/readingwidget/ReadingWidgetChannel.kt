@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 // 앱(Dart, lib/services/reading_widget.dart)과 책장 위젯의 읽기 화면(ReadingCard) 사이.
 // - update: 앱이 위젯 칸에 있는 책들(제목 · 지은이 · 표지 · 갈피)과 진행 중 독서를 넘긴다 → 읽기 화면을 띄운 위젯만 다시 그린다
 // - count: 놓인 책장 위젯 수(앱이 켤 때 타이머를 실제 시계로 셀지 정한다)
-// - takeOpen: 위젯의 앱으로 이동 아이콘 · 표지 등으로 열렸으면 그 대상(책 id, 'marks:책 id', 'play:책 id', 빈 글자)을 한 번 돌려준다
+// - takeOpen: 위젯의 앱으로 이동 아이콘 · 표지 등으로 열렸으면 그 대상(책 id, 'marks:책 id', 'play:책 id', 'sound:책 id', 빈 글자)을 한 번 돌려준다
 // 위젯의 재생 · 멈춤은 앱 엔진이 떠 있으면 'action'으로 앱에 보내고(앱 타이머 한 곳에서만 쓴다), 엔진이 없을 때만 네이티브가 저장을 고친다.
 // 엔진은 소리(audio_service) 때문에 화면보다 오래 살 수 있어서, 화면이 닫힐 때가 아니라 엔진이 없어질 때 연결을 끊는다
 object ReadingWidgetChannel {
@@ -69,16 +69,16 @@ object ReadingWidgetChannel {
   val engineAlive: Boolean get() = channel != null
 
   /**
-   * 앱 엔진이 떠 있으면 앱의 타이머로 보낸다. done(true): 앱이 했다, done(false): 앱이 받지 못했다(아무것도 하지 않는다),
+   * 앱 엔진이 떠 있으면 앱의 타이머(toggle) · 소리(soundOn · soundOff)로 보낸다. done(true): 앱이 했다, done(false): 앱이 받지 못했다(아무것도 하지 않는다),
    * done(null): 엔진이 없다 → 부른 쪽이 저장을 직접 고친다. 앱이 막 켜지는 중이라 아직 받을 준비가 안 됐으면 잠깐 뒤 다시 보낸다
    */
-  fun toggle(bookId: String?, done: (Boolean?) -> Unit, attempt: Int = 0) {
+  fun send(action: String, bookId: String?, done: (Boolean?) -> Unit, attempt: Int = 0) {
     val ch = channel ?: return done(null)
-    ch.invokeMethod("action", mapOf("action" to "toggle", "book" to bookId), object : MethodChannel.Result {
+    ch.invokeMethod("action", mapOf("action" to action, "book" to bookId), object : MethodChannel.Result {
       override fun success(r: Any?) = done(true)
       override fun error(code: String, msg: String?, details: Any?) = done(false)
       override fun notImplemented() {
-        if (attempt < 4) main.postDelayed({ toggle(bookId, done, attempt + 1) }, 500) else done(false)
+        if (attempt < 4) main.postDelayed({ send(action, bookId, done, attempt + 1) }, 500) else done(false)
       }
     })
   }

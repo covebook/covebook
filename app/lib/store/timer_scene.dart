@@ -35,6 +35,13 @@ bool _wants(TimerScene s) => s.page != coverPage && !s.muted;
 /// 지금 독서의 배경
 TimerScene get timerScene => _sceneOf(ReadingStore.instance.active?.id);
 
+/// 소리가 나는 것으로 보이나: 소리 배경이고 끄지 않았고, 재는 중이면 실제로 나고 있을 때(앱이 꺼졌다 켜졌거나 재생하지 못했으면 꺼짐).
+/// 멈춘 독서는 이어 읽으면 날 소리라 켜짐으로 보인다. 타이머 화면의 스피커와 위젯이 같이 쓴다
+bool get timerSoundOn => _wants(timerScene) && (Ambient.instance.on || !ReadingStore.instance.running);
+
+/// 스피커를 누르면 켜지고 꺼지는 소리(책 표지면 마지막으로 쓴 소리)
+String get timerSoundScene => timerScene.page == coverPage ? SettingsStore.instance.scene : timerScene.page;
+
 /// 그 독서가 소리를 켠 채인지(설정을 읽은 뒤에 부른다)
 bool soundWantedFor(String readingId) => _wants(_sceneOf(readingId));
 

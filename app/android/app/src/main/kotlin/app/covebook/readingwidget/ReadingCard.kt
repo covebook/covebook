@@ -29,7 +29,7 @@ import app.covebook.chaekjang.R
 // 처음 시안은 2026-12-02 따로 놓는 '읽는 책' 위젯이었고 안드로이드에서는 없앴다. iOS는 책장 위젯이 없어 따로 놓는 위젯 그대로).
 // 앱이 넘긴 값(ReadingWidgetChannel update, JSON: 위젯 칸에 있는 책마다 제목 · 지은이 · 표지 · 갈피와 진행 중 독서 하나)을 그린다:
 // - 책: '‹ 책장'(책장 그림으로) · 표지 · 제목 · 지은이 · 갈피 단추 · 재생 단추 · 앱으로 이동 아이콘
-// - 재는 중(그 책을 재고 있을 때): 작은 제목 · 흐르는 시계(Chronometer, 위젯이 스스로 센다) · 갈피 · 멈춤(멈춰 있으면 재생)
+// - 재는 중(그 책을 재고 있을 때): 작은 제목 · 흐르는 시계(Chronometer, 위젯이 스스로 센다) · 스피커와 소리 이름 · 갈피 · 멈춤(멈춰 있으면 재생)
 // - 갈피: '‹ 제목'(책으로) · 최근 남긴 문장 · 읽는 중 시간 · ‹ 1/3 ›
 // 다른 책을 재는 중이거나 완독한 책이면 재생은 앱을 연다(바꿔 읽기 · 다시 읽기를 앱이 묻는다).
 // 화면 바꾸기와 갈피 넘기기는 위젯 안에서만(위젯마다 따로 기억: ShelfWidgetProvider 'mode · book · idx'), 재생 · 멈춤은 앱의 타이머를 움직인다
@@ -70,9 +70,9 @@ object ReadingCard {
 
   /**
    * 위젯에 보일 읽기 화면. marks: 갈피 화면, idx: 갈피 번호. act(이름, 요청 번호): 그 위젯의 단추가 보낼 방송.
-   * 앱이 그 책을 아직 넘기지 않았으면 null(책장 그림을 그린다)
+   * widthDp: 위젯 폭(좁으면 소리 자리를 두지 않는다). 앱이 그 책을 아직 넘기지 않았으면 null(책장 그림을 그린다)
    */
-  fun views(ctx: Context, id: Int, bookId: String, marksMode: Boolean, idx: Int, act: (String, Int) -> PendingIntent): RemoteViews? {
+  fun views(ctx: Context, id: Int, bookId: String, marksMode: Boolean, idx: Int, widthDp: Int, act: (String, Int) -> PendingIntent): RemoteViews? {
     val d = data(ctx)
     val book = book(d, bookId) ?: return null
     val v = RemoteViews(ctx.packageName, R.layout.reading_widget)
@@ -137,7 +137,20 @@ object ReadingCard {
       v.setViewVisibility(R.id.rw_timer, View.VISIBLE)
       v.setTextViewText(R.id.rw_title_small, title)
       v.setChronometer(R.id.rw_timer, base, null, running)
+      // 소리: 재는 동안만. 표지(가장 넓을 때 96) · 여백 · 단추 둘을 뺀 자리에 아이콘과 이름이 들어갈 때만 보인다
+      val wide = widthDp - 28 - 96 - 14 - 96 >= 60
+      v.setViewVisibility(R.id.rw_sound, if (wide) View.VISIBLE else View.GONE)
+      if (wide) {
+        val sound = timer.optJSONObject("sound")
+        val on = sound?.optBoolean("on") == true
+        val name = sound?.optString("name") ?: ""
+        v.setImageViewResource(R.id.rw_sound_icon, if (on) R.drawable.rw_ic_volume else R.drawable.rw_ic_volume_off)
+        v.setTextViewText(R.id.rw_sound_name, if (on) name else "소리 꺼짐")
+        v.setContentDescription(R.id.rw_sound, if (on) "$name 켜짐, 눌러서 소리 끄기" else if (name.isEmpty()) "소리 꺼짐, 눌러서 켜기" else "소리 꺼짐, 눌러서 $name 켜기")
+        v.setOnClickPendingIntent(R.id.rw_sound, soundTap(ctx, id, bookId, 12))
+      }
     } else {
+      v.setViewVisibility(R.id.rw_sound, View.GONE)
       v.setViewVisibility(R.id.rw_title, View.VISIBLE)
       v.setViewVisibility(R.id.rw_author, View.VISIBLE)
       v.setViewVisibility(R.id.rw_title_small, View.GONE)
@@ -204,7 +217,7 @@ object ReadingCard {
     d.put("timer", flipped(timer, bookId, now))
     save(ctx, d.toString())
     redraw()
-    ReadingWidgetChannel.toggle(bookId, { handled ->
+    ReadingWidgetChannel.send("toggle", bookId, { handled ->
       if (handled == null) {
         // 앱이 꺼져 있다: 앱의 진행 중 독서를 직접 고친다(다음에 앱을 켜면 이어서 보인다)
         Thread {
@@ -226,6 +239,26 @@ object ReadingCard {
         finish()
       }
     })
+  }
+
+  /**
+   * 스피커(WidgetSoundActivity): 앱이 떠 있으면 앱의 소리를 켜고 끈다(타이머 화면의 스피커와 같다). 위젯은 먼저 바꿔 그리고, 앱이 곧 진짜 값을 넘긴다.
+   * 앱이 꺼져 있으면 소리를 낼 곳이 없어 앱을 열고 켠다(앱이 takeOpen으로 'sound:책 id'를 꺼낸다). 꺼져 있는데 켜짐으로 남아 보이던 위젯은 꺼짐으로 고치기만 한다
+   */
+  fun sound(activity: Context, bookId: String) {
+    val ctx = activity.applicationContext
+    val d = data(ctx) ?: return
+    val timer = timerOf(d, bookId) ?: return
+    val sound = timer.optJSONObject("sound") ?: JSONObject()
+    val on = sound.optBoolean("on")
+    if (!ReadingWidgetChannel.engineAlive && !on) {
+      openIntent(ctx, "sound:$bookId")?.let { activity.startActivity(it) }
+      return
+    }
+    timer.put("sound", sound.put("on", !on))
+    save(ctx, d.toString())
+    app.covebook.shelfwidget.ShelfWidgetProvider.updateReading(ctx)
+    ReadingWidgetChannel.send(if (on) "soundOff" else "soundOn", bookId, { ok -> if (ok == false) Log.w(TAG, "app did not take the sound action") })
   }
 
   // 바꾼 뒤의 시계(위젯에 바로 보일 값): 없으면 시작, 재는 중이면 멈춤, 멈춰 있으면 이어 하기
@@ -265,11 +298,21 @@ object ReadingCard {
 
   /** 앱 열기(target: 책 id → 읽기 탭 그 책을 맨 앞에, 'marks:책 id' → 그 책 갈피 목록, 빈 글자 → 앱만) */
   fun open(ctx: Context, id: Int, target: String, code: Int): PendingIntent? {
-    val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
-    launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-    launch.putExtra(ReadingWidgetChannel.EXTRA_OPEN, target)
+    val launch = openIntent(ctx, target) ?: return null
     launch.data = Uri.parse("covebook-widget://open/$id/$code/${Uri.encode(target)}")
     return PendingIntent.getActivity(ctx, id * 16 + code, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  private fun openIntent(ctx: Context, target: String): Intent? = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+    ?.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    ?.putExtra(ReadingWidgetChannel.EXTRA_OPEN, target)
+
+  private fun soundTap(ctx: Context, id: Int, bookId: String, code: Int): PendingIntent {
+    val i = Intent(ctx, WidgetSoundActivity::class.java)
+      .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+      .setData(Uri.parse("covebook-widget://sound/$id/${Uri.encode(bookId)}"))
+      .putExtra(EXTRA_BOOK, bookId)
+    return PendingIntent.getActivity(ctx, id * 16 + code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
   /** 위젯 단추가 보낼 방송(그 위젯을 그린 제공자 cls로) */

@@ -107,6 +107,14 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/shelf_widget_cut_info" />
         </receiver>
+        <!-- 위젯의 스피커: 보이지 않는 화면을 거쳐 앱의 소리를 켜고 끈다(앱이 꺼져 있으면 앱을 연다) -->
+        <activity
+            android:name="app.covebook.readingwidget.WidgetSoundActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- 읽는 중 알림의 단추(멈추기 · 이어 읽기 · 독서 끝내기) -->
         <receiver android:name="app.covebook.nowreading.NowReadingReceiver" android:exported="false" />
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"

@@ -215,12 +215,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
 
   bool get _reduce => _settings.reduceMotion == 'on' || (_settings.reduceMotion == 'system' && MediaQuery.disableAnimationsOf(context));
 
-  /// 소리가 나는 것으로 보이나: 소리 배경이고 끄지 않았고, 재는 중이면 실제로 나고 있을 때(앱이 꺼졌다 켜졌거나 재생하지 못했으면 꺼짐).
-  /// 멈춘 독서는 이어 읽으면 날 소리라 켜짐으로 보인다
-  bool get _soundOn {
-    final s = timerScene;
-    return s.page != coverPage && !s.muted && (_audio.on || !_reading.running);
-  }
+  bool get _soundOn => timerSoundOn;
 
   void _leave() => Navigator.of(context).maybePop();
 
