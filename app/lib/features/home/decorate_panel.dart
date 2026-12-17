@@ -70,7 +70,7 @@ class DecorateBar extends StatelessWidget {
             compact: true,
           ),
         ),
-        const SizedBox(width: Space.l),
+        // 그림 · 글자 사이는 16 그대로 두고, 그 사이 빈 곳도 누르는 자리로 쓴다(그림만 남으면 폭 20이라 조금만 빗나가도 안 눌렸다, 2026-12-17 QA 영숙 F2)
         Semantics(
           button: true,
           enabled: canUndo,
@@ -81,19 +81,21 @@ class DecorateBar extends StatelessWidget {
             onPress: canUndo ? onUndo : null,
             child: SizedBox(
               height: Space.hit,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: Padding(
+                padding: const EdgeInsets.only(left: Space.l, right: Space.s),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
                 LucideIcon('Undo2', size: 20, color: canUndo ? AppColors.inkSoft : AppColors.inkFaint),
                 if (!narrow) ...[
                   const SizedBox(width: Space.xs),
                   Text('되돌리기', softWrap: false, style: AppType.body.copyWith(color: canUndo ? AppColors.inkSoft : AppColors.inkFaint)),
                 ],
               ]),
+              ),
             ),
           ),
         ),
-        const SizedBox(width: Space.l),
-        // 머리줄 '완료'는 본문색 글자 단추(DESIGN 5-1). 이 줄은 폭이 빠듯해 양옆 여백 없이 글자 폭만큼(start), 높이는 누르는 자리 48
-        SizedBox(height: Space.hit, child: TextLink(label: '완료', ink: true, start: true, onPress: onDone)),
+        // 머리줄 '완료'는 본문색 글자 단추(DESIGN 5-1). 이 줄은 폭이 빠듯해 글자는 오른쪽 끝에 붙이고 왼쪽 빈 곳까지 누르는 자리 48(end)
+        SizedBox(height: Space.hit, child: TextLink(label: '완료', ink: true, end: true, onPress: onDone)),
       ]);
 }
 

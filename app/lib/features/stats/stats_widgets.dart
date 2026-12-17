@@ -21,6 +21,27 @@ import '../book/labels.dart' show dateRange;
 TextStyle get _small => AppType.micro;
 
 
+/// 눈금 글자가 실제로 차지하는 크기(글자 크기 설정 포함). 칸을 고정 크기로 두면 큰 글씨에서 '15'의 5가 다음 줄로 내려가
+/// 날짜가 '1 5 1 1 2 2 3'으로 보였다(2026-12-17 QA 영숙 F1)
+Size _textSize(BuildContext context, String text, {double maxWidth = double.infinity, int lines = 1}) {
+  final p = TextPainter(text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(_small)), textAlign: TextAlign.center, textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: lines)
+    ..layout(maxWidth: maxWidth);
+  final s = p.size;
+  p.dispose();
+  return s;
+}
+
+/// 옆 글자와 닿지 않는 것만 남긴다(처음과 끝은 늘). at: 글자 가운데, w: 글자 폭
+List<T> _spaced<T>(List<T> items, double Function(T) at, double Function(T) w) {
+  if (items.length < 3) return items;
+  bool clear(T a, T b) => (at(b) - at(a)).abs() >= (w(a) + w(b)) / 2 + Space.xs;
+  final out = [items.first];
+  for (final x in items.sublist(1, items.length - 1)) {
+    if (clear(out.last, x) && clear(x, items.last)) out.add(x);
+  }
+  return out..add(items.last);
+}
+
 // ---------- 달력 ----------
 const _maxLayers = 4, _stepX = 4.0, _stepY = 2.0, _coverH = 46.0, _coverRatio = 1.42, _numH = 24.0;
 
@@ -76,6 +97,7 @@ class _DayCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = int.parse(day.substring(8));
     final w = math.min((_coverH / _coverRatio).roundToDouble(), math.max(16.0, cell - 4));
+    final numH = math.max(_numH, _textSize(context, '$n').height + 2); // 큰 글씨에서 숫자 아래가 잘렸다
     final side = (cell - w) / 2;
     final ids = (row?.books ?? const <String>[]).where((id) => lib.books.containsKey(id)).take(_maxLayers).toList();
     final titles = [for (final id in ids) bookTitle(lib, id)].whereType<String>().toList();
@@ -95,14 +117,17 @@ class _DayCell extends StatelessWidget {
           width: cell,
           child: Column(children: [
             SizedBox(
-              height: _numH,
+              height: numH,
               child: Center(
                 child: Container(
-                  constraints: const BoxConstraints(minWidth: _numH),
-                  height: _numH,
-                  decoration: BoxDecoration(color: selected ? AppColors.accent : null, borderRadius: BorderRadius.circular(_numH / 2)),
+                  constraints: BoxConstraints(minWidth: numH),
+                  height: numH,
+                  decoration: BoxDecoration(color: selected ? AppColors.accent : null, borderRadius: BorderRadius.circular(numH / 2)),
                   alignment: Alignment.center,
                   child: Text('$n',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
                       style: _small.face(selected || today ? AppFonts.uiBold : AppFonts.ui).copyWith(
                         color: selected ? AppColors.onAccent : today ? AppColors.ink : AppColors.inkSoft,
                       )),
@@ -157,7 +182,8 @@ class _Paper extends StatelessWidget {
 
 // ---------- 막대 그래프 ----------
 /// 그래프 높이 160(시안의 약 1.5배, 2026-11-17 사용자: 높낮이를 좀 더 높게), 위 여유 14(고른 값은 그래프 위 머리줄 StatHead가 보인다)
-const _plotH = 160.0, _topH = 14.0, _axisW = 38.0, _labelH = 26.0;
+/// 왼쪽 눈금 · 아래 날짜 칸은 이 값부터, 큰 글씨에서는 글자만큼 넓어진다
+const _plotH = 160.0, _topH = 14.0, _axisMin = 38.0, _labelMin = 26.0;
 
 class ReadingChart extends StatelessWidget {
   const ReadingChart({super.key, required this.bars, required this.selected, required this.unit, required this.onSelect});
@@ -168,35 +194,39 @@ class ReadingChart extends StatelessWidget {
 
   // 고른 막대 위 말풍선은 뺐다(늘 꺼져 있었다: 값은 그래프 위 머리줄, 2026-11-17 통계 시안)
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: _topH + _plotH + _labelH,
+  Widget build(BuildContext context) {
+    final lineH = _textSize(context, '0').height, labelH = math.max(_labelMin, lineH + 8);
+    return SizedBox(
+        height: _topH + _plotH + labelH,
         child: LayoutBuilder(builder: (context, c) {
           final w = c.maxWidth;
           final max = bars.fold<num>(0, (a, b) => math.max(a, b.ms));
           final ticks = yTicks(max);
+          final axisW = [_axisMin, for (final t in ticks) _textSize(context, tickLabel(t)).width + 6].reduce(math.max);
           double scale(num ms) => max > 0 ? ms / max * (_plotH - 6) : 0;
-          final plotW = math.max(0.0, w - _axisW);
+          final plotW = math.max(0.0, w - axisW);
           final cell = bars.isEmpty ? 0.0 : plotW / bars.length;
           final barW = math.max(3.0, math.min(unit == '월' ? 14.0 : 7.0, cell * 0.6));
-          double cx(int i) => _axisW + cell * (i + 0.5);
+          double cx(int i) => axisW + cell * (i + 0.5);
+          double labelW(int n) => math.max(30.0, _textSize(context, '$n').width);
           final sel = bars.indexWhere((b) => b.key == selected && b.ms > 0);
           const base = _topH + _plotH;
           double barH(num ms) => math.max(barW, scale(ms));
           return Stack(clipBehavior: Clip.none, children: [
             CustomPaint(
               size: Size(w, base + 6),
-              painter: _ChartPainter(bars: bars, ticks: [for (final t in ticks) base - scale(t * 60000)], w: w, base: base, cx: cx, barW: barW, barH: barH, sel: sel),
+              painter: _ChartPainter(bars: bars, ticks: [for (final t in ticks) base - scale(t * 60000)], w: w, base: base, axisW: axisW, cx: cx, barW: barW, barH: barH, sel: sel),
             ),
-            for (final t in ticks) Positioned(left: 0, width: _axisW - 6, top: base - scale(t * 60000) - 9, child: Text(tickLabel(t), style: _small)),
-            Positioned(left: 0, width: _axisW - 6, top: base - 9, child: Text('0', style: _small)),
-            for (final n in xLabels(bars.length))
-              Positioned(left: cx(n - 1) - 15, width: 30, top: base + 6, child: Text('$n', textAlign: TextAlign.center, style: _small)),
+            for (final t in ticks) Positioned(left: 0, width: axisW - 6, top: base - scale(t * 60000) - lineH / 2, child: Text(tickLabel(t), maxLines: 1, softWrap: false, style: _small)),
+            Positioned(left: 0, width: axisW - 6, top: base - lineH / 2, child: Text('0', maxLines: 1, style: _small)),
+            for (final n in _spaced(xLabels(bars.length), (n) => cx(n - 1), (n) => _textSize(context, '$n').width))
+              Positioned(left: cx(n - 1) - labelW(n) / 2, width: labelW(n), top: base + 6, child: Text('$n', maxLines: 1, softWrap: false, textAlign: TextAlign.center, style: _small)),
             for (var i = 0; i < bars.length; i++)
               Positioned(
-                left: _axisW + cell * i,
+                left: axisW + cell * i,
                 width: cell,
                 top: _topH,
-                height: _plotH + _labelH,
+                height: _plotH + labelH,
                 child: Semantics(
                   button: bars[i].ms > 0,
                   selected: i == sel,
@@ -207,13 +237,14 @@ class ReadingChart extends StatelessWidget {
           ]);
         }),
       );
+  }
 }
 
 class _ChartPainter extends CustomPainter {
-  _ChartPainter({required this.bars, required this.ticks, required this.w, required this.base, required this.cx, required this.barW, required this.barH, required this.sel});
+  _ChartPainter({required this.bars, required this.ticks, required this.w, required this.base, required this.axisW, required this.cx, required this.barW, required this.barH, required this.sel});
   final List<Bar> bars;
   final List<double> ticks;
-  final double w, base, barW;
+  final double w, base, axisW, barW;
   final double Function(int) cx;
   final double Function(num) barH;
   final int sel;
@@ -224,11 +255,11 @@ class _ChartPainter extends CustomPainter {
       ..color = AppColors.line
       ..strokeWidth = 1;
     for (final y in ticks) {
-      for (var x = _axisW; x < w; x += 8) {
+      for (var x = axisW; x < w; x += 8) {
         canvas.drawLine(Offset(x, y), Offset(math.min(x + 4, w), y), line);
       }
     }
-    canvas.drawLine(Offset(_axisW, base), Offset(w, base), line);
+    canvas.drawLine(Offset(axisW, base), Offset(w, base), line);
     for (var i = 0; i < bars.length; i++) {
       if (bars[i].ms <= 0) continue;
       final h = barH(bars[i].ms);
@@ -252,7 +283,7 @@ class MiniBar {
 }
 
 /// 작은 막대 그래프 높이 96(2026-11-17 사용자: 높낮이를 더 높게)
-const _miniPlotH = 96.0, _miniLabelH = 24.0, _miniBarMax = 52.0;
+const _miniPlotH = 96.0, _miniLabelMin = 24.0, _miniBarMax = 52.0;
 
 /// 통계 한 칸 머리줄(2026-11-17 시안): 왼쪽 제목, 오른쪽 가장 많은(또는 고른) 것 굵게와 그 값 회색 한 줄 아래
 class StatHead extends StatelessWidget {
@@ -303,31 +334,33 @@ class _MiniBarsState extends State<MiniBars> {
     final chosen = bars.where((b) => b.key == _picked && b.value > 0).firstOrNull;
     final shown = chosen ?? peak;
     const plotH = _miniPlotH;
-    final labelH = _miniLabelH + (widget.labelLines - 1) * 18.0;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       StatHead(title: widget.title, top: shown?.name, value: shown == null ? null : widget.valueText(shown)),
       if (shown == null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(widget.emptyText, style: AppType.sub)),
       if (widget.extra != null) Padding(padding: const EdgeInsets.only(top: Space.l), child: widget.extra),
       const SizedBox(height: Space.l),
-      SizedBox(
-        height: plotH + labelH,
-        child: LayoutBuilder(builder: (context, c) {
+      LayoutBuilder(builder: (context, c) {
           final w = c.maxWidth;
           final cell = bars.isEmpty ? 0.0 : w / bars.length;
+          // 아래 이름: 큰 글씨에서는 줄을 더 주고(길이 칸), 겹치는 것(시간대)은 뺀다
+          final lines = widget.labelLines > 1 && MediaQuery.textScalerOf(context).scale(10) >= 13 ? widget.labelLines * 2 : widget.labelLines;
+          double labelW(String s) => widget.labelLines > 1 ? math.max(48.0, cell) : math.max(math.max(48.0, cell), _textSize(context, s).width);
+          final labels = widget.labelLines > 1 ? widget.labels : _spaced(widget.labels, (l) => cell * (l.$1 + 0.5), (l) => _textSize(context, l.$2).width);
+          final labelH = [_miniLabelMin + (widget.labelLines - 1) * 18.0, for (final (_, s) in labels) _textSize(context, s, maxWidth: labelW(s), lines: lines).height + 6].reduce(math.max);
           // 칸이 좁은 시간대(24칸)는 가는 막대, 넓은 길이·요일 칸은 넓은 막대
           final barW = math.max(3.0, math.min(_miniBarMax, cell * (bars.length > 12 ? 0.62 : 0.7)));
           double barH(num v) => math.max(math.min(barW, 10.0), v / max * (plotH - 6));
-          return Stack(clipBehavior: Clip.none, children: [
+          return SizedBox(height: plotH + labelH, child: Stack(clipBehavior: Clip.none, children: [
             CustomPaint(
               size: Size(w, plotH + 2),
               painter: _MiniPainter(bars: bars, cell: cell, barW: barW, barH: barH, shownKey: shown?.key, plotH: plotH),
             ),
-            for (final (at, text) in widget.labels)
+            for (final (at, text) in labels)
               Positioned(
-                left: cell * (at + 0.5) - math.max(24.0, cell / 2),
-                width: math.max(48.0, cell),
+                left: cell * (at + 0.5) - labelW(text) / 2,
+                width: labelW(text),
                 top: plotH + 6,
-                child: Text(text, maxLines: widget.labelLines, textAlign: TextAlign.center, style: _small),
+                child: Text(text, maxLines: lines, textAlign: TextAlign.center, style: _small),
               ),
             for (var i = 0; i < bars.length; i++)
               Positioned(
@@ -342,9 +375,8 @@ class _MiniBarsState extends State<MiniBars> {
                   child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: bars[i].value > 0 ? () => setState(() => _picked = bars[i].key) : null),
                 ),
               ),
-          ]);
+          ]));
         }),
-      ),
     ]);
   }
 }

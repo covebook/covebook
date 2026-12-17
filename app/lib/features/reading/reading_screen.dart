@@ -403,24 +403,26 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
       SizedBox(height: rest * 0.26),
       _book(b, title, author, coverH * ratio, coverH, titleStyle, authorStyle, textW),
       SizedBox(height: gaps[0] + rest * 0.16),
-      _time(timeStyle, timeH),
-      SizedBox(height: gaps[1] + rest * 0.24),
-      // 토스트(책을 바꿨어요 · 갈피를 남겼어요)는 이 줄 위로 뜬다
+      // 토스트(책을 바꿨어요 · 갈피를 남겼어요)는 시계 위로 뜬다(단추 줄 위로 띄우니 시계를 덮었다, 2026-12-17 QA 영숙 F5)
       ToastAvoid(
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          _icon(
-            _soundOn ? 'Volume2' : 'VolumeX',
-            _page == coverPage
-                ? '소리 꺼짐, 눌러서 ${sceneName(_settings.scene)} 켜기'
-                : _soundOn
-                    ? '${sceneName(_page)} 켜짐, 눌러서 소리 끄기'
-                    : '소리 꺼짐, 눌러서 ${sceneName(_page)} 켜기',
-            _speaker,
-          ),
-          SizedBox(width: controlsSide),
-          _Round(playing: _reading.running || _reading.active == null, color: _page == coverPage ? _glow?.deep ?? NightColors.base : sceneDeep(_page), label: _reading.running ? '독서 끝내기' : '이어서 읽기', onPress: _playPause),
-          SizedBox(width: controlsSide),
-          _icon('BookmarkAdd', '갈피 추가', () => openNewBookmarkSheet(context, book: _bookId)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          _time(timeStyle, timeH),
+          SizedBox(height: gaps[1] + rest * 0.24),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            _icon(
+              _soundOn ? 'Volume2' : 'VolumeX',
+              _page == coverPage
+                  ? '소리 꺼짐, 눌러서 ${sceneName(_settings.scene)} 켜기'
+                  : _soundOn
+                      ? '${sceneName(_page)} 켜짐, 눌러서 소리 끄기'
+                      : '소리 꺼짐, 눌러서 ${sceneName(_page)} 켜기',
+              _speaker,
+            ),
+            SizedBox(width: controlsSide),
+            _Round(playing: _reading.running || _reading.active == null, color: _page == coverPage ? _glow?.deep ?? NightColors.base : sceneDeep(_page), label: _reading.running ? '독서 끝내기' : '이어서 읽기', onPress: _playPause),
+            SizedBox(width: controlsSide),
+            _icon('BookmarkAdd', '갈피 추가', () => openNewBookmarkSheet(context, book: _bookId)),
+          ]),
         ]),
       ),
       SizedBox(height: gaps[2] + rest * 0.08),

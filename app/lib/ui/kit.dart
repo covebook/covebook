@@ -696,6 +696,7 @@ class Screen extends StatelessWidget {
     this.hideTitle = false,
     this.background = AppColors.bg,
     this.pinFooter = true,
+    this.footerYields = false,
   });
   final List<Widget> children;
   final String? title;
@@ -710,6 +711,10 @@ class Screen extends StatelessWidget {
   /// 2026-11-20 사용자 '하단바 이런 거 그냥 고정해', '버튼 그냥 하단에 고정하고 윗부분은 살짝 그라데이션'. 붙인 단추 줄 바로 위는
   /// 흰 그라데이션([footerFade])으로 내용이 스며들 듯 사라진다. false면 내용 끝에 둔다
   final bool pinFooter;
+
+  /// 큰 글씨에서 키보드가 열려 있는 동안 아래 단추 줄을 치운다. 적는 일과 상관없는 단추만 있는 화면(책 정보: 갈피 남기기 · 읽기)에 켠다
+  /// (2026-12-17 QA 영숙 F3: 글자 2배에서 두 단추가 남은 자리를 차지해 한줄평 · 책 메모의 '완료'가 화면 밖으로 밀렸다)
+  final bool footerYields;
 
   /// 뒤로 대신 왼쪽에 둘 것(예: 고르는 중 '취소')
   final Widget? left;
@@ -746,7 +751,8 @@ class Screen extends StatelessWidget {
     final safeBottom = keyboard > 0 ? 0.0 : insets.bottom;
     // 아래 단추 줄을 화면 아래에 붙이나: 스크롤하지 않는 화면, 또는 pinFooter(기본). 키보드가 열려도 키보드 바로 위에 붙어 함께 오르내린다
     // (2026-11-25 사용자 '키보드 올라오는 거랑 버튼 렉': 전에는 키보드가 열리면 내용 끝으로 옮겨 단추가 한 번 튀었다)
-    final footerFixed = footer != null && (!scroll || pinFooter);
+    final yields = footerYields && keyboard > 0 && MediaQuery.textScalerOf(context).scale(10) >= 13;
+    final footerFixed = footer != null && !yields && (!scroll || pinFooter);
     // 밀어 넣은 화면은 모두 가운데 작은 제목(2026-11-17 사용자: 가운데 제목이면 깔끔). 큰 왼쪽 제목은 탭 첫 화면에만 남긴다.
     // 부제목은 내용 맨 위 한 줄로 옮긴다
     final bar = topBar ?? back;
@@ -821,7 +827,7 @@ class Screen extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         content,
-        if (footer != null && !footerFixed)
+        if (footer != null && !footerFixed && !yields)
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.page, Space.xl, Space.page, 0),
             // 내용 끝 단추 줄이 화면에 보이면 토스트가 그 위에 뜬다(ToastAvoid)
@@ -2922,11 +2928,14 @@ class SelectField extends StatelessWidget {
                 // (2026-11-21 갈피 남기기 시안: 두 줄이라 칸이 높았다. 같은 날 사용자 '가호 | 무라카미 이렇게 하지 말고 … 무라카미는 좀 작고 회색으로')
                 Expanded(
                   child: value != null && sub != null
-                      ? Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                          Flexible(child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.input.strong)),
-                          const SizedBox(width: Space.s),
-                          Flexible(child: Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.caption)),
-                        ])
+                      // 덧붙임은 칸의 2/5까지만 쓰고 나머지는 값이 쓴다(반씩 나누니 저자가 짧아도 제목이 반에서 잘렸다, 2026-12-17 QA 영숙)
+                      ? LayoutBuilder(
+                          builder: (_, box) => Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                            Flexible(child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.input.strong)),
+                            const SizedBox(width: Space.s),
+                            ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * 0.4), child: Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.caption)),
+                          ]),
+                        )
                       : WordText(value ?? placeholder, maxLines: 2, style: AppType.input.copyWith(color: value != null ? AppColors.ink : AppColors.inkFaint)),
                 ),
                 if (!disabled) ...[const SizedBox(width: Space.s), const Chevron()],
@@ -3004,13 +3013,14 @@ class TextLink extends StatelessWidget {
               onPress: disabled ? null : onPress,
               child: ConstrainedBox(
                 // 누르는 자리 높이 48(44였다, 2026-11-16 QA 영숙 F12)
-                constraints: const BoxConstraints(minHeight: Space.hit),
+                // 오른쪽 끝 글자(end)는 왼쪽으로 48까지 누른다(꾸미기 '완료'가 글자 폭 38뿐이었다, 2026-12-17 QA 영숙 F2)
+                constraints: BoxConstraints(minHeight: Space.hit, minWidth: end ? Space.hit : 0),
                 // 가운데 정렬은 양옆 8을 누르는 자리로 둔다(지금 앱 hitSlop 8). 왼쪽 정렬은 글자가 위 글줄과 맞게 여백 없이
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: start || end ? 0 : 8),
                   // 회색 글자 단추(soft: 장정 직접 고르기 · 계속 추가 · 나중에 정하기 · 조건 지우기 · 원문 보기 …)는 작고 보통 굵기 subLink 15(토스 '평생 수수료 무료'처럼,
                   // 2026-11-21 사용자 '서브 글씨들 토스랑 다르게 너무 두껍지 않나 크기랑 반영해서'). 갈색 · 본문색 · 주의색 글자 단추는 link 17 굵게
-                  child: Align(alignment: bottom ? Alignment.bottomCenter : Alignment.center, widthFactor: 1, child: _text()),
+                  child: Align(alignment: Alignment(end ? 1 : 0, bottom ? 1 : 0), widthFactor: 1, child: _text()),
                 ),
               ),
             ),

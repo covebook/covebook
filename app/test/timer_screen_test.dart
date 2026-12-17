@@ -11,6 +11,9 @@ import 'package:chaekjang/store/library_model.dart';
 import 'package:chaekjang/store/reading_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/store/timer_scene.dart';
+import 'package:chaekjang/ui/feedback.dart' show showToast;
+import 'package:chaekjang/ui/kit.dart' show showSheet;
+import 'package:chaekjang/ui/theme.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -129,6 +132,37 @@ void main() {
         closeReadingScene(nav.currentState!);
         await t.pumpAndSettle();
       }
+    }
+  });
+
+  testWidgets('갈피를 남긴 알림은 시계와 단추를 덮지 않는다(큰 글씨 · 작은 화면, 2026-12-17 QA 영숙 F5)', (t) async {
+    for (final text in [1.0, 1.5, 2.0]) {
+      begin();
+      t.view.physicalSize = const Size(360, 640) * 2;
+      t.view.devicePixelRatio = 2;
+      t.view.viewPadding = const FakeViewPadding(top: 48, bottom: 48);
+      t.view.padding = const FakeViewPadding(top: 48, bottom: 48);
+      addTearDown(t.view.reset);
+      final nav = GlobalKey<NavigatorState>();
+      await t.pumpWidget(MaterialApp(
+        key: ValueKey(text),
+        navigatorKey: nav,
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(text)), child: child!),
+        home: const Text('시작한 화면'),
+      ));
+      nav.currentState!.push(readingSceneRoute());
+      await t.pumpAndSettle();
+      final scene = t.element(find.byType(ReadingScreen));
+      showSheet<String>(scene, title: '갈피 남기기', builder: (_) => const Text('적던 갈피')).then((_) => showToast(scene, '갈피를 남겼어요.'));
+      await t.pumpAndSettle();
+      nav.currentState!.pop('id');
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 300));
+      final toast = t.getRect(find.byWidgetPredicate((w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == AppColors.toast));
+      expect(toast.bottom, lessThan(t.getRect(find.text('00:22:30')).top), reason: '글자 $text배');
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
     }
   });
 

@@ -373,6 +373,7 @@ class _BookScreenState extends State<BookScreen> {
         IconBtn(label: '더 보기', onPress: _menu, child: const HeadIcon('MoreHorizontal')),
       ]),
       footer: _footer(b, last),
+      footerYields: true,
       // 전환 칸은 위 줄 아래에 고정(스크롤하면 위 줄에 가려 잘렸다, 2026-11-18 사용자 '천장이 가리는 거 없애, 천장 고정')
       pinned: Padding(
         padding: const EdgeInsets.only(top: Space.xs),

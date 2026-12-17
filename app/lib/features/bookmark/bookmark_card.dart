@@ -425,6 +425,25 @@ class BookmarkCard extends StatelessWidget {
     return Semantics(container: true, button: true, label: '${data.title} 책 정보', excludeSemantics: true, onTap: tap, child: Pressable(onPress: tap, child: row));
   }
 
+  /// '저자 | 날짜'. 목록 카드는 한 줄: 모자라면 날짜가 아니라 저자를 줄인다(2026-12-17 QA 지민 F7 · 영숙 F4: '1…'로 날짜가 잘렸다).
+  /// 큰 글씨는 저자만으로 줄이 차서 날짜를 아래 줄에
+  Widget _authorDate(BuildContext context) {
+    final author = data.author ?? '';
+    if (!compact || author.isEmpty || data.date.isEmpty) {
+      return MetaText([author, data.date].where((s) => s.isNotEmpty).join(metaSep), style: _meta, maxLines: 2, overflow: TextOverflow.ellipsis);
+    }
+    if (MediaQuery.textScalerOf(context).scale(10) >= 13) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(author, style: _meta, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(data.date, style: _meta, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ]);
+    }
+    return Row(children: [
+      Flexible(child: Text(author, style: _meta, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      MetaText('$metaSep${data.date}', style: _meta, maxLines: 1, softWrap: false),
+    ]);
+  }
+
   Widget _sourceRow(double hair) => Row(children: [
         Container(
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), border: Border.all(color: AppColors.line, width: hair)),
@@ -440,7 +459,7 @@ class BookmarkCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(data.title, style: _srcTitle, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
-              MetaText([?data.author, data.date].where((s) => s.isNotEmpty).join(metaSep), style: _meta, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
+              Builder(builder: _authorDate),
             ]),
           ),
         ),

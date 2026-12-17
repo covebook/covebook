@@ -35,7 +35,7 @@
 - 약관 초안: [`legal/terms-draft-2026-11-18.md`](legal/terms-draft-2026-11-18.md), [`legal/privacy-draft-2026-11-16.md`](legal/privacy-draft-2026-11-16.md)
 - 결제 고지 문구: [`legal/notice-templates.md`](legal/notice-templates.md)
 - 문서 양식: [`templates/`](templates/README.md)
-- QA: [`qa/PERSONA_QA.md`](qa/PERSONA_QA.md)
+- QA: [`qa/PERSONA_QA.md`](qa/PERSONA_QA.md), 아이폰 [`qa/IPHONE_QA.md`](qa/IPHONE_QA.md)
 
 ## 결정 기록
 
