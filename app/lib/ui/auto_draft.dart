@@ -105,7 +105,7 @@ mixin AutoDraft<W extends StatefulWidget> on State<W> {
             child: Row(children: [
               Expanded(child: Semantics(liveRegion: true, child: WordText(editing ? '고치던 글을 이어서 열었어요.' : '쓰던 글을 이어서 열었어요.', style: AppType.sub))),
               const SizedBox(width: Space.s),
-              TextLink(label: editing ? '고치기 전으로' : '새로 쓰기', end: true, onPress: () => _confirmReset(editing)),
+              TextLink(label: editing ? '고치기 전으로' : '새로 쓰기', soft: true, end: true, onPress: () => _confirmReset(editing)),
             ]),
           ),
       ];
