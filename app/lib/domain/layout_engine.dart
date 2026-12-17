@@ -437,6 +437,14 @@ bool isStackBase(ShelfLayout layout, String bookId) {
   return p?.stackId != null && (p!.stackOrder ?? 0) == 0 && layout.placements.any((q) => q.stackId == p.stackId && q.bookId != bookId);
 }
 
+/// 끄는 동안 책장이 바뀌었을 때(되돌리기 · 다른 기기에서 받은 책장) 든 책을 계속 끌어도 되는지: 들 때와 같은 선반의 같은 곳에 있어야 한다.
+/// fromShelf가 비었으면 시트에서 든 책(책장에 없어야 한다). 2026-12-17 QA 민혁: 끄는 중 되돌리기를 누르면 없는 자리를 찾다 오류가 나 책이 공중에 남았다
+bool stillHeld(ShelfLayout base, ShelfLayout now, String bookId, String fromShelf) {
+  final p = placementOf(now, bookId), was = placementOf(base, bookId);
+  if (fromShelf.isEmpty) return p == null;
+  return p != null && was != null && p.shelfId == fromShelf && p.shelfId == was.shelfId && p.pos == was.pos && p.pose == was.pose && p.stackId == was.stackId && p.stackOrder == was.stackOrder;
+}
+
 /// 책을 자리에서 빼낸다(옆 책은 제자리). 받치던 책이 빠지면 위 책은 그 자리로 곧장 떨어진다. 다시 맞추는 것은 그 줄뿐
 ShelfLayout detach(ShelfLayout layout, String bookId, [BookMap? books]) {
   BookPlacement? gone;

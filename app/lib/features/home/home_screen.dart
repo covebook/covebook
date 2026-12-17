@@ -85,6 +85,7 @@ import '../../ui/plane_key.dart';
 import '../../ui/ribbons.dart';
 import '../../ui/row_bake.dart';
 import '../../ui/scene.dart';
+import '../../ui/tap_settle.dart';
 import '../../ui/theme.dart';
 import '../../ui/a11y_text.dart';
 import '../book/add_book_screen.dart' show openAddBook;
@@ -283,6 +284,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   ui.Path? _outlineOf(String? id) => id == null ? null : _outlines(id).firstOrNull?.path;
 
   Future<void> _onTap(Offset p) async {
+    // 끄는 중에 다른 손가락으로 책장을 누른 것은 듣지 않는다
+    if (_drag != null) return;
     // 꾸미는 중 책을 잡았던 손가락: 고르기·놓기는 잡기가 이미 했다
     if (_eatTap) {
       _eatTap = false;
@@ -346,6 +349,38 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (g == null || e.pointer != g.pointer) return;
     setState(() => _grab = null);
     if (!_lpDrag && _drag != null) _cancelDrag();
+  }
+
+  /// 끌던 것을 그만두고(책은 제자리로) 닿아 있는 손가락도 놓는다: 손가락이 아직 닿아 있어도 다시 움직인다고 새로 끌지 않는다.
+  /// 꾸미기 마치기 · 되돌리기 · 탭 바꾸기 · 뒤로처럼 끄는 중에 다른 손가락으로 누른 것이 이것부터 부른다. 끌던 것이 있었으면 true
+  /// (2026-12-17 QA 민혁: 끄는 중 완료를 누르면 남은 손가락이 다시 꾸미기로 들어갔다)
+  bool _dropHold() {
+    if (_grab != null) setState(() => _grab = null);
+    _lpDrag = false;
+    if (_drag == null) return false;
+    _cancelDrag();
+    return true;
+  }
+
+  /// 든 책을 뺀 배치(시트에서 든 책은 책장에 없으니 서랍에서만 뺀다)
+  ShelfLayout _without(ShelfLayout l, String id, String fromShelf) =>
+      fromShelf.isEmpty ? ShelfLayout(l.shelves, l.placements, [for (final x in l.drawer) if (x != id) x]) : detach(l, id, PlacementStore.instance.books);
+
+  /// 끄는 동안 책장이 바뀌었으면(표지를 새로 받음 · 다른 기기에서 받은 책장 · 토스트 되돌리기) 바뀐 책장에서 다시 잰다.
+  /// 든 책의 자리가 달라졌으면 끌기를 그만둔다. 계속 끌 수 있으면 true
+  bool _rebaseDrag() {
+    final d = _drag, s = PlacementStore.instance, l = s.layout;
+    if (d == null) return false;
+    if (identical(l, d.base)) return true;
+    if (l == null || !s.books.containsKey(d.id) || !stillHeld(d.base, l, d.id, d.shelfId)) {
+      _dropHold();
+      return false;
+    }
+    _drag = (id: d.id, shelfId: d.shelfId, start: d.start, centerDU: d.centerDU, widthDU: d.widthDU, path: d.path, detached: _without(l, d.id, d.shelfId), base: l);
+    _dragTarget = null;
+    _dropCache.clear();
+    _rowCache.clear();
+    return true;
   }
 
   /// 끌기 그만(제자리로)
@@ -456,6 +491,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _editId = id;
       _editMsg = null;
     });
+    TapSettle.changed();
     tabBarHidden.value = true;
     MiniTimerPlace.instance.setHidden(true);
     _computePanel();
@@ -480,6 +516,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (!mounted || _decorating) return;
     _placedNow.clear();
     setState(() => _placeOpen = true);
+    TapSettle.changed();
     tabBarHidden.value = true;
     MiniTimerPlace.instance.setHidden(true);
   }
@@ -490,6 +527,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 시트를 닫으면(손잡이 · 아래로 밀기 · 뒤로) 첫 책 안내도 걷는다. 책장이 아직 비었으면 '첫 책 꽂기'로 다시 한다
     _stopCoach();
     setState(() => _placeOpen = false);
+    TapSettle.changed();
     if (!_decorating) {
       tabBarHidden.value = false;
       MiniTimerPlace.instance.setHidden(false);
@@ -762,7 +800,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         centerDU: (at.dx - g.m.originX) / g.m.scale - sideMargin,
         widthDU: bookThickness(book),
         path: Path()..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(Shape.cover))),
-        detached: ShelfLayout(l.shelves, l.placements, [for (final x in l.drawer) if (x != id) x]),
+        detached: _without(l, id, ''),
+        base: l,
       );
     });
     _dragSprite = (image: image, rect: rect);
@@ -793,6 +832,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   void _exitDecorate() {
+    _dropHold();
     _clearPreview();
     _endSkinPreview();
     // 고른 스킨·책 옆면으로 빛을 다시 굽고 시작 사진을 버린다(지난 '선반, 벽지' 화면의 적용하기와 같다)
@@ -802,12 +842,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       shelfRefresh.value++;
     }
     setState(() {
-      _drag = null;
       _decorating = false;
       _editId = null;
       _panel = null;
       _editMsg = null;
     });
+    TapSettle.changed();
     tabBarHidden.value = false;
     MiniTimerPlace.instance.setHidden(false);
     IdleBars.instance.poke();
@@ -952,7 +992,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   // ---------- 끌어 옮기기(지금 앱 HomeScreen beginDrag·endDrag, useShelfDragPreview) ----------
   /// 잡은 책: 잡은 곳(콘텐츠 좌표)·잡은 항목 가운데와 폭(설계 단위)·윤곽·끄는 책을 뺀 배치(끌기 한 번에 한 번만 계산)
-  ({String id, String shelfId, Offset start, double centerDU, double widthDU, ui.Path path, ShelfLayout detached})? _drag;
+  /// base: 들 때의 책장(그사이 바뀌었는지 본다, [_rebaseDrag])
+  ({String id, String shelfId, Offset start, double centerDU, double widthDU, ui.Path path, ShelfLayout detached, ShelfLayout base})? _drag;
   Offset _dragNow = Offset.zero;
   bool _dragOk = true;
 
@@ -1025,7 +1066,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         centerDU: (lo + hi) / 2,
         widthDU: item != null ? itemWidth(item, l, s.books) : hi - lo,
         path: path,
-        detached: detach(l, id, s.books),
+        detached: _without(l, id, p.shelfId),
+        base: l,
       );
     });
     _makeDragSprite(path);
@@ -1155,8 +1197,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   void _dragStep() {
     _dragStepQueued = false;
-    final d = _drag;
-    if (d == null || !mounted) return;
+    if (!mounted || !_rebaseDrag()) return;
+    final d = _drag!;
     // 빼기 자리 위: 놓을 자리를 보지 않고 든 책만 빠진 책장을 보인다
     if (d.shelfId.isNotEmpty && _isOverRemove(_dragGlobal)) {
       _dragTarget = null;
@@ -1176,6 +1218,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   Future<void> _endDrag() async {
+    if (!_rebaseDrag()) return _stopAutoScroll();
     final d = _drag;
     // 첫 책 안내 중이었는지는 놓기 전에 본다(저장하면 책장을 다시 읽으며 안내가 먼저 끝날 수 있다)
     final onb = Onboarding.instance.active;
@@ -1503,6 +1546,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (mounted) _computePanel();
   }
 
+  /// 꾸미기 줄 되돌리기: 책을 끄는 중에 다른 손가락으로 눌렀으면 지금 끌던 것만 그만둔다
+  Future<void> _undoTapped() async {
+    if (!_dropHold()) await _undo();
+  }
+
   /// 되돌리기: 이번 꾸미기에서 마지막에 바꾼 것(배치·스킨·책 옆면)부터 한 번에 하나씩, 여러 번(배치는 PlacementStore가 30번까지 쌓는다,
   /// 2026-11-21 사용자 '되돌리기 1번밖에 안 되는 게 좀 별론데'). 이번에 바꾼 것이 없으면 지난 배치 편집
   Future<void> _undo() async {
@@ -1724,6 +1772,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 탭 바꾸기: 선반·벽지 탭에서는 고른 책을 놓는다(아래 칸이 그 탭 것으로 바뀐다)
   void _setDecoTab(DecorateTab t) {
     if (t == _decoTab) return;
+    _dropHold();
     setState(() {
       _decoTab = t;
       if (t != DecorateTab.books) {
@@ -2133,11 +2182,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 끄는 중에 앱이 뒤로 가면 끌기를 그만둔다(책은 제자리로, 꾸미기는 그대로). 기기 뒤로와 같은 모양
     // (2026-12-16 QA: 끌다 홈으로 나갔다 오면 책이 공중에 뜬 채 남았다)
-    if (state != AppLifecycleState.resumed && (_drag != null || _grab != null)) {
-      if (_grab != null) setState(() => _grab = null);
-      _lpDrag = false;
-      if (_drag != null) _cancelDrag();
-    }
+    if (state != AppLifecycleState.resumed) _dropHold();
     // 머리 손잡이 · 두 손가락 줄이기도 같다: 취소 이벤트가 안 오면 손잡이가 다시 안 잡히고 책장이 안 밀린 채로 남는다(2026-12-17 QA)
     if (state != AppLifecycleState.resumed) {
       _headPointer = null;
@@ -2753,9 +2798,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
           return;
         }
         if (!_decorating) return;
-        _grab = null;
-        _lpDrag = false;
-        if (_drag != null) _cancelDrag();
         _exitDecorate();
       },
       child: ColoredBox(
@@ -2836,7 +2878,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 color: shelfWallColor,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(TabHeader.paddingH, pad.top, TabHeader.paddingH, 0),
-                  child: Align(child: DecorateBar(tab: _decoTab, onTab: _setDecoTab, canUndo: _canUndo, onUndo: _undo, onDone: _exitDecorate)),
+                  child: Align(child: DecorateBar(tab: _decoTab, onTab: _setDecoTab, canUndo: _canUndo, onUndo: _undoTapped, onDone: _exitDecorate)),
                 ),
               ),
             ),

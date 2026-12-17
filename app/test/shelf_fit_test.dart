@@ -57,4 +57,21 @@ void main() {
     final order = [for (final it in shelfItems(next, 's1')) it.bookIds.first];
     expect(order.indexOf('b0'), greaterThan(3));
   });
+
+  test('끄는 동안 책장이 바뀌면 든 책의 자리가 그대로일 때만 이어서 끈다(2026-12-17 QA 민혁: 끄는 중 되돌리기에 오류가 나 책이 공중에 남았다)', () {
+    BookPlacement at(String id, double pos, {String shelf = 's1', int order = 0}) => BookPlacement(bookId: id, shelfId: shelf, order: order, pos: pos);
+    const shelves = [Shelf('s1', 0), Shelf('s2', 1)];
+    final base = ShelfLayout(shelves, [at('a', 0), at('b', 60, order: 1)]);
+    // 같은 내용을 다시 읽음 · 다른 책만 바뀜: 이어서
+    expect(stillHeld(base, ShelfLayout(shelves, [at('a', 0), at('b', 60, order: 1)]), 'a', 's1'), isTrue);
+    expect(stillHeld(base, ShelfLayout(shelves, [at('a', 0)], const ['b']), 'a', 's1'), isTrue);
+    // 빠졌거나 · 옮겨졌거나 · 다른 선반으로 갔으면 그만
+    expect(stillHeld(base, ShelfLayout(shelves, [at('b', 60)], const ['a']), 'a', 's1'), isFalse);
+    expect(stillHeld(base, ShelfLayout(shelves, [at('a', 20), at('b', 60, order: 1)]), 'a', 's1'), isFalse);
+    expect(stillHeld(base, ShelfLayout(shelves, [at('a', 0, shelf: 's2'), at('b', 60)]), 'a', 's1'), isFalse);
+    // 시트에서 든 책: 그사이 꽂혔으면 그만
+    final drawer = ShelfLayout(shelves, [at('b', 60)], const ['a']);
+    expect(stillHeld(drawer, drawer, 'a', ''), isTrue);
+    expect(stillHeld(drawer, base, 'a', ''), isFalse);
+  });
 }
