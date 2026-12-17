@@ -15,6 +15,7 @@ import '../../domain/library.dart';
 import '../../store/library_model.dart';
 import '../../store/library_store.dart' show archivedYears;
 import '../../store/placement_store.dart';
+import '../../services/safe_link.dart';
 import '../../ui/alert.dart';
 import '../../ui/book_visual.dart';
 import '../../ui/feedback.dart';
@@ -477,7 +478,8 @@ class _BookScreenState extends State<BookScreen> {
   Future<void> _openLink(String url) async {
     var ok = false;
     try {
-      ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      final u = safeLink(url);
+      ok = u != null && await launchUrl(u, mode: LaunchMode.externalApplication);
     } catch (e) {
       debugPrint('[link] $e');
     }

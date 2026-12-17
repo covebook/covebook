@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'safe_link.dart';
+
 const _channel = MethodChannel('app.covebook/auth');
 Completer<Uri?>? _waiting;
 bool _ready = false;
@@ -37,6 +39,8 @@ class _Resume with WidgetsBindingObserver {
 
 /// 로그인 창을 열고 돌아온 주소(취소면 null)
 Future<Uri?> openAuthSession(String url) async {
+  final page = loginPage(url);
+  if (page == null) throw StateError('로그인 주소가 올바르지 않아요');
   if (Platform.isIOS) {
     final back = await _channel.invokeMethod<String>('authenticate', {'url': url, 'scheme': 'chaekjang'});
     return back == null ? null : Uri.tryParse(back);
@@ -53,7 +57,7 @@ Future<Uri?> openAuthSession(String url) async {
   });
   WidgetsBinding.instance.addObserver(watch);
   try {
-    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
+    final ok = await launchUrl(page, mode: LaunchMode.inAppBrowserView);
     if (!ok) return null;
     return await w.future;
   } finally {

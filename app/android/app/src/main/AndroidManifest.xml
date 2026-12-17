@@ -18,7 +18,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- 기기 예약 알림(연 구독 갱신 전 안내, flutter_local_notifications): 기기를 다시 켜면 예약을 되살린다. 정확한 시각 알람은 쓰지 않는다 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- 자동 백업을 끈다: 로그인 토큰이 폰 밖으로 나가지 않게(2026-12-18 보안 점검). 서재는 로그인하면 서버에서 다시 받는다 -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config"
         android:label="책장한켠"
         android:name="${applicationName}"

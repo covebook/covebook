@@ -8,7 +8,6 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/book_list_import.dart' show isbn13Of;
 import '../../domain/library.dart';
@@ -19,7 +18,7 @@ import '../../store/placement_store.dart';
 import '../../ui/alert.dart';
 import '../../ui/book_visual.dart';
 import '../../ui/draft_guard.dart';
-import '../../ui/feedback.dart' show errorText;
+import '../../ui/feedback.dart' show errorText, openExternal;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../home/home_screen.dart' show showBookOnShelf;
@@ -525,7 +524,7 @@ class _AddBookScreenState extends State<AddBookScreen> {
   /// 표지 가운데(연필 단추 → 표지 바꾸기 · 삭제 시트, 책 정보 수정과 같은 부품 CoverEditTile, 2026-11-21), 아래 제공처 한 줄(시안)
   Widget _coverBlock(_Draft d) {
     final link = d.link;
-    void openLink() => launchUrl(Uri.parse(link!), mode: LaunchMode.externalApplication);
+    void openLink() => openExternal(context, link!, what: '판매 페이지');
     return Padding(
       padding: const EdgeInsets.only(top: Space.s, bottom: Space.l),
       child: Column(children: [

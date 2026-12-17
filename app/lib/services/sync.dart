@@ -882,8 +882,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       _timer = null;
       _again = false;
       await _runningDone?.future;
+      final token = await KvStore.get(_tokenKey);
       await wipeLocalData(); // 토큰·계정 사본·중지 표시도 함께 지운다
       _forgetAccount();
+      // 서버에서도 이 폰의 토큰을 못 쓰게 한다. 폰을 먼저 비워, 실패해도 로그아웃은 끝난다(한 해 동안 쓰지 않은 토큰은 서버가 받지 않는다)
+      if (token != null) api('POST', '/auth/logout', token).ignore();
       _set(state: SyncState.idle, error: null);
     } finally {
       _linking = false;

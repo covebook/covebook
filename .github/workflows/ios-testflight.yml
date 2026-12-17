@@ -35,17 +35,17 @@ jobs:
       # 홈 화면 '읽는 책' 위젯 프로비저닝(없으면 위젯 없이 빌드한다, .github/scripts/ios-signing.py)
       IOS_WIDGET_PROVISION_PROFILE: ${{ secrets.IOS_WIDGET_PROVISION_PROFILE }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Verify Xcode toolchain
         run: xcodebuild -version
       - name: Prepare isolated signing keychain
         run: python3 ../.github/scripts/ios-signing.py
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.47.6'
           channel: stable
           cache: true
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: '3.3'
           working-directory: app
