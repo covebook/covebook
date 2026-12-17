@@ -1,4 +1,6 @@
 // 큰 글씨의 갈피 보드와 구역 머리(2026-12-17 아이폰 시뮬레이터 점검): 쪽지끼리 겹쳐 글이 가려지고, 검색 결과 '8권'이 '8 / 권'으로 갈라졌다
+import 'dart:io';
+
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/bookmark/board_card.dart';
 import 'package:chaekjang/features/bookmark/board_screen.dart';
@@ -44,7 +46,8 @@ void main() {
 
   // 2026-12-17 QA: 글자 2배에서 책 넘김 점이 '전체 보기' · '+ 갈피' 단추 위에 겹쳤다
   testWidgets('책 넘김 점은 아래 단추와 겹치지 않는다', (t) async {
-    await (FontLoader('PretendardSemiBold')..addFont(rootBundle.load('assets/fonts/Pretendard-SemiBold.otf'))).load();
+    await t.runAsync(() => (FontLoader('PretendardSemiBold')..addFont(Future.value(ByteData.sublistView(File('assets/fonts/Pretendard-SemiBold.otf').readAsBytesSync())))).load());
+    await t.pump();
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearAllTestValues);
     for (final width in [360.0, 412.0]) {
@@ -63,6 +66,8 @@ void main() {
         if (scale == 1) expect((dots.center.dy - t.getRect(find.widgetWithText(Btn, '전체 보기')).center.dy).abs(), lessThan(3), reason: '보통 글자는 단추와 한 줄');
       }
     }
+    // 글꼴을 넣으면 '시스템 글꼴 바뀜' 알림이 늦게 와 다시 그리기를 예약한다. 새 Flutter(3.50)는 그 예약이 남은 채 끝나면 시험을 실패로 본다: 한 프레임 더 돌려 비운다
+    await t.pump();
   });
 
   testWidgets('좁은 화면 큰 글씨에서 구역 머리의 개수는 한 덩이로 다음 줄에 간다', (t) async {
