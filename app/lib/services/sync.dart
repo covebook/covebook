@@ -17,6 +17,8 @@ import '../db/kv_store.dart';
 import '../db/library_write.dart';
 import '../domain/bookcase.dart';
 import '../domain/sync.dart';
+import '../store/account_prefs.dart';
+import '../store/adopt_prefs.dart';
 import '../store/bookcase_store.dart';
 import '../store/files.dart' show imageDir, photosArrived;
 import '../store/library_model.dart';
@@ -136,6 +138,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 서버가 긴 감상을 아는지(V19부터: 받기 응답에 'essays'가 있다). 모르는 서버(재배포 전)에는 감상을 보내지 않고 올릴 표시를 남겨 둔다
   bool _essaysSupported = false;
+
+  /// 서버가 계정에 저장하는 꾸미기 · 목록을 아는지(V41부터: 받기 응답에 'prefs'가 있다)
+  bool _prefsSupported = false;
   Completer<void>? _runningDone;
   Timer? _timer;
   String? _verifiedToken;
@@ -165,7 +170,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _refreshPending() async {
     final p = await readPending();
     final l = await layoutState();
-    pending = p.length + (l.dirty ? 1 : 0);
+    pending = p.length + (l.dirty ? 1 : 0) + (_prefsSupported ? AccountPrefs.instance.unsent.length : 0);
     notifyListeners();
   }
 
@@ -276,6 +281,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await model.load();
     await model.flushPending();
     await queueAllChanges(fullDirty(model.lib));
+    await AccountPrefs.instance.queueAll();
     await KvStore.set(_revKey, '0');
     await KvStore.set(_filesKey, '[]');
     await KvStore.set(_tokenKey, created['token']! as String);
@@ -499,6 +505,21 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     return {...held, ...await _pushBatch(token, {...body, ...more})};
   }
 
+  /// 계정에 저장하는 꾸미기 · 목록(store/account_prefs). 바뀐 것이 있을 때만 따로 보낸다. 서버가 받지 않은 값은 다시 보내도 같아 올린 것으로 친다
+  Future<Map<String, ApiError>> _pushPrefs(String token) async {
+    final rejected = <String, ApiError>{};
+    await AccountPrefs.instance.load();
+    while (_prefsSupported) {
+      final rows = Map.fromEntries(AccountPrefs.instance.unsent.entries.take(1000));
+      if (rows.isEmpty) break;
+      rejected.addAll(await _pushBatch(token, {
+        'prefs': [for (final e in rows.entries) {'key': e.key, 'value': e.value.value, 'updatedAt': e.value.at}],
+      }));
+      await AccountPrefs.instance.sent(rows);
+    }
+    return rejected;
+  }
+
   Future<Map<String, ApiError>> _pushOnce(String token) async {
     final model = LibraryModel.instance;
     await model.load();
@@ -577,6 +598,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         final p = (await api('GET', '/sync/pull?since=$since&limit=500', token, null, const Duration(seconds: 45)))! as Map<String, Object?>;
         if (p['bookcases'] is List) _bookcasesSupported = true;
         if (serverKnowsEssays(p)) _essaysSupported = true;
+        if (p['prefs'] case final List<Object?> prefs) {
+          _prefsSupported = true;
+          await adoptPrefs(prefs);
+        }
         // 새 서버에서 예전 커서가 놓쳤을 수 있는 기록을 한 번 처음부터 다시 받는다
         if (((p['syncEpoch'] as num?) ?? 0) >= 2 && epoch < 2) {
           await KvStore.set(_revKey, '0');
@@ -618,7 +643,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         // 받은 배치는 저장과 화면을 한 번에 바꾼다(placement_store adoptRemote)
         if (p['layout'] case final Map<String, Object?> l?) await PlacementStore.instance.adoptRemote(l['layoutJson']! as String, l['updatedAt']! as String);
         if (p['bookcases'] case final List<Object?> list when list.isNotEmpty) {
+          final unsynced = await unsyncedBookcaseIds();
           for (final c in list.map(bookcaseFromWire).whereType<Bookcase>()) {
+            // 이 기기에서 고치고 아직 못 올린 지난해 책장이 더 새로우면 지킨다(곧 올라간다)
+            final mine = unsynced.contains(c.id) ? BookcaseStore.instance.of(c.year) : null;
+            if (mine != null && mine.updatedAt != mine.createdAt && DateTime.parse(mine.updatedAt).isAfter(DateTime.parse(c.updatedAt))) continue;
             await writeBookcase(c, synced: true);
           }
           await BookcaseStore.instance.load();
@@ -652,6 +681,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final r = (await api('GET', '/sync/pull?since=0&limit=1', token))! as Map;
     if (r['bookcases'] is List) _bookcasesSupported = true;
     if (serverKnowsEssays(r)) _essaysSupported = true;
+    if (r['prefs'] is List) _prefsSupported = true;
     // 낮은 revision이 나중에 커밋되면 변경을 놓칠 수 있는 구 서버에는 쓰지 않는다
     if (((r['syncEpoch'] as num?) ?? 0) < 2) throw StateError('서버 동기화 업데이트가 필요해요. 기록은 기기에 보관하고 있어요.');
     _verifiedToken = token;
@@ -691,6 +721,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       var rejected = const <String, ApiError>{};
       try {
         await _requireSafeServer(token);
+        if (_prefsSupported) await AccountPrefs.instance.fullOnce(() => KvStore.set(_revKey, '0'));
         // 켠 뒤 처음이거나, 해가 바뀌어 지난해 책장을 남겨야 하면 받기부터
         if (!_pulled || await BookcaseStore.instance.dueYear() != null) {
           _pulled = false;
@@ -706,7 +737,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         Future<void> push() => tolerate(() async {
           for (var attempt = 0; attempt < 2; attempt++) {
             try {
-              rejected = await _pushOnce(token);
+              rejected = {...await _pushOnce(token), ...await _pushPrefs(token)};
               if (attempt > 0 || _refilled || !rejected.values.any((e) => e.code == 'missing_reference')) return;
             } on ApiError catch (e) {
               if (attempt > 0 || (e.code != 'missing_files' && e.code != 'missing_reference')) rethrow;
@@ -926,6 +957,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await KvStore.set(_filesKey, '[]');
         await LibraryModel.instance.flushPending();
         await queueAllChanges(fullDirty(LibraryModel.instance.lib));
+        await AccountPrefs.instance.queueAll();
       }
       // 빈 폰으로 로그인했다: 서버의 책장을 다 받을 때까지 이 폰의 책장이 앞서지 않게 하고, 홈은 가져오는 중임을 보인다
       if (!loggedIn && LibraryModel.instance.lib.books.isEmpty) {

@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 import '../../ui/alert.dart';
 import '../../ui/feedback.dart';
 
-import '../../domain/library.dart' show ReadStatus, currentRound;
+import '../../domain/library.dart' show ReadStatus, Round, currentRound;
 
 import '../../app/app_nav.dart';
 import '../../services/ambient.dart';
@@ -29,27 +29,38 @@ void startNewReading(String? bookId) {
   askNotificationsOnce();
 }
 
-/// 완독한 책을 새로 읽기 시작할 때: '다시 읽기를 시작할까요?'(새 회차). 모든 입구(책 정보 · 책장 시트 · 읽기 탭 · 공유)가 이 한 곳에서 묻는다
-/// (2026-11-19 타이머 점검 B6: 책 정보만 물어서, 다른 입구에서 시작하면 끝난 회차에 기록이 붙었다). 고르지 않거나 새 회차를 저장하지 못하면 false
+/// 완독한 책을 다시 잡을 때 고르는 것: 새 회차로 다시 읽기 · 잘못 누른 완독 취소
+enum AgainPick { reread, undo }
+
+/// '다시 읽기를 시작할까요?' 창 하나(책 정보 · 읽기 시작이 같이 쓴다). 고르지 않으면 null.
+/// undo: '완독 취소'도 고를 수 있다(2026-12-17 사용자 '되돌리는 길 두자'). 책 정보의 '다시 읽기' 단추처럼 뜻이 분명한 곳은 끈다
+Future<AgainPick?> askAgain(BuildContext context, Round last, {bool undo = true}) async {
+  AgainPick? pick;
+  final again = '${last.index + 1}회차가 생기고 진도는 0쪽부터예요. 지난 회차의 완독일, 독서 기록, 갈피는 그대로 남아요.';
+  await appAlert(context, '다시 읽기를 시작할까요?', undo ? '$again\n\n완독을 잘못 눌렀으면 완독 취소를 골라 주세요. 완독일만 지우고 이어서 읽어요.' : again, [
+    const AlertButton('취소', style: AlertStyle.cancel),
+    AlertButton('다시 읽기', onPress: () => pick = AgainPick.reread),
+    if (undo) AlertButton('완독 취소', onPress: () => pick = AgainPick.undo),
+  ]);
+  return pick;
+}
+
+/// 완독한 책을 새로 읽기 시작할 때: 다시 읽기(새 회차)나 완독 취소(그 회차를 이어서). 모든 입구(책 정보 · 책장 시트 · 읽기 탭 · 공유)가 이 한 곳에서 묻는다
+/// (2026-11-19 타이머 점검 B6: 책 정보만 물어서, 다른 입구에서 시작하면 끝난 회차에 기록이 붙었다). 고르지 않거나 저장하지 못하면 false
 Future<bool> confirmReread(BuildContext context, String bookId) async {
   final model = LibraryModel.instance;
   final b = model.lib.books[bookId];
   final last = currentRound(model.lib, bookId);
   if (b == null || b.status != ReadStatus.read || last?.finishedAt == null) return true;
-  // 창 단추는 창이 닫힐 때 불리고 기다려 주지 않는다: 고른 것만 적어 두고 새 회차 저장은 여기서 기다린다
-  // (단추 안에서 저장을 기다린 뒤 ok를 바꿔, 창이 먼저 끝나 '다시 읽기'를 골라도 시작하지 않았다)
-  Future<void>? reread;
-  await appAlert(context, '다시 읽기를 시작할까요?', '${last!.index + 1}회차가 생기고 진도는 0쪽부터예요. 지난 회차의 완독일, 독서 기록, 갈피는 그대로 남아요.', [
-    const AlertButton('취소', style: AlertStyle.cancel),
-    AlertButton('다시 읽기', onPress: () => reread = model.reread(bookId)),
-  ]);
-  if (reread == null) return false;
+  // 고른 것만 받아 저장은 여기서 기다린다(단추 안에서 저장을 기다린 뒤 값을 바꿔, 창이 먼저 끝나 '다시 읽기'를 골라도 시작하지 않았다)
+  final pick = await askAgain(context, last!);
+  if (pick == null) return false;
   try {
-    await reread;
+    await (pick == AgainPick.reread ? model.reread(bookId) : model.cancelFinish(bookId, ReadStatus.reading));
     return true;
   } catch (e) {
     // 실패는 늘 알린다(DESIGN 11장)
-    if (context.mounted) appAlert(context, '다시 읽기를 시작하지 못했어요', errorText(e));
+    if (context.mounted) appAlert(context, pick == AgainPick.reread ? '다시 읽기를 시작하지 못했어요' : '완독을 취소하지 못했어요', errorText(e));
     return false;
   }
 }

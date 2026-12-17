@@ -121,7 +121,7 @@ Future<void> openTermsPage(BuildContext context) => Navigator.of(context, rootNa
               ),
               for (final p in paras) legalParagraph(p),
             ],
-            Padding(padding: const EdgeInsets.only(top: Space.l), child: Text('시행일은 정식 출시 때 정합니다.', style: AppType.caption)),
+            Padding(padding: const EdgeInsets.only(top: Space.l), child: Text('시행일: 2026년 12월 15일', style: AppType.caption)),
           ],
         ),
       ),

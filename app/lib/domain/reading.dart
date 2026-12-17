@@ -375,6 +375,42 @@ Library applyStatus(Library lib, String myBookId, ReadStatus status, String now,
   return lib.copy(rounds: rounds, books: {...lib.books, myBookId: book.patch(status: status, currentPage: page, updatedAt: now)});
 }
 
+/// 완독 취소(2026-12-17 사용자 '되돌리는 길 두자'): 마지막 회차의 완독일만 지우고 [status]로. 쪽 · 시작일 · 독서 기록 · 갈피는 그대로.
+/// 읽기 전으로 돌릴 때 기록도 갈피도 없는 회차면 회차까지 지운다(통계의 완독 수에 남지 않게). 완독한 회차가 없으면 여느 상태 바꾸기
+Library unfinish(Library lib, String myBookId, ReadStatus status, String now) {
+  final book = lib.books[myBookId], last = currentRound(lib, myBookId);
+  if (book == null || status == ReadStatus.read) return lib;
+  if (last?.finishedAt == null) return applyStatus(lib, myBookId, status, now);
+  final rounds = {...lib.rounds};
+  if (status == ReadStatus.want && _bareRound(lib, last!)) {
+    rounds.remove(last.id);
+  } else {
+    rounds[last!.id] = last.copyWith(finishedAt: null, paused: status == ReadStatus.paused, updatedAt: now);
+  }
+  return lib.copy(rounds: rounds, books: {...lib.books, myBookId: book.patch(status: status, updatedAt: now)});
+}
+
+/// 독서 기록도, 그 회차를 연 뒤 남긴 갈피도 없는 회차
+bool _bareRound(Library lib, Round r) =>
+    !lib.sessions.values.any((s) => s.roundId == r.id) && !lib.bookmarks.values.any((m) => m.myBookId == r.myBookId && m.createdAt.compareTo(r.createdAt) >= 0);
+
+/// 방금 한 완독 되돌리기(토스트 '되돌리기'): 상태 · 현재 쪽 · 회차를 완독 전([book] · [round], 회차가 없었으면 null) 그대로. 그사이 매긴 별점 · 한줄평은 남긴다
+Library restoreBeforeFinish(Library lib, MyBook book, Round? round, String now) {
+  final cur = lib.books[book.id], last = currentRound(lib, book.id);
+  if (cur == null) return lib;
+  final rounds = {...lib.rounds};
+  if (round != null) {
+    rounds[round.id] = round.copyWith(updatedAt: now);
+  } else if (last != null) {
+    if (_bareRound(lib, last)) {
+      rounds.remove(last.id);
+    } else {
+      rounds[last.id] = last.copyWith(finishedAt: null, updatedAt: now);
+    }
+  }
+  return lib.copy(rounds: rounds, books: {...lib.books, book.id: cur.patch(status: book.status, currentPage: book.currentPage, updatedAt: now)});
+}
+
 // ---------- 읽기 상태 · 현재 쪽 규칙(한 곳, 2026-11-24 사용자 1단계) ----------
 // 들어오는 길(타이머 저장 · 읽은 시간 직접 추가 · 기록 수정 · 기록 삭제 · 현재 쪽 고치기)이 모두 아래를 거친다.
 //  1. 책에 연결된 기록을 저장할 때 도달한 쪽이 판본 전체 쪽수(있고 0보다 클 때만) 이상이면 완독(완독일은 그 기록을 시작한 날). 이미 완독이면 그대로
@@ -382,7 +418,7 @@ Library applyStatus(Library lib, String myBookId, ReadStatus status, String now,
 //  3. 기록의 도달한 쪽을 고치거나 기록을 지우면, 책의 현재 쪽이 그 기록의 예전 도달한 쪽과 같았을 때만 같은 회차에 남은 기록의 도달한 쪽 중 가장 큰 값으로
 //     (없으면 그 기록의 시작 쪽, 그것도 없으면 비움). 사용자가 직접 적은 다른 값은 그대로.
 //     비어 있던 도달한 쪽을 새로 적으면 저장할 때처럼 현재 쪽을 앞으로만 옮긴다(2026-12-17)
-//  4. 완독은 자동으로 되돌리지 않는다(기록을 지우거나 쪽을 낮춰도 상태는 그대로)
+//  4. 완독은 자동으로 되돌리지 않는다(기록을 지우거나 쪽을 낮춰도 상태는 그대로). 잘못 누른 완독은 사람이 되돌린다(unfinish · restoreBeforeFinish)
 
 /// 판본 전체 쪽수(값이 있고 0보다 클 때만)
 num? bookPageCount(Library lib, String myBookId) {

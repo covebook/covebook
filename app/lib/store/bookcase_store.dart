@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../db/kv_store.dart';
+import '../db/library_write.dart' show localDataChanged, nowIso;
 import '../domain/bookcase.dart';
 import '../domain/sample_cleanup.dart' show isSampleBookId;
+import '../domain/layout.dart' show ShelfLayout;
 import '../domain/library.dart' show Library;
 import 'library_model.dart';
 import 'library_store.dart' show layoutChangedAt, loadLayout, readBookcases, writeBookcase;
@@ -76,10 +78,44 @@ class BookcaseStore extends ChangeNotifier with WidgetsBindingObserver {
     return yearToArchive(model.lib, await layoutChangedAt(), [for (final c in bookcases) c.year], now ?? DateTime.now(), _pureSamples(model.lib));
   }
 
+  /// 그해 책장(없으면 null)
+  Bookcase? of(int year) => bookcases.where((c) => c.year == year).firstOrNull;
+
+  /// 지금 고칠 수 있는 지난해 책장(1월 1일 ~ 7일, domain bookcaseEditable)
+  Bookcase? editable([DateTime? now]) => bookcases.where((c) => bookcaseEditable(c.year, now ?? DateTime.now())).firstOrNull;
+
+  /// 고친 배치를 그해 책장에 저장한다(지난해 책장 고치기, store/year_edit)
+  Future<void> saveYear(int year, ShelfLayout next) async {
+    final c = of(year);
+    if (c == null) throw StateError('$year년 책장을 찾지 못했어요');
+    final model = LibraryModel.instance;
+    await model.load();
+    final r = relayBookcase(c, next, model.lib, nowIso());
+    if (r.bindings.isNotEmpty) await model.commitLib(model.lib.copy(bindings: {...model.lib.bindings, for (final b in r.bindings) b.id: b}));
+    await _put(r.bookcase);
+  }
+
+  Future<void> _put(Bookcase c) async {
+    await writeBookcase(c);
+    bookcases = [...bookcases.where((x) => x.year != c.year), c]..sort((a, b) => a.year - b.year);
+    notifyListeners();
+    localDataChanged.value++;
+  }
+
+  /// 새해에 뒤늦게 적은 지난해 완독을 그해 책장에 옮긴다
+  Future<void> _catchUp(DateTime now) async {
+    final c = editable(now);
+    final books = c == null ? null : lateFinishes(c, LibraryModel.instance.lib);
+    if (c != null && books != null) await _put(c.edited(nowIso(), books: books));
+  }
+
   Future<int?> _check(DateTime now, bool afterPull) async {
     if ((syncBusy && !afterPull) || await KvStore.get(pullAllKey) != null) return null;
     final year = await dueYear(now);
-    if (year == null) return null;
+    if (year == null) {
+      await _catchUp(now);
+      return null;
+    }
     if (!afterPull && await (pullFirst?.call() ?? Future.value(false))) return bookcases.any((c) => c.year == year) ? year : null;
     return _keep(year, now);
   }
@@ -93,9 +129,7 @@ class BookcaseStore extends ChangeNotifier with WidgetsBindingObserver {
     if (r.bookcase.books.isEmpty) return null;
     // 배치를 읽는 사이 바뀐 서재에 얹는다(앞에 잡아 둔 서재로 저장하면 그사이 넣은 책 · 기록이 지워진다, 2026-12-17 QA)
     await model.commitLib(model.lib.copy(bindings: {...model.lib.bindings, for (final b in r.bindings) b.id: b}));
-    await writeBookcase(r.bookcase);
-    bookcases = [...bookcases.where((c) => c.year != year), r.bookcase]..sort((a, b) => a.year - b.year);
-    notifyListeners();
+    await _put(r.bookcase);
     // ignore: avoid_print
     print('[bookcase] $year년 책장을 남겼어요(${r.bookcase.books.length}권, 선반 ${r.bookcase.layout.shelves.length})');
     return year;

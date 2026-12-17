@@ -36,7 +36,9 @@ import '../settings/settings_screen.dart' show openProfile;
 import 'decorate_panel.dart';
 import 'place_sheet.dart';
 import 'year_pager.dart';
-import '../../domain/bookcase.dart' show Bookcase;
+import 'year_shelf.dart' show YearHeader;
+import '../../domain/bookcase.dart';
+import '../../store/adopt_prefs.dart' show lookArrived;
 import '../../store/bookcase_store.dart';
 import '../../app/app_shell.dart' show tabBarHidden;
 import '../../app/app_nav.dart' show AppNav, AppTab;
@@ -71,7 +73,8 @@ import '../../ui/book_key.dart';
 import '../../ui/cover_photo.dart';
 import '../../scene_config/spine_look.dart';
 import '../../scene_config/skin.dart' show SkinChoice, setSkin, skinChoice;
-import '../../store/skin_store.dart' show keepFree, saveSkin, skinLocked, syncSkinEntitlement;
+import '../../store/year_edit.dart';
+import '../../store/skin_store.dart' show keepFree, saveSkin, shownSkin, skinLocked, syncSkinEntitlement, wantedSkin;
 import '../../services/shelf_widget.dart';
 import '../../ui/widget_row_art.dart' show RowSource, shootWidgetRow;
 import 'row_tween.dart';
@@ -141,11 +144,94 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   void _bookcasesChanged() {
     if (!mounted) return;
     setState(() => _bookcases = BookcaseStore.instance.bookcases);
+    if (showYearOnShelf.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _showYear());
     // 지난해 책장을 남긴 뒤에야 올해 쓸 수 있는 칸으로 맞춘다(place_books enforceShelfLimit)
     if (iapOn) enforceShelfLimit().catchError((Object _) => 0);
   }
 
-  bool _shelfBack() => _pagerKey.currentState?.back() ?? false;
+  // 지난해 책장을 열거나 닫는 잠깐은 뒤로를 삼킨다(쪽이 넘어가면 다른 책장을 고치게 된다)
+  bool _shelfBack() => _yearEdit != null || _liveYear != null || (_pagerKey.currentState?.back() ?? false);
+
+  // ---------- 지난해 책장 고치기(1월 1일 ~ 7일, 2026-12-17 사용자) ----------
+  /// 고치는 중인 지난해 책장: 같은 꾸미기 · 꽂기를 그해 책장에 건다(store/year_edit). 없으면 지금 책장
+  ({int year, PlacementStore store, ScrollController scroll, double back, bool place})? _yearEdit;
+
+  /// 지금 편집 · 그리기가 보는 배치
+  PlacementStore get _placement => _yearEdit?.store ?? PlacementStore.instance;
+
+  /// 지금 구워 둔 줄이 어느 해 책장인지(null이면 지금 책장). 그해 쪽에 이 책장을 얹어 고친다
+  int? _liveYear;
+  Timer? _yearTimer;
+
+  /// 지난해 책장 쪽의 '꾸미기' · '책장에 꽂기': 그해 책장을 읽어 구운 뒤(_runOnce) 그 자리에서 연다. scroll은 그 쪽의 세로 밀기
+  Future<void> _editYear(Bookcase c, ScrollController scroll, {bool place = false}) async {
+    if (_yearEdit != null || _decorating || _placeOpen || !bookcaseEditable(c.year, DateTime.now())) return;
+    final store = yearPlacement(c.year);
+    try {
+      await store.ensure();
+    } catch (e) {
+      if (mounted) appAlert(context, '책장을 열지 못했어요', errorText(e));
+      return;
+    }
+    if (!mounted || _yearEdit != null) return;
+    setState(() => _yearEdit = (year: c.year, store: store, scroll: scroll, back: _scroll.hasClients ? _scroll.offset : 0, place: place));
+    _refresh();
+  }
+
+  /// 그해 책장을 다 구웠다: 보던 자리 그대로 꾸미기나 꽂기 시트를 연다
+  void _yearReady() {
+    final e = _yearEdit;
+    if (!mounted || e == null) return;
+    if (_scroll.hasClients && e.scroll.hasClients) _scroll.jumpTo(e.scroll.offset.clamp(0.0, _scroll.position.maxScrollExtent));
+    e.place ? _openPlace() : _enterDecorate();
+  }
+
+  /// 고치기를 마쳤다: 고친 것이 있으면 그해 쪽이 새 모습을 구울 때까지(_yearBaked) 지금 그림을 두었다가, 지금 책장으로 돌아간다
+  void _leaveYear() {
+    final e = _yearEdit;
+    if (e == null) return;
+    if (_scroll.hasClients && e.scroll.hasClients) e.scroll.jumpTo(_scroll.offset.clamp(0.0, e.scroll.position.maxScrollExtent));
+    if (e.store.editMark == 0) return _backToNow();
+    _yearTimer?.cancel();
+    _yearTimer = Timer(const Duration(seconds: 5), _backToNow);
+  }
+
+  /// 지금 책장으로 돌아왔다: 고치기 전에 보던 세로 자리로
+  void _yearClosed() {
+    if (mounted && _scroll.hasClients) _scroll.jumpTo(_yearBack.clamp(0.0, _scroll.position.maxScrollExtent));
+  }
+
+  void _yearBaked(Bookcase c) {
+    final e = _yearEdit;
+    if (e == null || _decorating || _placeOpen || c.year != e.year || BookcaseStore.instance.of(c.year)?.updatedAt != c.updatedAt) return;
+    _backToNow();
+  }
+
+  void _backToNow() {
+    _yearTimer?.cancel();
+    _yearTimer = null;
+    if (!mounted || _yearEdit == null || _decorating || _placeOpen) return;
+    _yearBack = _yearEdit!.back;
+    setState(() => _yearEdit = null);
+    _refresh();
+  }
+
+  /// 지난해 책장을 고치기 전에 지금 책장에서 보던 세로 자리
+  double _yearBack = 0;
+
+  /// 새해 안내의 '2026년 책장으로 가기': 모아 보기로 줄여 어느 쪽에 있는지 보이며 그해 책장으로 옮겨 간다
+  void _showYear() {
+    final year = showYearOnShelf.value;
+    if (year == null || !mounted) return;
+    final pager = _pagerKey.currentState;
+    final at = _bookcases.indexWhere((c) => c.year == year);
+    if (pager == null || at < 0 || _decorating || _placeOpen || _drag != null || _yearEdit != null) return; // 책장이 다 그려지면 다시(_bookcasesChanged · _runOnce)
+    showYearOnShelf.value = null;
+    pager.travelTo(_bookcases.length - at).then((arrived) {
+      if (!arrived || !mounted) return;
+      showToast(context, bookcaseEditable(year, DateTime.now()) ? '1월 $bookcaseEditDays일까지 고칠 수 있어요. 왼쪽으로 밀면 올해 책장이에요.' : '왼쪽으로 밀면 올해 책장이에요.');
+    });
+  }
 
   /// 새 폰 · 다시 로그인: 서버의 서재를 처음 받는 중인지
   bool _firstPull = SyncService.instance.firstPull;
@@ -210,6 +296,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   void _tryFocus() {
     final id = _pendingFocus, g = _geom, c = _case;
     if (id == null || g == null || c == null) return;
+    // 지난해 책장을 고치던 중이면 지금 책장을 다시 구운 뒤에(_runOnce 끝에서 다시 부른다)
+    if (_yearEdit != null || _liveYear != null) return;
     // 지난 책장을 보고 있었으면 지금 책장으로
     _pagerKey.currentState?.goTo(0);
     final i = [for (var k = 0; k < c.rows.length; k++) if (c.rows[k].books.any((b) => b.id == id)) k].firstOrNull;
@@ -254,14 +342,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         }
       });
 
-  /// 그린 책(잠긴 칸 빼고)마다 화면 윤곽(콘텐츠 좌표)과 가장 앞 깊이. 줄마다 그릴 때와 같은 카메라·변환
-  Iterable<({String id, ui.Path path, double z})> _outlines([String? only]) sync* {
-    final g = _geom, c = _case;
-    if (g == null || c == null) return;
+  /// 그린 책(잠긴 칸 빼고)마다 화면 윤곽(콘텐츠 좌표)과 가장 앞 깊이. 줄마다 그릴 때와 같은 카메라·변환.
+  /// [rows]: 지금 화면에 그리는 줄(미리 보기·미끄러지는 중). 없으면 확정된 배치
+  Iterable<({String id, ui.Path path, double z})> _outlines([String? only, List<RowCase>? rows]) sync* {
+    final g = _geom, shown = rows ?? _case?.rows;
+    if (g == null || shown == null) return;
     final cam = Cam(viewPitchMin);
-    for (var i = 0; i < g.lockedFrom && i < g.geo.length && i < c.rows.length; i++) {
+    for (var i = 0; i < g.lockedFrom && i < g.geo.length && i < shown.length; i++) {
       final px = Affine(g.m.scale, g.m.originX + sideMargin * g.m.scale, g.contentTop + g.geo[i].baseline);
-      for (final b in c.rows[i].books) {
+      for (final b in shown[i].books) {
         if (only != null && b.id != only) continue;
         yield (id: b.id, path: bookOutline(cam, px, b), z: corners(b).map((v) => v.z).reduce(math.min));
       }
@@ -281,7 +370,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return best;
   }
 
-  ui.Path? _outlineOf(String? id) => id == null ? null : _outlines(id).firstOrNull?.path;
+  ui.Path? _outlineOf(String? id, [List<RowCase>? rows]) => id == null ? null : _outlines(id, rows).firstOrNull?.path;
 
   Future<void> _onTap(Offset p) async {
     // 끄는 중에 다른 손가락으로 책장을 누른 것은 듣지 않는다
@@ -364,12 +453,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 든 책을 뺀 배치(시트에서 든 책은 책장에 없으니 서랍에서만 뺀다)
   ShelfLayout _without(ShelfLayout l, String id, String fromShelf) =>
-      fromShelf.isEmpty ? ShelfLayout(l.shelves, l.placements, [for (final x in l.drawer) if (x != id) x]) : detach(l, id, PlacementStore.instance.books);
+      fromShelf.isEmpty ? ShelfLayout(l.shelves, l.placements, [for (final x in l.drawer) if (x != id) x]) : detach(l, id, _placement.books);
 
   /// 끄는 동안 책장이 바뀌었으면(표지를 새로 받음 · 다른 기기에서 받은 책장 · 토스트 되돌리기) 바뀐 책장에서 다시 잰다.
   /// 든 책의 자리가 달라졌으면 끌기를 그만둔다. 계속 끌 수 있으면 true
   bool _rebaseDrag() {
-    final d = _drag, s = PlacementStore.instance, l = s.layout;
+    final d = _drag, s = _placement, l = s.layout;
     if (d == null) return false;
     if (identical(l, d.base)) return true;
     if (l == null || !s.books.containsKey(d.id) || !stillHeld(d.base, l, d.id, d.shelfId)) {
@@ -426,14 +515,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   static const _moveRight = CustomSemanticsAction(label: '오른쪽으로 한 칸 옮기기');
 
   Future<void> _moveByA11y(String id, int d) async {
-    final s = PlacementStore.instance, l = s.layout;
+    final s = _placement, l = s.layout;
     if (l == null) return;
     if (_editId != id) setState(() => _editId = id);
     final r = moveBy(l, s.books, id, d);
     final view = View.of(context);
     final ok = r.ok && await _apply(r);
     if (!mounted) return;
-    final now = PlacementStore.instance.layout;
+    final now = _placement.layout;
     final p = now == null ? null : placementOf(now, id);
     var text = d < 0 ? '더 왼쪽으로 옮길 수 없어요' : '더 오른쪽으로 옮길 수 없어요';
     if (ok && now != null && p != null) {
@@ -484,7 +573,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   Future<void> _enterDecorate([String? id]) async {
-    await PlacementStore.instance.ensure();
+    await _placement.ensure();
     if (!mounted) return;
     setState(() {
       _startDecorate();
@@ -512,7 +601,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   final List<String> _placedNow = [];
 
   Future<void> _openPlace() async {
-    await PlacementStore.instance.ensure();
+    await _placement.ensure();
     if (!mounted || _decorating) return;
     _placedNow.clear();
     setState(() => _placeOpen = true);
@@ -532,12 +621,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       tabBarHidden.value = false;
       MiniTimerPlace.instance.setHidden(false);
       IdleBars.instance.poke();
+      _leaveYear();
     }
   }
 
   /// 시트에 보일 책: 책장에 놓을 수 있는 내 책(숨긴 책 · 예시 책 빼고). 첫 책 안내로 들고 온 책이 맨 앞
   List<PlaceItem> _placeItems() {
-    final s = PlacementStore.instance, l = s.layout, lib = LibraryModel.instance.lib;
+    final s = _placement, l = s.layout, lib = LibraryModel.instance.lib;
     final ids = [for (final id in s.books.keys) if (lib.books[id] case final b? when b.hiddenAt == null) id];
     return placeItems(lib, ids, (id) => l != null && placementOf(l, id) != null, placedNow: _placedNow, lead: _coachId);
   }
@@ -549,16 +639,26 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _placing = true;
     final onb = Onboarding.instance.active;
     try {
-      final r = await placeWithChoice(context, [id]);
-      if (!mounted) return;
-      if (r.placed == 0) {
-        // 쓸 수 있는 칸이 다 차 보관했다(고른 것이 아니라 알린다): 책 정보의 진열처럼 까닭과 할 일을 확인창으로(2026-12-16 QA: 꽉 찬 순간 이유와 다음 행동이 없었다).
-        // '보관만 하기'를 골랐거나 빈 자리가 있는데 놓지 못했으면(blocked, 꽉 찬 것이 아니다) 그대로 시트에 남는다
-        if (r.full) appAlert(context, keptTitle(full: true), keptNote(full: true));
-        return;
+      if (_yearEdit case final e?) {
+        // 지난해 책장: 빈 자리에만 꽂는다(선반을 더 열지 않는다)
+        final ok = await e.store.placeOnShelf(id);
+        if (!mounted) return;
+        if (!ok) {
+          appAlert(context, '빈 자리가 없어요', '${e.year}년 책장이 꽉 찼어요. 다른 책을 빼거나 옮긴 뒤 다시 꽂아 주세요.');
+          return;
+        }
+      } else {
+        final r = await placeWithChoice(context, [id]);
+        if (!mounted) return;
+        if (r.placed == 0) {
+          // 쓸 수 있는 칸이 다 차 보관했다(고른 것이 아니라 알린다): 책 정보의 진열처럼 까닭과 할 일을 확인창으로(2026-12-16 QA: 꽉 찬 순간 이유와 다음 행동이 없었다).
+          // '보관만 하기'를 골랐거나 빈 자리가 있는데 놓지 못했으면(blocked, 꽉 찬 것이 아니다) 그대로 시트에 남는다
+          if (r.full) appAlert(context, keptTitle(full: true), keptNote(full: true));
+          return;
+        }
       }
       // 놓은 책은 바로 보이게(끌어 놓을 때와 같다): 새로 굽기가 끝날 때까지 확정 배치로 미리 그린다
-      final l = PlacementStore.instance.layout;
+      final l = _placement.layout;
       final to = l == null ? null : placementOf(l, id)?.shelfId;
       if (l != null && to != null) _showPreview(l, {to}, key: 'placed:${DateTime.now().microsecondsSinceEpoch}', bake: false);
       if (onb) {
@@ -611,13 +711,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 지금 책장에 꽂힌 책이 하나도 없다
   bool get _shelfEmpty {
-    final l = PlacementStore.instance.layout;
+    final l = _placement.layout;
     return l != null && l.placements.isEmpty;
   }
 
   /// 안내 겹을 보이나: 들고 온 책이 아직 책장에 없고 시트가 열려 있고 끄는 중이 아닐 때(끌기를 시작하면 바로 걷는다)
   bool get _coachOn {
-    final id = _coachId, l = PlacementStore.instance.layout;
+    final id = _coachId, l = _placement.layout;
     return id != null && Onboarding.instance.active && _placeOpen && !_decorating && _drag == null && l != null && placementOf(l, id) == null;
   }
 
@@ -630,7 +730,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 책장을 새로 읽을 때마다: 처음이면 안내를 할지 정하고(책이 이미 있으면 안 한다), 안내 중 책장에 책이 생기면(다른 화면 · 동기화) 끝낸다
   void _syncOnboarding(Library lib) {
-    final ob = Onboarding.instance, l = PlacementStore.instance.layout;
+    final ob = Onboarding.instance, l = _placement.layout;
     // 서버의 서재를 받는 중이면 아직 정하지 않는다: 책이 있는 계정인데 받기 전이라 빈 책장으로 보였다(2026-12-17 QA)
     if (l == null || _firstPull) return;
     if (!ob.loaded) {
@@ -663,9 +763,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     }
     if (id == null || !mounted || !Onboarding.instance.active) return;
     // 책장 쪽 책 목록에 없으면(다른 화면에서 막 넣은 책) 다시 읽는다
-    if (!PlacementStore.instance.books.containsKey(id)) await PlacementStore.instance.reload();
+    if (!_placement.books.containsKey(id)) await _placement.reload();
     if (!mounted) return;
-    final l = PlacementStore.instance.layout;
+    final l = _placement.layout;
     if (l != null && placementOf(l, id) != null) return;
     _coachCover.value = null;
     _coachSheet.value = null;
@@ -710,7 +810,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     final ob = Onboarding.instance, id = ob.markBook, model = LibraryModel.instance;
     if (id == null || !mounted || _markOpen) return;
     if (!model.loaded) return _offerMarkSoon();
-    final lib = model.lib, l = PlacementStore.instance.layout;
+    final lib = model.lib, l = _placement.layout;
     final b = lib.books[id];
     if (b == null || b.hiddenAt != null || (l != null && placementOf(l, id) == null) || lib.bookmarks.values.any((m) => m.myBookId == id)) {
       ob.finishMark();
@@ -781,7 +881,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 시트에서 표지를 들었다: 책장에 없는 책을 끈다(놓을 자리 · 미리 보기는 책장 끌기와 같다. 꾸미기로 들어가지 않는다)
   void _sheetDragStart(String id, Offset global, ui.Image image, Size size) {
-    final g = _geom, s = PlacementStore.instance, l = s.layout, at = _contentAt(global), book = s.books[id];
+    final g = _geom, s = _placement, l = s.layout, at = _contentAt(global), book = s.books[id];
     if (g == null || l == null || at == null || book == null || _drag != null || _head != null) {
       image.dispose();
       return;
@@ -827,7 +927,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _stopCoach();
     _decorating = true;
     _decoTab = DecorateTab.books;
+    // 되돌리기는 이번 꾸미기에서 한 것만(앞서 추가하거나 옮긴 것은 건드리지 않는다)
     _decoUndo.clear();
+    _placement.clearUndo();
     _skinChanged = false;
   }
 
@@ -851,11 +953,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     tabBarHidden.value = false;
     MiniTimerPlace.instance.setHidden(false);
     IdleBars.instance.poke();
+    _leaveYear();
   }
 
   /// 고른 책의 조작부 값(자세·기대기 가능 방향·회전 범위·앞뒤 범위)
   void _computePanel() {
-    final s = PlacementStore.instance, l = s.layout, id = _editId;
+    final s = _placement, l = s.layout, id = _editId;
     final p = l == null || id == null ? null : placementOf(l, id);
     if (l == null || id == null || p == null) {
       setState(() => _panel = null);
@@ -917,7 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     }
     final bool ok;
     try {
-      ok = await PlacementStore.instance.commit(r.layout!);
+      ok = await _placement.commit(r.layout!);
     } catch (e) {
       // 기기에 쓰지 못하면 배치는 앞으로 돌아가고(PlacementStore) 까닭을 알린다(2026-11-20: 알림 없이 처리 안 된 오류로 끝났다)
       if (mounted) {
@@ -935,7 +1038,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 고른 책에 편집 한 번(배치·책이 있을 때만)
   void _edit(EditResult Function(ShelfLayout l, BookMap books, String id) op) {
-    final s = PlacementStore.instance, l = s.layout, id = _editId;
+    final s = _placement, l = s.layout, id = _editId;
     if (l == null || id == null) return;
     _apply(op(l, s.books, id));
   }
@@ -976,17 +1079,56 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 세운 책 돌리기(0° 책등이 앞 ~ 90° 표지가 앞, layout_engine setStandTurn)
   /// 돌릴 자리가 없으면 '공간이 부족해요' 대신 할 일을 알린다(2026-12-16 QA: 책 사이에서 돌리면 무엇을 하면 되는지 몰랐다. 'no-space' 문구는 끌어 놓기도 써서 그대로)
-  void _editTurn(double deg) => _edit((l, b, id) {
-        final r = setStandTurn(l, b, id, deg);
-        return !r.ok && r.reason == 'no-space' ? const EditResult.fail('no-turn-room') : r;
-      });
+  static EditResult _turned(ShelfLayout l, BookMap b, String id, double deg) {
+    final r = setStandTurn(l, b, id, deg);
+    return !r.ok && r.reason == 'no-space' ? const EditResult.fail('no-turn-room') : r;
+  }
 
-  void _editSpin(double deg) => _edit((l, b, id) {
-        if (placementOf(l, id)?.pose != Pose.front) return setSpin(l, b, id, deg);
-        final fs = frontStateOf(l, b, id);
-        final r = fs == null ? null : frontSpin(l, b, id, fs.state, fs.qx, deg);
-        return r == null ? const EditResult.fail('no-space') : EditResult.ok(r.layout);
-      });
+  static EditResult _spun(ShelfLayout l, BookMap b, String id, double deg) {
+    if (placementOf(l, id)?.pose != Pose.front) return setSpin(l, b, id, deg);
+    final fs = frontStateOf(l, b, id);
+    final r = fs == null ? null : frontSpin(l, b, id, fs.state, fs.qx, deg);
+    return r == null ? const EditResult.fail('no-space') : EditResult.ok(r.layout);
+  }
+
+  void _editTurn(double deg) => _endLive(deg, _turned);
+  void _editSpin(double deg) => _endLive(deg, _spun);
+
+  /// 돌리기 막대를 끄는 각도(놓으면 null)
+  double? _liveDeg;
+  bool _liveQueued = false;
+
+  /// 막대를 끄는 동안 책이 그 각도로 바로 돈다(머리 손잡이처럼 그 줄만 미리 보기, 한 화면에 한 번). 전에는 손을 떼야 돌았다(2026-12-17).
+  /// 저장은 놓을 때 한 번([_endLive]). null이면 미리 보기를 걷는다(막대를 놓기 전에 조작부가 사라졌다)
+  void _live(double? deg, EditResult Function(ShelfLayout l, BookMap b, String id, double deg) op) {
+    _liveDeg = deg;
+    if (deg == null) {
+      if (mounted) _clearPreview();
+      return;
+    }
+    if (_liveQueued) return;
+    _liveQueued = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _liveQueued = false;
+      final d = _liveDeg, s = _placement, l = s.layout, id = _editId;
+      final shelfId = l == null || id == null ? null : placementOf(l, id)?.shelfId;
+      if (!mounted || !_decorating || _drag != null || _head != null || d == null || shelfId == null) return;
+      final r = op(l!, s.books, id!, d);
+      // 자리가 없으면 마지막으로 된 모습에 멈춰 있고, 처음 각도로 돌아오면 확정된 모습으로
+      if (r.ok) {
+        _showPreview(r.layout!, {shelfId}, key: 'turn:$id:$d');
+      } else if (r.reason == 'no-change') {
+        _showPreview(l, {shelfId}, key: 'turn:$id:$d');
+      }
+    });
+  }
+
+  Future<void> _endLive(double deg, EditResult Function(ShelfLayout l, BookMap b, String id, double deg) op) async {
+    _liveDeg = null;
+    final s = _placement, l = s.layout, id = _editId;
+    if (l == null || id == null) return;
+    if (!await _apply(op(l, s.books, id, deg)) && mounted) _clearPreview();
+  }
 
   void _editDepth(double z) => _edit((l, b, id) => setDepth(l, b, id, z));
 
@@ -1039,7 +1181,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   void _beginDrag(Offset at) {
     final id = _hitBook(at);
     final path = _outlineOf(id);
-    final s = PlacementStore.instance, l = s.layout;
+    final s = _placement, l = s.layout;
     final p = l == null || id == null ? null : placementOf(l, id);
     if (l == null || p == null || path == null) return;
     // 잡은 항목(더미의 받침이면 더미 전체)의 곧은 3D 상자: 가운데와 폭
@@ -1087,7 +1229,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 손가락 자리의 놓을 자리(늘 확정 배치에서 계산: 같은 줄이면 바꿔 놓기, 다른 줄이면 끄는 책을 뺀 배치에서 놓을 자리).
   /// key가 같으면 놓은 배치도 같다(손가락이 움직여도 자리가 그대로면 다시 계산하지 않는다)
   ({String key, String? shelfId, EditResult Function() run}) _targetAt(Offset at) {
-    final d = _drag, g = _geom, s = PlacementStore.instance, l = s.layout;
+    final d = _drag, g = _geom, s = _placement, l = s.layout;
     if (d == null || g == null || l == null) return (key: 'none', shelfId: null, run: () => const EditResult.fail('no-change'));
     final shelves = sortedShelves(l);
     final cy = at.dy - g.contentTop;
@@ -1123,7 +1265,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     final last = _dragTarget;
     if (last != null && last.key == t.key) return last.result;
     _stats?.targets++;
-    final d = _drag!, l = PlacementStore.instance.layout!, books = PlacementStore.instance.books;
+    final d = _drag!, l = _placement.layout!, books = _placement.books;
     // 같은 끌기에서 본 자리면 계산해 둔 것을 쓴다(손가락이 오가면 같은 자리를 다시 지난다)
     final hit = _dropCache[t.key];
     if (hit != null) _stats?.cacheHits++;
@@ -1202,7 +1344,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 빼기 자리 위: 놓을 자리를 보지 않고 든 책만 빠진 책장을 보인다
     if (d.shelfId.isNotEmpty && _isOverRemove(_dragGlobal)) {
       _dragTarget = null;
-      final l = PlacementStore.instance.layout;
+      final l = _placement.layout;
       if (l != null) _showPreview(l, {d.shelfId}, hide: d.id, key: 'lifted');
       setState(() {
         _overRemove = true;
@@ -1227,7 +1369,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (d == null) return;
     if (remove) return _dropToRemove(d.id, d.shelfId);
     final r = _dropAt(_dragNow);
+    // 놓을 자리의 배치(기대기까지 푼 것). 저장을 기다리지 않고 바로 놓인 모습을 그린다: 끄는 동안의 미리 보기는 든 책을 뺀 줄이라
+    // 저장이 끝날 때까지 한두 프레임 책이 사라졌다 나타났다(2026-12-17). 저장하지 못하면 아래에서 미리 보기를 걷는다
+    final land = r.ok ? _dropCache[_dragTarget?.key]?.shown ?? r.layout : null;
+    final landOn = land == null ? null : placementOf(land, d.id)?.shelfId;
     setState(() => _drag = null);
+    if (land != null && landOn != null) _showPreview(land, {d.shelfId, landOn}, key: 'landing:${DateTime.now().microsecondsSinceEpoch}', bake: false);
     _dropDragSprite();
     _dragTarget = null;
     _stats?.finish();
@@ -1243,7 +1390,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     }
     // 놓은 책은 바로 보이게: 확정 배치로 미리 보기를 바꿔 그린다(끄는 동안의 미리 보기는 든 책을 뺀 줄이라, 새로 굽기가 끝날 때까지 빈칸이었다.
     // 2026-11-15 QA 6.6초). 빛은 지난 그림에서 면 이름으로 옮겨 쓰고, 새로 구운 그림이 오면 바뀐다(_run 끝에서 미리 보기를 걷는다)
-    final l = PlacementStore.instance.layout;
+    final l = _placement.layout;
     final to = l == null ? null : placementOf(l, d.id)?.shelfId;
     if (d.shelfId.isEmpty) {
       _placedNow
@@ -1267,7 +1414,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _dragTarget = null;
     _stats?.finish();
     _stats = null;
-    final place = PlacementStore.instance;
+    final place = _placement;
     Object? err;
     var ok = false;
     try {
@@ -1288,7 +1435,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     final l = place.layout;
     if (l != null) _showPreview(l, {shelfId}, key: 'removed:${DateTime.now().microsecondsSinceEpoch}', bake: false);
     final mark = place.editMark;
-    showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => _undoRemove(id, mark));
+    showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => _undoRemove(id, mark, place));
   }
 
   // ---------- 미리 보기(끄는 동안 바뀐 선반만 그 배치로 그린다, 지금 앱 previewShelf) ----------
@@ -1303,7 +1450,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// bake: 잠시 뒤 그 배치로 구워 빛(빠진 책 그늘 등)을 바로잡는다. 책을 끄는 동안은 손가락이 0.7초 머물 때만 굽는다: 굽기는 GPU를 몇 초씩 써서
   /// 자리를 지날 때마다 구우면 끄는 손이 끊겼다(2026-11-15 QA: 미리 보기 굽기 0.1~5초, 8초 동안 화면 22장). 그사이 빛은 지난 그림에서 면 이름으로 옮겨 쓴다
   void _showPreview(ShelfLayout l, Set<String> shelfIds, {String? hide, required String key, bool bake = true}) {
-    final c = _case, s = PlacementStore.instance, committed = s.layout;
+    final c = _case, s = _placement, committed = s.layout;
     if (c == null || committed == null || key == _previewKey) return;
     final shelves = sortedShelves(committed);
     final next = <int, _PreviewRow>{};
@@ -1423,13 +1570,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   Offset _headDrag = Offset.zero, _headOff = Offset.zero;
   bool _headStepQueued = false;
 
-  /// 손잡이 자리(콘텐츠 좌표): 고른 표지 책 머리 앞 가운데 바로 위
-  Offset? _handlePoint() {
-    final id = _editId, g = _geom, c = _case, l = PlacementStore.instance.layout;
+  /// 손잡이 자리(콘텐츠 좌표): 고른 표지 책 머리 앞 가운데 바로 위. 끄는 동안은 잡은 자리(여기에 끈 만큼 더한다), 아니면 지금 그리는 줄([shown])의 자리
+  Offset? _handlePoint(List<RowCase> shown) {
+    final id = _editId, g = _geom, c = _case, l = _placement.layout;
     if (!_decorating || _drag != null || id == null || g == null || c == null || l == null || placementOf(l, id)?.pose != Pose.front) return null;
     final cam = Cam(viewPitchMin);
-    for (var i = 0; i < g.lockedFrom && i < g.geo.length && i < c.rows.length; i++) {
-      for (final b in c.rows[i].books) {
+    final rows = _head != null ? c.rows : shown;
+    for (var i = 0; i < g.lockedFrom && i < g.geo.length && i < rows.length; i++) {
+      for (final b in rows[i].books) {
         if (b.id != id) continue;
         final head = toWorld(b, Vec3(b.dims.t, b.dims.h, b.dims.w / 2));
         return toPx(cam, Affine(g.m.scale, g.m.originX + sideMargin * g.m.scale, g.contentTop + g.geo[i].baseline), Vec3(head.x, head.y + _handleLiftDu, head.z));
@@ -1441,7 +1589,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   int? _headPointer;
 
   bool _headBegin() {
-    final s = PlacementStore.instance, l = s.layout, id = _editId;
+    final s = _placement, l = s.layout, id = _editId;
     final f = l == null || id == null ? null : frontStateOf(l, s.books, id);
     final shelfId = l == null || id == null ? null : placementOf(l, id)?.shelfId;
     if (f == null || shelfId == null) return false;
@@ -1467,7 +1615,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 끈 거리 → 원하는 각도 → 실제로 되는 각도(옆 책·벽에 막히면 거기까지). 그 줄은 미리 보기로 바로 그린다
   void _headStep() {
     _headStepQueued = false;
-    final h = _head, g = _geom, s = PlacementStore.instance, l = s.layout, cur = _headCur;
+    final h = _head, g = _geom, s = _placement, l = s.layout, cur = _headCur;
     if (h == null || g == null || l == null || cur == null) return;
     if (_headTilt == null) {
       if (_headDrag.distance < 4) return;
@@ -1494,7 +1642,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 놓으면: 받침을 잃은 표지 책은 무게중심에 따라 넘어져 벽·책·바닥에서 멈춘 자세로 저장한다(끄는 동안 마지막 배치에서)
   Future<void> _headEnd() async {
     if (_headStepQueued) _headStep();
-    final h = _head, last = _headLast, cur = _headCur, s = PlacementStore.instance;
+    final h = _head, last = _headLast, cur = _headCur, s = _placement;
     setState(() {
       _head = null;
       _headOff = Offset.zero;
@@ -1520,21 +1668,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// (2026-11-15 QA: 표지로 세우자마자 끌지도 않았는데 '머리를 끌어 뒤로 12° 젖혔어요'가 나왔다. 표지 책은 처음에 벽에 기대 젖혀 선다).
   /// 바꾸는 법 안내('책 머리를 위아래로 끌면…')는 뺐다(2026-11-18 사용자: 젖힌 각도만 남기기). 머리 손잡이 점이 보이고 화면 읽기 이름에 있다
   String? get _anglesText {
-    final s = PlacementStore.instance, l = s.layout, id = _editId;
+    final s = _placement, l = s.layout, id = _editId;
     final pitch = _head != null ? _headCur?.pitch : (l == null || id == null ? null : frontStateOf(l, s.books, id)?.state.pitch);
     if (pitch == null) return null;
     final deg = jsRound(pitch).toInt();
-    if (_head != null) return '뒤로 $deg° 젖혔어요';
+    // 좌우로 돌리는 중에는 젖힘 글자를 바꾸지 않는다(돌리는데 '뒤로 0° 젖혔어요'가 나왔다, 2026-12-17)
+    if (_head != null && _headTilt == true) return '뒤로 $deg° 젖혔어요';
     // 바로 세웠으면 '뒤로 0°' 대신(기대기 '바로'와 같은 말)
     return deg == 0 ? '똑바로 서 있어요' : '뒤로 $deg° 젖혀 있어요';
   }
 
-  bool get _canUndo => _skinPreview || _decoUndo.any((e) => e != _placeUndo) || PlacementStore.instance.canUndo;
+  bool get _canUndo => _skinPreview || _decoUndo.any((e) => e != _placeUndo) || _placement.canUndo;
 
   /// '책장에서 뺐어요' 토스트의 되돌리기: 마지막 편집이 이 빼기면 꾸미기 되돌리기와 같고, 그사이 다른 것을 바꿨으면 그 책만 다시 꽂는다
-  Future<void> _undoRemove(String id, int mark) async {
-    final s = PlacementStore.instance;
-    if (mark == s.editMark && (_decoUndo.isEmpty || _decoUndo.last == _placeUndo)) return _undo();
+  Future<void> _undoRemove(String id, int mark, PlacementStore s) async {
+    // 지난해 책장을 고치고 나온 뒤(또는 그 반대)면 그 책장에서 그 책만 다시 꽂는다
+    if (!identical(s, _placement)) {
+      await s.undoShelving(id, out: true, mark: mark);
+      return;
+    }
+    // 그사이 꾸미기를 시작해 되돌리기 차례가 비었으면 그 책만 있던 자리로 꽂는다
+    if (mark == s.editMark && s.canUndo && (_decoUndo.isEmpty || _decoUndo.last == _placeUndo)) return _undo();
     final popped = mark == s.editMark && s.canUndo; // 배치 되돌리기 하나를 쓴다(그 뒤에 바꾼 것은 스킨뿐)
     if (!await s.undoShelving(id, out: true, mark: mark)) return;
     if (popped) {
@@ -1552,7 +1706,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   /// 되돌리기: 이번 꾸미기에서 마지막에 바꾼 것(배치·스킨·책 옆면)부터 한 번에 하나씩, 여러 번(배치는 PlacementStore가 30번까지 쌓는다,
-  /// 2026-11-21 사용자 '되돌리기 1번밖에 안 되는 게 좀 별론데'). 이번에 바꾼 것이 없으면 지난 배치 편집
+  /// 2026-11-21 사용자 '되돌리기 1번밖에 안 되는 게 좀 별론데'). 이번 꾸미기 전에 한 것은 되돌리지 않는다(_startDecorate)
   Future<void> _undo() async {
     if (_skinPreview) {
       // 미리 보기는 되돌리기 한 번으로 걷는다
@@ -1563,7 +1717,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     Object last = _placeUndo;
     while (_decoUndo.isNotEmpty) {
       last = _decoUndo.removeLast();
-      if (last != _placeUndo || PlacementStore.instance.canUndo) break;
+      if (last != _placeUndo || _placement.canUndo) break;
     }
     var keepMsg = false;
     switch (last) {
@@ -1578,7 +1732,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
           keepMsg = true;
         }
       default:
-        await PlacementStore.instance.undo();
+        await _placement.undo();
     }
     if (!mounted) return;
     if (!keepMsg) setState(() => _editMsg = null);
@@ -1689,9 +1843,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       spin: p.spin,
       spinMax: p.spinMax,
       spinRange: p.spinRange,
-      turn: p.turn,
+      // 머리 손잡이로 돌리는 동안은 막대와 각도도 책을 따라간다
+      turn: _head != null && _headTilt == false && p.pose == Pose.front ? standTurnOf(_headCur?.spin ?? 0) : p.turn,
       turnRange: p.turnRange,
       onTurn: _editTurn,
+      onTurnLive: (v) => _live(v, _turned),
+      onSpinLive: (v) => _live(v, _spun),
       depth: p.depth,
       onPose: _editPose,
       onLean: _editLean,
@@ -1701,15 +1858,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       onDepth: _editDepth,
       spine: id == null ? SpineLook.color : spineLooks.of(id),
       // 표지 사진이 없는 책(그림 표지 · 사진 없는 책)은 옆면 모양을 바꿔도 그대로다
-      spineFixed: id != null && PlacementStore.instance.books[id]?.coverArtUri == null,
+      look: _liveYear == null,
+      spineFixed: id != null && _placement.books[id]?.coverArtUri == null,
       onSpine: (v) {
         if (id != null) _pickSpine(id, v);
       },
       onBinding: () {
         if (id != null) openBindingEditor(context, id);
       },
-      size: _shelfCoverNow(id),
-      thick: _shelfThickNow(id),
+      // 크기 · 두께도 책마다 하나라 지난해 책장에서는 두지 않는다
+      size: _liveYear != null ? null : _shelfCoverNow(id),
+      thick: _liveYear != null ? null : _shelfThickNow(id),
       onSize: (v) => _editShelfSize(heightMm: v),
       onThick: (v) => _editShelfSize(thickMm: v),
       onSizeReset: () => _editShelfSize(reset: true),
@@ -1718,7 +1877,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 고른 책의 표지 크기(꾸미기 › 책 배치 › 크기): 세로 mm · 가로/세로 비(앞뒤 표지가 같은 비율로 커진다)와 고쳐 둔 값인지
   ({double value, bool custom, double aspect})? _shelfCoverNow(String? id) {
-    final d = id == null ? null : PlacementStore.instance.books[id]?.dims;
+    final d = id == null ? null : _placement.books[id]?.dims;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
     if (d == null || mine == null || d.height <= 0) return null;
     return (value: d.height / duPerMm, custom: mine.shelfHeightMm != null, aspect: d.coverWidth / d.height);
@@ -1726,7 +1885,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 고른 책의 두께 mm와 고쳐 둔 값인지
   ({double value, bool custom})? _shelfThickNow(String? id) {
-    final d = id == null ? null : PlacementStore.instance.books[id]?.dims;
+    final d = id == null ? null : _placement.books[id]?.dims;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
     if (d == null || mine == null) return null;
     return (value: d.thickness / duPerMm, custom: mine.shelfThickMm != null);
@@ -1735,7 +1894,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   /// 책장에서 크기 · 두께 고치기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정'): 새 크기로도 지금 자리에 들어가는지 먼저 보고
   /// (안 들어가면 그대로 두고 까닭을 조작부에), 들어가면 내 책에 남기고(동기화) 책장을 다시 읽는다. reset이면 판형 · 쪽수대로
   Future<void> _editShelfSize({double? heightMm, double? thickMm, bool reset = false}) async {
-    final s = PlacementStore.instance, l = s.layout, id = _editId;
+    final s = _placement, l = s.layout, id = _editId;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
     final b = id == null ? null : s.books[id];
     if (l == null || id == null || mine == null || b == null) return;
@@ -1748,7 +1907,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 크기를 바꾼다(들어가는지 먼저 본다). 바꿨으면 true
   Future<bool> _setShelfSize(String id, num? h, num? t) async {
-    final s = PlacementStore.instance, l = s.layout, b = s.books[id];
+    final s = _placement, l = s.layout, b = s.books[id];
     if (l == null || b == null) return false;
     final books = {...s.books, id: b.withDims(shelfDims(baseDimsOf(b), heightMm: h, thickMm: t))};
     if (fitToShelf(keepGaps(l, s.books, books), books).moved.isNotEmpty) {
@@ -1856,7 +2015,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   Future<void> _sendWidget() async {
     final c = _case, grid = _gridSlots, bake = _bakeSlots;
-    if (!mounted || _busy || _decorating || _drag != null || _shown != null || _head != null || c == null || grid == null || bake == null) return;
+    if (!mounted || _busy || _decorating || _liveYear != null || _drag != null || _shown != null || _head != null || c == null || grid == null || bake == null) return;
     // 잠긴 칸 빼고 위에서 네 칸
     final n = [widgetRowsMax, _rowSpots.length - _lockedCount, c.rows.length].reduce(math.min);
     final sent = await sendShelfWidget(
@@ -1873,7 +2032,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
             empties[top] = RowSource(r, b.image, b.at, b.keys);
           }
           // 빈 칸을 굽는 사이 책장이 바뀌었다: 새 그림이 굳으면 다시 부른다
-          if (!mounted || !identical(c, _case) || _decorating || _rowSpots.length < n) return null;
+          if (!mounted || !identical(c, _case) || _decorating || _liveYear != null || _rowSpots.length < n) return null;
           return {
             for (final i in changed) i: shootWidgetRow(RowSource(c.rows[i], _atlases[i], _rowSpots[i], _keys[i], _bookKeys[i]), empties[i == 0]!, photos: _photos),
           };
@@ -1946,7 +2105,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _snapTimer?.cancel();
     _snapTimer = Timer(const Duration(seconds: 3), () {
       final img = _shelfImage;
-      if (!mounted || img == null || _decorating || _drag != null) return;
+      if (!mounted || img == null || _decorating || _liveYear != null || _drag != null) return;
       _saveSnap(img);
     });
   }
@@ -2158,7 +2317,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     super.initState();
     shelfRefresh.addListener(_refresh);
     spineLooks.addListener(_spineLookChanged);
+    lookArrived.addListener(_lookArrived);
     focusBookOnShelf.addListener(_focusBook);
+    showYearOnShelf.addListener(_showYear);
     LibraryModel.instance.addListener(_libraryChanged);
     Onboarding.instance.addListener(_onbChanged);
     BookcaseStore.instance.addListener(_bookcasesChanged);
@@ -2264,7 +2425,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _rebuild = true;
       _failed = true;
       _failures++;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        // 지난해 책장을 아직 열지 못했으면 그만둔다(넘기기가 막힌 채로 남지 않게)
+        if (_liveYear == null) _yearEdit = null;
+      });
       if (_failures <= 5) _failRetry = Timer(Duration(seconds: 2 * _failures), _refresh);
     }
   }
@@ -2279,10 +2444,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 서재(SQLite)에서 책과 자리를 읽어 줄을 만든다. 비어 있으면 보기 책을 넣는다
     await prepareFirstShelf();
     // 읽는 동안 배치를 쓰면(여러 권 넣기 · 빠른 꽂기) 읽은 배치는 낡았다: 배치는 받지 않는다(그 쓰기가 다시 그리기를 한 번 더 부른다, 2026-12-16 QA)
-    final since = PlacementStore.instance.rev;
-    final lib = await loadLibrary();
-    PlacementStore.instance.adopt(lib, since: since);
-    _syncOnboarding(lib);
+    final edit = _yearEdit, place = _placement;
+    final since = place.rev;
+    final lib = await place.read();
+    place.adopt(lib, since: since);
+    if (edit == null) _syncOnboarding(lib);
     // 로딩 화면 글: 서재를 다 읽고 책장을 그리기 시작한다('책을 진열하는 중' → '책장을 정리하는 중')
     if (startStep.value == 2) startStep.value = 3;
     _loadCovers([for (final b in lib.books) ?b.coverArtUri]);
@@ -2290,7 +2456,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _coverRetry ??= Timer(const Duration(seconds: 30), _retryCovers);
     final shelves = placeShelves(lib);
     // 마지막 선반 아래 잠긴 칸(여섯 칸까지): 흐린 예시 책. 예시 줄은 세 줄을 돌려 쓴다
-    final locked = [for (var i = 0; i < lockedShelfCount(shelves.length); i++) await lockedRow(i)];
+    final locked = [if (edit == null) for (var i = 0; i < lockedShelfCount(shelves.length); i++) await lockedRow(i)];
     final lockedCount = locked.length;
     final rebuild = _rebuild;
     _rebuild = false;
@@ -2355,7 +2521,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       }
       return;
     }
+    // 굽는 사이 지난해 책장 고치기를 시작했거나 마쳤다: 다른 책장의 줄이라 쓰지 않고 다시 굽는다
+    if (!identical(edit?.store, _yearEdit?.store)) {
+      for (final i in images) {
+        i.dispose();
+      }
+      for (final e in done.entries) {
+        if (!identical(_rowDone[e.key], e.value)) e.value.image.dispose();
+      }
+      _busy = _again = false;
+      _refresh();
+      return;
+    }
+    final opened = edit != null && _liveYear == null;
+    final closed = edit == null && _liveYear != null;
     setState(() {
+      _liveYear = edit?.year;
       _case = c;
       _lockedCount = lockedCount;
       for (final i in _atlases) {
@@ -2408,6 +2589,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _again = false;
       _refresh();
     }
+    if (opened) WidgetsBinding.instance.addPostFrameCallback((_) => _yearReady());
+    if (closed) WidgetsBinding.instance.addPostFrameCallback((_) => _yearClosed());
+    if (showYearOnShelf.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _showYear());
     // 보여 달라던 책이 이번 굽기로 줄에 들어왔으면 그리로(줄 자리는 다음 화면을 그릴 때 정해진다)
     if (_pendingFocus != null) WidgetsBinding.instance.addPostFrameCallback((_) => _tryFocus());
   }
@@ -2427,6 +2611,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       shelfRefresh.value++;
       setState(() {});
     }
+  }
+
+  /// 다른 폰에서 고른 선반 · 벽지 · 옆면을 받았다(store/adopt_prefs): 책장을 그 모양으로 다시 굽는다
+  void _lookArrived() {
+    if (!mounted) return;
+    if (_skinPreview) {
+      // 잠긴 모양을 미리 보는 중: 보던 것을 그대로 두고, 미리 보기를 끝내면 받은 모양으로 돌아간다
+      _skinBeforePreview = shownSkin(wantedSkin);
+      return;
+    }
+    syncSkinEntitlement();
+    if (_decorating) {
+      _skinChanged = true; // 다시 굽기는 꾸미기를 마칠 때
+    } else {
+      dropHomeSnapshot();
+      shelfRefresh.value++;
+    }
+    setState(() {});
   }
 
   void _openLocked() => showShelfAccess(context, fallbackShelfCount: _rowSpots.length - _lockedCount);
@@ -2480,7 +2682,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     WidgetsBinding.instance.removeObserver(this);
     shelfRefresh.removeListener(_refresh);
     spineLooks.removeListener(_spineLookChanged);
+    lookArrived.removeListener(_lookArrived);
     focusBookOnShelf.removeListener(_focusBook);
+    showYearOnShelf.removeListener(_showYear);
+    _yearTimer?.cancel();
     LibraryModel.instance.removeListener(_libraryChanged);
     Onboarding.instance.removeListener(_onbChanged);
     _coachTimer?.cancel();
@@ -2613,7 +2818,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                 ),
                               // 고른 책 윤곽 빛(지금 앱 SelectGlow): 바깥으로 흰 얇은 선과 좁은 그림자 번짐, 책 면은 덮지 않고 바닥 면 아래로 새지 않는다
                               // 겹쳐 그리는 것은 있다 없다 하므로 키를 단다(없으면 아래 누르기 층이 새로 만들어져 끌던 손가락이 끊긴다)
-                              if (_drag == null ? _outlineOf(_decorating ? _editId : _popId) : null case final path?)
+                              // 책장과 같은 줄(미리 보기·미끄러지는 중)로 잰다: 확정된 배치로 재면 돌리거나 기댈 때 테두리만 먼저 가 있거나 제자리에 남았다(2026-12-17)
+                              if (_drag == null ? _outlineOf(_decorating ? _editId : _popId, shelf.rows) : null case final path?)
                                 Positioned.fill(key: const ValueKey('glow'), child: IgnorePointer(child: CustomPaint(painter: GlowPainter(path, _geom!.m.scale)))),
                               // 끄는 책: 잡은 책 윤곽이 손가락을 따라간다(놓을 수 없는 자리면 붉게)
                               if (_drag case final d?)
@@ -2695,7 +2901,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                     ),
                                   ),
                               // 표지 책 머리 손잡이: 보이는 점은 작게, 잡는 칸은 넓게. 끄는 동안 손가락을 따라 실제로 된 각도만큼 옮겨 가고, 제자리와 가는 선으로 잇는다
-                              if (_handlePoint() case final hp?) ...[
+                              if (_handlePoint(shelf.rows) case final hp?) ...[
                                 if (_headOff.distance >= 2)
                                   Positioned.fill(key: const ValueKey('tether'), child: IgnorePointer(child: CustomPaint(painter: _TetherPainter(hp, hp + _headOff)))),
                                 Positioned(
@@ -2741,7 +2947,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                 top: pad.top,
                                 child: _decorating
                                     ? const SizedBox.shrink()
-                                    : Semantics(container: true, explicitChildNodes: true, sortKey: const OrdinalSortKey(0), child: header(headerOpacity)),
+                                    : Semantics(
+                                        container: true,
+                                        explicitChildNodes: true,
+                                        sortKey: const OrdinalSortKey(0),
+                                        child: switch (_liveYear) {
+                                          // 고치는 동안 그해 쪽의 머리줄과 같은 모양(누르는 것은 그해 쪽이 맡는다)
+                                          final y? => YearHeader(year: y, editable: true),
+                                          _ => header(headerOpacity),
+                                        },
+                                      ),
                               ),
                               // 잠긴 칸: 가운데 자물쇠, 누르면 선반 한 칸 더 열기
                               for (var i = lockedFrom; i < n && i < geo.length; i++)
@@ -2833,9 +3048,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                   : YearPager(
                       key: _pagerKey,
                       bookcases: _bookcases,
-                      blocked: _decorating || _drag != null || _head != null,
+                      blocked: _decorating || _drag != null || _head != null || _yearEdit != null || _liveYear != null,
+                      paused: _decorating || _placeOpen,
                       onPinch: (v) => setState(() => _pinching = v),
-                      current: liftedPage,
+                      liveYear: _liveYear,
+                      onEdit: _editYear,
+                      onBaked: _yearBaked,
+                      // 고친 뒤 그해 쪽이 새로 굽는 잠깐은 누르지 못하게(지금 책장의 책 정보가 열린다)
+                      current: (o) => IgnorePointer(ignoring: _liveYear != null && !_decorating && !_placeOpen, child: liftedPage(o)),
                     ),
             ),
           // 화면 위 끝 덮개(HeaderVeil)는 뺐다: 내리면 위가 뿌옇게 덮였다(2026-11-18 사용자 '상단 블러는 없애'). 하단바 쪽 덮개만 남긴다
@@ -2878,7 +3098,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 color: shelfWallColor,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(TabHeader.paddingH, pad.top, TabHeader.paddingH, 0),
-                  child: Align(child: DecorateBar(tab: _decoTab, onTab: _setDecoTab, canUndo: _canUndo, onUndo: _undoTapped, onDone: _exitDecorate)),
+                  child: Align(child: DecorateBar(year: _liveYear, tab: _decoTab, onTab: _setDecoTab, canUndo: _canUndo, onUndo: _undoTapped, onDone: _exitDecorate)),
                 ),
               ),
             ),
@@ -2934,7 +3154,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                   onDragMove: _sheetDragMove,
                   onDragEnd: _endDrag,
                   onDragCancel: _cancelDrag,
-                  onList: () => openAddBook(context),
+                  onList: _liveYear != null ? null : () => openAddBook(context),
                   onClose: _closePlace,
                   onPlace: _tapPlace,
                   spot: _coachId == null ? null : (id: _coachId!, key: _coachCoverKey),
@@ -3139,6 +3359,9 @@ class _RowDone {
   final Map<String, C3> tabLoss;
 }
 
+/// 그해 책장을 보여 달라(새해 안내의 '2026년 책장으로 가기', features/home/year_notice.dart)
+final showYearOnShelf = ValueNotifier<int?>(null);
+
 /// 책장에서 이 책을 보여 달라(책 정보 '책장에서 보기', 지금 앱 uiBus.focusBook): 홈이 그 줄로 넘기고 잠깐 윤곽을 빛낸다
 final focusBookOnShelf = ValueNotifier<String?>(null);
 
@@ -3204,7 +3427,7 @@ const headerArtSize = 37.0;
 // (그림 몸통 오른쪽 끝이 제목 왼쪽 여백 24와 거울처럼 맞는다. 점토 그림은 그림자 몫이 있어 몸통 폭이 그림의 약 80%)
 const _headerArt = headerArtSize;
 const _headerPitch = 52.0;
-const _headerLastCenter = 36.0;
+const headerLastCenter = 36.0;
 
 /// 시험용: 실제 책장 머리줄을 독립적으로 띄운다.
 @visibleForTesting
@@ -3236,7 +3459,7 @@ class _Header extends StatelessWidget {
     ];
     return Padding(
       // 위아래 여백에서 2씩 누르는 칸으로 옮겨 머리줄 높이와 그림 중심을 유지한다.
-      padding: EdgeInsets.fromLTRB(TabHeader.paddingH, TabHeader.paddingTop - _HeaderIcons.slopY, _headerLastCenter - Space.hit / 2, _headerBottom - _HeaderIcons.slopY),
+      padding: EdgeInsets.fromLTRB(TabHeader.paddingH, TabHeader.paddingTop - HeaderIcons.slopY, headerLastCenter - Space.hit / 2, _headerBottom - HeaderIcons.slopY),
       child: SizedBox(
         height: Space.hit,
         child: Row(
@@ -3262,7 +3485,7 @@ class _Header extends StatelessWidget {
           if (icons)
             ListenableBuilder(
               listenable: unreadAlertsChanged,
-              builder: (context, _) => _HeaderIcons(
+              builder: (context, _) => HeaderIcons(
                 unread: showStore && unreadAlerts > 0,
                 items: items,
               ),
@@ -3274,9 +3497,10 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// 책장 머리 오른쪽 아이콘 줄(지금 책장 · 지난 책장이 같이 쓴다): (assets/header 그림 이름, 화면 읽기 이름, 누르면).
 /// 칸 사이 빈 곳은 가까운 아이콘이 받는다. 화면 읽기 칸도 48×48
-class _HeaderIcons extends StatefulWidget {
-  const _HeaderIcons({required this.items, required this.unread});
+class HeaderIcons extends StatefulWidget {
+  const HeaderIcons({super.key, required this.items, this.unread = false});
   final List<(String, String, VoidCallback?)> items;
   final bool unread;
 
@@ -3287,10 +3511,10 @@ class _HeaderIcons extends StatefulWidget {
   static double widthOf(int n) => _headerPitch * (n - 1) + Space.hit;
 
   @override
-  State<_HeaderIcons> createState() => _HeaderIconsState();
+  State<HeaderIcons> createState() => _HeaderIconsState();
 }
 
-class _HeaderIconsState extends State<_HeaderIcons> {
+class _HeaderIconsState extends State<HeaderIcons> {
   int? _down;
 
   int _at(double x) => ((x - Space.hit / 2) / _headerPitch).round().clamp(0, widget.items.length - 1);
@@ -3299,7 +3523,7 @@ class _HeaderIconsState extends State<_HeaderIcons> {
   Widget build(BuildContext context) {
     final n = widget.items.length;
     return SizedBox(
-      width: _HeaderIcons.widthOf(n),
+      width: HeaderIcons.widthOf(n),
       height: Space.hit,
       child: Stack(children: [
         for (final (i, it) in widget.items.indexed) ...[
@@ -3603,6 +3827,14 @@ class ShelfPainter extends CustomPainter {
         rows[i].last ? math.max(height - contentTop, r.top + r.height + shelfCastExtent * scale) : r.top + r.height + shelfCastExtent * scale,
       );
 
+  /// 줄 하나가 그리는 자리: 그 줄의 띠([area])에서 윗선반 판([up])과 그 위를 뺀다. 판 위는 윗칸 책의 발치라 이 줄이 그릴 것이 없다.
+  /// 그 좁은 띠를 남겨 두면, 섞기 모드(갈피 · 표지)가 떠 온 바탕이 덮이지 않고 거기 남는다. 막대나 손잡이로 책을 돌리는 동안은 지난 그림을 이어
+  /// 고치므로 프레임마다 쌓여 윗칸 책 발치가 옆으로 번졌다(2026-12-17)
+  @visibleForTesting
+  static Path rowClip(Rect area, Path? up) => up == null
+      ? (Path()..addRect(area))
+      : Path.combine(PathOperation.difference, Path()..addRect(Rect.fromLTRB(area.left, math.max(area.top, up.getBounds().top), area.right, area.bottom)), up);
+
   /// 이 차례부터는 잠긴 칸(책을 흐리게)
   final int frostedFrom;
 
@@ -3665,9 +3897,7 @@ class ShelfPainter extends CustomPainter {
       // 맨 윗줄은 그리는 면 위 끝(머리줄 뒤)까지, 맨 아랫줄은 아래 끝(하단바 뒤)까지 벽을 늘린다(2026-11-25 벽지가 위에서 끊기지 않게)
       final (y0, y1) = _band(i, r, m.scale, size.height);
       canvas.save();
-      final area = Path()..addRect(Rect.fromLTRB(0, contentY + y0, size.width, contentY + y1));
-      final up = i > 0 ? plankOutlinePath((v) => toPx(cam, pxOf(geo[i - 1]), v), m.scale) : null;
-      canvas.clipPath(up == null ? area : Path.combine(PathOperation.difference, area, up));
+      canvas.clipPath(rowClip(Rect.fromLTRB(0, contentY + y0, size.width, contentY + y1), i > 0 ? plankOutlinePath((v) => toPx(cam, pxOf(geo[i - 1]), v), m.scale) : null));
       drawRow(
         canvas,
         lit,
@@ -3716,9 +3946,7 @@ class ShelfPainter extends CustomPainter {
       final r = geo[i];
       final (y0, y1) = _band(i, r, m.scale, size.height);
       canvas.save();
-      final area = Path()..addRect(Rect.fromLTRB(0, contentY + y0, size.width, contentY + y1));
-      final up = i > 0 ? plankOutlinePath((v) => toPx(cam, pxOf(geo[i - 1]), v), m.scale) : null;
-      canvas.clipPath(up == null ? area : Path.combine(PathOperation.difference, area, up));
+      canvas.clipPath(rowClip(Rect.fromLTRB(0, contentY + y0, size.width, contentY + y1), i > 0 ? plankOutlinePath((v) => toPx(cam, pxOf(geo[i - 1]), v), m.scale) : null));
       drawRibbons(canvas, tab, cam, pxOf(r), row.env.u, row.books[k], row.looks[k], row.tabLoss[id], rise: rise);
       canvas.restore();
       return;

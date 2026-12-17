@@ -83,7 +83,7 @@ Future<_Ready> _prepare(BookCandidate picked) async {
   return (c: c, art: art);
 }
 
-Future<String> _addReady(_Ready r, ReadStatus status) {
+Future<String> _addReady(_Ready r, ReadStatus status, [BulkMark? mark]) {
   final (:c, :art) = r;
   final isbn = cleanIsbn(c.isbn13);
   return LibraryModel.instance.addBook(
@@ -105,11 +105,16 @@ Future<String> _addReady(_Ready r, ReadStatus status) {
     link: c.link,
     productId: c.productId,
     status: status,
+    finishedAt: mark?.finishedAt,
+    rating: mark?.rating,
   );
 }
 
 /// 한 권 추가할 것
 typedef BulkPick = ({BookCandidate book, ReadStatus status});
+
+/// 목록 파일에서 함께 가져온 것: 완독일(완독한 책만 쓴다, 없으면 오늘) · 별점
+typedef BulkMark = ({String? finishedAt, num? rating});
 
 /// 여러 권 추가 결과: 새 책 id, 책장에 놓은 수, 내 책에만 보관한 수, 실패한 책 제목, 실패 까닭(사람 문장, 처음 실패한 것).
 /// added는 실제로 더한 것이 고른 목록의 몇 번째인지(제목으로 견주면 '그만하기'로 안 한 책까지 추가한 책이 됐다, 2026-12-17 QA),
@@ -118,7 +123,8 @@ typedef BulkResult = ({List<String> ids, Set<int> added, int left, int placed, i
 
 /// 여러 권을 차례로 더하고(진행 창) 다 더한 뒤 한 번에 책장에 놓는다. 한 권이 실패해도 나머지는 더한다.
 /// 진행 창의 '그만하기'를 누르면 지금 책까지만 더하고 멈춘다(더한 책은 그대로 놓는다)
-Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
+/// marks는 고른 목록의 몇 번째 → 함께 넣을 완독일 · 별점(목록 파일 가져오기)
+Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks, {Map<int, BulkMark> marks = const {}}) async {
   final done = ValueNotifier<int>(0);
   final stop = ValueNotifier<bool>(false);
   final ids = <String>[], failed = <String>[];
@@ -143,7 +149,7 @@ Future<BulkResult> addBooks(BuildContext context, List<BulkPick> picks) async {
         for (var k = i; k < picks.length && k < i + 3; k++) {
           prepared(k);
         }
-        ids.add(await _addReady(await prepared(i), p.status));
+        ids.add(await _addReady(await prepared(i), p.status, marks[i]));
         added.add(i);
       } catch (e) {
         failed.add(p.book.title);

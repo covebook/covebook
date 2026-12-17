@@ -22,6 +22,7 @@ import '../features/book/my_books_tab.dart' show MyBooksTab;
 import '../features/community/community_screens.dart' show watchCommunityOpen;
 import '../features/home/home_popup.dart';
 import '../features/home/home_screen.dart';
+import '../features/home/year_notice_dialog.dart' show offerYearNotice;
 import '../features/iap/store_screen.dart' show openStore;
 import '../features/reading/finish_screen.dart' show showReadSaved, showTooShort;
 import '../features/reading/read_list.dart';
@@ -43,6 +44,7 @@ import '../store/no_book_photo.dart';
 import '../store/mini_timer_store.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
+import '../store/year_notice.dart' show YearNotices;
 import '../store/timer_scene.dart' show soundWantedFor, tapSpeaker, timerSoundOn;
 import '../ui/alert.dart';
 import '../ui/feedback.dart' show showToast;
@@ -154,6 +156,7 @@ class _AppShellState extends State<AppShell> {
       Ambient.instance.republish();
     };
     Ambient.instance.onExternal = _soundToggledOutside;
+    Ambient.instance.onPlayAsked = _playAsked;
     // 재생 카드(휴대폰 알림 · 잠금 화면): 읽는 책 · 읽은 시간을 채우고, ■는 독서 끝, 카드를 누르면 읽기 장면
     Ambient.instance.onEnd = _endFromCard;
     _cardTaps = Ambient.cardTapped.where((t) => t).listen((_) => _openSceneFromCard());
@@ -190,6 +193,7 @@ class _AppShellState extends State<AppShell> {
         return null;
       }).whenComplete(() {
         books.watch();
+        YearNotices.instance.start();
         // 서버 동기화(서버 주소가 있는 빌드만): 연도 책장 확인 뒤에 시작한다(받는 도중의 서재로 한 해를 남기지 않게)
         SyncService.instance.start();
         // 결제를 켠 빌드: 스토어가 주는 거래를 듣기 시작한다(끝내지 않은 거래가 여기서 다시 온다)
@@ -213,6 +217,8 @@ class _AppShellState extends State<AppShell> {
     reading.load().then((_) {
       if (mounted) WidgetsBinding.instance.addPostFrameCallback((_) => _settleLeftover().whenComplete(_settled.complete));
     }, onError: (_) => _settled.complete());
+    // 새해에 지난해 책장을 막 남겼으면(동기화 뒤) 그때 알린다
+    YearNotices.instance.addListener(_offerPopup);
     // 홈 팝업: 첫 책장이 다 뜨고 지난 독서를 정리한 뒤, 그리고 한참 떠나 있다 돌아왔을 때 묻는다
     if (shelfReady.value) {
       _settled.future.then((_) => _offerPopup());
@@ -223,7 +229,7 @@ class _AppShellState extends State<AppShell> {
       onHide: _popups.left,
       onResume: () {
         _popups.back();
-        _offerPopup();
+        YearNotices.instance.refresh().whenComplete(_offerPopup);
       },
     );
   }
@@ -238,8 +244,11 @@ class _AppShellState extends State<AppShell> {
     _settled.future.then((_) => _offerPopup());
   }
 
-  void _offerPopup() {
-    if (mounted) unawaited(_popups.offer(context));
+  /// 새해 책장 안내가 먼저, 그다음 운영자 안내(한 번에 창 하나)
+  Future<void> _offerPopup() async {
+    if (!mounted) return;
+    await offerYearNotice(context, free: _popupFree);
+    if (mounted) await _popups.offer(context);
   }
 
   /// 책장 탭이 맨 위에 다 떠 있고, 꾸미기 · 읽기 중이 아니고, 책이 있을 때
@@ -372,6 +381,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    YearNotices.instance.removeListener(_offerPopup);
     SyncService.instance.booksPulled.removeListener(_matchCovers);
     shelfReady.removeListener(_popupWhenReady);
     _cardTaps?.cancel();
@@ -380,6 +390,7 @@ class _AppShellState extends State<AppShell> {
     Ambient.instance.removeListener(_syncCard);
     LibraryModel.instance.removeListener(_syncCard);
     Ambient.instance.onEnd = null;
+    Ambient.instance.onPlayAsked = null;
     onNotificationsAllowed = null;
     QuietCard.instance.onAction = null;
     IdleBars.instance.stop();
@@ -424,8 +435,7 @@ class _AppShellState extends State<AppShell> {
 
   /// 알림 · 잠금 화면 · 이어폰 단추로 소리를 멈추거나 켜면 독서 타이머도 같이(앱 안에서는 타이머 일시정지가 소리도 멈춘다: pauseReading).
   /// 통화로 끊긴 소리는 _callCut이 독서를 끝낸다. 끊김 알림이 소리 멈춤보다 늦게 올 수 있어 잠깐 기다려 본다(그 사이 끊기면 여기서는 할 일이 없다)
-  /// 밖에서 소리를 켜면 타이머는 밖에서 소리를 멈춰 멈춘 그 독서일 때만 이어 간다. 앱 안에서 멈춘 독서는 소리만 난다
-  /// (2026-11-26 사용자 '읽은 적도 없는데 1:37이 떠 있어': 블루투스 · 이어폰 연결로 시스템이 소리를 다시 켜면 멈춰 둔 타이머가 저절로 돌았다)
+  /// 소리가 스스로 돌아온 때(통화 · 끊김이 끝남)는 밖에서 멈춘 그 독서일 때만 타이머도 이어 간다. ▶를 누른 것은 [_playAsked]
   void _soundToggledOutside(bool playing) {
     final rs = ReadingStore.instance;
     if (playing) {
@@ -442,7 +452,21 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
-  /// 밖에서 소리를 멈춰 같이 멈춘 독서(그 독서만 밖에서 소리를 켜면 이어 간다)
+  /// 휴대폰 쪽에서 '재생'이 왔다. 알림 · 잠금 화면의 ▶는 멈춘 독서의 시간과 소리를 함께 잇는다(2026-12-17 사용자 '화살표가 멈추면 소리도 멈추는 게 맞겠지').
+  /// 이어폰 · 블루투스 연결로 저절로 온 것은 밖에서 멈춘 그 독서만 잇고, 앱 안에서 멈춘 독서는 그대로 둔다(2026-11-26 사용자 '읽은 적도 없는데 1:37이 떠 있어')
+  OutsidePlay _playAsked(bool pressed) {
+    final rs = ReadingStore.instance, a = rs.active;
+    final todo = outsidePlay(pressed: pressed, paused: a != null && !rs.running && !rs.stale, pausedOutside: _soundPaused != null && _soundPaused == a?.id);
+    if (todo == OutsidePlay.resume) {
+      _soundPaused = null;
+      resumeReading().then((e) {
+        if (e != null && mounted) appAlert(context, '이어 읽지 못했어요', errorText(e));
+      });
+    }
+    return todo;
+  }
+
+  /// 밖에서 소리를 멈춰 같이 멈춘 독서(그 독서만 소리가 스스로 돌아오면 이어 간다)
   String? _soundPaused;
 
   StreamSubscription<bool>? _cardTaps;

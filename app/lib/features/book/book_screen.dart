@@ -31,7 +31,7 @@ import '../home/home_screen.dart' show showBookOnShelf;
 import '../../domain/reading.dart' show bookPageCount, clock;
 import '../../store/reading_store.dart';
 import '../reading/reading_screen.dart' show ElapsedTicker;
-import '../reading/start_book.dart' show startReadingBook;
+import '../reading/start_book.dart' show AgainPick, askAgain, startReadingBook;
 import '../record/essay_screens.dart' show EssayRow, openNewEssay;
 import '../stats/chart_data.dart' show timeLabel, timeRange;
 import '../stats/session_edit_screen.dart' show openSessionAdd, openSessionEdit;
@@ -205,35 +205,49 @@ class _BookScreenState extends State<BookScreen> {
     final total = bookPageCount(_model.lib, id);
     final next = n != null && n > 0 ? (total != null && n > total ? total : n.round()) : null;
     if (next == _model.lib.books[id]?.currentPage) return;
-    final wasRead = _model.lib.books[id]?.status == ReadStatus.read;
+    final was = _model.lib.books[id], round = currentRound(_model.lib, id);
     _model.updateBook(id, currentPage: next).then((_) {
-      if (mounted && !wasRead && _model.lib.books[id]?.status == ReadStatus.read) _chooseTab('rate');
+      if (mounted && was != null && was.status != ReadStatus.read && _model.lib.books[id]?.status == ReadStatus.read) _finished(was, round);
     }, onError: (Object _) {});
   }
 
-  void _chooseStatus(MyBook b, Round? last, ReadStatus s) {
+  Future<void> _chooseStatus(MyBook b, Round? last, ReadStatus s) async {
     if (s == b.status) return;
-    if ((s == ReadStatus.reading || s == ReadStatus.paused) && last?.finishedAt != null) {
-      return _askReread(last!, () async {
-        if (s == ReadStatus.paused) await _model.setStatus(id, ReadStatus.paused);
-      });
-    }
-    _model.setStatus(id, s).catchError((Object e) {
+    final done = last?.finishedAt;
+    try {
+      if (done != null && (s == ReadStatus.reading || s == ReadStatus.paused)) {
+        final pick = await askAgain(context, last!);
+        if (pick == AgainPick.reread) {
+          await _model.reread(id);
+          if (s == ReadStatus.paused) await _model.setStatus(id, s);
+        } else if (pick == AgainPick.undo) {
+          await _model.cancelFinish(id, s);
+        }
+        return;
+      }
+      // 완독한 그날 읽기 전으로 바꾸면 잘못 누른 완독이다: 완독일도 지운다. 전에 완독한 책은 완독 기록을 남긴다
+      if (s == ReadStatus.want && done != null && done == today()) return await _model.cancelFinish(id, s);
+      await _model.setStatus(id, s);
+      if (s == ReadStatus.read && mounted) _finished(b, last);
+    } catch (e) {
       if (mounted) appAlert(context, '읽기 상태를 바꾸지 못했어요', errorText(e));
-    });
-    // 완독으로 바꾸면 평가 칸으로(별점 · 한줄평을 바로 남기게, 2026-11-23 사용자)
-    if (s == ReadStatus.read) _chooseTab('rate');
+    }
   }
 
-  /// 다시 읽기 확인(완독한 책을 읽는 중 · 보류로 바꿀 때와 '다시 읽기' 단추가 같은 창): 새 회차를 만든 뒤 then
-  void _askReread(Round last, Future<void> Function() then) {
-    appAlert(context, '다시 읽기를 시작할까요?', '${last.index + 1}회차가 생기고 진도는 0쪽부터예요. 지난 회차의 완독일, 독서 기록, 갈피는 그대로 남아요.', [
-      const AlertButton('취소', style: AlertStyle.cancel),
-      AlertButton('다시 읽기', onPress: () async {
-        await _model.reread(id);
-        await then();
-      }),
-    ]);
+  /// 완독이 됐다: 평가 칸으로(별점 · 한줄평을 바로 남기게, 2026-11-23 사용자). 잘못 눌렀으면 토스트에서 완독 전([was] · [round]) 그대로 되돌린다(2026-12-17 사용자)
+  void _finished(MyBook was, Round? round) {
+    final tab = _tab;
+    _chooseTab('rate');
+    showToast(context, '완독으로 바꿨어요.', action: '되돌리기', onAction: () {
+      _model.undoFinish(was, round).then((_) {
+        if (!mounted) return;
+        // 적던 마지막 쪽 숫자가 칸에 남아 다시 완독으로 저장되지 않게
+        _page.text = was.currentPage != null && was.currentPage != 0 ? '${was.currentPage}' : '';
+        _chooseTab(tab);
+      }, onError: (Object e) {
+        if (mounted) appAlert(context, '완독을 되돌리지 못했어요', errorText(e));
+      });
+    });
   }
 
   /// 책 메뉴(지금 앱): 정보 수정·책장에서 보기·책장에서 빼기/진열·숨기기/삭제.

@@ -27,7 +27,7 @@ const _labelSize = 30.0;
 double _clamp(double v, double lo, double hi) => math.max(lo, math.min(hi, v));
 
 class YearPager extends StatefulWidget {
-  const YearPager({super.key, required this.bookcases, required this.current, required this.blocked, required this.onPinch});
+  const YearPager({super.key, required this.bookcases, required this.current, required this.blocked, required this.onPinch, this.paused, this.liveYear, this.onEdit, this.onBaked, @visibleForTesting this.page});
 
   /// 남긴 연도 책장(오래된 해부터)
   final List<Bookcase> bookcases;
@@ -35,6 +35,19 @@ class YearPager extends StatefulWidget {
   /// 지금 책장 쪽(머리글 불투명도)
   final Widget Function(double headerOpacity) current;
   final bool blocked;
+
+  /// 지난 책장을 다시 굽지 않는 동안(꾸미는 중). 없으면 [blocked]와 같다
+  final bool? paused;
+
+  /// 지난해 책장을 고치는 중: 홈의 책장([current])을 그해 쪽에 얹는다. null이면 지금 책장 쪽에
+  final int? liveYear;
+
+  /// 그해 쪽의 '꾸미기' · '책장에 꽂기'와, 그해 책장을 다 그렸다는 알림(year_shelf)
+  final void Function(Bookcase c, ScrollController scroll, {bool place})? onEdit;
+  final ValueChanged<Bookcase>? onBaked;
+
+  /// 시험에서 책장 그림(셰이더) 대신 넣는 쪽
+  final Widget Function(Bookcase c)? page;
 
   /// 두 손가락으로 줄이는 동안(그동안 세로 스크롤을 끈다)
   final ValueChanged<bool> onPinch;
@@ -109,18 +122,20 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
     return m == 'on' || (m == 'system' && MediaQuery.disableAnimationsOf(context));
   }
 
-  void _animate(double at, double zoom) {
+  /// 끝까지 갔으면 true(그사이 손을 대 멈췄으면 false)
+  Future<bool> _animate(double at, double zoom, {int ms = _slideMs, Curve curve = Curves.easeOutCubic}) async {
     _anim.stop();
+    _anim.duration = Duration(milliseconds: ms);
     final a0 = _at, z0 = _zoom;
     if (_reduce) {
       setState(() {
         _at = at;
         _zoom = zoom;
       });
-      return;
+      return true;
     }
     void tick() {
-      final t = Curves.easeOutCubic.transform(_anim.value);
+      final t = curve.transform(_anim.value);
       setState(() {
         _at = a0 + (at - a0) * t;
         _zoom = z0 + (zoom - z0) * t;
@@ -128,7 +143,38 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
     }
 
     _anim.addListener(tick);
-    _anim.forward(from: 0).whenCompleteOrCancel(() => _anim.removeListener(tick));
+    try {
+      await _anim.forward(from: 0).orCancel;
+      return true;
+    } on TickerCanceled {
+      return false;
+    } finally {
+      _anim.removeListener(tick);
+    }
+  }
+
+  /// 어디에 있는 책장인지 보이며 그 쪽으로(새해 안내의 '2026년 책장으로 가기', 2026-12-17 사용자 '애니메이션으로 대충 어떻게 가는지 경로를 볼 수 있게'):
+  /// 모아 보기로 줄여 나란한 책장을 잠깐 보이고 → 그 쪽으로 옮겨 → 다시 크게. 도중에 손을 대면 거기서 멈춘다(false)
+  Future<bool> travelTo(int k) async {
+    final t = _clamp(k.toDouble(), 0, _count.toDouble());
+    if (_reduce) {
+      goTo(t.round());
+      return true;
+    }
+    setState(() {
+      _engaged = true;
+      _wide = true;
+    });
+    final (lo, hi) = _overRange();
+    if (!await _animate(_clamp(_at, lo, hi), overviewZoom, ms: 450, curve: Curves.easeInOutCubic) || !mounted) return false;
+    // 잠깐 멈춰 두 책장을 보인다(같은 자리로 움직이는 것이라 그사이 손을 대면 그만둔다)
+    if (!await _animate(_at, _zoom, ms: 350) || !mounted) return false;
+    final to = _clamp(t, lo, hi);
+    if ((to - _at).abs() > 0.05 && (!await _animate(to, overviewZoom, ms: 450, curve: Curves.easeInOutCubic) || !mounted)) return false;
+    setState(() => _page = t.round());
+    if (!await _animate(t, 1, ms: 450, curve: Curves.easeInOutCubic) || !mounted) return false;
+    setState(() => _wide = false);
+    return true;
   }
 
   // 모아 보기에서 가운데에 둘 수 있는 자리(쪽 번호). 모든 쪽이 화면에 들어가면 한가운데, 아니면 양 끝 쪽이 가장자리에서 여백 안으로
@@ -262,9 +308,13 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
         final near = (k - _at).abs() < (_engaged ? 1.999 : 0.999);
         if (!_wide && !near && k != _page) continue;
         final active = k == _page && _zoom >= 0.99 && (_at - k).abs() < 0.01;
-        final child = k == 0
-            ? widget.current(headerOpacity)
-            : YearShelf(key: ValueKey(widget.bookcases[_count - k].id), bookcase: widget.bookcases[_count - k], active: active, paused: widget.blocked, headerOpacity: headerOpacity);
+        final c = k == 0 ? null : widget.bookcases[_count - k];
+        final live = c?.year == widget.liveYear;
+        final child = Stack(fit: StackFit.expand, children: [
+          if (c != null)
+            widget.page?.call(c) ?? YearShelf(key: ValueKey(c.id), bookcase: c, active: active && !live, paused: widget.paused ?? widget.blocked, headerOpacity: headerOpacity, onEdit: widget.onEdit, onBaked: widget.onBaked),
+          if (live) widget.current(headerOpacity),
+        ]);
         pages.add(Positioned.fill(
           key: ValueKey('page-$k'),
           child: Transform(

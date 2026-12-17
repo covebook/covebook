@@ -8,11 +8,11 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/timezone.dart' as tz;
 
 import '../db/kv_store.dart';
 import '../store/entitlement_store.dart';
 import 'iap.dart' show renewalReminderAt;
+import 'local_notice.dart';
 
 export 'iap.dart' show renewalReminderAt;
 
@@ -30,48 +30,20 @@ const _askedKey = 'renewal-perm-asked:v1';
   );
 }
 
-final _plugin = FlutterLocalNotificationsPlugin();
-Future<bool>? _ready;
-
-Future<bool> _init() => _ready ??= () async {
-      try {
-        // 초기화만으로는 권한을 묻지 않는다(묻는 때는 askRenewalPermission)
-        await _plugin.initialize(
-          settings: const InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-            iOS: DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false),
-          ),
-        );
-        return true;
-      } catch (e) {
-        debugPrint('renewal reminder init: $e');
-        return false;
-      }
-    }();
+const _channel = AndroidNotificationChannel('iap', '결제 안내', description: '구독 갱신처럼 결제와 관련된 안내');
 
 /// 지금 상태에 맞게 갱신 전 알림을 걸거나 지운다. 실패해도 넘어간다(알림함이 기준이다)
 Future<void> syncRenewalReminder({String? price, DateTime? now}) async {
-  if (!iapOn || !await _init()) return;
+  if (!iapOn || !await initLocalNotices()) return;
   final sub = EntitlementStore.instance.subscription;
   final at = renewalReminderAt(sub, now ?? DateTime.now());
   try {
     if (at == null || sub == null) {
-      await _plugin.cancel(id: _id);
+      await localNotices.cancel(id: _id);
       return;
     }
     final (title, body) = renewalReminderText(sub, price: price);
-    await _plugin.zonedSchedule(
-      id: _id,
-      title: title,
-      body: body,
-      scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails('iap', '결제 안내', channelDescription: '구독 갱신처럼 결제와 관련된 안내', styleInformation: BigTextStyleInformation(body)),
-        iOS: const DarwinNotificationDetails(),
-      ),
-      // 정확한 시각 알람 권한을 쓰지 않는다. 몇 분 늦어도 되는 안내다
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-    );
+    await scheduleNotice(id: _id, at: at, title: title, body: body, channel: _channel);
   } catch (e) {
     debugPrint('renewal reminder: $e');
   }
@@ -79,18 +51,18 @@ Future<void> syncRenewalReminder({String? price, DateTime? now}) async {
 
 /// 걸어 둔 알림을 지운다(로그아웃 · 탈퇴로 폰을 비울 때: 떠난 계정의 '갱신 예정' 알림이 떴다, 2026-12-17 QA)
 Future<void> cancelRenewalReminder() async {
-  if (!iapOn || !await _init()) return;
-  await _plugin.cancel(id: _id);
+  if (!iapOn || !await initLocalNotices()) return;
+  await localNotices.cancel(id: _id);
 }
 
 /// 연 구독 결제를 마친 뒤 알림 권한을 한 번만 묻는다. 거절한 사람에게 다시 묻지 않는다
 Future<void> askRenewalPermission() async {
-  if (!iapOn || !await _init()) return;
+  if (!iapOn || !await initLocalNotices()) return;
   try {
     if (await KvStore.get(_askedKey) != null) return;
     await KvStore.set(_askedKey, '1');
-    await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
-    await _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(alert: true, sound: true);
+    await localNotices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+    await localNotices.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(alert: true, sound: true);
   } catch (e) {
     debugPrint('renewal permission: $e');
   }

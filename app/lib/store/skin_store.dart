@@ -1,10 +1,11 @@
-// 고른 스킨 저장(지금 앱 boot-store 'shelf-skin': 기기 키·값 저장소, 같은 키·같은 글자 '선반,틀,벽지')
+// 고른 스킨 저장(지금 앱 boot-store 'shelf-skin': 기기 키·값 저장소, 같은 키·같은 글자 '선반,틀,벽지'). 고른 값은 계정에도 저장한다(store/account_prefs)
 // 저장하는 것은 사용자가 고른 조합이다. 구독(플러스)으로 쓰는 모양을 골라 둔 채 구독이 끝나면 고른 값은 그대로 두고
 // 화면에는 그 부분만 기본 모양으로 보인다. 다시 구독하면 고른 모양으로 돌아온다(ADR-0002 D12)
 library;
 
 import '../db/kv_store.dart';
 import '../scene_config/skin.dart';
+import 'account_prefs.dart';
 import 'entitlement_store.dart';
 
 const _key = 'shelf-skin';
@@ -37,7 +38,23 @@ Future<void> saveSkin(SkinChoice c, {SkinChoice? from}) {
           frame: c.frame == from.frame ? _wanted.frame : c.frame,
           wall: c.wall == from.wall ? _wanted.wall : c.wall,
         );
+  AccountPrefs.instance.mark(skinPref, _wanted.key).ignore();
   return KvStore.set(_key, _wanted.key);
+}
+
+/// 계정에서 받은 조합(store/adopt_prefs). 화면에 보이는 모양은 홈이 바꾼다(syncSkinEntitlement). 이 앱이 모르는 조합이면 false
+Future<bool> adoptSkin(String raw) async {
+  final c = SkinChoice.parse(raw);
+  if (c == null || c == _wanted) return false;
+  _wanted = c;
+  await KvStore.set(_key, c.key);
+  return true;
+}
+
+/// 로그아웃: 다음 계정이 앞 계정의 모양을 이어받지 않게 기본 모양으로(저장본은 local_reset이 지웠다)
+void resetSkin() {
+  _wanted = defaultSkin;
+  setSkin(defaultSkin);
 }
 
 /// 잠긴 모양을 미리 보는 중(shown)에 next를 골랐을 때, 미리 보기를 끝내도 남길 조합: 이번에 바꾼 부분이 무료면 saved에 합친다
@@ -47,7 +64,7 @@ SkinChoice keepFree(SkinChoice saved, SkinChoice shown, SkinChoice next) => Skin
       wall: next.wall != shown.wall && !paidWalls.contains(next.wall) ? next.wall : saved.wall,
     );
 
-/// 구독 상태가 바뀌었을 때 보이는 모양을 다시 맞춘다. 모양이 바뀌었으면 true(부른 쪽이 책장을 다시 굽는다)
+/// 구독 상태나 고른 값이 바뀌었을 때 보이는 모양을 다시 맞춘다. 모양이 바뀌었으면 true(부른 쪽이 책장을 다시 굽는다)
 bool syncSkinEntitlement() {
   final next = shownSkin(_wanted);
   if (next == skinChoice) return false;

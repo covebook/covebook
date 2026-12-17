@@ -2,7 +2,7 @@
 // 창으로 한 번 뜨고 사라지는 안내와 달리, 닫은 뒤에도 다시 볼 수 있다. 서버에 보낸 기록이 남는다(L11).
 // 결제 고지에는 혜택 홍보나 권유를 섞지 않는다. 화면을 열면 전부 읽음으로 표시한다.
 // 운영자가 올린 안내(홈 팝업)도 여기에 남는다(2026-12-17 사용자 '이런 거 띄우면 … 알람에 기록되고 누르면 페이지 따로'): 한 줄을 누르면 그 안내의
-// 페이지(features/home/news_screen.dart). 구매를 권하는 팝업(스토어로 보내는 것)은 서버가 빼고 준다(popups.go inbox, ADR-0003 L7)
+// 페이지(features/home/news_screen.dart). 새해 책장 안내(12월 25일 ~ 1월, store/year_notice)도 한 줄: 남긴 뒤에는 누르면 그해 책장으로 간다. 구매를 권하는 팝업(스토어로 보내는 것)은 서버가 빼고 준다(popups.go inbox, ADR-0003 L7)
 library;
 
 import 'package:flutter/material.dart';
@@ -10,15 +10,17 @@ import 'package:flutter/material.dart';
 import '../../services/iap.dart' show IapNotice, IapNoticesUnavailable, fetchIapNotices, markIapNoticesRead;
 import '../../services/popup.dart';
 import '../../store/entitlement_store.dart' show EntitlementStore;
+import '../../store/year_notice.dart' show YearNotices;
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../home/news_screen.dart';
+import '../home/year_notice_dialog.dart' show goYearShelf;
 import 'notice.dart';
 import 'subscription_screen.dart' show iapDate, openSubscription;
 
-/// 안 읽은 알림 수: 결제 고지 + 운영자 안내. 책장 머리 종의 빨간 점과 내 정보 '새 알림 N개'
-int get unreadAlerts => EntitlementStore.instance.unreadNotices + newsUnread.value;
-final Listenable unreadAlertsChanged = Listenable.merge([EntitlementStore.instance, newsUnread]);
+/// 안 읽은 알림 수: 결제 고지 + 운영자 안내 + 새해 책장 안내. 책장 머리 종의 빨간 점과 내 정보 '새 알림 N개'
+int get unreadAlerts => EntitlementStore.instance.unreadNotices + newsUnread.value + (YearNotices.instance.unread ? 1 : 0);
+final Listenable unreadAlertsChanged = Listenable.merge([EntitlementStore.instance, newsUnread, YearNotices.instance]);
 
 Future<void> openNotices(BuildContext context) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/notices'), builder: (_) => const NoticesScreen()));
@@ -41,6 +43,10 @@ class _NoticesScreenState extends State<NoticesScreen> {
   /// 둘 중 하나라도 못 받았다. 받은 쪽은 그대로 보이고 아래에 다시 시도를 둔다
   bool _failed = false;
 
+  /// 새해 책장 안내와, 이 화면을 열 때 안 읽은 것이었는지(열면 읽은 것이 되지만 점은 그대로 보인다)
+  final _year = YearNotices.instance.current;
+  final _yearUnread = YearNotices.instance.unread;
+
   /// 이 화면에서 열어 본 안내: 돌아오면 점이 없다
   final _opened = <int>{};
 
@@ -55,6 +61,8 @@ class _NoticesScreenState extends State<NoticesScreen> {
     _items = widget.items;
     _news = widget.news ?? (widget.items == null ? null : const []);
     if (_items == null) _load();
+    // 종의 점이 바로 사라지게. 그리는 중에 알리지 않으려고 첫 화면 뒤에
+    WidgetsBinding.instance.addPostFrameCallback((_) => YearNotices.instance.markRead());
   }
 
   Future<void> _load() async {
@@ -96,6 +104,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
   Widget build(BuildContext context) {
     // 결제 고지와 운영자 안내를 한 줄로 섞어 최근 것부터(같은 때면 결제 고지가 위). 날짜를 모르는 것은 맨 아래
     final rows = <(DateTime?, Widget)>[
+      if (_year case final n?) (n.from, _Row(title: n.title, body: n.body, at: n.from, unread: _yearUnread, onPress: n.action == null ? null : () => goYearShelf(context, n.year))),
       for (final n in _items ?? const <IapNotice>[])
         if (n.text case (final title, final body)) (n.createdAt, _Row(title: title, body: body, at: n.createdAt, unread: n.unread)),
       for (final p in _news ?? const <HomePopup>[]) (p.at, _Row(title: p.title, body: p.body, at: p.at, unread: p.unread && !_opened.contains(p.id), onPress: () => _open(p))),

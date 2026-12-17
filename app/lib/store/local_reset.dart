@@ -15,6 +15,8 @@ import '../services/iap.dart' show IapService;
 import '../services/popup.dart' show clearNews;
 import '../services/renewal_reminder.dart' show cancelRenewalReminder;
 import '../services/shelf_widget.dart' show clearShelfWidget;
+import '../scene_config/spine_look.dart' show loadSpineLook;
+import 'account_prefs.dart';
 import 'bookcase_store.dart';
 import 'entitlement_store.dart';
 import 'files.dart';
@@ -26,9 +28,12 @@ import 'onboarding_store.dart';
 import 'placement_store.dart';
 import 'reading_store.dart';
 import 'settings_store.dart';
+import 'skin_store.dart' show resetSkin;
+import 'year_notice.dart' show YearNotices;
 
-/// 로그아웃해도 남기는 기기 설정: 진동·움직임 줄이기, 고른 선반·벽지, 책 옆면 모양(옛 모든 책 값 · 책마다 값), 표지에서 잰 색·책등 비율(공개 책 정보), 지금 앱 보기 설정
-const keepKeys = {'app-settings:v1', 'shelf-skin', 'spine-look', 'spine-look-books', 'cover-accents-v2', 'yes24-spine-ratios-v1', 'view-settings:v3'};
+/// 로그아웃해도 남기는 기기 설정: 진동·움직임 줄이기·글씨체, 표지에서 잰 색·책등 비율(공개 책 정보), 지금 앱 보기 설정.
+/// 고른 선반·벽지와 책 옆면은 계정에 저장하는 값이라 지운다(2026-12-17 사용자 '전부 계정 단위야', store/account_prefs. 전에는 폰에 남아 다음 계정이 이어받았다)
+const keepKeys = {'app-settings:v1', 'cover-accents-v2', 'yes24-spine-ratios-v1', 'view-settings:v3'};
 
 /// 키·값 저장에서 지울 키인지(시험용으로 따로 둔다)
 bool wipesKey(String key) => !keepKeys.contains(key);
@@ -87,9 +92,13 @@ Future<void> wipeLocalData() async {
   PlacementStore.instance.clearHistory();
   Onboarding.instance.forget();
   await cancelRenewalReminder().catchError((_) {});
+  await YearNotices.instance.forget().catchError((_) {});
   // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 책 없이 읽은 날 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
   await SettingsStore.instance.load();
-  SettingsStore.instance.set({'readList': <String>[], 'noBookDay': null, 'timerScene': null});
+  SettingsStore.instance.set({'readList': <String>[], 'noBookDay': null, 'timerScene': null}, fromAccount: true);
+  AccountPrefs.instance.forget();
+  resetSkin();
+  await loadSpineLook();
   await clearShelfWidget();
   resetFirstShelf();
   await LibraryModel.instance.reload();

@@ -43,7 +43,10 @@ enum DecorateTab { books, shelf, wall }
 
 /// 꾸미기 맨 위 줄(책장 머리줄 자리, 같은 높이라 들어가고 나와도 책장이 밀리지 않는다): 왼쪽 탭, 오른쪽 되돌리기·완료
 class DecorateBar extends StatelessWidget {
-  const DecorateBar({super.key, required this.tab, required this.onTab, required this.canUndo, required this.onUndo, required this.onDone});
+  const DecorateBar({super.key, this.year, required this.tab, required this.onTab, required this.canUndo, required this.onUndo, required this.onDone});
+
+  /// 지난해 책장을 고치는 중이면 그해: 전환 칸 대신 이름만 보인다(선반 · 벽지는 해마다가 아니라 계정에 하나라 여기서 바꾸지 않는다)
+  final int? year;
   final DecorateTab tab;
   final ValueChanged<DecorateTab> onTab;
   final bool canUndo;
@@ -64,7 +67,7 @@ class DecorateBar extends StatelessWidget {
   static const _undoIcon = 20.0;
 
   /// 되돌리기를 글자까지 다 보이는 데 필요한 폭: 탭 + 되돌리기(왼쪽 16 · 그림 · 사이 4 · 글자) + 완료(누르는 자리 48)
-  static double _fullWidth(BuildContext context) {
+  double _fullWidth(BuildContext context) {
     double text(String s) {
       final tp = TextPainter(text: TextSpan(text: s, style: DefaultTextStyle.of(context).style.merge(AppType.body)), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
       final w = tp.width;
@@ -72,18 +75,20 @@ class DecorateBar extends StatelessWidget {
       return w.ceilToDouble();
     }
 
-    return Segmented.fitWidth(context, [for (final (_, label) in _tabs) label]) + Space.l + _undoIcon + Space.xs + text('되돌리기') + math.max(Space.hit, text('완료'));
+    return (year != null ? text('$year년 책장') : Segmented.fitWidth(context, [for (final (_, label) in _tabs) label])) + Space.l + _undoIcon + Space.xs + text('되돌리기') + math.max(Space.hit, text('완료'));
   }
 
   Widget _row(bool narrow) => Row(children: [
         Expanded(
-          child: Segmented<DecorateTab>(
-            items: _tabs,
-            value: tab,
-            onChange: onTab,
-            // 머리줄 안이라 낮은 칸(회색 칸 36): 옆 되돌리기 · 완료와 높이를 맞춘다(2026-11-20 사용자 '세로 높이 좀 길지 않나')
-            compact: true,
-          ),
+          child: year != null
+              ? Semantics(header: true, child: Text('$year년 책장', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.pageTitle))
+              : Segmented<DecorateTab>(
+                  items: _tabs,
+                  value: tab,
+                  onChange: onTab,
+                  // 머리줄 안이라 낮은 칸(회색 칸 36): 옆 되돌리기 · 완료와 높이를 맞춘다(2026-11-20 사용자 '세로 높이 좀 길지 않나')
+                  compact: true,
+                ),
         ),
         // 그림 · 글자 사이는 16 그대로 두고, 그 사이 빈 곳도 누르는 자리로 쓴다(그림만 남으면 폭 20이라 조금만 빗나가도 안 눌렸다, 2026-12-17 QA 영숙 F2)
         Semantics(
@@ -296,10 +301,13 @@ class DecoratePanel extends StatefulWidget {
     required this.onLean,
     required this.onSpin,
     this.onTurn,
+    this.onTurnLive,
+    this.onSpinLive,
     required this.onDepth,
     required this.spine,
     required this.onSpine,
     this.spineFixed = false,
+    this.look = true,
     required this.onBinding,
     this.bookKey,
     this.leanDeg,
@@ -327,6 +335,9 @@ class DecoratePanel extends StatefulWidget {
   /// 표지 책: 뒤로 기대 있는지(젖힌 각도가 있으면 '뒤로')
   final bool? frontBack;
 
+  /// '디자인' 칸을 두는지. 지난해 책장에서는 두지 않는다(옆면 · 장정은 책마다 하나라 지금 책장까지 바뀐다)
+  final bool look;
+
   final String title;
   final Pose? pose;
   final int lean;
@@ -350,6 +361,9 @@ class DecoratePanel extends StatefulWidget {
   final ValueChanged<StandLean> onLean;
   final ValueChanged<double> onSpin;
   final ValueChanged<double>? onTurn;
+
+  /// 돌리기 막대를 끄는 동안의 각도(미리 보기). null이면 그만둠
+  final ValueChanged<double?>? onTurnLive, onSpinLive;
   final ValueChanged<double> onDepth;
 
   /// 고른 책의 옆면 모양(이 책에만): 디자인 칸
@@ -453,13 +467,13 @@ class _DecoratePanelState extends State<DecoratePanel> {
         _Row(
           label: '돌리기',
           width: labelW,
-          child: _SpinSlider(key: ValueKey(('t', w.bookKey)), label: '돌리기', value: w.turn, min: 0, max: standTurnMax, range: w.turnRange, onChange: w.onTurn!),
+          child: _SpinSlider(key: ValueKey(('t', w.bookKey)), label: '돌리기', value: w.turn, min: 0, max: standTurnMax, range: w.turnRange, onChange: w.onTurn!, onLive: w.onTurnLive),
         )
       else if (!standing)
         _Row(
           label: '돌리기',
           width: labelW,
-          child: _SpinSlider(key: ValueKey(('s', w.bookKey)), label: '돌리기', value: w.spin, min: -w.spinMax, max: w.spinMax, range: w.spinRange, onChange: w.onSpin),
+          child: _SpinSlider(key: ValueKey(('s', w.bookKey)), label: '돌리기', value: w.spin, min: -w.spinMax, max: w.spinMax, range: w.spinRange, onChange: w.onSpin, onLive: w.onSpinLive),
         ),
       if (w.depth != null)
         // 앞뒤만 옮긴다(좌우는 책을 끌어서). 2026-11-26 시안 이름 '앞뒤 위치'(2026-11-18 '위치'는 좌우로 읽혀 '앞뒤'였다)
@@ -537,6 +551,7 @@ class _DecoratePanelState extends State<DecoratePanel> {
           child: LayoutBuilder(builder: (context, box) {
             final partW = Segmented.fitWidth(context, _partNames.values);
             final titleMin = MediaQuery.textScalerOf(context).scale(AppType.pageTitle.fontSize! * 3);
+            if (!widget.look) return Text(keepAll(widget.title), maxLines: big ? 2 : 1, overflow: TextOverflow.ellipsis, style: AppType.pageTitle);
             if (big || box.maxWidth - Space.m - partW < titleMin) {
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text(keepAll(widget.title), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.pageTitle),
@@ -558,7 +573,7 @@ class _DecoratePanelState extends State<DecoratePanel> {
           child: SingleChildScrollView(
             child: Padding(
               padding: const EdgeInsets.only(top: Space.m, bottom: 6),
-              child: _part == DecoPart.move ? _move(context, big) : _look(context),
+              child: _part == DecoPart.move || !widget.look ? _move(context, big) : _look(context),
             ),
           ),
         ),
@@ -645,11 +660,14 @@ class _BarPainter extends CustomPainter {
 /// 돌리기 막대(min ~ max): 눕힌 책은 −45 ~ +45(가운데 0 눈금, 값에 부호), 세운 책은 0(책등이 앞) ~ 90(표지가 앞, 왼쪽 끝부터 채움).
 /// 손잡이를 잡으면 끈 거리만큼, 빈 트랙을 누르면 그 자리 값. 0 근처는 살짝 붙는다
 class _SpinSlider extends StatefulWidget {
-  const _SpinSlider({super.key, required this.label, required this.value, required this.min, required this.max, required this.range, required this.onChange});
+  const _SpinSlider({super.key, required this.label, required this.value, required this.min, required this.max, required this.range, required this.onChange, this.onLive});
   final String label;
   final double value, min, max;
   final ({double lo, double hi})? range;
   final ValueChanged<double> onChange;
+
+  /// 끄는 동안의 각도. 끄던 중에 막대가 사라지면 null(놓으면 onChange만)
+  final ValueChanged<double?>? onLive;
 
   @override
   State<_SpinSlider> createState() => _SpinSliderState();
@@ -659,7 +677,21 @@ class _SpinSliderState extends State<_SpinSlider> {
   double? _live;
   ({double x0, double v0})? _grab;
 
+  @override
+  void dispose() {
+    // 다른 손가락으로 다른 책을 골라 막대가 바뀌면 미리 보던 모습을 걷는다
+    final live = widget.onLive;
+    if (_live != null && live != null) WidgetsBinding.instance.addPostFrameCallback((_) => live(null));
+    super.dispose();
+  }
+
   double _clamp(double d) => math.max(widget.min, math.min(widget.max, d));
+
+  void _show(double v) {
+    if (v == _live) return;
+    setState(() => _live = v);
+    widget.onLive?.call(v);
+  }
 
   double _snap(double d) {
     final c = _clamp(d);
@@ -700,13 +732,13 @@ class _SpinSliderState extends State<_SpinSlider> {
                 final x = e.localPosition.dx - _inset;
                 final v = (x - pos).abs() <= 22 ? shown : toDeg(x);
                 _grab = (x0: x, v0: v);
-                setState(() => _live = v);
+                _show(v);
               },
               onHorizontalDragUpdate: (e) {
                 final g = _grab;
                 if (g == null) return;
                 final x = e.localPosition.dx - _inset;
-                setState(() => _live = (x - g.x0).abs() < 1 ? g.v0 : _snap(g.v0 + (x - g.x0) / w * span));
+                _show((x - g.x0).abs() < 1 ? g.v0 : _snap(g.v0 + (x - g.x0) / w * span));
               },
               onHorizontalDragEnd: (_) {
                 final v = _live ?? widget.value;

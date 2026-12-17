@@ -16,8 +16,14 @@ import '../services/cover_colors.dart' show shelfRefresh;
 import 'library_store.dart';
 
 class PlacementStore {
-  PlacementStore._();
+  PlacementStore._() : read = loadLibrary, writeLayout = saveLayout;
   static final instance = PlacementStore._();
+
+  /// 지금 책장이 아닌 배치를 같은 규칙으로 고친다(지난해 책장, store/year_edit)
+  PlacementStore.of({required this.read, required this.writeLayout});
+
+  /// 책과 배치를 읽는 곳
+  final Future<Library> Function() read;
 
   ShelfLayout? layout;
   BookMap books = {};
@@ -46,6 +52,10 @@ class PlacementStore {
     _spots.clear();
     lastRestored = null;
   }
+
+  /// 되돌리기 차례만 비운다: 꾸미기를 시작할 때(2026-12-17 사용자 '당연히 이번 꾸미기만이지'. 들어가 바로 되돌리기를 누르면 방금 추가한 책이 빠졌다).
+  /// 뺀 자리 기억은 둔다: '책장에서 뺐어요' 토스트와 '책장에 진열'이 있던 자리로 돌린다
+  void clearUndo() => _undo.clear();
 
   /// 배치를 쓸 때마다(쓰기 시작과 끝에 하나씩) 오른다. 서재를 읽기 전에 받아 두었다가 [adopt]의 since로 넘긴다
   int get rev => _rev;
@@ -76,7 +86,7 @@ class PlacementStore {
   Future<int> reload({bool remote = false}) async {
     final before = books, l = layout;
     final since = _rev;
-    adopt(await loadLibrary(), since: since);
+    adopt(await read(), since: since);
     if (l == null) return 0;
     final kept = _present(l);
     // 크기만 받고 배치는 이 기기 것이 더 새로워 받지 않았으면 여기서 맞춘다(안 맞으면 그 뒤 편집이 모두 거절된다)
@@ -102,7 +112,7 @@ class PlacementStore {
         _remote++;
         _rev++;
         clearHistory();
-        adopt(await loadLibrary());
+        adopt(await read());
         _remote++; // 읽는 사이 옛 배치로 한 편집도 버린다
         _rev++;
         shelfRefresh.value++;
@@ -140,7 +150,7 @@ class PlacementStore {
 
   /// 아직 받은 게 없을 때만 읽는다
   Future<void> ensure() async {
-    if (layout == null) adopt(await loadLibrary());
+    if (layout == null) adopt(await read());
   }
 
   /// 배치에 없는 책은 서랍 끝에(지금 앱 commit과 같다)
@@ -151,8 +161,7 @@ class PlacementStore {
   }
 
   /// 배치를 기기에 쓴다(시험에서 성공 · 실패를 바꿔 끼운다)
-  @visibleForTesting
-  Future<void> Function(ShelfLayout prev, ShelfLayout next) writeLayout = saveLayout;
+  Future<void> Function(ShelfLayout prev, ShelfLayout next) writeLayout;
 
   /// 화면 배치를 바꾸고 저장한다. 저장하지 못하면(트랜잭션이라 DB는 그대로) keep이 아니면 화면 배치도 앞 배치로 되돌린 뒤 던진다
   /// (2026-11-20 QA: 저장이 실패해도 화면은 새 배치였다가 앱을 다시 켜면 돌아왔다)
@@ -223,7 +232,7 @@ class PlacementStore {
   Future<bool> placeOnShelf(String bookId) async {
     // 서버에서 막 받아 아직 책장이 모르는 책(여러 쪽을 받는 동안 내 책에는 먼저 보인다, 2026-12-17 QA: 꽂으면 멈췄다)
     if (!books.containsKey(bookId)) {
-      adopt(await loadLibrary(), since: _rev);
+      adopt(await read(), since: _rev);
       if (!books.containsKey(bookId)) return false;
     }
     final l = layout;

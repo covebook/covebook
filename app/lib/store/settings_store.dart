@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../db/kv_store.dart';
+import 'account_prefs.dart';
 
 const _key = 'app-settings:v1';
 
@@ -67,14 +68,17 @@ class SettingsStore extends ChangeNotifier {
   /// 저장할 값 전부(백업)
   Map<String, Object?> get raw => {..._s};
 
-  void set(Map<String, Object?> patch) {
+  /// fromAccount: 계정에서 받은 값이거나 로그아웃으로 비우는 것이라 다시 올리지 않는다
+  void set(Map<String, Object?> patch, {bool fromAccount = false}) {
     // 읽기 전에 바꾸면 저장본 대신 기본값 위에 덮어써 고른 값이 사라진다: 다 읽은 뒤에 반영한다
     if (!loaded) {
-      load().then((_) => set(patch));
+      load().then((_) => set(patch, fromAccount: fromAccount));
       return;
     }
     _s = {..._s, ..._fixScene(patch)};
     notifyListeners();
+    // 읽기 탭 목록은 계정에도 저장한다(store/account_prefs). 나머지는 이 폰의 설정이다
+    if (patch.containsKey('readList') && !fromAccount) AccountPrefs.instance.mark(readListPref, jsonEncode(readList)).ignore();
     KvStore.set(_key, jsonEncode(_s)).catchError((_) {});
   }
 }

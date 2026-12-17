@@ -65,7 +65,10 @@ class PlaceSheet extends StatefulWidget {
   /// 표지를 들었다: 책, 손가락 자리(화면 좌표), 표지 그림(끄는 동안 손가락을 따라간다)과 크기
   final void Function(String id, Offset global, ui.Image image, Size size) onDragStart;
   final ValueChanged<Offset> onDragMove;
-  final VoidCallback onDragEnd, onDragCancel, onList, onClose;
+  final VoidCallback onDragEnd, onDragCancel, onClose;
+
+  /// '새 책 찾기'. 없으면 단추를 두지 않는다(지난해 책장: 새로 찾은 책은 지금 책장에 들어간다)
+  final VoidCallback? onList;
 
   @override
   State<PlaceSheet> createState() => _PlaceSheetState();
@@ -209,7 +212,7 @@ class _PlaceSheetState extends State<PlaceSheet> {
               padding: const EdgeInsets.symmetric(horizontal: Space.page),
               child: Row(children: [
                 Expanded(child: Semantics(header: true, child: Text('책장에 꽂기', style: AppType.heading))),
-                TextLink(label: '새 책 찾기', soft: true, onPress: widget.onList),
+                if (widget.onList case final list?) TextLink(label: '새 책 찾기', soft: true, onPress: list),
               ]),
             ),
             // 제목 줄(누르는 높이 48이라 글 아래 약 8이 이미 빈다) ~ 표지 8: 2026-11-25 사용자 '하단 팝업창 높이 좀만 내려'(16이었다).

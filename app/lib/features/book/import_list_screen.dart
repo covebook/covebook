@@ -1,6 +1,8 @@
 // 책 목록 파일 가져오기(2026-11-15 사용자 'CSV·엑셀 가져오기 다 넣어', 페르소나 QA 장서가 F2 '엑셀·북적북적에서 옮겨 오기'):
 // 파일 고르기 → 줄마다 검색(ISBN이 있으면 그 판, 없으면 제목·저자) → 확인 목록(찾은 책·이미 있는 책·못 찾은 책) → 한 번에 추가.
-// 못 찾은 줄은 목록에 남겨 알려 주고, 누르면 그 검색어로 책 추가를 연다(넣고 오면 '추가한 책'으로). 읽기 상태 열이 있으면 그대로 옮긴다
+// 못 찾은 줄은 목록에 남겨 알려 주고, 누르면 그 검색어로 책 추가를 연다(넣고 오면 '추가한 책'으로). 읽기 상태 · 완독일 · 별점 열이 있으면 그대로 옮긴다.
+// 2026-12-17 사용자 '폰에서 어떻게 가져왔는지 보여주고 수정 버튼 누르면 수정할 수 있게 하고 x하면 빠지게': 찾은 책 줄마다 연필(수정 시트) · ×(빼기),
+// 뺀 책은 '뺀 책' 구역에서 다시 넣는다(2026-11-20의 고르는 원 · 전체 선택 대신). 앱이 읽지 못한 파일은 알리고 눌렀을 때만 AI로 읽는다(services/book_list_ai.dart)
 library;
 
 import 'dart:async';
@@ -14,18 +16,21 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../domain/book_list_import.dart';
 import '../../domain/library.dart' show ReadStatus, authorLine;
+import '../../services/api_error.dart';
+import '../../services/book_list_ai.dart';
 import '../../services/book_search.dart';
 import '../../store/library_model.dart';
 import '../../ui/alert.dart';
 import '../../ui/draft_guard.dart';
-import '../../ui/feedback.dart' show errorText;
+import '../../ui/feedback.dart' show errorText, showToast;
 import '../../ui/josa.dart' show eulReul;
 import '../../ui/kit.dart';
+import '../../ui/tap_settle.dart';
 import '../../ui/theme.dart';
 import 'add_book_screen.dart' show openAddBook;
 import 'book_match.dart';
 import 'book_widgets.dart';
-import 'labels.dart' show statusLabel;
+import 'labels.dart' show bookStatuses, dateShort, statusLabel;
 import 'bulk_add.dart';
 
 Future<void> openImportList(BuildContext context) => Navigator.of(context, rootNavigator: true)
@@ -36,21 +41,54 @@ const _parallel = 3;
 const _files = MethodChannel('app.covebook/files');
 
 class _Line {
-  _Line(this.row);
+  _Line(this.row)
+      : status = row.status ?? ReadStatus.want,
+        finishedAt = row.finishedAt,
+        rating = row.rating;
   final ImportRow row;
   BookCandidate? book;
   String? ownedId;
-  bool searched = false, picked = false, added = false;
+  bool searched = false, added = false;
+
+  /// 사용자가 ×로 뺐다('뺀 책'에 남아 다시 넣을 수 있다)
+  bool out = false;
+
+  /// 넣을 값: 파일에서 읽은 대로 시작하고 수정 시트에서 바꾼다
+  ReadStatus status;
+  String? finishedAt;
+  num? rating;
 
   /// 앞줄과 같은 책(ISBN 열이 없는 표의 재독 줄 등). 한 번만 넣고 줄은 보이지 않는다
   bool same = false;
 
   /// 검색이 실패한 까닭: network(인터넷 없음) · error(검색 오류). '다시 찾기'로 다시 찾는다
   String? fail;
+
+  /// 완독인데 파일에 완독일이 없다(오늘 완독으로 들어간다)
+  bool get undated => status == ReadStatus.read && finishedAt == null;
+}
+
+typedef PickedFile = ({String name, List<int> bytes});
+
+/// 화면 밖의 일(파일 고르기 · 책 검색 · AI). 시험에서만 바꾼다
+@visibleForTesting
+class ImportDeps {
+  const ImportDeps({this.pick = _pickFile, this.search = searchBooks, this.aiReady = aiImportReady, this.aiRead = readBookListWithAi});
+  final Future<PickedFile?> Function() pick;
+  final Future<SearchResult> Function(String query) search;
+  final Future<bool> Function() aiReady;
+  final Future<AiBookList> Function(List<int> bytes) aiRead;
+}
+
+// 확장자 거르기는 기기마다 CSV·엑셀 형식을 다르게 알아 파일이 흐리게 막히기도 해서 모든 파일을 보이고 고른 뒤 확인한다
+Future<PickedFile?> _pickFile() async {
+  final f = await FilePicker.pickFile(type: FileType.any, dialogTitle: '책 목록 파일 고르기');
+  return f == null ? null : (name: f.name, bytes: await f.xFile.readAsBytes());
 }
 
 class ImportListScreen extends StatefulWidget {
-  const ImportListScreen({super.key});
+  const ImportListScreen({super.key, this.deps = const ImportDeps()});
+  final ImportDeps deps;
 
   @override
   State<ImportListScreen> createState() => _ImportListScreenState();
@@ -63,21 +101,50 @@ class _ImportListScreenState extends State<ImportListScreen> {
   bool _reading = false, _searching = false, _saving = false;
   LineSearch<_Line, SearchResult>? _job;
 
+  /// AI로 읽기를 권하는 파일: 보낼 내용과, 앱이 열 이름 없이 짐작해 읽은 것(있으면 '이대로 찾기')
+  ({String name, List<int> bytes, ImportParse? guess})? _ai;
+  bool _aiReading = false;
+
+  /// [_error]가 실패가 아니라 안내인지(열 이름이 없는 글자 파일)
+  bool _hint = false;
+
+  /// 지금 목록을 AI가 읽었는지와 읽지 못한 줄 수
+  bool _byAi = false;
+  int _unread = 0;
+
   /// 찾아 본 줄 수(다시 찾는 줄은 찾기 전으로 돌려 세므로 전체를 넘지 않는다)
   int get _searched => _lines.where((l) => l.searched).length;
 
   Future<void> _pick() async {
+    if (_aiReading) return;
     setState(() {
       _error = null;
+      _hint = false;
+      _ai = null;
       _reading = true;
     });
     try {
-      // 확장자 거르기는 기기마다 CSV·엑셀 형식을 다르게 알아 파일이 흐리게 막히기도 해서 모든 파일을 보이고 고른 뒤 확인한다
-      final f = await FilePicker.pickFile(type: FileType.any, dialogTitle: '책 목록 파일 고르기');
+      final f = await widget.deps.pick();
       if (f == null || !mounted) return;
-      final bytes = await f.xFile.readAsBytes();
-      final p = parseBookList(bytes, f.name);
-      if (!mounted) return;
+      final p = parseBookList(f.bytes, f.name);
+      // 앱이 스스로 읽지 못했거나(형식 · 인코딩) 열 이름 없이 짐작만 한 글자 파일이면 AI로 읽기를 권한다. 여기서는 아무것도 보내지 않는다
+      if (p.guessed || p.error == 'encoding' || p.error == 'format') {
+        final send = aiBytesOf(f.bytes, f.name);
+        final ready = send != null && await widget.deps.aiReady();
+        if (!mounted) return;
+        if (ready) {
+          setState(() {
+            _ai = (name: f.name, bytes: send, guess: p.error == null ? p : null);
+            _hint = p.error == null;
+            _error = switch (p.error) {
+              'encoding' => '파일의 글자를 바로 읽지 못했어요. 엑셀에서 ‘CSV UTF-8’로 저장해 다시 고르거나 AI로 읽어 주세요.',
+              'format' => '책 목록 모양을 알아보지 못했어요. 엑셀이나 CSV 파일을 고르거나 AI로 읽어 주세요.',
+              _ => '‘제목’, ‘저자’ 같은 열 이름이 없어요. AI로 읽으면 더 정확하게 찾아요.',
+            };
+          });
+          return;
+        }
+      }
       if (p.error != null) {
         setState(() => _error = switch (p.error) {
               'encoding' => '파일의 글자를 읽지 못했어요. 엑셀에서 ‘CSV UTF-8’로 저장하거나 엑셀 파일(.xlsx)을 그대로 골라 주세요.',
@@ -86,12 +153,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
             });
         return;
       }
-      setState(() {
-        _file = f.name;
-        _parse = p;
-        _lines = [for (final r in p.rows) _Line(r)];
-      });
-      await _searchAll();
+      await _show(f.name, p);
     } catch (_) {
       if (mounted) setState(() => _error = '파일을 열지 못했어요. 다른 파일로 다시 골라 주세요.');
     } finally {
@@ -99,11 +161,63 @@ class _ImportListScreenState extends State<ImportListScreen> {
     }
   }
 
+  /// 읽은 줄을 미리 보기에 올리고 찾기 시작
+  Future<void> _show(String name, ImportParse p, {bool byAi = false, int unread = 0}) {
+    setState(() {
+      _file = name;
+      _parse = p;
+      _byAi = byAi;
+      _unread = unread;
+      _ai = null;
+      _error = null;
+      _lines = [for (final r in p.rows) _Line(r)];
+    });
+    return _searchAll();
+  }
+
+  /// 'AI로 읽기': 무엇을 어디로 보내는지 알리고, 확인을 눌렀을 때만 보낸다
+  void _askAi() => appAlert(context, 'AI로 읽을까요?', '파일에 적힌 글을 책장한켠 서버를 거쳐 Google(미국)의 AI로 보내 책 목록만 읽어요. 책장한켠 서버에는 저장하지 않아요. 보내지 않아도 책은 검색하거나 직접 추가할 수 있어요.', [
+        const AlertButton('취소', style: AlertStyle.cancel),
+        AlertButton('AI로 읽기', onPress: _readAi),
+      ]);
+
+  Future<void> _readAi() async {
+    final f = _ai;
+    if (f == null || _aiReading || !mounted) return;
+    setState(() {
+      _aiReading = true;
+      _error = null;
+      _hint = false;
+    });
+    try {
+      final r = await widget.deps.aiRead(f.bytes);
+      if (!mounted) return;
+      if (r.parse.rows.isEmpty) {
+        setState(() {
+          _ai = null;
+          _error = '파일에서 책 목록을 찾지 못했어요. 다른 파일로 다시 골라 주세요.';
+        });
+        return;
+      }
+      setState(() => _aiReading = false);
+      await _show(f.name, r.parse, byAi: true, unread: r.unread);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        // 책 목록이 아니거나 글자 파일이 아니면 다시 보내도 같다
+        if (e is ApiError && e.status == 422) _ai = null;
+        _error = errorText(e);
+      });
+    } finally {
+      if (mounted) setState(() => _aiReading = false);
+    }
+  }
+
   /// 줄마다 찾는다(한 번에 세 줄씩). 아직 안 찾은 줄과 검색이 실패한 줄을 찾는다. '그만 찾기'면 남은 줄은 찾지 않은 줄로 둔다
   Future<void> _searchAll() async {
     final todo = [for (final l in _lines) if (!l.searched || l.fail != null) l];
     _job?.stop();
-    final job = _job = LineSearch<_Line, SearchResult>(todo, (l) => searchBooks(l.row.query), (l, r) {
+    final job = _job = LineSearch<_Line, SearchResult>(todo, (l) => widget.deps.search(l.row.query), (l, r) {
       if (!mounted) return;
       final c = r.ok ? matchCandidate(l.row, r.items) : null;
       setState(() {
@@ -112,7 +226,6 @@ class _ImportListScreenState extends State<ImportListScreen> {
         l.fail = r.ok ? null : (r.reason == 'network' ? 'network' : 'error');
         l.book = c;
         l.ownedId = c == null ? null : ownedBookId(LibraryModel.instance.lib, c);
-        l.picked = c != null && l.ownedId == null;
         _markSame();
       });
     }, parallel: _parallel);
@@ -134,7 +247,6 @@ class _ImportListScreenState extends State<ImportListScreen> {
     for (final l in _lines) {
       final c = l.book;
       l.same = c != null && !seen.add(sameBookKey(c.isbn13, c.title, c.authors));
-      if (l.same) l.picked = false;
     }
   }
 
@@ -151,19 +263,64 @@ class _ImportListScreenState extends State<ImportListScreen> {
     super.dispose();
   }
 
+  /// 넣을 수 있는 줄(찾았고 · 내 책에 없고 · 아직 안 넣었고 · 앞줄과 다른 책) · 그중 빼지 않은 줄
+  bool _found(_Line l) => l.book != null && l.ownedId == null && !l.added && !l.same;
+  bool _toAdd(_Line l) => _found(l) && !l.out;
+
+  /// 수정 시트: 고치는 대로 바뀐다(저장 단추 없음, DESIGN 12장 '한 칸짜리 값')
+  void _edit(_Line l) => showSheet<void>(
+        context,
+        title: '가져올 책 수정',
+        scroll: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (_, redraw) => _EditLine(
+            l: l,
+            onChange: (f) {
+              if (!mounted) return;
+              setState(f);
+              redraw(() {});
+            },
+            onFind: () async {
+              final c = await _findAgain(ctx, l);
+              if (c == null || !mounted) return;
+              setState(() {
+                l.book = c;
+                l.ownedId = ownedBookId(LibraryModel.instance.lib, c);
+                _markSame();
+              });
+              if (!ctx.mounted) return;
+              // 이미 있는 책 · 목록의 앞줄과 같은 책을 고르면 넣지 않는다: 이 시트에서 고칠 것이 없다
+              if (_found(l)) {
+                redraw(() {});
+              } else {
+                Navigator.pop(ctx);
+                showToast(context, l.ownedId != null ? '이미 내 책에 있는 책이에요.' : '목록에 이미 있는 책이에요.');
+              }
+            },
+          ),
+        ),
+      );
+
+  Future<BookCandidate?> _findAgain(BuildContext ctx, _Line l) => showSheet<BookCandidate>(
+        ctx,
+        title: '책 다시 찾기',
+        fit: true,
+        maxHeight: 0.9,
+        builder: (_) => _FindAgain(query: l.row.title.isNotEmpty ? [l.row.title, l.row.author].where((x) => x.isNotEmpty).join(' ') : l.row.query, search: widget.deps.search),
+      );
+
   Future<void> _addAll() async {
-    final chosen = [for (final l in _lines) if (l.picked && l.book != null && !l.added) l];
+    final chosen = [for (final l in _lines) if (_toAdd(l)) l];
     if (chosen.isEmpty || _saving) return;
     setState(() => _saving = true);
-    final r = await addBooks(context, [for (final l in chosen) (book: l.book!, status: l.row.status ?? ReadStatus.want)]);
+    final r = await addBooks(context, [for (final l in chosen) (book: l.book!, status: l.status)],
+        marks: {for (final (i, l) in chosen.indexed) i: (finishedAt: l.finishedAt, rating: l.rating)});
     if (!mounted) return;
-    // 실제로 더한 줄만 '추가한 책'으로. 실패한 책 · '그만하기'로 안 한 책은 고른 채로 남는다
+    // 실제로 더한 줄만 '추가한 책'으로. 실패한 책 · '그만하기'로 안 한 책은 '찾은 책'에 남는다
     setState(() {
       _saving = false;
       for (final i in r.added) {
-        chosen[i]
-          ..added = true
-          ..picked = false;
+        chosen[i].added = true;
       }
     });
     final next = await showBulkDone(context, r);
@@ -180,6 +337,8 @@ class _ImportListScreenState extends State<ImportListScreen> {
       l.added = true;
       l.fail = null;
     });
+    // 파일에 별점이 있었으면 함께 옮긴다(상태 · 완독일은 책 추가 화면에서 고른 대로)
+    if (l.rating != null && LibraryModel.instance.lib.books[id]?.rating == null) await LibraryModel.instance.updateBook(id, rating: l.rating);
   }
 
   /// 나갈 때 물을지: 넣을 수 있는 책이나 아직 찾을 줄이 남았으면
@@ -189,12 +348,14 @@ class _ImportListScreenState extends State<ImportListScreen> {
   Widget build(BuildContext context) {
     final parse = _parse;
     if (parse == null) return _intro();
-    final found = [for (final l in _lines) if (l.book != null && l.ownedId == null && !l.added && !l.same) l];
+    final found = [for (final l in _lines) if (_toAdd(l)) l];
+    final out = [for (final l in _lines) if (_found(l) && l.out) l];
     final owned = [for (final l in _lines) if (l.book != null && l.ownedId != null && !l.added && !l.same) l];
     final added = [for (final l in _lines) if (l.added) l];
     final missing = [for (final l in _lines) if (l.searched && l.book == null && !l.added) l];
     final waiting = _lines.where((l) => !l.searched).length;
-    final n = found.where((l) => l.picked).length;
+    final n = found.length;
+    final undated = found.where((l) => l.undated).length;
     final same = parse.duplicates + _lines.where((l) => l.same).length;
     final failed = _lines.where((l) => l.fail != null && !l.added);
     // 찾은 책이 있으면 나갈 때 묻는다(docs/design/DESIGN.md 12장, 2026-11-19 공통 규칙: 묻지 않고 버렸다)
@@ -211,7 +372,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
                 if (n == 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: Space.s),
-                    child: NoticeText(found.isEmpty ? '추가할 수 있는 책이 없어요.' : '추가할 책을 골라 주세요.', center: true),
+                    child: NoticeText(out.isEmpty ? '추가할 수 있는 책이 없어요.' : '모두 뺐어요. 넣을 책을 ‘뺀 책’에서 다시 넣어 주세요.', center: true),
                   ),
                 Btn(label: n == 0 ? '추가' : '$n권 추가', size: 'xlarge', disabled: n == 0, busy: _saving, onPress: _addAll),
               ]),
@@ -222,13 +383,15 @@ class _ImportListScreenState extends State<ImportListScreen> {
             child: MetaText(
               [
                 '${_lines.where((l) => !l.same).length}권',
-                if (parse.columns.isNotEmpty) '열: ${parse.columns.values.join(metaSep)}',
+                if (_byAi) 'AI가 읽은 목록' else if (parse.columns.isNotEmpty) '열: ${parse.columns.values.join(metaSep)}',
                 if (same > 0) '같은 책 $same줄은 한 번만',
                 if (parse.skipped > 0) 'ISBN을 읽지 못한 ${parse.skipped}줄은 뺐어요',
               ].join(metaSep),
               style: AppType.caption,
             ),
           ),
+          // AI는 틀리거나 빠뜨릴 수 있다: 넣기 전에 사람이 본다
+          if (_byAi) NoticeText(['AI가 잘못 읽은 책이 있을 수 있어요. 넣기 전에 확인해 주세요.', if (_unread > 0) '파일의 $_unread줄은 읽지 못했어요.'].join(' ')),
           if (_searching || waiting > 0)
             Padding(
               padding: const EdgeInsets.only(top: Space.l),
@@ -249,19 +412,28 @@ class _ImportListScreenState extends State<ImportListScreen> {
                 if (waiting == 0) Padding(padding: const EdgeInsets.only(top: Space.s), child: Btn(label: '다시 찾기', kind: 'secondary', size: 'medium', onPress: _searchAll)),
               ]),
             ),
+          // 구역 제목 오른쪽 '모두 빼기' · '모두 넣기'(2026-11-20 사용자 '전체선택 버튼 넣어줘'를 이 모양으로 잇는다, 2026-12-17)
           if (found.isNotEmpty) ...[
-            _Head(title: '찾은 책', count: '${found.length}권'),
-            // 전체 선택: 줄들과 같은 자리의 고르는 원(2026-11-20 사용자 '전체선택 버튼 넣어줘'. 구역 제목 오른쪽 '모두 고르기' 글자는 눈에 띄지 않았다)
-            _SelectAll(
-              on: found.every((l) => l.picked),
-              onTap: () => setState(() {
-                final all = found.every((l) => l.picked);
-                for (final l in found) {
-                  l.picked = !all;
-                }
-              }),
+            _Head(
+              title: '찾은 책',
+              count: '${found.length}권',
+              note: undated > 0 ? '완독일이 없는 $undated권은 오늘 완독으로 넣어요' : null,
+              link: '모두 빼기',
+              onLink: () => _putAll(found, out: true),
             ),
-            for (final l in found) _LineRow(l: l, onTap: () => setState(() => l.picked = !l.picked)),
+            for (final l in found)
+              _LineRow(
+                l: l,
+                onTap: () => _edit(l),
+                actions: [
+                  (icon: 'PenLine', label: '수정', run: () => _edit(l)),
+                  (icon: 'X', label: '빼기', run: () => _put(l, out: true)),
+                ],
+              ),
+          ],
+          if (out.isNotEmpty) ...[
+            _Head(title: '뺀 책', count: '${out.length}권', note: '넣지 않아요', link: '모두 넣기', onLink: () => _putAll(out, out: false)),
+            for (final l in out) _LineRow(l: l, actions: [(icon: 'Plus', label: '다시 넣기', run: () => _put(l, out: false))]),
           ],
           if (owned.isNotEmpty) ...[
             _Head(title: '이미 내 책에 있는 책', count: '${owned.length}권', note: '중복으로 넣지 않아요'),
@@ -280,10 +452,22 @@ class _ImportListScreenState extends State<ImportListScreen> {
     );
   }
 
+  void _put(_Line l, {required bool out}) {
+    // 뺀 자리로 다음 줄이 올라온다: 두 번 눌려 다음 책까지 빠지지 않게
+    TapSettle.changed();
+    setState(() => l.out = out);
+  }
+
+  void _putAll(List<_Line> lines, {required bool out}) => setState(() {
+        for (final l in lines) {
+          l.out = out;
+        }
+      });
+
   // 예시 파일: 열 이름이 있는 CSV(UTF-8 BOM이라 엑셀에서도 한글이 안 깨진다). 안드로이드 10+는 다운로드/책장한켠에, 아니면 공유로
   Future<void> _sample() async {
     const name = '책장한켠 예시.csv';
-    const csv = '\uFEFF제목,저자,ISBN,읽기 상태\r\n소년이 온다,한강,9788936434120,읽은 책\r\n데미안,헤르만 헤세,,읽는 중\r\n모순,양귀자,,읽고 싶은\r\n';
+    const csv = '\uFEFF제목,저자,ISBN,읽기 상태,완독일,별점\r\n소년이 온다,한강,9788936434120,읽은 책,2026-03-05,4.5\r\n데미안,헤르만 헤세,,읽는 중,,\r\n모순,양귀자,,읽고 싶은,,\r\n';
     try {
       final dir = await getTemporaryDirectory();
       final f = File('${dir.path}/$name');
@@ -311,21 +495,28 @@ class _ImportListScreenState extends State<ImportListScreen> {
           const SizedBox(height: Space.m),
           WordText('엑셀이나 CSV 파일을 선택해 주세요.', style: AppType.body.copyWith(color: AppColors.inkSoft)),
           const SizedBox(height: Space.xl),
-          Btn(label: '파일 고르기', busy: _reading, onPress: _pick),
+          Btn(label: '파일 고르기', busy: _reading, disabled: _aiReading, onPress: _pick),
           const SizedBox(height: Space.s),
           // 글자만 단추는 밑줄 없는 TextLink(2026-11-19 공통 규칙). 다른 곳으로 가는 보조라 회색
           TextLink(label: '예시 파일 내려받기', soft: true, onPress: _sample),
-          if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: NoticeText(_error!, error: true)),
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: NoticeText(_error!, error: !_hint)),
+          if (_aiReading) const NoticeText('AI가 파일을 읽고 있어요. 1분쯤 걸릴 수 있어요.'),
+          if (_ai != null) ...[
+            const SizedBox(height: Space.m),
+            Btn(label: 'AI로 읽기', kind: 'secondary', size: 'large', busy: _aiReading, onPress: _askAi),
+            if (_ai!.guess != null && !_aiReading) SubAction(label: '이대로 찾기', onPress: () => _show(_ai!.name, _ai!.guess!)),
+          ],
           const SizedBox(height: Space.xl),
           const _Fold(title: '지원하는 파일과 항목', lines: [
             '엑셀 파일(.xlsx)은 그대로, CSV는 ‘CSV UTF-8’로 저장한 파일을 골라 주세요.',
             '첫 줄에 ‘제목’, ‘저자’, ‘ISBN’ 같은 열 이름이 있으면 더 정확하게 찾아요. 다른 독서 앱에서 내보낸 파일도 열 이름이 있으면 그대로 읽어요.',
-            '‘읽기 상태’ 열(읽은 책, 읽는 중, 읽고 싶은)이 있으면 상태도 옮겨요.',
+            '‘읽기 상태’ 열(읽은 책, 읽는 중, 읽고 싶은)과 ‘완독일’, ‘별점’ 열이 있으면 함께 옮겨요. 별점은 10점이나 100점 만점이어도 별 다섯 개에 맞춰요.',
           ]),
           const _Fold(title: '가져오기 전 확인해 주세요', last: true, lines: [
             'ISBN이 있으면 그 판으로, 없으면 제목과 저자로 찾아요.',
-            '찾은 책은 넣기 전에 한 번 더 확인해요. 이미 내 책에 있는 책은 중복으로 넣지 않아요.',
-            '읽기 상태가 없으면 ‘읽기 전’으로 넣어요.',
+            '찾은 책은 넣기 전에 먼저 보여 드려요. 틀린 것은 수정하고, 넣지 않을 책은 뺄 수 있어요.',
+            '이미 내 책에 있는 책은 중복으로 넣지 않아요.',
+            '읽기 상태가 없으면 ‘읽기 전’으로, 읽은 책에 완독일이 없으면 오늘 완독으로 넣어요.',
           ]),
           const SizedBox(height: Space.m),
           Text('XLSX, CSV 파일 지원', style: AppType.caption),
@@ -415,51 +606,30 @@ class _FoldState extends State<_Fold> {
 
 /// 결과 묶음 머리: 공용 구역 머리(제목 19 · 개수 · 아래 설명 · 오른쪽 글자 단추, 2026-11-19 공통 규칙: 설명이 오른쪽 caption이었다)
 class _Head extends StatelessWidget {
-  const _Head({required this.title, this.count, this.note});
+  const _Head({required this.title, this.count, this.note, this.link, this.onLink});
   final String title;
-  final String? count, note;
+  final String? count, note, link;
+  final VoidCallback? onLink;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: Space.xl, bottom: Space.xs),
-        child: SectionHead(title: title, count: count, note: note),
+        child: SectionHead(title: title, count: count, note: note, link: link, onLink: onLink),
       );
 }
 
-/// 찾은 책 '전체 선택' 줄: 왼쪽 이름, 오른쪽 고르는 원(책 줄의 원과 같은 세로 줄). 화면 읽기는 체크 상자 하나
-class _SelectAll extends StatelessWidget {
-  const _SelectAll({required this.on, required this.onTap});
-  final bool on;
-  final VoidCallback onTap;
+/// 줄 오른쪽 아이콘 단추 하나
+typedef _Action = ({String icon, String label, VoidCallback run});
 
-  @override
-  Widget build(BuildContext context) => Semantics(
-        container: true,
-        checked: on,
-        button: true,
-        label: '전체 선택',
-        onTap: onTap,
-        excludeSemantics: true,
-        child: Pressable(
-          onPress: onTap,
-          dim: true,
-          bleed: Space.page,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Space.hit),
-            child: Row(children: [
-              Expanded(child: Text('전체 선택', style: AppType.row)),
-              RadioMark(on: on),
-            ]),
-          ),
-        ),
-      );
-}
-
-/// 가져온 한 줄(공용 책 줄 BookRow 작게, 바코드 찾은 책과 같은 모양): 오른쪽 고르는 원 · 이미 있음(흐린 원) · 추가함(체크) · 못 찾음(꺾쇠, 누르면 책 추가)
+/// 가져온 한 줄(공용 책 줄 BookRow 작게, 바코드 찾은 책과 같은 모양): 찾은 책은 연필 · ×, 뺀 책은 +, 이미 있거나 추가한 책은 체크, 못 찾은 책은 꺾쇠(누르면 책 추가)
 class _LineRow extends StatelessWidget {
-  const _LineRow({required this.l, this.onTap});
+  const _LineRow({required this.l, this.onTap, this.actions = const []});
   final _Line l;
   final VoidCallback? onTap;
+  final List<_Action> actions;
+
+  /// 오른쪽 끝 아이콘의 그림 끝을 내용 오른쪽 끝에 맞춘다(누르는 칸 48 가운데 22라 남는 만큼, 검색 결과 줄과 같다)
+  static const _iconNudge = (Space.hit - IconSize.base) / 2;
 
   @override
   Widget build(BuildContext context) {
@@ -467,7 +637,8 @@ class _LineRow extends StatelessWidget {
     final r = l.row;
     // 못 찾은 줄은 파일의 제목 · 저자를 책 줄 제목 · 저자 자리에(2026-11-19 공통 규칙: '제목 | 저자'를 제목 한 줄로 그렸다)
     final title = b?.title ?? (r.title.isNotEmpty ? r.title : (r.isbn != null ? 'ISBN ${r.isbn}' : '(제목 없음)'));
-    final meta = b != null ? (b.authors.isEmpty ? null : authorLine(b.authors)) : (r.author.isEmpty ? null : r.author);
+    final author = b != null ? (b.authors.isEmpty ? null : authorLine(b.authors)) : (r.author.isEmpty ? null : r.author);
+    final meta = [?author, if (b != null) ?publisherLine(b)].join(metaSep);
     final sub = b == null
         ? (l.fail == 'network'
             ? '인터넷에 연결되지 않았어요'
@@ -475,25 +646,150 @@ class _LineRow extends StatelessWidget {
                 ? '검색하지 못했어요'
                 : ['${r.line}번째 줄', if (r.isbn != null && r.title.isNotEmpty) 'ISBN ${r.isbn}'].join(metaSep))
         // 이미 있는 책은 파일이 아니라 내 책의 상태(가져와도 바뀌지 않는다, 2026-12-17 QA)
-        : [?publisherLine(b), ?statusLabel[LibraryModel.instance.lib.books[l.ownedId]?.status ?? r.status]].join(metaSep);
-    final selectable = b != null && l.ownedId == null && !l.added;
+        : l.ownedId != null
+            ? statusLabel[LibraryModel.instance.lib.books[l.ownedId]?.status] ?? ''
+            : _marks(l);
     return BookRow(
-      cover: RealCover(uri: b?.coverUrl, title: b?.title ?? r.title, width: BookRow.coverWidth(BookRowSize.small), ratio: 0.72),
+      cover: RealCover(uri: b?.coverUrl, title: title, width: BookRow.coverWidth(BookRowSize.small), ratio: 0.72),
       title: title,
       meta: meta,
       third: sub,
-      trailing: selectable
-          ? RadioMark(on: l.picked)
-          : l.added
-              ? const AddedMark()
-              : b == null
-                  ? const Chevron()
-                  : const RadioMark(on: false, dim: true),
+      trailing: actions.isNotEmpty
+          ? Transform.translate(
+              offset: const Offset(_iconNudge, 0),
+              child: IconRow(children: [
+                for (final a in actions) IconBtn(label: '‘$title’ ${a.label}', onPress: a.run, child: LucideIcon(a.icon, color: AppColors.icon)),
+              ]),
+            )
+          : b == null && !l.added
+              ? const Chevron()
+              : const AddedMark(),
       onPress: onTap,
-      // 여러 권 고르기 줄은 화면 읽기 '선택됨/선택 안 됨'(DESIGN 13장)
-      checked: selectable ? l.picked : null,
       // 화면 읽기에는 세로줄 대신 쉼표(DESIGN 15장)
-      label: [title, ?meta, if (sub.isNotEmpty) sub.split(metaSep).join(', ')].join(', '),
+      label: [title, if (meta.isNotEmpty) meta.split(metaSep).join(', '), if (sub.isNotEmpty) sub.split(metaSep).join(', ')].join(', '),
     );
+  }
+}
+
+/// 넣을 값 한 줄: '완독 | 3월 5일 | 별점 4.5'(완독일이 없으면 '오늘')
+String _marks(_Line l) => [
+      statusLabel[l.status]!,
+      if (l.status == ReadStatus.read) l.finishedAt == null ? '오늘' : dateShort(l.finishedAt),
+      if (l.rating != null) '별점\u00A0${Stars.label(l.rating!)}', // 좁은 폭에서 숫자만 다음 줄로 떨어지지 않게
+    ].join(metaSep);
+
+/// 수정 시트 내용: 찾은 책(다시 찾기) · 읽기 상태 · 완독일(완독일 때만) · 별점
+class _EditLine extends StatelessWidget {
+  const _EditLine({required this.l, required this.onChange, required this.onFind});
+  final _Line l;
+  final void Function(VoidCallback) onChange;
+  final VoidCallback onFind;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = l.book!;
+    final r = l.row;
+    final from = [if (r.title.isNotEmpty) r.title, if (r.author.isNotEmpty) r.author, if (r.title.isEmpty && r.isbn != null) 'ISBN ${r.isbn}'].join(metaSep);
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      BookRow(
+        cover: RealCover(uri: b.coverUrl, title: b.title, width: BookRow.coverWidth(BookRowSize.small), ratio: 0.72),
+        title: b.title,
+        titleLines: 2,
+        meta: b.authors.isEmpty ? null : authorLine(b.authors),
+        third: publisherLine(b),
+      ),
+      // 다른 책이 찾아졌는지 견줄 수 있게 파일에 적힌 그대로
+      if (from.isNotEmpty) MetaText(['파일 ${r.line}번째 줄', from].join(metaSep), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.caption),
+      const SizedBox(height: Space.m),
+      Btn(label: '책 다시 찾기', kind: 'secondary', size: 'medium', onPress: onFind),
+      const SizedBox(height: Space.xl),
+      const FieldLabel('읽기 상태', null),
+      Segmented<ReadStatus>(items: [for (final s in bookStatuses) (s, statusLabel[s]!)], value: l.status, onChange: (s) => onChange(() => l.status = s)),
+      const SizedBox(height: Space.xl),
+      if (l.status == ReadStatus.read)
+        DateField(label: '완독일', value: l.finishedAt ?? '', placeholder: '오늘', clearable: true, onChange: (d) => onChange(() => l.finishedAt = d.isEmpty ? null : d)),
+      const FieldLabel('별점', '선택'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(label: '별점', child: Stars(value: l.rating, onChange: (v) => onChange(() => l.rating = v))),
+      ),
+    ]);
+  }
+}
+
+/// 책 다시 찾기 시트: 검색칸 + 결과. 고르면 그 책을 돌려준다(서재에는 아직 넣지 않는다)
+class _FindAgain extends StatefulWidget {
+  const _FindAgain({required this.query, required this.search});
+  final String query;
+  final Future<SearchResult> Function(String query) search;
+
+  @override
+  State<_FindAgain> createState() => _FindAgainState();
+}
+
+class _FindAgainState extends State<_FindAgain> {
+  late String _q = widget.query;
+  String _asked = '';
+  SearchResult? _r;
+  bool _busy = false;
+  int _run = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _go();
+  }
+
+  Future<void> _go() async {
+    final q = _q.trim();
+    if (q.isEmpty) return;
+    final run = ++_run;
+    setState(() => _busy = true);
+    final r = await widget.search(q);
+    // 늦게 온 앞 검색의 결과는 버린다
+    if (!mounted || run != _run) return;
+    setState(() {
+      _busy = false;
+      _asked = q;
+      _r = r;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    final items = r?.items ?? const <BookCandidate>[];
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SearchField(value: _q, onChange: (t) => setState(() => _q = t), onSubmit: _go, busy: _busy, placeholder: '제목, 저자', label: '제목이나 저자로 찾기'),
+      Flexible(
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (r == null)
+              const Loading(label: '책을 찾는 중이에요')
+            else if (!r.ok)
+              Empty(title: '검색하지 못했어요', body: r.message, action: '다시 찾기', actionKind: 'secondary', onAction: _go)
+            else if (items.isEmpty)
+              Empty(title: '‘$_asked’에 맞는 책이 없어요', body: '제목이나 저자 이름을 짧게 줄여 찾아보세요.')
+            else ...[
+              // 출처 표시는 늘 보인다(YES24 약관)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.l),
+                child: SectionHead(title: '검색 결과', count: '${items.length}권', note: r.provider == null ? null : '${r.provider} 제공'),
+              ),
+              for (final c in items)
+                BookRow(
+                  cover: RealCover(uri: c.coverUrl, title: c.title, width: BookRow.coverWidth(BookRowSize.small), ratio: 0.72),
+                  title: c.title,
+                  titleLines: 2,
+                  meta: c.authors.isEmpty ? null : authorLine(c.authors),
+                  third: publisherLine(c),
+                  onPress: () => Navigator.pop(context, c),
+                  label: [c.title, if (c.authors.isNotEmpty) authorLine(c.authors), ?publisherLine(c)?.split(metaSep).join(', '), '이 책으로 바꾸기'].join(', '),
+                ),
+            ],
+          ]),
+        ),
+      ),
+    ]);
   }
 }

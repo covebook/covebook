@@ -4,12 +4,19 @@
 // 언제: 올해보다 앞선 해에 손댄 것이 있고 그해 책장이 아직 없을 때(yearToArchive). 연도는 기기 현지 시각으로 센다.
 // 새해에 먼저 고쳤어도 남긴다(2026-12-17 QA: 새해 첫날 동기화 · 선반 닫기가 먼저 일어나면 지난해 책장이 영영 안 남았다). 새해에 추가한 책은 뺀다(addedAfter)
 // 한 사용자에 한 해 한 벌: id는 해로 정한다(bookcaseIdOf)
+// 남긴 책장은 다음 해 1월 7일까지 고칠 수 있다(2026-12-17 사용자 '1월 7일까지 수정 가능하게', bookcaseEditable). 그 뒤에는 보기만 한다
 library;
 
 import 'library.dart';
 import 'layout.dart' show ShelfLayout;
 import 'layout_json.dart' show layoutFromMap, placementToJson;
 import 'types.dart';
+
+/// 그해 책장을 고칠 수 있는 마지막 날(다음 해 1월 며칠). 서버 sync_bookcase.go bookcaseEditEnd와 같다
+const bookcaseEditDays = 7;
+
+/// 지금 그해 책장을 고칠 수 있는지(기기 날짜로 다음 해 1월 1일 ~ 7일)
+bool bookcaseEditable(int year, DateTime now) => !now.isBefore(DateTime(year + 1)) && now.isBefore(DateTime(year + 1, 1, bookcaseEditDays + 1));
 
 class BookcaseBook {
   const BookcaseBook({required this.bookId, required this.status, this.bindingId, this.rating, this.note, this.ribbonColor, this.currentPage});
@@ -44,6 +51,10 @@ class Bookcase {
   final String createdAt, updatedAt;
   final ShelfLayout layout;
   final List<BookcaseBook> books; // 그때 서재에 있던 책(선반·서랍 모두)
+
+  /// 사람이 고친 것(updatedAt이 남긴 때보다 늦다)
+  Bookcase edited(String at, {ShelfLayout? layout, List<BookcaseBook>? books}) =>
+      Bookcase(id: id, year: year, createdAt: createdAt, updatedAt: at, layout: layout ?? this.layout, books: books ?? this.books);
 }
 
 String bookcaseIdOf(int year) => 'bc-$year';
@@ -111,23 +122,9 @@ int? yearToArchive(Library lib, String? layoutAt, List<int> existingYears, DateT
   final bindings = <Binding>[];
   final books = <BookcaseBook>[];
   for (final b in mine) {
-    final bd = b.bindingId == null ? null : lib.bindings[b.bindingId];
-    String? bindingId;
-    if (bd != null) {
-      bindingId = archivedBindingId(id, b.id);
-      bindings.add(bd.copyAs(bindingId, b.id));
-    }
-    final note = b.note;
-    final ribbon = b.ribbonColor;
-    books.add(BookcaseBook(
-      bookId: b.id,
-      status: b.status,
-      bindingId: bindingId,
-      rating: b.rating,
-      note: note == null || note.isEmpty ? null : note,
-      ribbonColor: ribbon == null || ribbon.isEmpty ? null : ribbon,
-      currentPage: b.currentPage,
-    ));
+    final (:book, :binding) = _snapshotBook(lib, id, b);
+    books.add(book);
+    if (binding != null) bindings.add(binding);
   }
   final known = {for (final b in books) b.bookId};
   final shelves = {for (final s in layout.shelves) s.id};
@@ -146,6 +143,76 @@ int? yearToArchive(Library lib, String? layoutAt, List<int> existingYears, DateT
     bookcase: Bookcase(id: id, year: year, createdAt: now, updatedAt: now, layout: ShelfLayout([for (final s in layout.shelves) Shelf(s.id, s.position)], placements, drawer), books: books),
     bindings: bindings,
   );
+}
+
+/// 책 하나의 지금 값과 장정 복사본
+({BookcaseBook book, Binding? binding}) _snapshotBook(Library lib, String bookcaseId, MyBook b) {
+  final bd = b.bindingId == null ? null : lib.bindings[b.bindingId];
+  final binding = bd?.copyAs(archivedBindingId(bookcaseId, b.id), b.id);
+  final note = b.note;
+  final ribbon = b.ribbonColor;
+  return (
+    book: BookcaseBook(
+      bookId: b.id,
+      status: b.status,
+      bindingId: binding?.id,
+      rating: b.rating,
+      note: note == null || note.isEmpty ? null : note,
+      ribbonColor: ribbon == null || ribbon.isEmpty ? null : ribbon,
+      currentPage: b.currentPage,
+    ),
+    binding: binding,
+  );
+}
+
+/// 고친 배치를 그해 책장에 담는다(1월 7일까지). 그해 책장에 없던 책을 꽂았으면 지금 값으로 넣는다(빠뜨린 책).
+/// 서랍에는 원래 그해 책장에 있던 책만 남긴다(고치려고 함께 읽은 지금 서재의 책은 넣지 않는다)
+({Bookcase bookcase, List<Binding> bindings}) relayBookcase(Bookcase c, ShelfLayout next, Library lib, String at) {
+  final had = {for (final b in c.books) b.bookId};
+  final books = [...c.books];
+  final bindings = <Binding>[];
+  for (final p in next.placements) {
+    final b = lib.books[p.bookId];
+    if (b == null || !had.add(p.bookId)) continue;
+    final s = _snapshotBook(lib, c.id, b);
+    books.add(s.book);
+    if (s.binding != null) bindings.add(s.binding!);
+  }
+  final known = {for (final b in books) b.bookId};
+  return (
+    bookcase: c.edited(at, layout: ShelfLayout(next.shelves, [for (final p in next.placements) if (known.contains(p.bookId)) p], [for (final id in next.drawer) if (known.contains(id)) id]), books: books),
+    bindings: bindings,
+  );
+}
+
+/// 새해에 뒤늦게 적은 지난해 완독을 그해 책장에 옮긴다(1월 7일까지): 그해에 끝낸 회차가 있는데 책장에는 아직 완독이 아니면 완독으로, 별점 · 한 줄 감상도 함께.
+/// 새해에 다시 읽기 시작한 책은 상태만 완독으로 둔다. 바뀐 것이 없으면 null
+List<BookcaseBook>? lateFinishes(Bookcase c, Library lib) {
+  final done = {
+    for (final r in lib.rounds.values)
+      if (r.finishedAt case final f? when f.startsWith('${c.year}')) r.myBookId,
+  };
+  var changed = false;
+  final books = [
+    for (final e in c.books)
+      if (lib.books[e.bookId] case final b? when e.status != ReadStatus.read && done.contains(e.bookId))
+        () {
+          changed = true;
+          final note = b.note;
+          return BookcaseBook(
+            bookId: e.bookId,
+            status: ReadStatus.read,
+            bindingId: e.bindingId,
+            rating: b.rating ?? e.rating,
+            note: note == null || note.isEmpty ? e.note : note,
+            ribbonColor: e.ribbonColor,
+            currentPage: b.status == ReadStatus.read ? b.currentPage : e.currentPage,
+          );
+        }()
+      else
+        e,
+  ];
+  return changed ? books : null;
 }
 
 /// 그 책이 들어 있는 연도 책장의 해(오래된 순)
@@ -175,8 +242,9 @@ Library bookcaseLibrary(Library full, Bookcase c) {
     if (bd != null) lib.bindings[bd.id] = bd;
   }
   for (final r in full.rounds.values) {
-    if (!lib.books.containsKey(r.myBookId) || !before(r.createdAt)) continue;
     final f = r.finishedAt;
+    // 새해에 뒤늦게 적은 그해 완독도 센다(lateFinishes)
+    if (!lib.books.containsKey(r.myBookId) || !(before(r.createdAt) || (f != null && f.startsWith('${c.year}')))) continue;
     lib.rounds[r.id] = f != null && f.compareTo(lastDay) > 0 ? r.copyWith(finishedAt: null, updatedAt: r.updatedAt) : r;
   }
   for (final s in full.sessions.values) {

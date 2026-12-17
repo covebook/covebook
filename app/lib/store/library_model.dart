@@ -223,6 +223,12 @@ class LibraryModel extends ChangeNotifier {
   /// 다시 읽기: 지난 회차는 그대로 두고 새 회차(진도 0쪽부터)
   Future<void> reread(String id) => commitLib(rereadRound(lib, id, nowIso()));
 
+  /// 완독 취소: 완독일만 지우고 status로(reading.dart unfinish)
+  Future<void> cancelFinish(String id, ReadStatus status) => commitLib(unfinish(lib, id, status, nowIso()));
+
+  /// 방금 한 완독 되돌리기: 완독 전 책 · 회차 그대로(reading.dart restoreBeforeFinish)
+  Future<void> undoFinish(MyBook book, Round? round) => commitLib(restoreBeforeFinish(lib, book, round, nowIso()));
+
   /// 회차 날짜 고치기(null을 주면 비운다)
   Future<void> updateRound(String roundId, {Object? startedAt = _keep, Object? finishedAt = _keep}) {
     final r = lib.rounds[roundId];
@@ -230,7 +236,8 @@ class LibraryModel extends ChangeNotifier {
     return commitLib(lib.copy(rounds: {...lib.rounds, roundId: r.copyWith(startedAt: startedAt, finishedAt: finishedAt, updatedAt: nowIso())}));
   }
 
-  /// 책 추가(지금 앱 addBook): 판본 + 내 책 + 장정(고른 장정, 없으면 추천 장정 그대로) + 읽기 상태에 맞는 회차. 새 책 id를 돌려준다(저장까지 기다린다)
+  /// 책 추가(지금 앱 addBook): 판본 + 내 책 + 장정(고른 장정, 없으면 추천 장정 그대로) + 읽기 상태에 맞는 회차. 새 책 id를 돌려준다(저장까지 기다린다).
+  /// finishedAt('YYYY-MM-DD') · rating(0.5 ~ 5)은 목록 파일에서 가져온 완독일 · 별점(2026-12-17). 완독일은 완독한 책에만 쓰고, 없으면 오늘
   Future<String> addBook({
     required String title,
     required List<String> authors,
@@ -251,6 +258,8 @@ class LibraryModel extends ChangeNotifier {
     String? link,
     String? productId,
     BindingDraft? binding,
+    String? finishedAt,
+    num? rating,
   }) async {
     await load();
     _room(lib.books.length, bookMax, '책은 ${countText(bookMax, '권')}까지 담을 수 있어요. 지운 책은 세지 않아요.');
@@ -284,9 +293,9 @@ class LibraryModel extends ChangeNotifier {
             BindingDraft(spineColor: art?.baseColor ?? '#8F6E55', motif: art?.motifId ?? 'none', inkColor: art?.inkColor, accentColor: art?.accentColor, layout: art?.layoutVariant),
         null,
         t);
-    final b = MyBook(id: id, editionId: e.id, status: ReadStatus.want, bindingId: bd.id, createdAt: t, updatedAt: t);
+    final b = MyBook(id: id, editionId: e.id, status: ReadStatus.want, rating: rating, bindingId: bd.id, createdAt: t, updatedAt: t);
     var next = lib.copy(editions: {...lib.editions, e.id: e}, books: {...lib.books, id: b}, bindings: {...lib.bindings, bd.id: bd});
-    if (status != ReadStatus.want) next = applyStatus(next, id, status, t);
+    if (status != ReadStatus.want) next = applyStatus(next, id, status, t, day: status == ReadStatus.read ? finishedAt : null);
     await commitLib(next);
     return id;
   }

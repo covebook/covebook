@@ -54,10 +54,29 @@ Future<void> _initBackground() => () async {
       await session.configure(const AudioSessionConfiguration.music());
     }();
 
-/// 알림 · 잠금 화면 · 이어폰 단추가 부르는 곳. 재생 · 멈춤은 플레이어에 바로 걸어 앱이 부르지 않은 재생 바뀜([Ambient.onExternal])으로 앱 틀이 타이머를 맞춘다
+/// 알림 · 잠금 화면 · 이어폰 단추가 부르는 곳. 멈춤은 플레이어에 바로 걸어 앱이 부르지 않은 재생 바뀜([Ambient.onExternal])으로 앱 틀이 타이머를 맞춘다
 class _CardHandler extends BaseAudioHandler {
+  /// 알림 · 잠금 화면의 ▶: 멈춘 독서면 시간과 소리를 함께 잇는다(2026-12-17 사용자 '저 화살표는 시간을 얘기하는 거야'. 앱 안에서 멈춘 독서는 소리만 났다)
   @override
-  Future<void> play() async => Ambient.instance._player?.play();
+  Future<void> play() => _play(pressed: true);
+
+  /// 이어폰 · 차 단추. 블루투스를 연결하면 사람이 누르지 않아도 '재생'이 이 길로 온다: 앱 안에서 멈춘 독서는 그대로 둔다
+  /// (2026-11-26 사용자 '읽은 적도 없는데 1:37이 떠 있어')
+  @override
+  Future<void> click([MediaButton button = MediaButton.media]) async {
+    if (button != MediaButton.media) return super.click(button);
+    if (Ambient.instance._player?.playing ?? false) return pause();
+    await _play(pressed: false);
+  }
+
+  Future<void> _play({required bool pressed}) async {
+    switch (Ambient.instance.onPlayAsked?.call(pressed) ?? OutsidePlay.sound) {
+      case OutsidePlay.sound:
+        await Ambient.instance._player?.play();
+      case OutsidePlay.resume || OutsidePlay.ignore:
+        return;
+    }
+  }
 
   @override
   Future<void> pause() async => Ambient.instance._player?.pause();
@@ -78,6 +97,16 @@ class _CardHandler extends BaseAudioHandler {
   @override
   Future<void> stop() => Ambient.instance.stop();
 }
+
+/// 휴대폰 쪽에서 '재생'이 왔을 때 할 일: 소리만 · 앱 틀이 멈춘 독서를 이었다(소리도 따라 난다) · 아무것도 안 함
+enum OutsidePlay { sound, resume, ignore }
+
+/// pressed: 사람이 알림 · 잠금 화면의 ▶를 눌렀다. paused: 멈춘 독서가 있다. pausedOutside: 그 독서가 알림 · 이어폰 단추로 멈춘 것이다
+OutsidePlay outsidePlay({required bool pressed, required bool paused, required bool pausedOutside}) => !paused
+    ? OutsidePlay.sound
+    : pressed || pausedOutside
+        ? OutsidePlay.resume
+        : OutsidePlay.ignore;
 
 const _endAction = 'end';
 const _pauseControl = MediaControl(androidIcon: 'drawable/audio_service_pause', label: '일시정지', action: MediaAction.pause);
@@ -166,6 +195,9 @@ class Ambient extends ChangeNotifier {
   /// 앱이 스스로 켜거나 멈추지 않은 재생 바뀜(알림 · 잠금 화면 · 이어폰 단추): true 켬, false 멈춤. 앱 틀이 독서 타이머를 같이 맞춘다
   /// (2026-11-21 사용자 '읽기 멈췄는데 왜 다른 화면에서 타이머는 돌아가?': 알림에서 멈추면 소리만 멈췄다)
   void Function(bool playing)? onExternal;
+
+  /// 알림 · 잠금 화면(pressed) · 이어폰에서 '재생'이 왔다. 앱 틀이 멈춘 독서를 이을지 정한다([outsidePlay])
+  OutsidePlay Function(bool pressed)? onPlayAsked;
 
   /// 재생 카드의 ■ '독서 끝내기'(앱 틀이 그 자리에서 독서를 끝내 기록한다)
   VoidCallback? onEnd;

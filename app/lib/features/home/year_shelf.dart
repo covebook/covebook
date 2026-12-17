@@ -1,7 +1,7 @@
-// 지난 연도 책장 한 쪽(지금 앱 features/home/YearShelf.tsx, 보기 전용): 그해 남긴 책장을 지금 책장과 같은 그림·카메라로 그린다.
+// 지난 연도 책장 한 쪽(지금 앱 features/home/YearShelf.tsx, 보기 전용. 다음 해 1월 7일까지는 머리의 '꾸미기' · '+'로 고친다, 2026-12-17): 그해 남긴 책장을 지금 책장과 같은 그림·카메라로 그린다.
 // 저장된 모습 그대로(기대기를 다시 풀지 않는다), 한 번 구워 그림 한 장으로 굳힌다(끌기·꾸미기가 없어 다시 그릴 일이 없다).
 // 책을 짧게 누르면 그해 기록(상태·한 줄 감상·그해까지의 최근 메모)으로 책 정보 시트를 연다. 숨긴 책은 '책 정보 보기'가 없다.
-// 머리줄: 벽에 새긴 그해 숫자 가운데, 오른쪽 위 공유 아이콘 하나(보이는 책장을 그대로 찍어 보낸다)
+// 머리줄: 벽에 새긴 그해 숫자 가운데, 오른쪽 위 공유 아이콘 하나(보이는 책장을 그대로 찍어 보낸다). 고칠 수 있는 동안은 숫자가 왼쪽, 아이콘 셋
 library;
 
 import 'dart:async';
@@ -27,7 +27,7 @@ import '../../ui/book_key.dart';
 import '../../ui/cover_photo.dart';
 import '../../ui/engraved_year.dart';
 import '../../ui/feedback.dart' show shareFailAlert;
-import '../../ui/kit.dart' show Pressable, metaSep;
+import '../../ui/kit.dart' show Space, metaSep;
 import '../../ui/metrics.dart';
 import '../../ui/plane_key.dart';
 import '../../ui/row_bake.dart';
@@ -35,15 +35,21 @@ import '../../ui/scene.dart';
 import '../../ui/theme.dart';
 import '../bookmark/book_picker.dart' show statusLabel;
 import 'book_sheet.dart';
-import 'home_screen.dart' show GlowPainter, ShelfPainter, headerArtSize, homeHeaderHeight, navigationShelfReserve;
+import 'home_screen.dart' show GlowPainter, HeaderIcons, ShelfPainter, headerLastCenter, homeHeaderHeight, navigationShelfReserve;
 
 const _yearSize = 34.0; // 시안: 숫자 높이 약 24dp
 
 ShaderSlots? _gridSlots, _bakeSlots;
 
 class YearShelf extends StatefulWidget {
-  const YearShelf({super.key, required this.bookcase, required this.active, this.paused = false, this.headerOpacity = 1});
+  const YearShelf({super.key, required this.bookcase, required this.active, this.paused = false, this.headerOpacity = 1, this.onEdit, this.onBaked});
   final Bookcase bookcase;
+
+  /// 고치기(꾸미기 · 책장에 꽂기): 고칠 수 있는 동안만 아이콘이 보인다. 세로 밀기를 넘겨 보던 자리에서 잇는다
+  final void Function(Bookcase c, ScrollController scroll, {bool place})? onEdit;
+
+  /// 이 책장을 다 그렸다(고친 뒤 새 모습이 나왔는지 홈이 본다)
+  final ValueChanged<Bookcase>? onBaked;
 
   /// 꾸미는 중: 모양을 고르는 동안은 다시 굽지 않고 마친 뒤 한 번
   final bool paused;
@@ -72,6 +78,7 @@ class _YearShelfState extends State<YearShelf> {
   String? _sel;
   bool _shooting = false;
   final _shot = GlobalKey();
+  final _scroll = ScrollController();
   ({ShelfMetrics m, List<RowGeom> geo, double top})? _geom;
 
   @override
@@ -104,13 +111,14 @@ class _YearShelfState extends State<YearShelf> {
       i.dispose();
     }
     _image?.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    final gen = ++_gen, look = _look;
+    final gen = ++_gen, look = _look, bookcase = widget.bookcase;
     _bakedLook = look;
-    final lib = await loadYearShelf(widget.bookcase);
+    final lib = await loadYearShelf(bookcase);
     final shelves = placeShelves(lib, frozen: true);
     final c = BakeCase([for (var i = 0; i < shelves.length; i++) rowFromBooks(shelves[i], lib.books, rowSpace, top: i == 0, last: i == shelves.length - 1)]);
     await ShelfPainter.load();
@@ -158,6 +166,7 @@ class _YearShelfState extends State<YearShelf> {
       });
     }
     _loadPhotos();
+    widget.onBaked?.call(bookcase);
   }
 
   /// 표지 사진: 받는 대로 다시 그린다(그 전까지는 코드로 그린 장정). 책 옆면 모양이 바뀌어도 다시
@@ -274,36 +283,19 @@ class _YearShelfState extends State<YearShelf> {
     final year = widget.bookcase.year;
     final lib = _lib;
     final finished = lib == null ? 0 : _finishedIn(year);
+    final edit = widget.onEdit;
+    final editable = edit != null && bookcaseEditable(year, DateTime.now());
     final header = Opacity(
       opacity: widget.headerOpacity,
-      child: SizedBox(
-        height: homeHeaderHeight,
-        child: Stack(children: [
-          // 벽에 새긴 그해 숫자(2026-11-10 사용자 '2026 같은 건 작년 책장에 파서'), 오른쪽 위는 공유 아이콘 하나
-          Center(child: EngravedYear(label: '$year', size: _yearSize, header: true, a11yLabel: '$year년 책장, ${lib?.books.length ?? 0}권, 그해 완독 $finished권')),
-          Positioned(
-            right: TabHeader.paddingH - 11,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: Opacity(
-                opacity: _shooting ? 0 : 1,
-                child: Semantics(
-                  button: true,
-                  label: '$year년 책장 공유',
-                  onTap: _share,
-                  excludeSemantics: true,
-                  // 눌리는 동안 옅어진다(홈 머리 아이콘과 같게, pressOpacity)
-                  child: Pressable(
-                    onPress: _shooting ? null : _share,
-                    // 사용자가 준 입체 공유 아이콘(2026-11-17, tool/gen_header_art_icons.py)
-                    child: const SizedBox(width: 48, height: 48, child: Center(child: Image(image: AssetImage('assets/header/share.png'), width: headerArtSize, height: headerArtSize))),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ]),
+      child: YearHeader(
+        year: year,
+        editable: editable,
+        icons: !_shooting,
+        // 벽에 새긴 그해 숫자(2026-11-10 사용자 '2026 같은 건 작년 책장에 파서')
+        a11yLabel: '$year년 책장, ${lib?.books.length ?? 0}권, 그해 완독 $finished권',
+        onShare: _share,
+        onDecorate: !editable || lib == null ? null : () => edit(widget.bookcase, _scroll),
+        onAdd: !editable || lib == null ? null : () => edit(widget.bookcase, _scroll, place: true),
       ),
     );
     return RepaintBoundary(
@@ -324,6 +316,7 @@ class _YearShelfState extends State<YearShelf> {
             _geom = (m: m, geo: geo, top: top);
             final glow = _sel == null ? null : _outlines(_sel).firstOrNull?.path;
             return SingleChildScrollView(
+              controller: _scroll,
               child: SizedBox(
                 width: box.maxWidth,
                 height: height,
@@ -350,6 +343,44 @@ class _YearShelfState extends State<YearShelf> {
     }
     return done.length;
   }
+}
+
+/// 지난 책장의 머리줄: 벽에 새긴 그해 숫자와 오른쪽 아이콘(그림 · 간격은 지금 책장과 같다).
+/// 고칠 수 있는 동안은 꾸미기 · 책장에 꽂기가 더 있어, 가운데 숫자를 가리지 않게 숫자를 왼쪽으로 옮긴다
+class YearHeader extends StatelessWidget {
+  const YearHeader({super.key, required this.year, this.a11yLabel, this.editable = false, this.icons = true, this.onShare, this.onDecorate, this.onAdd});
+  final int year;
+  final String? a11yLabel;
+  final bool editable, icons;
+  final VoidCallback? onShare, onDecorate, onAdd;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: homeHeaderHeight,
+        child: Stack(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: TabHeader.paddingH),
+            child: Align(
+              alignment: editable ? Alignment.centerLeft : Alignment.center,
+              child: EngravedYear(label: '$year', size: _yearSize, header: true, a11yLabel: a11yLabel ?? '$year년 책장'),
+            ),
+          ),
+          if (icons)
+            Positioned(
+              right: headerLastCenter - Space.hit / 2,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: HeaderIcons(items: [
+                  if (editable) ('decorate', '꾸미기', onDecorate),
+                  if (editable) ('add', '책장에 꽂기', onAdd),
+                  // 사용자가 준 입체 공유 아이콘(2026-11-17, tool/gen_header_art_icons.py)
+                  ('share', '$year년 책장 공유', onShare),
+                ]),
+              ),
+            ),
+        ]),
+      );
 }
 
 /// top 아래만 보이게 자른다(상태 표시줄 밑부터)
