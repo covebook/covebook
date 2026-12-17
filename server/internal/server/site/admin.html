@@ -2881,7 +2881,7 @@ function notifs(f) {
 
 // ───── 회원: 목록에서 찾고, 한 사람을 열어 본다 ─────
 var loginNames = { google: '구글', kakao: '카카오', apple: '애플' };
-function loginList(list) { return (list || []).length ? list.map(function (p) { return label(loginNames, p); }).join(', ') : '기기 계정'; }
+function loginList(list) { return (list || []).length ? list.map(function (p) { return label(loginNames, p); }).join(', ') : '없음'; }
 function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : tag('good', '이용 중'); }
 function members(f) {
   clear();
@@ -2893,7 +2893,7 @@ function members(f) {
     field('찾기', q),
     field('상태', choose({ label: '상태', value: f.status, change: again('status'), options: [['', '모두'], ['active', '이용 중'], ['suspended', '정지']] })),
     field('등급', choose({ label: '등급', value: f.role, change: again('role'), options: [['', '모두'], ['user', '일반'], ['admin', '운영자']] })),
-    field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '연결 안 함(기기 계정)']] })),
+    field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '로그인 안 마침']] })),
     field('순서', seg({ label: '순서', value: f.sort, change: again('sort'), options: [['new', '가입 늦은 순'], ['seen', '최근에 쓴 순']] }))
   ]));
   var total = 0;
@@ -2901,7 +2901,7 @@ function members(f) {
     fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.status ? '&status=' + f.status : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (next ? '&before=' + next : '')); },
     got: function (d) { total = d.total || 0; },
     open: function (u) { go('member', u.id); }, sort: null,
-    empty: empty('조건에 맞는 회원이 없어요', '닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
+    empty: empty('조건에 맞는 회원이 없어요', '로그인을 마친 회원만 보여요. 닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
       { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '이용 중'; } },

@@ -86,6 +86,28 @@ func TestAdminMembers(t *testing.T) {
 	if _, out, _ = call("GET", "/admin/users?login=device&q="+fmt.Sprint(id), "", true, nil); out["total"] != 0.0 {
 		t.Fatalf("로그인을 연결한 계정은 기기 계정이 아님: %v", out)
 	}
+	// 로그인 창을 닫아 빈 계정만 남은 것은 회원이 아니다: 목록 · 가입자 수에 없고, 번호나 '로그인 안 마침'으로 찾으면 보인다(2026-12-17)
+	_, before, _ := call("GET", "/admin/overview", "", true, nil)
+	_, list, _ := call("GET", "/admin/users", "", true, nil)
+	_, dev, _ := call("POST", "/auth/device", "", false, nil)
+	empty := int64(dev["userId"].(float64))
+	_, after, _ := call("GET", "/admin/overview", "", true, nil)
+	_, list2, _ := call("GET", "/admin/users", "", true, nil)
+	if fmt.Sprint(before["users"]) != fmt.Sprint(after["users"]) || list["total"] != list2["total"] {
+		t.Fatalf("빈 계정을 회원으로 셈: %v -> %v, 목록 %v -> %v", before["users"], after["users"], list["total"], list2["total"])
+	}
+	for _, q := range []string{"?q=" + fmt.Sprint(empty), "?login=device&q=" + fmt.Sprint(empty)} {
+		if _, out, _ = call("GET", "/admin/users"+q, "", true, nil); out["total"] != 1.0 {
+			t.Fatalf("빈 계정 찾기 %s: %v", q, out)
+		}
+	}
+	// 로그인을 마치면 회원이다
+	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider, subject, user_id) VALUES('kakao', $1, $2)", fmt.Sprintf("k-%d", empty), empty); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ = call("GET", "/admin/users", "", true, nil); out["total"] != list["total"].(float64)+1 {
+		t.Fatalf("로그인을 마친 사람이 목록에 없음: %v", out["total"])
+	}
 	// 쪽 넘김: next를 before로 주면 더 앞선 번호가 온다
 	_, out, _ = call("GET", "/admin/users?limit=1", "", true, nil)
 	if next, ok := out["next"].(float64); ok {

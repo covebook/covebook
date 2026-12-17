@@ -65,7 +65,7 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.DB.Query(ctx, `WITH d AS (
 			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - ($2::int - 1), (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS day),
 		ev AS (SELECT (at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS views, count(DISTINCT user_id) AS users FROM events WHERE at >= $1 GROUP BY 1),
-		su AS (SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS n FROM users u WHERE created_at >= $1 AND `+notMerged+` GROUP BY 1)
+		su AS (SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS n FROM users u WHERE created_at >= $1 AND `+isMember+` GROUP BY 1)
 		SELECT to_char(d.day, 'YYYY-MM-DD'), COALESCE(ev.users,0), COALESCE(ev.views,0), COALESCE(su.n,0)
 		FROM d LEFT JOIN ev USING (day) LEFT JOIN su USING (day) ORDER BY d.day`, start, days)
 	if err != nil {
@@ -99,7 +99,7 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 
 	// 재방문
 	var signups, day0, e1, r1, e7, r7 int64
-	err = s.DB.QueryRow(ctx, `WITH c AS (SELECT id, (created_at AT TIME ZONE 'Asia/Seoul')::date AS d FROM users u WHERE created_at >= $1 AND `+notMerged+`),
+	err = s.DB.QueryRow(ctx, `WITH c AS (SELECT id, (created_at AT TIME ZONE 'Asia/Seoul')::date AS d FROM users u WHERE created_at >= $1 AND `+isMember+`),
 		e AS (SELECT DISTINCT user_id, (at AT TIME ZONE 'Asia/Seoul')::date AS d FROM events WHERE at >= $1 AND user_id IN (SELECT id FROM c)),
 		t AS (SELECT (now() AT TIME ZONE 'Asia/Seoul')::date AS today),
 		base AS (SELECT c.id, c.d FROM c JOIN e ON e.user_id = c.id AND e.d = c.d)

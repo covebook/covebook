@@ -875,6 +875,19 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _runningDone?.future;
       await _loadPause();
       if (paused) throw StateError('동기화가 중지되어 있어요. 먼저 동기화를 다시 시작해 주세요.');
+      // 앱 안 로그인(SDK) 창을 먼저 띄운다. 서버 계정은 로그인이 된 뒤에 만든다: 먼저 만들면 창을 그냥 닫은 사람도 서버에 빈 계정으로 남아
+      // 가입한 사람처럼 보였다(2026-12-17 사용자 '로그인 창을 닫으면 회원가입이 안 된 걸로 봐야 되는 거 아닌가').
+      // SDK가 실패하면(설정·기기 문제) 브라우저 흐름으로 넘어간다
+      Map<String, String>? cred;
+      if (nativeLoginServer && nativeLoginAvailable(provider)) {
+        try {
+          cred = await nativeLogin(provider);
+        } on NativeLoginCancelled {
+          return fail('로그인을 취소했어요', cancelled: true);
+        } catch (e) {
+          debugPrint('[login] $provider 앱 안 로그인 실패, 브라우저로: $e');
+        }
+      }
       final saved = await KvStore.get(_tokenKey);
       var token = await _ensureToken();
       // 지난 로그인의 응답만 잃었으면(끊김 · 시간 초과) 남아 있는 기기 토큰은 서버에서 이미 지워졌다: 새로 만들어 이어 간다
@@ -890,19 +903,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
           token = await _ensureToken();
         }
       }
-      // 앱 안 로그인(SDK)이 되면 그 토큰을 서버가 확인한다. SDK가 실패하면(설정·기기 문제) 브라우저 흐름으로 넘어간다
+      // 앱 안 로그인으로 받은 토큰은 서버가 확인한다
       Map? c;
-      if (nativeLoginServer && nativeLoginAvailable(provider)) {
-        Map<String, String>? cred;
-        try {
-          cred = await nativeLogin(provider);
-        } on NativeLoginCancelled {
-          return fail('로그인을 취소했어요', cancelled: true);
-        } catch (e) {
-          debugPrint('[login] $provider 앱 안 로그인 실패, 브라우저로: $e');
-        }
-        if (cred != null) c = (await api('POST', '/auth/$provider/native', token, {...cred, 'accountLifecycle': '1'}))! as Map;
-      }
+      if (cred != null) c = (await api('POST', '/auth/$provider/native', token, {...cred, 'accountLifecycle': '1'}))! as Map;
       if (c == null) {
         final returnUrl = 'chaekjang://auth/$provider';
         final start = (await api('POST', '/auth/$provider/start', token, {'returnUrl': returnUrl, 'accountLifecycle': '1'}))! as Map;

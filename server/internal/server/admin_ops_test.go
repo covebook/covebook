@@ -188,6 +188,10 @@ func (e *opsEnv) user(at time.Time) int64 {
 	if err := e.db.QueryRow(e.ctx, "INSERT INTO users(created_at) VALUES($1) RETURNING id", at).Scan(&id); err != nil {
 		e.t.Fatal(err)
 	}
+	// 로그인을 마친 사람만 회원으로 센다(isMember)
+	if _, err := e.db.Exec(e.ctx, "INSERT INTO auth_identities(provider, subject, user_id) VALUES('kakao', 'member-' || $1::bigint, $1)", id); err != nil {
+		e.t.Fatal(err)
+	}
 	return id
 }
 

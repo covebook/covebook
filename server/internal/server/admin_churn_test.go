@@ -49,7 +49,11 @@ func TestAdminChurn(t *testing.T) {
 		if code != 201 {
 			t.Fatalf("device %d", code)
 		}
-		return out["token"].(string), int64(out["userId"].(float64))
+		id := int64(out["userId"].(float64))
+		if _, err := db.Exec(ctx, "INSERT INTO auth_identities(provider, subject, user_id) VALUES('kakao', 'member-' || $1::bigint, $1)", id); err != nil {
+			t.Fatal(err)
+		}
+		return out["token"].(string), id
 	}
 
 	// 빈 상태와 잘못된 값

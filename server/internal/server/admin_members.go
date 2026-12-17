@@ -53,9 +53,14 @@ type adminUserRow struct {
 }
 
 // 마지막 이용: 화면을 연 시각과 로그인 토큰을 쓴 시각 중 늦은 쪽(admin_churn.go와 같은 기준. 화면 기록을 안 보내는 옛 앱도 쓰고 있으면 온 것이다)
-// 회원 수와 비율에서 빼는 줄: 로그인하기 전에 만든 기기 계정이 기존 계정으로 합쳐진 것(account_predecessors).
-// 새 폰 · 재설치 · 로그아웃 뒤 로그인할 때마다 한 줄씩 남아, 세면 가입자는 늘고 첫 책 · 재방문 비율은 낮게 보인다(2026-12-17)
+// 로그인하기 전에 만든 기기 계정이 기존 계정으로 합쳐진 것(account_predecessors)은 뺀다. 새 폰 · 재설치 · 로그아웃 뒤 로그인할 때마다 한 줄씩 남는다
 const notMerged = "NOT EXISTS (SELECT 1 FROM account_predecessors ap WHERE ap.source_id = u.id)"
+
+// 회원으로 세는 줄: 로그인을 마친 사람. 앱이 로그인 창을 열기 전에 만든 빈 기기 계정은 창을 닫으면 그대로 남는데, 가입한 것이 아니다
+// (2026-12-17 사용자 '로그인 창을 그냥 닫으면 회원가입이 안 된 걸로 봐야 되는 거 아닌가'). 회원 목록 · 가입자 수 · 첫 책과 재방문 비율이 모두 이 조건을 쓴다.
+// 로그인이 끊겼어도(카카오 · 애플에서 연결을 끊음) 책이 있으면 쓰던 회원이고, 운영자와 정지한 계정도 늘 센다
+const isMember = notMerged + ` AND (EXISTS (SELECT 1 FROM auth_identities ai WHERE ai.user_id = u.id)
+	OR u.role <> 'user' OR u.suspended_at IS NOT NULL OR EXISTS (SELECT 1 FROM my_books mb WHERE mb.user_id = u.id))`
 
 const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id=u.id))"
 
@@ -83,7 +88,8 @@ func memberScan(o *adminUserRow) []any {
 // adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]
 //
 //	q: 숫자면 사용자 번호, @가 있으면 이메일(정확히 일치), 그 밖에는 닉네임에 든 글자
-//	status: active | suspended(이용 정지). role: user | admin. login: google | kakao | apple | device(연결한 로그인이 없는 기기 계정)
+//	status: active | suspended(이용 정지). role: user | admin. login: google | kakao | apple | device(로그인을 마치지 않은 빈 계정 포함, 연결한 로그인이 없는 계정)
+//	login=device와 번호로 찾을 때를 빼면 회원(isMember)만 나온다
 //	sort: new(가입 늦은 순, 기본) | seen(마지막 이용이 늦은 순). 쪽 넘김(before)은 new에서만 된다
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
@@ -91,6 +97,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	where, args := []string{"true"}, []any{}
+	members := true
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
@@ -101,6 +108,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 		}
 		if n, err := strconv.ParseInt(find, 10, 64); err == nil {
 			add("u.id = ?", n)
+			members = false
 		} else if strings.Contains(find, "@") {
 			add("EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id AND lower(i.email)=lower(?))", find)
 		} else {
@@ -129,8 +137,12 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 		add("EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id AND i.provider=?)", v)
 	case "device":
 		where = append(where, "NOT EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id)", notMerged)
+		members = false
 	default:
 		return bad
+	}
+	if members {
+		where = append(where, isMember)
 	}
 	limit := adminUsersPage
 	if v := q.Get("limit"); v != "" {

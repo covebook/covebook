@@ -48,6 +48,9 @@ func TestAdminUsage(t *testing.T) {
 		if err := db.QueryRow(ctx, "INSERT INTO users(created_at) VALUES(now() - make_interval(days => $1)) RETURNING id", daysAgo).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.Exec(ctx, "INSERT INTO auth_identities(provider, subject, user_id) VALUES('kakao', 'member-' || $1::bigint, $1)", id); err != nil {
+			t.Fatal(err)
+		}
 		return id
 	}
 	a, b, c, d := mk(5), mk(5), mk(0), mk(10)

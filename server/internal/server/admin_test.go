@@ -258,6 +258,9 @@ func TestAdminOverview(t *testing.T) {
 	if err = db.QueryRow(ctx, "INSERT INTO users(created_at,last_seen_at) VALUES(now()-interval '40 days',now()) RETURNING id").Scan(&old); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []int64{fresh, old} {
+		ex("INSERT INTO auth_identities(provider, subject, user_id) VALUES('kakao', 'member-' || $1::bigint, $1)", id) // 로그인을 마친 사람만 회원으로 센다
+	}
 	ex("INSERT INTO api_tokens(token_hash,user_id) VALUES(md5(random()::text),$1)", fresh)
 	// 한 사람이 기기 둘을 써도 한 사람으로 센다
 	ex("INSERT INTO api_tokens(token_hash,user_id) VALUES(md5(random()::text),$1)", fresh)
