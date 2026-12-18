@@ -1,6 +1,6 @@
 # Go 서버
 
-기존 HTTP API와 PostgreSQL 스키마를 유지하는 Go 서버다. KoDeploy의 기존 빌드 경로 `server/`와 Dockerfile을 사용하며, 기본 포트는 8080이고 `PORT` 환경변수로 변경할 수 있다. `server/**`가 바뀐 main push는 시험을 통과하면 KoDeploy에 자동 배포된다(`.github/workflows/kodeploy-server.yml`). PR에서는 시험만 돈다.
+기존 HTTP API와 PostgreSQL 스키마를 유지하는 Go 서버다. KoDeploy의 기존 빌드 경로 `server/`와 Dockerfile을 사용하며, 기본 포트는 8080이고 `PORT` 환경변수로 변경할 수 있다. `server/**`가 바뀐 push는 시험을 통과하면 KoDeploy에 자동 배포(`dev`는 개발 서버, `main`은 운영 서버: [`docs/release/dev-and-main.md`](../docs/release/dev-and-main.md))된다(`.github/workflows/kodeploy-server.yml`). PR에서는 시험만 돈다.
 
 ## 실행
 

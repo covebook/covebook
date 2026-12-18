@@ -45,11 +45,13 @@ DATABASE_URL='postgres://user:pass@localhost:5432/chaekjang?sslmode=disable' go 
 
 ## 배포
 
+`dev`는 개발, `main`은 운영이다. 흐름과 처음 세팅: [`docs/release/dev-and-main.md`](docs/release/dev-and-main.md)
+
 | 대상 | 방법 | 문서 |
 |---|---|---|
-| Android (Play) | main에 `app/**` 변경이 푸시되면 비공개 테스트(alpha)에 자동 업로드. 다른 트랙은 Actions에서 "CD: Android Flutter AAB"를 손으로 실행 | [`docs/release/android-release.md`](docs/release/android-release.md) |
-| iOS (TestFlight) | main에 `app/**` 변경이 푸시되면 자동 실행 | [`docs/release/ios-release.md`](docs/release/ios-release.md) |
-| 서버 | KoDeploy에서 손으로 재배포 | [`server/README.md`](server/README.md) |
+| Android (Play) | dev push → 개발용 앱이 비공개 테스트(alpha)에. main에서 손으로 실행 → 스토어에 낼 앱이 내부 테스트(internal)에 | [`docs/release/android-release.md`](docs/release/android-release.md) |
+| iOS | dev push → 개발용 앱이 TestFlight에. main에서 손으로 실행 → 앱스토어에 낼 빌드 | [`docs/release/ios-release.md`](docs/release/ios-release.md) |
+| 서버 | dev push → 개발 서버, main 머지 → 운영 서버(KoDeploy 자동 배포) | [`server/README.md`](server/README.md) |
 
 ## 옛 React Native 앱
 

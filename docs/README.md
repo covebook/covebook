@@ -30,7 +30,7 @@
 - 결제 세팅과 출시 점검(먼저 정할 것, 애플·구글 콘솔, 서버 환경 변수, 시험, 켜는 날): [`guides/iap-store-setup.md`](guides/iap-store-setup.md)
 - 구조: [`spec/bookshelf-architecture.md`](spec/bookshelf-architecture.md)(옛 RN 앱 기록), 앱 폴더 안내 [`../app/README.md`](../app/README.md)
 - 계획: [`spec/PLAN-2026-11-flow.md`](spec/PLAN-2026-11-flow.md)
-- 배포: [`release/android-release.md`](release/android-release.md), [`release/ios-release.md`](release/ios-release.md)
+- 배포: [`release/dev-and-main.md`](release/dev-and-main.md)(개발과 운영 나누기), [`release/android-release.md`](release/android-release.md), [`release/ios-release.md`](release/ios-release.md)
 - 로그인 설정: [`release/social-login.md`](release/social-login.md)
 - 약관 초안: [`legal/terms-draft-2026-11-18.md`](legal/terms-draft-2026-11-18.md), [`legal/privacy-draft-2026-11-16.md`](legal/privacy-draft-2026-11-16.md)
 - 결제 고지 문구: [`legal/notice-templates.md`](legal/notice-templates.md)
