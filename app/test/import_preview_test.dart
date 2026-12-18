@@ -231,6 +231,26 @@ void main() {
       expect(find.text('AI로 읽기'), findsNothing);
     });
 
+    testWidgets('읽는 사이 서버의 AI가 꺼지면 평소대로: 짐작해 읽은 것으로 바로 찾고, 짐작한 것이 없으면 읽지 못했다고 알린다', (t) async {
+      Future<AiBookList> off(List<int> _) async => throw ApiError(503, 'ai_off', '지금은 AI로 읽을 수 없어요');
+      await _open(t, _deps('메모.txt', utf8.encode('소년이 온다\n데미안\n'), ai: true, read: off));
+      await _tap(t, find.text('AI로 읽기'));
+      // 토스트는 기다리면 저절로 걷혀서 한 걸음씩 본다
+      await t.tap(find.text('AI로 읽기').last);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.byWidgetPredicate((w) => w is Text && (w.data ?? w.textSpan?.toPlainText() ?? '').replaceAll('\u2060', '') == '지금은 AI를 쓸 수 없어 파일에 적힌 대로 찾아요.'), findsOneWidget);
+      await t.pumpAndSettle();
+      expect(find.text('2권 추가'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+
+      await _open(t, _deps('note.md', utf8.encode('회의록'), ai: true, read: off));
+      await _tap(t, find.text('AI로 읽기'));
+      await _tap(t, find.text('AI로 읽기').last);
+      expect(find.text('CSV, 엑셀(.xlsx) 파일만 읽을 수 있어요.'), findsOneWidget);
+      expect(find.text('AI로 읽기'), findsNothing);
+    });
+
     testWidgets('깨끗한 표는 AI를 묻지 않는다', (t) async {
       await _open(t, _deps('a.csv', utf8.encode(_csv), ai: true));
       expect(find.text('3권 추가'), findsOneWidget);

@@ -377,6 +377,18 @@ func TestBookImportRoute(t *testing.T) {
 	}
 	ask, asked := fakeModel(`{"is_book_list":true,"books":[{"line":1,"title":"데미안","author":"헤르만 헤세"},{"line":2,"title":"지어낸 책"}]}`)
 	h := wrap(s.bookImport(ask))
+	// 관리자가 끄면 키가 있어도 꺼진 것과 같다. 다시 켜면 바로 된다
+	if _, err := db.Exec(ctx, "INSERT INTO app_settings(name,enabled) VALUES('ai_import',false) ON CONFLICT (name) DO UPDATE SET enabled=false"); err != nil {
+		t.Fatal(err)
+	}
+	s.aiSwitch.at = time.Time{}
+	if c, out, _ := call(h, user, file(list)); c != 503 || code(out) != "ai_off" {
+		t.Fatalf("switched off: %d %v", c, out)
+	}
+	if _, err := db.Exec(ctx, "DELETE FROM app_settings WHERE name='ai_import'"); err != nil {
+		t.Fatal(err)
+	}
+	s.aiSwitch.at = time.Time{}
 	if c, _, _ := call(h, "", file(list)); c != 401 {
 		t.Fatalf("no token: %d", c)
 	}

@@ -95,7 +95,8 @@ paths:
                     enum: [yes24, mock]
                     description: 도서 검색 제공자(키가 없으면 `mock`)
                   llmKeys:
-                    description: LLM 게이트웨이가 쓸 수 있는 키 현황. 모양은 확인 필요(코드의 `llm.Gateway.Available`).
+                    type: integer
+                    description: AI로 책 목록 읽기에 쓸 수 있는 키 수. 키가 없거나 관리자가 껐으면(`POST /admin/ai`) 0이고, 앱은 `AI로 읽기`를 보이지 않는다.
                   community: { type: boolean, description: 커뮤니티를 열었는지 }
                   iap: { type: boolean, description: 결제가 켜졌는지 }
   /privacy:
@@ -915,7 +916,7 @@ paths:
         - 파일의 글은 자료로만 다룬다. 책 목록이 아니면 422이고, 제목 · 저자 · 출판사 · ISBN · 날짜 · 별점은 보낸 글에 실제로 있는 것만 돌려준다.
         - 파일과 모델의 답은 저장하지 않고 로그에도 남기지 않는다. 보내기 전에 이메일 주소와 전화번호는 지운다(Gemini API 무료 이용 조건이라 Google이 받은 글을 개선에 쓴다).
         - `notice`는 앱이 보여 준 확인창 문구의 판. 2보다 낮으면(옛 앱) Google에 보내지 않고 426이다.
-        - Google 키(`LLM_KEYS`)와 `GEMINI_MODEL`이 없는 서버는 503이다(앱은 `/healthz`의 `llmKeys`가 0이면 단추를 보이지 않는다).
+        - Google 키(`LLM_KEYS`)와 `GEMINI_MODEL`이 없거나 관리자가 끈(`POST /admin/ai`) 서버는 503 `ai_off`다(앱은 `/healthz`의 `llmKeys`가 0이면 단추를 보이지 않는다).
       requestBody:
         required: true
         content:
@@ -2091,6 +2092,35 @@ paths:
         "400": { description: 번호 모양이 틀림 }
         "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
         "409": { description: 운영자 계정(`admin_is_operator`) }
+  /admin/users/{id}/email:
+    post:
+      tags: [관리자]
+      operationId: adminUserEmail
+      summary: 로그인 이메일 전체 보기
+      description: |
+        목록과 상세의 이메일은 가린 모양이다. 문의에 답하거나 본인인지 확인할 때만 한 사람씩 연다.
+        바꾸는 것은 없지만 조작 기록에 빠짐없이 남기려고 POST다. 주소 자체는 기록하지 않는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 연결한 순서대로
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  logins:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        provider: { type: string, enum: [google, kakao, apple] }
+                        email: { type: string, description: 받지 못했으면 빈 글자 }
+        "404": { description: 로그인하지 않음 · 연결한 로그인이 없음 }
   /admin/users/{id}/suspension:
     post:
       tags: [관리자]
@@ -2126,12 +2156,44 @@ paths:
         "400": { description: 정지인데 까닭이 없거나 300자를 넘음 }
         "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
         "409": { description: 운영자 계정(`admin_is_operator`) }
+  /admin/ai:
+    post:
+      tags: [관리자]
+      operationId: adminAI
+      summary: AI로 책 목록 읽기 켜기 · 끄기
+      description: |
+        끄면 `/healthz`의 `llmKeys`가 0이 되고 `POST /books/import`는 `503 ai_off`다. 앱은 `AI로 읽기`를 보이지 않고 파일을 평소처럼 스스로 읽는다.
+        서버에 Google 키가 없으면 켜 두어도 쓰이지 않는다(`connected: false`). 지금 값은 `GET /admin/system`의 `ai`다.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: 바꾼 뒤의 값
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connected: { type: boolean, description: 서버에 Google 키가 있다 }
+                  enabled: { type: boolean }
+                  updatedBy: { type: string }
+                  updatedAt: { type: string, format: date-time, nullable: true }
+        "404": { description: 로그인하지 않음 }
   /admin/system:
     get:
       tags: [관리자]
       operationId: adminSystem
       summary: 서버 상태
-      description: 서버를 켠 때, 배포된 커밋, DB 크기 · 연결 수 · 마이그레이션 번호, 켜진 기능, 보관 기간, 테이블별 줄 수(통계의 어림값)와 크기.
+      description: 서버를 켠 때, 배포된 커밋, DB 크기 · 연결 수 · 마이그레이션 번호, 켜진 기능, AI로 책 목록 읽기의 상태(`ai`), 보관 기간, 테이블별 줄 수(통계의 어림값)와 크기.
       security:
         - adminSession: []
       responses:

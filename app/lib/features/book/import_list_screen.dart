@@ -103,7 +103,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
   LineSearch<_Line, SearchResult>? _job;
 
   /// AI로 읽기를 권하는 파일: 보낼 내용과, 앱이 열 이름 없이 짐작해 읽은 것(있으면 '이대로 찾기')
-  ({String name, List<int> bytes, ImportParse? guess})? _ai;
+  ({String name, List<int> bytes, ImportParse? guess, String? error})? _ai;
   bool _aiReading = false;
 
   /// [_error]가 실패가 아니라 안내인지(열 이름이 없는 글자 파일)
@@ -135,7 +135,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
         if (!mounted) return;
         if (ready) {
           setState(() {
-            _ai = (name: f.name, bytes: send, guess: p.error == null ? p : null);
+            _ai = (name: f.name, bytes: send, guess: p.error == null ? p : null, error: p.error);
             _hint = p.error == null;
             _error = switch (p.error) {
               'encoding' => '파일의 글자를 바로 읽지 못했어요. 엑셀에서 ‘CSV UTF-8’로 저장해 다시 고르거나 AI로 읽어 주세요.',
@@ -147,11 +147,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
         }
       }
       if (p.error != null) {
-        setState(() => _error = switch (p.error) {
-              'encoding' => '파일의 글자를 읽지 못했어요. 엑셀에서 ‘CSV UTF-8’로 저장하거나 엑셀 파일(.xlsx)을 그대로 골라 주세요.',
-              'empty' => '가져올 책이 없어요. 제목이나 ISBN 열에 값이 있는지 확인해 주세요.',
-              _ => 'CSV, 엑셀(.xlsx) 파일만 읽을 수 있어요.',
-            });
+        setState(() => _error = _plainError(p.error!));
         return;
       }
       await _show(f.name, p);
@@ -161,6 +157,13 @@ class _ImportListScreenState extends State<ImportListScreen> {
       if (mounted) setState(() => _reading = false);
     }
   }
+
+  /// AI 없이 읽지 못한 파일의 안내
+  static String _plainError(String error) => switch (error) {
+        'encoding' => '파일의 글자를 읽지 못했어요. 엑셀에서 ‘CSV UTF-8’로 저장하거나 엑셀 파일(.xlsx)을 그대로 골라 주세요.',
+        'empty' => '가져올 책이 없어요. 제목이나 ISBN 열에 값이 있는지 확인해 주세요.',
+        _ => 'CSV, 엑셀(.xlsx) 파일만 읽을 수 있어요.',
+      };
 
   /// 읽은 줄을 미리 보기에 올리고 찾기 시작
   Future<void> _show(String name, ImportParse p, {bool byAi = false, int unread = 0}) {
@@ -205,6 +208,21 @@ class _ImportListScreenState extends State<ImportListScreen> {
       await _show(f.name, r.parse, byAi: true, unread: r.unread);
     } catch (e) {
       if (!mounted) return;
+      // 권하고 나서 서버의 AI가 꺼졌거나 한도가 다 됐다: 처음부터 AI가 없던 것처럼 평소대로 읽는다(2026-12-18 사용자 '안 되어 있으면 그냥 평소대로')
+      if (e is ApiError && e.code == 'ai_off') {
+        setState(() => _aiReading = false);
+        final guess = f.guess;
+        if (guess == null) {
+          setState(() {
+            _ai = null;
+            _error = _plainError(f.error!);
+          });
+          return;
+        }
+        showToast(context, '지금은 AI를 쓸 수 없어 파일에 적힌 대로 찾아요.');
+        await _show(f.name, guess);
+        return;
+      }
       setState(() {
         // 책 목록이 아니거나 글자 파일이 아니면 다시 보내도 같다
         if (e is ApiError && e.status == 422) _ai = null;

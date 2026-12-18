@@ -27,6 +27,8 @@ type Server struct {
 	DB                *pgxpool.Pool
 	HTTP              *http.Client
 	LLM               *llm.Gateway
+	askAI             askModel      // AI로 책 목록 읽기(book_import.go). Google 키가 없으면 nil
+	aiSwitch          aiSwitch      // 관리자가 켜고 끈 값(ai_switch.go)
 	IAP               *iapkit.Kit   // 결제(github.com/dj258255/iapkit). 결제가 꺼져 있으면 경로가 없다
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
@@ -321,7 +323,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/users/{id}", wrap(s.adminUserDetail))
 	m.HandleFunc("DELETE /admin/users/{id}", wrap(s.adminDeleteUser))
 	m.HandleFunc("POST /admin/users/{id}/suspension", wrap(s.adminSuspension))
+	m.HandleFunc("POST /admin/users/{id}/email", wrap(s.adminUserEmail))
 	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
+	m.HandleFunc("POST /admin/ai", wrap(s.adminAI))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
 	m.HandleFunc("GET /admin/inquiries", wrap(s.adminInquiries))
 	m.HandleFunc("POST /admin/inquiries/{id}/reply", wrap(s.adminReply))
@@ -360,7 +364,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /books/search", wrap(s.search))
 	m.HandleFunc("GET /books/popular", wrap(s.popular))
 	m.HandleFunc("GET /books/{isbn}", wrap(s.book))
-	m.HandleFunc("POST /books/import", wrap(s.bookImport(geminiFromEnv())))
+	m.HandleFunc("POST /books/import", wrap(s.bookImport(s.askAI)))
 	m.HandleFunc("GET /inquiries/today", wrap(s.inquiryToday))
 	m.HandleFunc("POST /inquiries", wrap(s.postInquiry))
 	m.HandleFunc("GET /inquiries", wrap(s.myInquiries))
@@ -373,14 +377,16 @@ func (s *Server) Handler() http.Handler {
 	return secure(requestDeadline(s.adminAudit(m)))
 }
 func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
+	// llmKeys: AI로 책 목록 읽기를 쓸 수 있다(0이면 앱이 단추를 보이지 않는다. 키가 없거나 관리자가 껐다, ai_switch.go)
 	// community: 커뮤니티를 열어 두었다(앱은 이것으로 커뮤니티 화면을 켠다. 닫혀 있거나 예전 서버면 없음)
-	writeJSON(w, 200, map[string]any{"ok": true, "books": bookSource(), "llmKeys": s.LLM.Available(), "community": communityEnabled(), "iap": s.IAP.Enabled()})
+	writeJSON(w, 200, map[string]any{"ok": true, "books": bookSource(), "llmKeys": s.aiKeys(r.Context()), "community": communityEnabled(), "iap": s.IAP.Enabled()})
 	return nil
 }
 func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}, eraseLimit: deviceLimiter{rule: eraseRule}, userLimit: deviceLimiter{rule: userRule}, syncSlots: slots{max: syncSlots}, fileSlots: slots{max: fileSlots}}
 	s.alerts = newAlerterFromEnv()
+	s.askAI = geminiFromEnv()
 	kit, accErr := s.newIAPKit()
 	s.IAP = kit
 	s.ConfigError = errors.Join(s.ConfigError, accErr) // 회계 설정이 틀리면 켜지 않는다(iap.go accountingFromEnv)

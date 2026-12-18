@@ -126,7 +126,8 @@ func (s *Server) bookImport(ask askModel) handler {
 		if !social {
 			return importSocial
 		}
-		if ask == nil {
+		// 키가 없거나 관리자가 껐다(ai_switch.go): 앱은 평소처럼 파일을 스스로 읽는다
+		if ask == nil || !s.aiSwitchOn(r.Context()) {
 			return importOff
 		}
 		var in struct {

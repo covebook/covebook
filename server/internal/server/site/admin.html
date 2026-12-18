@@ -2655,6 +2655,7 @@ var auditRules = [
   [/^POST \/admin\/inquiries\/(\d+)\/reply$/, '문의 $1번에 답변'],
   [/^POST \/admin\/users\/(\d+)\/role$/, '사용자 $1번의 등급 바꿈'],
   [/^POST \/admin\/users\/(\d+)\/totp\/reset$/, '사용자 $1번의 2단계 인증 초기화'],
+  [/^POST \/admin\/users\/(\d+)\/email$/, '사용자 $1번의 이메일 전체 봄'], [/^POST \/admin\/ai$/, 'AI로 책 목록 읽기를 켜고 끔'],
   [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
   [/^POST \/admin\/iap\/purchases\/(\d+)\/resync$/, '거래 $1번을 스토어에 다시 물음'],
   [/^GET \/admin\/iap\/users\/(\d+)$/, '사용자 $1번의 결제 조회'],
@@ -2678,7 +2679,7 @@ var auditRules = [
   [/^POST \/admin\/iap\/recon\/reconcile$/, '정산 대사 다시 맞춤'], [/^POST \/admin\/iap\/recon\/items\/(\d+)\/resolve$/, '대사 결과 $1번 처리'], [/^GET \/admin\/iap\/recon\/confirm$/, '수수료 차액 봄'], [/^POST \/admin\/iap\/recon\/confirm$/, '수수료 차액 확정'],
   [/^LOGIN \/admin\/login\/totp$/, '로그인(인증 코드)'], [/^LOGIN \/admin\/login\/google.*$/, '구글 로그인'], [/^LOGIN \/admin\/login\/kakao.*$/, '카카오 로그인'], [/^LOGIN \/admin\/login$/, '이름과 비밀번호로 로그인']
 ];
-var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^suspended=true$/, '정지함'], [/^suspended=false$/, '정지를 풂'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
+var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^suspended=true$/, '정지함'], [/^suspended=false$/, '정지를 풂'], [/^ai=on$/, '켬'], [/^ai=off$/, '끔'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
   [/^password$/, '비밀번호'], [/^google\+totp$/, '인증 코드 맞음'], [/^totp: wrong code$/, '인증 코드 틀림'], [/ok, waiting for code$/, '인증 코드를 기다림'], [/: not admin$/, '운영자 등급이 아님'], [/: no app account$/, '앱 계정이 없음'],
 ];
 var auditWords = { action: '한 일 적음', acked: '회신 표시', closed: '끝냄', reopened: '다시 엶' };
@@ -3040,6 +3041,22 @@ function removeMember(u) {
     api('DELETE', '/admin/users/' + u.id).then(function () { toast(u.id + '번 계정을 지우기 시작했어요.'); go('members'); }).catch(function (e) { failed(e); });
   });
 }
+// 로그인 수단. 이메일은 가린 채로 보이고, '이메일 전체 보기'를 누를 때만 서버에 물어 온다(누가 봤는지 조작 기록에 남는다)
+function loginPanel(u, logins) {
+  if (!logins.length) return panel('로그인 수단', '', [el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })]);
+  var box = el('div'), row = el('div', { cls: 'replyrow' });
+  function paint(full) {
+    box.replaceChildren(kv(logins.reduce(function (o, l, i) { var n = label(loginNames, l.provider); return o.concat([[n, (full ? full[i] && full[i].email : l.email) || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, [])));
+    if (!logins.some(function (l) { return l.email; })) return;
+    var b = full ? btn('다시 가리기', function () { paint(); }, 'small') : btn('이메일 전체 보기', function () {
+      b.disabled = true;
+      api('POST', '/admin/users/' + u.id + '/email').then(function (r) { paint(r.logins || []); }).catch(function (e) { b.disabled = false; failed(e); });
+    }, 'small');
+    row.replaceChildren(el('span', { cls: 'meta', text: '문의에 답하거나 본인인지 확인할 때만 봐 주세요. 누가 봤는지 조작 기록에 남아요.' }), b);
+  }
+  paint();
+  return panel('로그인 수단', '', [box, row]);
+}
 function member(id) {
   clear();
   var v = $('view');
@@ -3063,7 +3080,7 @@ function member(id) {
     v.appendChild(el('div', { cls: 'cols two' }, [
       panel('기본 정보', '', [kv([['사용자 번호', String(u.id)], ['닉네임', u.nickname || '(없음)'], ['상태', memberState(u)], ['정지한 때', u.suspendedAt ? when(u.suspendedAt) : ''], ['정지한 까닭', u.suspendedReason],
         ['등급', admin ? '운영자' : '일반'], ['구독', u.plus ? '구독 중' : '없음'], ['가입', when(u.createdAt)]])]),
-      panel('로그인 수단', '', [(d.logins || []).length ? kv(d.logins.reduce(function (o, l) { var n = label(loginNames, l.provider); return o.concat([[n, l.email || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, [])) : el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })]),
+      loginPanel(u, d.logins || []),
       panel('이용', '', [kv([['마지막 이용', when(u.lastSeenAt)], ['마지막 화면', u.lastScreen ? (screenNames[u.lastScreen] || u.lastScreen) : '-'], ['마지막 독서', when(u.lastReadAt)],
         ['기기 종류', platformList(u.platforms)], ['로그인한 기기', deviceCount(u)], ['최근 30일', num(u.activeDays30d) + '일, 화면 ' + num(u.screenViews30d) + '번'], ['보낸 문의', num(u.inquiryCount) + '건']])]),
       panel('쌓은 기록', '', [kv([['책', num(u.books) + '권'], ['책 상태', '읽기 전 ' + num(u.booksWant) + ', 읽는 중 ' + num(u.booksReading) + ', 완독 ' + num(u.booksRead) + ', 보류 ' + num(u.booksPaused)],
@@ -3096,6 +3113,24 @@ function member(id) {
 }
 
 // ───── 서버 상태 ─────
+// AI로 책 목록 읽기를 켜고 끈다. 서버에 키가 없으면 켜 두어도 쓰이지 않는다(앱은 평소처럼 파일을 스스로 읽는다)
+function aiPanel(a) {
+  var using = a.connected && a.enabled, by = a.updatedAt ? when(a.updatedAt) + (a.updatedBy ? ', ' + a.updatedBy : '') : '';
+  return panel('AI로 책 목록 읽기', '앱이 알아보지 못한 책 목록 파일을 AI가 읽어요.', [
+    kv([['상태', using ? tag('good', '쓰는 중') : a.enabled ? tag('warn', '켜 두었지만 키가 없음') : tag('mute', '꺼 둠')], ['AI 연결', a.connected ? '연결됨' : '서버에 키가 없음'], ['마지막으로 바꾼 때', by]]),
+    el('div', { cls: 'replyrow' }, [el('span', { cls: 'meta', text: using ? '끄면 앱에서 ‘AI로 읽기’가 사라지고 평소처럼 읽어요.' : '지금은 앱이 평소처럼 파일을 스스로 읽어요.' }),
+      btn(a.enabled ? 'AI 끄기' : 'AI 켜기', function () { aiTurn(a, !a.enabled); }, 'small')])
+  ]);
+}
+function aiTurn(a, on) {
+  ask(on ? {
+    title: 'AI로 읽기를 켤까요?', ok: '켜기',
+    body: (a.connected ? '앱이 알아보지 못한 파일을 고른 회원에게 ‘AI로 읽기’가 보여요.' : '서버에 키가 없어서 켜도 아직 쓰이지 않아요. 키를 넣으면 그때부터 쓰여요.') + ' Google 약관은 18세 미만이 쓸 만한 앱에서 이 AI를 쓰지 못하게 해요.'
+  } : { title: 'AI로 읽기를 끌까요?', ok: '끄기', body: '바로 앱에서 ‘AI로 읽기’가 사라지고, 책 목록 파일은 평소처럼 앱이 스스로 읽어요.' }).then(function (yes) {
+    if (!yes) return;
+    api('POST', '/admin/ai', { enabled: on }).then(function () { toast(on ? 'AI로 읽기를 켰어요.' : 'AI로 읽기를 껐어요.'); system(); }).catch(function (e) { failed(e); });
+  });
+}
 function bytes(n) { return n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
 function system() {
   clear();
@@ -3112,7 +3147,8 @@ function system() {
       tile({ label: '마이그레이션', value: 'V' + num(db.schemaVersion), note: '결제 키트 ' + num(db.iapkitSchemaVersion) + '번까지' })
     ]));
     v.appendChild(el('div', { cls: 'cols' }, [
-      panel('켜진 기능', '', [kv([['결제', onoff(ft.iap)], ['새 판매', ft.salesPaused ? tag('warn', '막아 둠') : tag('good', '열림')], ['커뮤니티', onoff(ft.community)], ['디스코드 경보', onoff(ft.alerts)], ['책 검색', String(ft.books || '-')], ['LLM 키', num(ft.llmKeys)]])]),
+      panel('켜진 기능', '', [kv([['결제', onoff(ft.iap)], ['새 판매', ft.salesPaused ? tag('warn', '막아 둠') : tag('good', '열림')], ['커뮤니티', onoff(ft.community)], ['디스코드 경보', onoff(ft.alerts)], ['책 검색', String(ft.books || '-')], ['AI 키', num(ft.llmKeys) + '개']])]),
+      aiPanel(d.ai || {}),
       panel('배포된 코드', '', [kv([['커밋', b['vcs.revision'] ? b['vcs.revision'].slice(0, 8) : '알 수 없음'], ['커밋한 때', b['vcs.time'] ? when(b['vcs.time']) : ''], ['결제 키트', b.iapkit || ''], ['Go', d.go], ['고루틴', num(d.goroutines)]])]),
       panel('보관 기간', '기간이 지나면 서버가 지워요.', [kv([['앱 오류', d.retention.clientErrorsDays + '일'], ['화면 기록', d.retention.eventsDays + '일'], ['조작 기록', '3년'], ['결제 기록', '5년'], ['결제 문의 기록', '끝낸 뒤 3년']])])
     ]));

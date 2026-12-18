@@ -12,12 +12,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// 운영 화면의 회원 조회와 서버 상태. 읽기만 한다(정지 · 삭제는 admin_moderation.go).
+// 운영 화면의 회원 조회와 서버 상태. 읽기만 한다(정지 · 삭제는 admin_moderation.go, AI 켜고 끄기는 ai_switch.go).
 //   - GET /admin/users        회원 목록(찾기, 상태 · 등급 · 로그인 수단 조건, 다음 쪽)
 //   - GET /admin/users/{id}   한 사람(상태 · 가입 · 마지막 이용 · 로그인 수단 · 기록 수 · 문의 · 결제 문의 기록 · 최근 오류)
 // 남긴 글과 사진, 어떤 책을 읽었는지는 내보내지 않는다. 수와 크기만 센다.
+//   - POST /admin/users/{id}/email  그 사람의 이메일 전체(누를 때만, 조작 기록에 남는다)
 //   - GET /admin/system       서버 상태(버전, DB 크기와 테이블별 줄 수, 마이그레이션, 켜진 기능, 보관 기간)
-// 이메일은 가린 모양(a***@example.com)으로만 나간다. 찾을 때는 전체 주소가 정확히 맞아야 한다(목록을 훑어 주소를 모을 수 없게).
+// 목록과 상세의 이메일은 가린 모양(a***@example.com)이다. 찾을 때는 전체 주소가 정확히 맞아야 한다(목록을 훑어 주소를 모을 수 없게).
+// 전체 주소는 한 사람씩 눌러야 보이고 누가 봤는지 남는다(2026-12-18 사용자. 처리방침 site/privacy.html의 이메일 쓰임: 문의에 답하고 본인인지 확인할 때).
 // 결제 기록은 여기 없다. 화면이 /admin/iap/users/{id}를 따로 부른다.
 
 var adminServerStart = time.Now()
@@ -335,6 +337,35 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// adminUserEmail은 한 사람의 로그인 이메일 전체를 준다. POST /admin/users/{id}/email
+// 조회인데 POST인 까닭: GET이 아닌 운영자 요청은 빠짐없이 조작 기록에 남는다(admin_audit.go). 주소 자체는 기록하지 않는다
+func (s *Server) adminUserEmail(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		return bad
+	}
+	type login struct {
+		Provider string `json:"provider"`
+		Email    string `json:"email"`
+	}
+	rows, err := s.DB.Query(r.Context(), "SELECT provider, COALESCE(email,'') FROM auth_identities WHERE user_id=$1 ORDER BY created_at", id)
+	if err != nil {
+		return err
+	}
+	logins, err := pgx.CollectRows(rows, pgx.RowToStructByPos[login])
+	if err != nil {
+		return err
+	}
+	if len(logins) == 0 {
+		return notFound
+	}
+	writeJSON(w, 200, map[string]any{"userId": id, "logins": logins})
+	return nil
+}
+
 // adminSystem은 서버 상태다. GET /admin/system
 // 줄 수는 PostgreSQL 통계의 어림값이다(정확한 수가 아니다). 큰 테이블을 세지 않으려고 통계를 읽는다
 func (s *Server) adminSystem(w http.ResponseWriter, r *http.Request) error {
@@ -400,6 +431,9 @@ func (s *Server) adminSystem(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out["tables"] = tables
+	if out["ai"], err = s.aiState(ctx); err != nil {
+		return err
+	}
 	writeJSON(w, 200, out)
 	return nil
 }

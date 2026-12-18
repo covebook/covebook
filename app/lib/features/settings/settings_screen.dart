@@ -204,7 +204,7 @@ Future<void> openPrivacyPage(BuildContext context) => Navigator.of(context, root
             footer: Btn(label: '처리방침 전문 보기(웹)', kind: 'secondary', size: 'xlarge', onPress: () => openExternal(ctx, privacyUrl, what: '처리방침')),
             children: [
               const SizedBox(height: Space.s),
-              para('책장한켠은 카카오, Google, Apple 로그인으로 써요. 책, 독서 기록, 갈피, 감상, 사진은 이 기기와 책장한켠 서버의 내 계정에 저장돼, 폰을 바꿔도 이어 볼 수 있어요. 로그인한 서비스의 회원 식별자와 닉네임, 그 서비스가 확인한 이메일이 서버에 저장돼요. 이메일은 어느 계정으로 로그인했는지 보여 주는 데만 써요.'),
+              para('책장한켠은 카카오, Google, Apple 로그인으로 써요. 책, 독서 기록, 갈피, 감상, 사진은 이 기기와 책장한켠 서버의 내 계정에 저장돼, 폰을 바꿔도 이어 볼 수 있어요. 로그인한 서비스의 회원 식별자와 닉네임, 그 서비스가 확인한 이메일이 서버에 저장돼요. 이메일은 어느 계정으로 로그인했는지 보여 주고, 문의에 답하거나 본인인지 확인할 때만 써요.'),
               para('책을 찾으면 검색어가 책장한켠 서버를 거쳐 YES24로 전송돼요. 서버에 닿지 않거나 결과가 없으면 Google Books로, 그래도 없으면 Open Library로 바로 전송돼요. 인기 많은 책 목록도 책장한켠 서버에서 받아요. 검색과 표지 그림을 받을 때 IP 주소 같은 통신 정보가 함께 전달돼요.'),
               // AI로 읽기(2026-12-18 Gemini API 무료 이용 조건): 누를 때만 보내고, Google이 받은 글을 어떻게 쓰는지
               para('책 목록 파일을 AI로 읽기를 누르면 파일의 글이 책장한켠 서버를 거쳐 Google(미국)의 AI로 전송돼요. 이메일과 전화번호는 지우고 보내지만, Google은 받은 글을 AI 개선에 쓰고 사람이 읽을 수도 있어요. 누르지 않으면 보내지 않아요.'),
