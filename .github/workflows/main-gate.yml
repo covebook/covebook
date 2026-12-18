@@ -1,0 +1,20 @@
+name: "CI: main gate"
+
+# main(운영)은 dev에서만 받는다(2026-12-18 사용자 'prod는 봉인시키고'). 다른 브랜치에서 main으로 여는 PR은 이 검사가 막는다(규칙 묶음 'main 봉인'의 필수 검사).
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  from-dev:
+    name: from-dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: dev에서 온 PR인지
+        env:
+          HEAD: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+          WANT: ${{ github.repository }}:dev
+        run: |
+          [ "$HEAD" = "$WANT" ] || { echo "::error::main은 dev에서만 받아요. PR을 dev로 열어 주세요 (지금: $HEAD)"; exit 1; }

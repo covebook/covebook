@@ -1,29 +1,31 @@
 name: kodeploy-server
 
-# server/가 바뀌어 main에 push되면, 테스트를 통과한 그 커밋을 KoDeploy(covebook 앱)에 배포한다.
-# 인증은 GitHub OIDC라 저장소에 비밀이 없다. 앱 id는 저장소 변수 KODEPLOY_APP_ID.
-# 이 파일만 고친 push로는 배포하지 않는다. 지금 main을 바로 배포하려면 Actions에서 Run workflow.
-# PR(server/ 변경)에서는 시험만 돌고 배포하지 않는다.
+# server/가 바뀌어 push되면, 테스트를 통과한 그 커밋을 그 브랜치의 KoDeploy 앱에 배포한다(2026-12-18부터 둘로 나눔):
+#   dev  → 개발 서버. 앱 id는 저장소 변수 KODEPLOY_DEV_APP_ID(비어 있으면 시험만 하고 배포는 건너뛴다)
+#   main → 운영 서버(covebook). 앱 id는 저장소 변수 KODEPLOY_APP_ID
+# 인증은 GitHub OIDC라 저장소에 비밀이 없다. KoDeploy가 앱마다 정해 둔 브랜치와 다르면 거절해, dev가 운영 서버에 배포될 수 없다.
+# 이 파일만 고친 push로는 배포하지 않는다. 지금 커밋을 바로 배포하려면 Actions에서 Run workflow(브랜치를 고른다).
+# PR에서는 시험만 돌고 배포하지 않는다. main으로 가는 PR의 필수 검사(server-test)라 바뀐 파일과 상관없이 돈다.
 # 시험은 PostgreSQL을 띄워 DB가 필요한 시험(결제·동기화·로그인)까지 돌린다. DB가 없으면 그 시험들은 건너뛰어 배포 전 관문이 비었었다(#49).
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
     paths: ['server/**']
   pull_request:
-    paths: ['server/**', '.github/workflows/kodeploy-server.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# 배포가 겹치지 않게 한 번에 하나만 돈다. 돌던 배포는 끊지 않고 끝까지 가며, 기다리는 것이 여럿이면 가장 새것만 남는다.
+# 브랜치(서버)마다 배포가 겹치지 않게 한 번에 하나만 돈다. 돌던 배포는 끊지 않고 끝까지 가며, 기다리는 것이 여럿이면 가장 새것만 남는다.
 # PR 시험은 PR마다 따로 돈다
 concurrency:
-  group: kodeploy-server-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  group: kodeploy-server-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   test:
+    name: server-test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -59,7 +61,9 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && vars.KODEPLOY_DEV_APP_ID != ''))
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -67,4 +71,4 @@ jobs:
     steps:
       - uses: kodeploy/deploy-action@678ee39b122c1242a5b12a22c1431a187205fd49 # v1.0.0
         with:
-          app: ${{ vars.KODEPLOY_APP_ID }}
+          app: ${{ github.ref == 'refs/heads/main' && vars.KODEPLOY_APP_ID || vars.KODEPLOY_DEV_APP_ID }}
