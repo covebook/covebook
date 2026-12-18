@@ -171,7 +171,7 @@ textarea.in{height:auto;min-height:104px;padding:9px 11px;width:100%;display:blo
 .app.rail .tsub{gap:0}
 .scrim{position:fixed;inset:0;z-index:45;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .2s}
 .app.over .scrim,.app.drawer .scrim{opacity:1;pointer-events:auto}
-.main{margin-left:var(--mw);min-width:0;transition:margin-left .22s ease}
+div.main{margin-left:var(--mw);min-width:0;transition:margin-left .22s ease}
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:6px;height:64px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--edge)}
 .topbar .grow{flex:1}
 .only-m{display:none!important}
@@ -294,7 +294,7 @@ tbody tr.go:hover,tbody tr.go:focus-visible{background:var(--hover)}
 .skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--mutebg),var(--hover),var(--mutebg));background-size:200% 100%;animation:skel 1.2s linear infinite;margin:12px 0}
 .skel.w60{width:60%}.skel.w40{width:40%}.skel.w80{width:80%}
 @keyframes skel{to{background-position:-200% 0}}
-@media (prefers-reduced-motion:reduce){.skel,.pop{animation:none}.side,.main,.tile{transition:none}}
+@media (prefers-reduced-motion:reduce){.skel,.pop{animation:none}.side,div.main,.tile{transition:none}}
 /* 그림 */
 .chartbox{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .chart{width:100%;height:auto;display:block;max-width:960px}
@@ -2079,9 +2079,9 @@ function revokeGrant(id, g, done) {
 // 운영자 지급 칸: 지금 준 것, 주기 · 바꾸기 · 회수 단추, 이력 표
 function grantPanel(id, grants, done) {
   var live = grants.filter(function (g) { return g.active; })[0];
-  var acts = el('div', { cls: 'replyrow' }, [el('span', { cls: 'grow' }),
+  var acts = el('div', { cls: 'replyrow' }, [el('span'), el('div', { cls: 'rowend' }, [
     live ? btn('회수', function () { revokeGrant(id, live, done); }, 'small danger') : null,
-    btn(live ? '기한 바꾸기' : '플러스 주기', function () { giveGrant(id, live, done); }, 'small main')]);
+    btn(live ? '기한 바꾸기' : '플러스 주기', function () { giveGrant(id, live, done); }, 'small main')])]);
   var kids = [facts([['지금', live ? '플러스 이용 중' : '없음', live ? grantUntil(live) : ''], ['사유', live ? live.reason : '-', live ? live.granted_by + ', ' + when(live.created_at) : '']]), acts];
   if (grants.length) kids.push(grid({ title: '지급 이력', rows: grants, sort: { k: 'created_at', asc: false }, cols: [
     { k: 'id', name: '번호', num: true }, { k: 'active', name: '상태', node: function (g) { return g.active ? tag('good', '유효') : g.revoked_at ? tag('mute', '닫힘') : tag('mute', '기한 지남'); } },
@@ -3163,7 +3163,7 @@ function member(id) {
       pay.replaceChildren(el('h3', { text: '결제' }), facts([
         ['구독', live ? '이용 중' : '없음', live ? when(live.expires_at) + '까지' : ''], ['운영자 지급', given ? '플러스' : '없음', given ? grantUntil(given) : ''], ['거래', num(buys.length) + '건'],
         ['환불 · 회수', num(buys.filter(function (x) { return x.state === 'revoked'; }).length) + '건'], ['보낸 고지', num((p.notices || []).length) + '건']
-      ]), el('div', { cls: 'replyrow' }, [el('span'), btn(given ? '준 플러스 기한 바꾸기' : '플러스 주기', function () { giveGrant(id, given, again); }, 'small'), btn('결제 기록 자세히', function () { go('user', id); }, 'small')]));
+      ]), el('div', { cls: 'replyrow' }, [el('span'), el('div', { cls: 'rowend' }, [btn(given ? '준 플러스 기한 바꾸기' : '플러스 주기', function () { giveGrant(id, given, again); }, 'small'), btn('결제 기록 자세히', function () { go('user', id); }, 'small')])]));
     }).catch(function () { pay.replaceChildren(el('h3', { text: '결제' }), el('p', { cls: 'meta', text: '결제 기록을 불러오지 못했어요. 결제가 꺼져 있을 수 있어요.' })); });
     v.appendChild(grid({ title: '보낸 문의', rows: d.inquiries || [], sort: { k: 'id', asc: false }, empty: empty('보낸 문의가 없어요'), open: function () { go('inquiries'); }, cols: [
       { k: 'id', name: '번호', num: true }, { k: 'status', name: '상태', node: function (x) { return x.status === 'open' ? tag('bad', '답 안 함') : tag('good', '답함'); } },
