@@ -379,7 +379,8 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 	// llmKeys: AI로 책 목록 읽기를 쓸 수 있다(0이면 앱이 단추를 보이지 않는다. 키가 없거나 관리자가 껐다, ai_switch.go)
 	// community: 커뮤니티를 열어 두었다(앱은 이것으로 커뮤니티 화면을 켠다. 닫혀 있거나 예전 서버면 없음)
-	writeJSON(w, 200, map[string]any{"ok": true, "books": bookSource(), "llmKeys": s.aiKeys(r.Context()), "community": communityEnabled(), "iap": s.IAP.Enabled()})
+	// dev: 개발 서버다(env.go). 앱을 만드는 워크플로가 개발용 앱과 운영 앱이 서로 다른 서버를 보게 되지 않았는지 이것으로 확인한다
+	writeJSON(w, 200, map[string]any{"ok": true, "books": bookSource(), "llmKeys": s.aiKeys(r.Context()), "community": communityEnabled(), "iap": s.IAP.Enabled(), "dev": devServer()})
 	return nil
 }
 func New(db *pgxpool.Pool) *Server {

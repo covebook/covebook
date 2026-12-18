@@ -99,6 +99,7 @@ paths:
                     description: AI로 책 목록 읽기에 쓸 수 있는 키 수. 키가 없거나 관리자가 껐으면(`POST /admin/ai`) 0이고, 앱은 `AI로 읽기`를 보이지 않는다.
                   community: { type: boolean, description: 커뮤니티를 열었는지 }
                   iap: { type: boolean, description: 결제가 켜졌는지 }
+                  dev: { type: boolean, description: "개발 서버인지(`APP_ENV=dev`). 운영은 `false`" }
   /privacy:
     get:
       tags: [공개 페이지]
@@ -1731,6 +1732,7 @@ paths:
                   google: { type: boolean }
                   kakao: { type: boolean }
                   password: { type: boolean, description: 이름·비밀번호 비상용 로그인(ADMIN_USERS) }
+                  dev: { type: boolean, description: 개발 서버인지(화면 이름에 적는다) }
   /admin/logout:
     post:
       tags: [관리자]

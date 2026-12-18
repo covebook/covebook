@@ -261,6 +261,9 @@ func (s *Server) applyAppleNotification(ctx context.Context, kind, subject strin
 }
 
 func (s *Server) revokeApple(ctx context.Context, tx pgx.Tx, user int64) error {
+	if devServer() {
+		return nil // 회수하면 운영 계정이 막힌다(env.go)
+	}
 	rows, err := tx.Query(ctx, "SELECT subject,sealed_refresh,COALESCE(client_id,'') FROM apple_tokens WHERE user_id=$1 FOR UPDATE", user)
 	if err != nil {
 		return err

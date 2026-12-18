@@ -50,7 +50,14 @@ func main() {
 		log.Fatal(err)
 	}
 	logDBLimits(ctx, db)
+	// 개발 서버가 운영 DB를, 운영 서버가 개발 DB를 쓰지 않게 마이그레이션 전에 본다(env.go)
+	if err = server.CheckEnvDB(ctx, db); err != nil {
+		log.Fatal(err)
+	}
 	if err = server.Migrate(ctx, db); err != nil {
+		log.Fatal(err)
+	}
+	if err = server.MarkDevDB(ctx, db); err != nil {
 		log.Fatal(err)
 	}
 	port := os.Getenv("PORT")
