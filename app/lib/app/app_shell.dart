@@ -235,8 +235,25 @@ class _AppShellState extends State<AppShell> {
         forgetDecodedCovers();
         _popups.back();
         YearNotices.instance.refresh().whenComplete(_offerPopup);
+        _refreshIap();
       },
     );
+  }
+
+  /// 앞으로 돌아왔을 때 결제 상태를 다시 읽는다. 켜 둔 동안 끝난 구독 · 환불이 껐다 켤 때까지 남지 않게(2026-12-18 시뮬레이터 QA).
+  /// 처음 받은 뒤에만, 5분에 한 번까지. 달라진 것은 켤 때처럼 칸을 닫고 한 번 알린다
+  DateTime? _iapAt;
+  void _refreshIap() {
+    if (!IapService.instance.synced) return;
+    final now = DateTime.now();
+    if (_iapAt != null && now.difference(_iapAt!) < const Duration(minutes: 5)) return;
+    _iapAt = now;
+    IapService.instance.refresh().then((_) {
+      if (!mounted) return;
+      enforceShelfLimit().catchError((Object _) => 0).whenComplete(() {
+        if (mounted) checkIapNotice(context);
+      });
+    });
   }
 
   /// 운영자가 띄우는 홈 팝업(features/home/home_popup.dart)

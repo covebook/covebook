@@ -110,7 +110,12 @@ Future<void> _doLogout(BuildContext context, ValueChanged<bool>? onBusy, {bool f
       if (left > 0) {
         if (!context.mounted) return;
         // 연결이 끊긴 계정은 인터넷이 돼도 올릴 수 없다: 다시 연결하는 길을 알린다
-        final how = sync.relink != null ? '다시 연결하면 올릴 수 있어요.' : '인터넷 연결을 확인하고 다시 시도해 주세요.';
+        // 서버가 이 로그인을 받지 않아 동기화를 멈췄으면(401) 인터넷이 돼도 올릴 수 없다: 인터넷을 보라고 하지 않는다(2026-12-18 시뮬레이터 QA)
+        final how = sync.relink != null
+            ? '다시 연결하면 올릴 수 있어요.'
+            : sync.paused
+                ? '로그인이 끝나 서버에 올릴 수 없어요.'
+                : '인터넷 연결을 확인하고 다시 시도해 주세요.';
         appAlert(context, '아직 올리지 못한 변경이 있어요', '서버에 올리지 못한 변경 $left개가 있어요. 지금 로그아웃하면 이 변경은 사라져요. $how', [
           const AlertButton('취소', style: AlertStyle.cancel),
           AlertButton('그래도 로그아웃', style: AlertStyle.destructive, onPress: () => _doLogout(context, onBusy, force: true)),
