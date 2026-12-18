@@ -48,12 +48,14 @@ type adminUserRow struct {
 	// 먼저 연결한 로그인의 이메일. 가린 모양이다
 	Email       string     `json:"email"`
 	SuspendedAt *time.Time `json:"suspendedAt"`
-	Plus        bool       `json:"plus"`
-	Books       int64      `json:"books"`
-	Sessions    int64      `json:"sessions"`
-	ReadMinutes int64      `json:"readMinutes"`
-	Bookmarks   int64      `json:"bookmarks"`
-	Essays      int64      `json:"essays"`
+	// 유효한 스토어 구독이 있는지. 운영자 지급은 PlusGrant(둘 다일 수 있다)
+	Plus        bool  `json:"plus"`
+	PlusGrant   bool  `json:"plusGrant"`
+	Books       int64 `json:"books"`
+	Sessions    int64 `json:"sessions"`
+	ReadMinutes int64 `json:"readMinutes"`
+	Bookmarks   int64 `json:"bookmarks"`
+	Essays      int64 `json:"essays"`
 }
 
 // 마지막 이용: 화면을 연 시각과 로그인 토큰을 쓴 시각 중 늦은 쪽(admin_churn.go와 같은 기준. 화면 기록을 안 보내는 옛 앱도 쓰고 있으면 온 것이다)
@@ -70,15 +72,15 @@ const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM
 
 // memberColsSQL은 목록과 상세가 함께 쓰는 칸이다(memberScan이 같은 순서로 읽는다)
 func memberColsSQL(hasIAP bool) string {
-	plus := "false"
+	plus, grant := "false", "false"
 	if hasIAP {
-		plus = "EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now())"
+		plus, grant = plusSubSQL, plusGrantSQL
 	}
 	return `u.id, COALESCE(u.nickname,''), u.role, u.created_at, ` + memberSeenSQL + `,
 			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
 			COALESCE((SELECT array_agg(DISTINCT t.platform ORDER BY t.platform) FROM api_tokens t WHERE t.user_id=u.id AND t.platform IS NOT NULL), '{}'),
 			COALESCE((SELECT i.email FROM auth_identities i WHERE i.user_id=u.id AND i.email IS NOT NULL ORDER BY i.created_at LIMIT 1), ''),
-			u.suspended_at, ` + plus + `,
+			u.suspended_at, ` + plus + `, ` + grant + `,
 			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
 			(SELECT count(*) FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
 			(SELECT floor(COALESCE(sum(x.duration_ms),0)/60000)::bigint FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
@@ -87,7 +89,7 @@ func memberColsSQL(hasIAP bool) string {
 }
 
 func memberScan(o *adminUserRow) []any {
-	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Plus, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
+	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Plus, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
 }
 
 // adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]

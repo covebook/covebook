@@ -57,13 +57,14 @@ func popupInboxSQL(plus string) string {
 	return "q.inbox AND (v.shown>0 OR v.read_at IS NOT NULL OR (" + popupForSQL(plus) + "))"
 }
 
-// popupPlusSQL은 지금 플러스 구독 중인지다(admin_members.go와 같은 기준). 결제를 켠 적 없는 서버는 결제 표가 없어 모두 무료다
+// popupPlusSQL은 지금 플러스인지다: 스토어 구독 또는 운영자 지급(iap.go). 지급받은 사람도 플러스를 쓰고 있어 '무료' 대상 안내를 받지 않는다.
+// 결제를 켠 적 없는 서버는 결제 표가 없어 모두 무료다
 func (s *Server) popupPlusSQL(ctx context.Context) (string, error) {
 	has, err := hasIAPTable(ctx, s.DB)
 	if err != nil || !has {
 		return "false", err
 	}
-	return "EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now())", nil
+	return "(" + plusSubSQL + " OR " + plusGrantSQL + ")", nil
 }
 
 type popupInput struct {

@@ -806,6 +806,7 @@ function toast(text, bad) {
 
 // 확인 창: 무엇에 무엇을 하는지 적어 보여 준다. 되돌리기 어려운 일은 '취소'에 먼저 초점을 둔다
 // need: { label, hint, node 글 칸, ok(글) 눌러도 되는지 }를 주면 그 칸을 채워야 눌리고, 참 대신 적은 글을 준다
+// extra: 사실 목록과 글 칸 사이에 넣을 칸(예: 날짜)
 function ask(o) {
   return new Promise(function (done) {
     var kv = el('dl', { cls: 'kv' });
@@ -819,7 +820,7 @@ function ask(o) {
     }
     var d = el('dialog', { cls: 'ask' }, [
       el('div', { cls: 'in2' }, [el('h3', { text: o.title }), o.body ? el('p', { cls: 'meta', text: o.body }) : null, (o.facts || []).length ? kv : null,
-        need ? el('div', { cls: 'need' }, [field(need.label, need.node, need.hint)]) : null]),
+        o.extra || null, need ? el('div', { cls: 'need' }, [field(need.label, need.node, need.hint)]) : null]),
       el('div', { cls: 'foot' }, [no, ok])
     ]);
     var answer = false;
@@ -2040,6 +2041,57 @@ function stats() {
 var payStates = { paid: ['good', '유효'], revoked: ['bad', '환불 · 회수'], inactive: ['mute', '끝남'] };
 var noticeResults = { received: ['info', '받음'], processed: ['good', '처리함'], ignored: ['mute', '넘어감'], failed: ['bad', '실패'] };
 function stateTag(map, k) { var s = map[k]; return s ? tag(s[0], s[1]) : tag('mute', k || '-'); }
+
+// ───── 운영자 지급(결제 키트 v0.12.0 iap_grants): 스토어 결제 없이 플러스를 준다(운영진 · 시험 계정 · 보상) ─────
+// 구독 테이블에 가짜 구독을 넣지 않는다: 매출 · 장부 · 스토어 대조에 섞이지 않는다. 같은 사람에게 다시 주면 앞의 것은 닫히고 새 기한이 된다
+function grantUntil(g) { return g.expires_at ? when(g.expires_at) + '까지' : '기한 없음'; }
+function dayAfter(n) { var d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function giveGrant(id, cur, done) {
+  var day = input({ label: '끝나는 날', type: 'date', value: dayAfter(30) });
+  day.min = dayAfter(1);
+  var forever = el('input', { type: 'checkbox' });
+  forever.addEventListener('change', function () { day.disabled = forever.checked; });
+  var reason = input({ label: '사유', placeholder: '예: 운영진, 시험 계정, 장애 보상', max: 200 });
+  ask({
+    title: '사용자 ' + id + '번에게 플러스를 줄까요?',
+    body: '스토어 결제 없이 플러스 기능이 열려요. 매출과 장부에는 들어가지 않아요.' + (cur ? ' 지금 준 플러스(' + grantUntil(cur) + ')는 닫고 새 기한으로 줘요.' : ''),
+    extra: el('div', { cls: 'need' }, [field('끝나는 날', day, '그날 밤 11시 59분(한국 시간)까지. 기본은 30일 뒤예요'), el('label', { cls: 'check' }, [forever, '기한 없음(운영진 계정)'])]),
+    need: { label: '사유', node: reason, hint: '사용자에게는 보이지 않아요. 준 사람과 함께 남아요', ok: function (v) { return v.length > 0; } },
+    ok: '플러스 주기'
+  }).then(function (why) {
+    if (!why) return;
+    if (!forever.checked && !day.value) { toast('끝나는 날을 고르거나 기한 없음을 켜 주세요.', true); return; }
+    var body = { entitlement: 'plus', reason: why, expiresAt: forever.checked ? null : day.value + 'T23:59:59+09:00' };
+    api('POST', '/admin/iap/users/' + id + '/grants', body).then(function (r) {
+      toast('사용자 ' + id + '번에게 플러스를 줬어요(' + grantUntil(r.grant || {}) + ').');
+      done();
+    }).catch(function (e) { toast(e.message || '플러스를 주지 못했어요.', true); });
+  });
+}
+function revokeGrant(id, g, done) {
+  ask({ title: '준 플러스를 회수할까요?', body: '바로 플러스 기능이 닫혀요. 스토어에서 결제한 구독이 있으면 그 구독은 그대로예요.',
+    facts: [['사용자', id + '번'], ['기한', grantUntil(g)], ['사유', g.reason || ''], ['준 사람', g.granted_by || ''], ['준 때', when(g.created_at)]], ok: '회수', danger: true
+  }).then(function (yes) {
+    if (!yes) return;
+    api('POST', '/admin/iap/grants/' + g.id + '/revoke').then(function () { toast('사용자 ' + id + '번의 플러스를 회수했어요.'); done(); }).catch(function (e) { toast(e.message || '회수하지 못했어요.', true); });
+  });
+}
+// 운영자 지급 칸: 지금 준 것, 주기 · 바꾸기 · 회수 단추, 이력 표
+function grantPanel(id, grants, done) {
+  var live = grants.filter(function (g) { return g.active; })[0];
+  var acts = el('div', { cls: 'replyrow' }, [el('span', { cls: 'grow' }),
+    live ? btn('회수', function () { revokeGrant(id, live, done); }, 'small danger') : null,
+    btn(live ? '기한 바꾸기' : '플러스 주기', function () { giveGrant(id, live, done); }, 'small main')]);
+  var kids = [facts([['지금', live ? '플러스 이용 중' : '없음', live ? grantUntil(live) : ''], ['사유', live ? live.reason : '-', live ? live.granted_by + ', ' + when(live.created_at) : '']]), acts];
+  if (grants.length) kids.push(grid({ title: '지급 이력', rows: grants, sort: { k: 'created_at', asc: false }, cols: [
+    { k: 'id', name: '번호', num: true }, { k: 'active', name: '상태', node: function (g) { return g.active ? tag('good', '유효') : g.revoked_at ? tag('mute', '닫힘') : tag('mute', '기한 지남'); } },
+    { k: 'expires_at', name: '기한', desc: true, text: function (g) { return grantUntil(g); } }, { k: 'reason', name: '사유', wrap: true },
+    { k: 'granted_by', name: '준 사람' }, { k: 'created_at', name: '준 때', desc: true, text: function (g) { return when(g.created_at); } },
+    { k: 'revoked_at', name: '닫은 때', desc: true, text: function (g) { return g.revoked_at ? when(g.revoked_at) + (g.revoked_by ? ', ' + g.revoked_by : '') : ''; } }
+  ] }));
+  return panel('운영자 지급', '스토어 결제 없이 플러스를 줘요(운영진 · 시험 계정 · 보상). 매출과 장부에는 들어가지 않아요.', kids);
+}
+
 function user(id) {
   clear();
   var v = $('view');
@@ -2052,12 +2104,12 @@ function user(id) {
     say('');
     out.replaceChildren(loading());
     api('GET', '/admin/iap/users/' + n).then(function (d) {
-      var buys = d.purchases || [], subs = d.subscriptions || [], notes = d.notifications || [], notices = d.notices || [];
-      var live = subs.filter(function (s) { return s.state === 'paid'; })[0];
+      var buys = d.purchases || [], subs = d.subscriptions || [], notes = d.notifications || [], notices = d.notices || [], grants = d.grants || [];
+      var live = subs.filter(function (s) { return s.state === 'paid'; })[0], given = grants.filter(function (g) { return g.active; })[0];
       var refunded = buys.filter(function (p) { return p.state === 'revoked'; }).length;
       out.replaceChildren();
       out.appendChild(el('div', { cls: 'tiles' }, [
-        tile({ label: '사용자 ' + n + '번의 구독', value: live ? '이용 중' : (subs.length ? '없음(끝남)' : '없음'), note: live ? label(routes, live.route) + ', ' + when(live.expires_at) + '까지' + (live.auto_renew === false ? ', 자동 갱신 꺼짐' : '') : '' }),
+        tile({ label: '사용자 ' + n + '번의 구독', value: live ? '이용 중' : given ? '운영자 지급' : (subs.length ? '없음(끝남)' : '없음'), note: live ? label(routes, live.route) + ', ' + when(live.expires_at) + '까지' + (live.auto_renew === false ? ', 자동 갱신 꺼짐' : '') : given ? grantUntil(given) : '' }),
         tile({ label: '거래', value: num(buys.length) + '건', note: refunded ? '그중 환불 · 회수 ' + refunded + '건' : '환불 없음', bad: false }),
         tile({ label: '받은 스토어 알림', value: num(notes.length) + '건', note: '최근 50건까지', bad: notes.some(function (x) { return x.result === 'failed' || x.has_error; }) }),
         tile({ label: '보낸 고지', value: num(notices.length) + '건', note: notices.length ? '읽지 않은 것 ' + notices.filter(function (x) { return !x.read_at; }).length + '건' : '' })
@@ -2071,6 +2123,10 @@ function user(id) {
       });
       notes.forEach(function (x) { steps.push({ at: x.received_at, tone: x.result === 'failed' ? 'bad' : 'info', text: '스토어 알림 ' + x.kind, sub: label(routes, x.route) + ', ' + (noticeResults[x.result] || ['', x.result])[1] + (x.attempts > 1 ? ', 시도 ' + x.attempts + '번' : '') }); });
       notices.forEach(function (x) { steps.push({ at: x.created_at, tone: '', text: '사용자에게 고지 ' + x.kind, sub: x.read_at ? '읽음 ' + when(x.read_at) : '아직 안 읽음' }); });
+      grants.forEach(function (g) {
+        steps.push({ at: g.created_at, tone: 'good', text: '운영자가 플러스를 줌(' + grantUntil(g) + ')', sub: g.granted_by + ', ' + g.reason });
+        if (g.revoked_at) steps.push({ at: g.revoked_at, tone: 'warn', text: '준 플러스를 닫음', sub: g.revoked_by || '' });
+      });
       steps = steps.filter(function (s) { return s.at; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
       if (steps.length) {
         var shown = steps.slice(0, 30);
@@ -2078,6 +2134,7 @@ function user(id) {
           el('div', { cls: 'line' }, shown.map(function (s) { return el('div', { cls: s.tone }, [el('time', { text: when(s.at) }), el('div', { text: s.text }), el('div', { cls: 'meta', text: s.sub })]); }))
         ]));
       }
+      out.appendChild(grantPanel(n, grants, load));
       out.appendChild(grid({ title: '거래', csv: '사용자' + n + '-거래', rows: buys, sort: { k: 'purchased_at', asc: false }, empty: empty('거래가 없어요', '이 사용자는 산 적이 없어요.'), cols: [
         { k: 'id', name: '번호', num: true }, { k: 'state', name: '상태', node: function (p) { return el('span', {}, [stateTag(payStates, p.state), p.over_cap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); } },
         { k: 'route', name: '스토어', text: function (p) { return label(routes, p.route); } }, { k: 'product_id', name: '상품' },
@@ -2128,7 +2185,17 @@ function user(id) {
   }
   v.appendChild(el('div', { cls: 'bar' }, [field('사용자 번호', no), btn('조회', load, 'main'), el('span', { cls: 'grow' }), field('주문 번호로 찾기', order), btn('찾기', find)]));
   v.appendChild(out);
-  if (id) load(); else out.appendChild(empty('사용자 번호나 주문 번호로 찾아 주세요', '사용자 번호는 문의 화면과 결제 문의 기록에 나와요. 주문 번호는 사용자가 받은 스토어 영수증에 있어요.'));
+  if (id) load(); else {
+    out.appendChild(empty('사용자 번호나 주문 번호로 찾아 주세요', '사용자 번호는 문의 화면과 결제 문의 기록에 나와요. 주문 번호는 사용자가 받은 스토어 영수증에 있어요.'));
+    // 지금 운영자가 준 플러스(누가 공짜로 쓰고 있는지 한눈에)
+    api('GET', '/admin/iap/grants').then(function (d) {
+      if (no.value.trim()) return; // 그사이 조회했으면 덮지 않는다
+      out.appendChild(grid({ title: '지금 운영자가 준 플러스', rows: d.grants || [], sort: { k: 'created_at', asc: false }, empty: empty('준 플러스가 없어요'), open: function (g) { no.value = g.user_id; load(); }, cols: [
+        { k: 'user_id', name: '사용자', num: true }, { k: 'expires_at', name: '기한', desc: true, text: function (g) { return grantUntil(g); } },
+        { k: 'reason', name: '사유', wrap: true }, { k: 'granted_by', name: '준 사람' }, { k: 'created_at', name: '준 때', desc: true, text: function (g) { return when(g.created_at); } }
+      ] }));
+    }).catch(function () {});
+  }
 }
 
 // ───── 결제 문의 기록(#51): 청약철회 · 해지 · 환불 문의를 언제 받고 언제 회신했고 무엇을 했는지. 닫은 뒤 3년 보관 ─────
@@ -2658,6 +2725,7 @@ var auditRules = [
   [/^POST \/admin\/users\/(\d+)\/email$/, '사용자 $1번의 이메일 전체 봄'], [/^POST \/admin\/ai$/, 'AI로 책 목록 읽기를 켜고 끔'],
   [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
   [/^POST \/admin\/iap\/purchases\/(\d+)\/resync$/, '거래 $1번을 스토어에 다시 물음'],
+  [/^POST \/admin\/iap\/users\/(\d+)\/grants$/, '사용자 $1번에게 플러스를 줌(운영자 지급)'], [/^POST \/admin\/iap\/grants\/(\d+)\/revoke$/, '운영자 지급 $1번을 회수'],
   [/^GET \/admin\/iap\/users\/(\d+)$/, '사용자 $1번의 결제 조회'],
   [/^GET \/admin\/iap\/lookup$/, '주문 번호로 사용자 찾기'],
   [/^GET \/admin\/iap\/stats$/, '결제 현황 봄'], [/^GET \/admin\/iap\/monthly$/, '월별 결제 집계 봄'],
@@ -3007,7 +3075,7 @@ function members(f) {
       { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
       { k: 'platforms', name: '기기', sort: false, text: function (u) { return platformList(u.platforms); } },
       { k: 'email', name: '이메일' },
-      { k: 'plus', name: '구독', desc: true, text: function (u) { return u.plus ? '구독 중' : '-'; } },
+      { k: 'plus', name: '구독', desc: true, text: function (u) { return u.plus ? '구독 중' : u.plusGrant ? '운영자 지급' : '-'; } },
       { k: 'books', name: '책', num: true }, { k: 'sessions', name: '독서 기록', num: true },
       { k: 'readMinutes', name: '독서 시간', num: true, text: function (u) { return minutes(u.readMinutes); }, csv: function (u) { return u.readMinutes; } },
       { k: 'bookmarks', name: '갈피', num: true }, { k: 'essays', name: '감상', num: true },
@@ -3079,7 +3147,7 @@ function member(id) {
     ]));
     v.appendChild(el('div', { cls: 'cols two' }, [
       panel('기본 정보', '', [kv([['사용자 번호', String(u.id)], ['닉네임', u.nickname || '(없음)'], ['상태', memberState(u)], ['정지한 때', u.suspendedAt ? when(u.suspendedAt) : ''], ['정지한 까닭', u.suspendedReason],
-        ['등급', admin ? '운영자' : '일반'], ['구독', u.plus ? '구독 중' : '없음'], ['가입', when(u.createdAt)]])]),
+        ['등급', admin ? '운영자' : '일반'], ['구독', u.plus ? '구독 중' : u.plusGrant ? '운영자 지급' : '없음'], ['가입', when(u.createdAt)]])]),
       loginPanel(u, d.logins || []),
       panel('이용', '', [kv([['마지막 이용', when(u.lastSeenAt)], ['마지막 화면', u.lastScreen ? (screenNames[u.lastScreen] || u.lastScreen) : '-'], ['마지막 독서', when(u.lastReadAt)],
         ['기기 종류', platformList(u.platforms)], ['로그인한 기기', deviceCount(u)], ['최근 30일', num(u.activeDays30d) + '일, 화면 ' + num(u.screenViews30d) + '번'], ['보낸 문의', num(u.inquiryCount) + '건']])]),
@@ -3091,10 +3159,11 @@ function member(id) {
     v.appendChild(pay);
     api('GET', '/admin/iap/users/' + id).then(function (p) {
       var live = (p.subscriptions || []).filter(function (s) { return s.state === 'paid'; })[0], buys = p.purchases || [];
+      var given = (p.grants || []).filter(function (g) { return g.active; })[0];
       pay.replaceChildren(el('h3', { text: '결제' }), facts([
-        ['구독', live ? '이용 중' : '없음', live ? when(live.expires_at) + '까지' : ''], ['거래', num(buys.length) + '건'],
+        ['구독', live ? '이용 중' : '없음', live ? when(live.expires_at) + '까지' : ''], ['운영자 지급', given ? '플러스' : '없음', given ? grantUntil(given) : ''], ['거래', num(buys.length) + '건'],
         ['환불 · 회수', num(buys.filter(function (x) { return x.state === 'revoked'; }).length) + '건'], ['보낸 고지', num((p.notices || []).length) + '건']
-      ]), el('div', { cls: 'replyrow' }, [el('span'), btn('결제 기록 자세히', function () { go('user', id); }, 'small')]));
+      ]), el('div', { cls: 'replyrow' }, [el('span'), btn(given ? '준 플러스 기한 바꾸기' : '플러스 주기', function () { giveGrant(id, given, again); }, 'small'), btn('결제 기록 자세히', function () { go('user', id); }, 'small')]));
     }).catch(function () { pay.replaceChildren(el('h3', { text: '결제' }), el('p', { cls: 'meta', text: '결제 기록을 불러오지 못했어요. 결제가 꺼져 있을 수 있어요.' })); });
     v.appendChild(grid({ title: '보낸 문의', rows: d.inquiries || [], sort: { k: 'id', asc: false }, empty: empty('보낸 문의가 없어요'), open: function () { go('inquiries'); }, cols: [
       { k: 'id', name: '번호', num: true }, { k: 'status', name: '상태', node: function (x) { return x.status === 'open' ? tag('bad', '답 안 함') : tag('good', '답함'); } },

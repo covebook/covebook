@@ -19,6 +19,16 @@ import (
 
 // 결제는 결제 키트(github.com/dj258255/iapkit)가 맡는다. 여기에는 책장 한켠만의 것만 둔다: 규칙(무엇을 어디에 얼마나 파는지), 로그인·운영자 확인 연결.
 
+// 지금 플러스인지(이 사람 u). 회원 목록과 안내(팝업) 대상이 쓴다. 결제 키트의 권한 계산(iapEntitlements)과 같은 두 갈래다:
+//   - plusSubSQL: 유효한 스토어 구독. 계정을 지워도 스토어 구독은 해지되지 않아 삭제 확인창이 따로 알린다
+//   - plusGrantSQL: 유효한 운영자 지급(키트 v0.12.0 iap_grants, 관리자 화면에서 준다). 돈이 오가지 않아 매출 · 장부에는 없다
+//
+// 키트 마이그레이션은 서버를 켤 때 늘 돌아(migrate.go) 결제 표가 있으면 iap_grants도 있다
+const (
+	plusSubSQL   = "EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now())"
+	plusGrantSQL = "EXISTS(SELECT 1 FROM iap_grants g WHERE g.user_id=u.id AND g.entitlement='plus' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now()))"
+)
+
 // covebookIAPRules는 책장 한켠의 규칙이다: 연도 책장마다 추가 선반 3칸까지(책장 6칸 중 3칸 무료, D1).
 var covebookIAPRules = iapkit.Rules{
 	TargetRequired: true,
