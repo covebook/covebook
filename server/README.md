@@ -67,6 +67,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - 스위치: `IAP_ENABLED=1`이고 스토어 키(`IAP_APPLE_*`, `IAP_GOOGLE_*`)가 있을 때만 결제 경로가 붙는다. 꺼져 있으면 `/healthz`의 `iap`가 false다
 - 스토어 설정은 스토어마다 따로 본다. 한쪽이 틀리면 그쪽만 꺼지고 나머지는 켜진다. 틀린 설정과 구글 알림 인증 누락은 `iap alert:` 로그와 `/admin/iap/stats`의 `configProblems`로 나온다
 - 경보를 디스코드로 받기(#39): `ALERT_DISCORD_WEBHOOK`에 디스코드 채널의 웹훅 주소(`https://discord.com/api/webhooks/<id>/<token>`)를 넣으면 `iap alert:` 로그와 같은 글이 그 채널로도 간다(`internal/server/alert.go`). 주소는 비밀이라 로그에 남기지 않고, 디스코드 주소 모양이 아니면 켜지지 않는다(`alert webhook off` 로그). 같은 글은 6시간에 한 번만 보낸다. 실패하면 `alert webhook failed` 로그만 남고 다시 보내지 않는다. 연결 시험은 관리자 화면 `결제 현황` 탭의 '경보 시험 보내기'(`POST /admin/alert/test`, 설정이 없으면 409)
+- 마케팅 콘텐츠 검수(관리자 화면 `마케팅 > 콘텐츠 검수`): 인스타그램 게시물 · 스레드 글 · 쇼츠 초안을 보고 승인 · 수정요청 · 반려한다. 초안과 결정 기록은 이 서버에 없고 따로 도는 검수 데몬(contentdesk)에 있다. 서버는 운영자 세션을 확인한 뒤 `GET /admin/marketing/drafts`, `GET /admin/marketing/drafts/{id}/files/{n}`, `POST /admin/marketing/drafts/{id}/decision`을 데몬으로 넘겨 주기만 한다(`internal/server/admin_marketing.go`). `MARKETING_URL`(데몬 주소)과 `MARKETING_TOKEN`(데몬의 검수 토큰)을 둘 다 넣은 서버에서만 켜지고, 비어 있으면 화면에 '이어져 있지 않아요'가 보인다(`503 marketing_off`). 토큰은 서버만 알고 브라우저로 가지 않는다. 결정한 사람은 로그인한 운영자로 남는다. 승인은 공개 게시로 이어지므로 조작 기록에 남는다. 초안의 그림과 영상을 보이려고 관리자 페이지의 CSP에 `img-src blob:`과 `media-src blob:`을 더했다(주소에는 세션을 실을 수 없어 헤더로 받아 와 넣는다)
 - 규칙(`covebookIAPRules`): 대상은 연도 책장(`"2026"`), 대상마다 돈을 내고 여는 칸은 최대 3칸이다(ADR-0002 D1)
 - 샌드박스(TestFlight, 심사) 구매는 `IAP_ALLOW_SANDBOX=1`일 때만 지급한다(ADR-0002 D15)
 - 사업자 정보는 `IAP_SELLER_JSON`으로 넣고 `/iap/me`의 `seller`로 나간다. 값은 저장소에 적지 않는다
