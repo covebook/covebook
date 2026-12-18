@@ -2882,10 +2882,20 @@ function notifs(f) {
 // ───── 회원: 목록에서 찾고, 한 사람을 열어 본다 ─────
 var loginNames = { google: '구글', kakao: '카카오', apple: '애플' };
 function loginList(list) { return (list || []).length ? list.map(function (p) { return label(loginNames, p); }).join(', ') : '없음'; }
+// 기기 종류는 앱이 홈을 열 때 서버가 적는다(V44, 2026-12-18). 그 전 로그인만 있고 앱을 다시 열지 않았으면 모름
+var platformNames = { ios: '아이폰', android: '안드로이드' };
+function platformList(list) { return (list || []).length ? ['ios', 'android'].filter(function (p) { return list.indexOf(p) >= 0; }).map(function (p) { return label(platformNames, p); }).join(', ') : '모름'; }
+function deviceCount(u) {
+  var known = (u.devicesIos || 0) + (u.devicesAndroid || 0), parts = [];
+  if (u.devicesIos) parts.push('아이폰 ' + num(u.devicesIos));
+  if (u.devicesAndroid) parts.push('안드로이드 ' + num(u.devicesAndroid));
+  if (u.devices > known) parts.push('모름 ' + num(u.devices - known));
+  return num(u.devices) + '대' + (parts.length && u.devices ? ' (' + parts.join(', ') + ')' : '');
+}
 function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : tag('good', '이용 중'); }
 function members(f) {
   clear();
-  f = f || { q: '', status: '', role: '', login: '', sort: 'new' };
+  f = f || { q: '', status: '', role: '', login: '', platform: '', sort: 'new' };
   var v = $('view');
   function again(k) { return function (x) { f[k] = x; members(f); }; }
   var q = input({ label: '찾기', placeholder: '사용자 번호, 닉네임, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
@@ -2894,11 +2904,12 @@ function members(f) {
     field('상태', choose({ label: '상태', value: f.status, change: again('status'), options: [['', '모두'], ['active', '이용 중'], ['suspended', '정지']] })),
     field('등급', choose({ label: '등급', value: f.role, change: again('role'), options: [['', '모두'], ['user', '일반'], ['admin', '운영자']] })),
     field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '로그인 안 마침']] })),
+    field('기기', choose({ label: '기기', value: f.platform, change: again('platform'), options: [['', '모두'], ['ios', '아이폰'], ['android', '안드로이드'], ['unknown', '모름']] })),
     field('순서', seg({ label: '순서', value: f.sort, change: again('sort'), options: [['new', '가입 늦은 순'], ['seen', '최근에 쓴 순']] }))
   ]));
   var total = 0;
   v.appendChild(paged({ title: '회원', csv: '회원', total: function () { return total; },
-    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.status ? '&status=' + f.status : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (next ? '&before=' + next : '')); },
+    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.status ? '&status=' + f.status : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (f.platform ? '&platform=' + f.platform : '') + (next ? '&before=' + next : '')); },
     got: function (d) { total = d.total || 0; },
     open: function (u) { go('member', u.id); }, sort: null,
     empty: empty('조건에 맞는 회원이 없어요', '로그인을 마친 회원만 보여요. 닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
@@ -2906,6 +2917,7 @@ function members(f) {
       { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
       { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '이용 중'; } },
       { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
+      { k: 'platforms', name: '기기', sort: false, text: function (u) { return platformList(u.platforms); } },
       { k: 'email', name: '이메일' },
       { k: 'plus', name: '구독', desc: true, text: function (u) { return u.plus ? '구독 중' : '-'; } },
       { k: 'books', name: '책', num: true }, { k: 'sessions', name: '독서 기록', num: true },
@@ -2914,7 +2926,7 @@ function members(f) {
       { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt).slice(0, 10); } },
       { k: 'lastSeenAt', name: '마지막 이용', desc: true, node: function (u) { return agoEl(u.lastSeenAt); }, csv: function (u) { return when(u.lastSeenAt); } }
     ] }));
-  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 이메일은 가려서 보여요.' }));
+  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 이메일은 가려서 보여요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
 }
 // 이용 정지 · 풀기. 정지하면 앱 요청이 막히고, 문의 · 회원탈퇴 · 결제 확인은 그대로 된다
 function suspend(u, done) {
@@ -2966,7 +2978,7 @@ function member(id) {
         ['등급', admin ? '운영자' : '일반'], ['구독', u.plus ? '구독 중' : '없음'], ['가입', when(u.createdAt)]])]),
       panel('로그인 수단', '', [(d.logins || []).length ? kv(d.logins.reduce(function (o, l) { var n = label(loginNames, l.provider); return o.concat([[n, l.email || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, [])) : el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })]),
       panel('이용', '', [kv([['마지막 이용', when(u.lastSeenAt)], ['마지막 화면', u.lastScreen ? (screenNames[u.lastScreen] || u.lastScreen) : '-'], ['마지막 독서', when(u.lastReadAt)],
-        ['로그인한 기기', num(u.devices) + '대'], ['최근 30일', num(u.activeDays30d) + '일, 화면 ' + num(u.screenViews30d) + '번'], ['보낸 문의', num(u.inquiryCount) + '건']])]),
+        ['기기 종류', platformList(u.platforms)], ['로그인한 기기', deviceCount(u)], ['최근 30일', num(u.activeDays30d) + '일, 화면 ' + num(u.screenViews30d) + '번'], ['보낸 문의', num(u.inquiryCount) + '건']])]),
       panel('쌓은 기록', '', [kv([['책', num(u.books) + '권'], ['책 상태', '읽기 전 ' + num(u.booksWant) + ', 읽는 중 ' + num(u.booksReading) + ', 완독 ' + num(u.booksRead) + ', 보류 ' + num(u.booksPaused)],
         ['독서 기록', num(u.sessions) + '개'], ['갈피', num(u.bookmarks) + '개'], ['감상', num(u.essays) + '개'], ['사진', num(u.photos) + '장' + (u.photos ? ', ' + bytes(u.photoBytes) : '')], ['지난 해 책장', num(u.pastBookcases) + '개']])])
     ]));

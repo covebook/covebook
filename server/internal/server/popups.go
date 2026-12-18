@@ -121,6 +121,18 @@ func (p *popupInput) clean() error {
 	return nil
 }
 
+// notePlatform은 이 로그인(기기)이 아이폰인지 안드로이드인지 적어 둔다(V44, 관리자 회원 화면의 '기기'). 앱이 홈을 열 때 알림을 물으며
+// platform을 붙여 보내므로 앱을 고치지 않아도 된다. 바뀔 때만 쓰고, 못 적어도 알림은 그대로 준다
+func (s *Server) notePlatform(r *http.Request, platform string) {
+	token, ok := bearer(r.Header.Get("Authorization"))
+	if !ok {
+		return
+	}
+	if _, err := s.DB.Exec(r.Context(), "UPDATE api_tokens SET platform=$2 WHERE token_hash=$1 AND revoked_at IS NULL AND platform IS DISTINCT FROM $2", hash(token), platform); err != nil {
+		log.Printf("token platform: %v", err)
+	}
+}
+
 // popupNext는 이 사람에게 지금 보일 팝업 하나를 준다. GET /popups/next?platform=android|ios → {"popup": null | {id,title,body,detail,image,button,link,at,unread,again}, "unread": n}
 // again: 닫아도 또 보일 수 있는 팝업인지(앱이 '다시 보지 않기'를 둘지 정한다). unread: 알림에 남은 안 읽은 안내 수(책장 머리 종의 빨간 점)
 func (s *Server) popupNext(w http.ResponseWriter, r *http.Request) error {
@@ -132,6 +144,7 @@ func (s *Server) popupNext(w http.ResponseWriter, r *http.Request) error {
 	if platform != "android" && platform != "ios" {
 		return bad
 	}
+	s.notePlatform(r, platform)
 	var out struct {
 		popupPage
 		Again bool `json:"again"`
@@ -201,6 +214,7 @@ func (s *Server) popupInbox(w http.ResponseWriter, r *http.Request) error {
 	if platform != "android" && platform != "ios" {
 		return bad
 	}
+	s.notePlatform(r, platform)
 	plus, err := s.popupPlusSQL(r.Context())
 	if err != nil {
 		return err

@@ -86,6 +86,35 @@ func TestAdminMembers(t *testing.T) {
 	if _, out, _ = call("GET", "/admin/users?login=device&q="+fmt.Sprint(id), "", true, nil); out["total"] != 0.0 {
 		t.Fatalf("로그인을 연결한 계정은 기기 계정이 아님: %v", out)
 	}
+	// 기기 종류: 앱이 홈을 열며 알림을 물을 때 보내는 platform을 그 로그인에 적는다(V44). 적기 전에는 모름, 다시 물으면 바뀐다
+	platformRow := func(filter string) (float64, string) {
+		t.Helper()
+		_, out, raw := call("GET", "/admin/users?platform="+filter+"&q="+fmt.Sprint(id), "", true, nil)
+		if out["total"] == 1.0 {
+			return 1, fmt.Sprint(out["items"].([]any)[0].(map[string]any)["platforms"])
+		}
+		if out["total"] != 0.0 {
+			t.Fatalf("기기 거르기 %s: %s", filter, raw)
+		}
+		return 0, ""
+	}
+	if n, got := platformRow("unknown"); n != 1 || got != "[]" {
+		t.Fatalf("적기 전에는 모름이어야 함: %v %s", n, got)
+	}
+	for _, p := range []string{"android", "ios"} {
+		if code, _, _ := call("GET", "/popups/next?platform="+p, token, false, nil); code != 200 {
+			t.Fatalf("알림 묻기 %s: %d", p, code)
+		}
+		if n, got := platformRow(p); n != 1 || got != "["+p+"]" {
+			t.Fatalf("기기 %s: %v %s", p, n, got)
+		}
+	}
+	if n, _ := platformRow("android"); n != 0 {
+		t.Fatal("한 로그인은 마지막에 알린 기기 하나다")
+	}
+	if n, _ := platformRow("unknown"); n != 0 {
+		t.Fatal("기기를 알면 모름이 아님")
+	}
 	// 로그인 창을 닫아 빈 계정만 남은 것은 회원이 아니다: 목록 · 가입자 수에 없고, 번호나 '로그인 안 마침'으로 찾으면 보인다(2026-12-17)
 	_, before, _ := call("GET", "/admin/overview", "", true, nil)
 	_, list, _ := call("GET", "/admin/users", "", true, nil)
@@ -116,7 +145,7 @@ func TestAdminMembers(t *testing.T) {
 			t.Fatalf("다음 쪽: %v", out2)
 		}
 	}
-	for _, p := range []string{"?role=x", "?login=x", "?sort=x", "?limit=0", "?before=x"} {
+	for _, p := range []string{"?role=x", "?login=x", "?platform=x", "?sort=x", "?limit=0", "?before=x"} {
 		if code, _, _ = call("GET", "/admin/users"+p, "", true, nil); code != 400 {
 			t.Fatalf("틀린 조건 %s: %d", p, code)
 		}
@@ -127,6 +156,9 @@ func TestAdminMembers(t *testing.T) {
 	if code != 200 || u["nickname"] != nick || u["screenViews30d"] != 1.0 || u["activeDays30d"] != 1.0 || len(out["inquiries"].([]any)) != 1 ||
 		out["logins"].([]any)[0].(map[string]any)["email"] != "R***@example.com" || strings.Contains(raw, "Reader.Kim") {
 		t.Fatalf("상세: %d %v", code, raw)
+	}
+	if u["devices"] != 1.0 || u["devicesIos"] != 1.0 || u["devicesAndroid"] != 0.0 || fmt.Sprint(u["platforms"]) != "[ios]" {
+		t.Fatalf("상세 기기: %v %v %v %v", u["devices"], u["devicesIos"], u["devicesAndroid"], u["platforms"])
 	}
 	// 한 사람의 기록을 연 것은 조회여도 조작 기록에 남는다. 목록 조회는 남지 않는다
 	var opened, listed int

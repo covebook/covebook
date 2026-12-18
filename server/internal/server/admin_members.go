@@ -41,6 +41,8 @@ type adminUserRow struct {
 	CreatedAt time.Time `json:"createdAt"`
 	LastSeen  time.Time `json:"lastSeenAt"`
 	Logins    []string  `json:"logins"`
+	// 로그인한 기기의 종류(ios · android). 앱이 홈을 열 때 적는다(V44). 그 전 로그인만 있으면 빈 목록(모름)
+	Platforms []string `json:"platforms"`
 	// 먼저 연결한 로그인의 이메일. 가린 모양이다
 	Email       string     `json:"email"`
 	SuspendedAt *time.Time `json:"suspendedAt"`
@@ -72,6 +74,7 @@ func memberColsSQL(hasIAP bool) string {
 	}
 	return `u.id, COALESCE(u.nickname,''), u.role, u.created_at, ` + memberSeenSQL + `,
 			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
+			COALESCE((SELECT array_agg(DISTINCT t.platform ORDER BY t.platform) FROM api_tokens t WHERE t.user_id=u.id AND t.platform IS NOT NULL), '{}'),
 			COALESCE((SELECT i.email FROM auth_identities i WHERE i.user_id=u.id AND i.email IS NOT NULL ORDER BY i.created_at LIMIT 1), ''),
 			u.suspended_at, ` + plus + `,
 			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
@@ -82,13 +85,14 @@ func memberColsSQL(hasIAP bool) string {
 }
 
 func memberScan(o *adminUserRow) []any {
-	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Email, &o.SuspendedAt, &o.Plus, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
+	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Plus, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
 }
 
 // adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]
 //
 //	q: 숫자면 사용자 번호, @가 있으면 이메일(정확히 일치), 그 밖에는 닉네임에 든 글자
 //	status: active | suspended(이용 정지). role: user | admin. login: google | kakao | apple | device(로그인을 마치지 않은 빈 계정 포함, 연결한 로그인이 없는 계정)
+//	platform: ios | android(그 기기로 로그인한 적이 있음) | unknown(기기를 아직 모름: V44 전에 만든 로그인만 있고 그 뒤로 앱을 열지 않음)
 //	login=device와 번호로 찾을 때를 빼면 회원(isMember)만 나온다
 //	sort: new(가입 늦은 순, 기본) | seen(마지막 이용이 늦은 순). 쪽 넘김(before)은 new에서만 된다
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
@@ -138,6 +142,15 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	case "device":
 		where = append(where, "NOT EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id)", notMerged)
 		members = false
+	default:
+		return bad
+	}
+	switch v := q.Get("platform"); v {
+	case "":
+	case "ios", "android":
+		add("EXISTS(SELECT 1 FROM api_tokens t WHERE t.user_id=u.id AND t.platform=?)", v)
+	case "unknown":
+		where = append(where, "NOT EXISTS(SELECT 1 FROM api_tokens t WHERE t.user_id=u.id AND t.platform IS NOT NULL)")
 	default:
 		return bad
 	}
@@ -231,9 +244,12 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 		LastScreen string     `json:"lastScreen"`
 		LastRead   *time.Time `json:"lastReadAt"`
 		Tokens     int64      `json:"devices"`
-		LastToken  *time.Time `json:"lastTokenUsedAt"`
-		Events30   int64      `json:"screenViews30d"`
-		ActiveDays int64      `json:"activeDays30d"`
+		// 지금 로그인해 있는 기기 중 아이폰 · 안드로이드 수. 나머지는 기기를 아직 모름(V44 전 로그인)
+		TokensIOS     int64      `json:"devicesIos"`
+		TokensAndroid int64      `json:"devicesAndroid"`
+		LastToken     *time.Time `json:"lastTokenUsedAt"`
+		Events30      int64      `json:"screenViews30d"`
+		ActiveDays    int64      `json:"activeDays30d"`
 	}
 	hasIAP, err := hasIAPTable(ctx, s.DB)
 	if err != nil {
@@ -251,12 +267,14 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 			COALESCE(u.last_screen,''),
 			(SELECT max(started_at) FROM sessions WHERE user_id=u.id AND deleted_at IS NULL),
 			(SELECT count(*) FROM api_tokens WHERE user_id=u.id AND revoked_at IS NULL),
+			(SELECT count(*) FROM api_tokens WHERE user_id=u.id AND revoked_at IS NULL AND platform='ios'),
+			(SELECT count(*) FROM api_tokens WHERE user_id=u.id AND revoked_at IS NULL AND platform='android'),
 			(SELECT max(last_used_at) FROM api_tokens WHERE user_id=u.id),
 			(SELECT count(*) FROM events WHERE user_id=u.id AND at > now()-interval '30 days'),
 			(SELECT count(DISTINCT (at AT TIME ZONE 'Asia/Seoul')::date) FROM events WHERE user_id=u.id AND at > now()-interval '30 days')
 		FROM users u WHERE u.id=$1`, id).
 		Scan(append(memberScan(&u.adminUserRow), &u.SuspendedReason, &u.Want, &u.Reading, &u.Read, &u.Paused, &u.Bookcases, &u.Photos, &u.PhotoBytes, &u.Inquiries, &u.LastScreen,
-			&u.LastRead, &u.Tokens, &u.LastToken, &u.Events30, &u.ActiveDays)...)
+			&u.LastRead, &u.Tokens, &u.TokensIOS, &u.TokensAndroid, &u.LastToken, &u.Events30, &u.ActiveDays)...)
 	if err == pgx.ErrNoRows {
 		return notFound
 	}

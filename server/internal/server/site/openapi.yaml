@@ -1962,6 +1962,7 @@ paths:
         - { name: status, in: query, schema: { type: string, enum: [active, suspended] }, description: suspended는 이용을 정지한 계정 }
         - { name: role, in: query, schema: { type: string, enum: [user, admin] } }
         - { name: login, in: query, schema: { type: string, enum: [google, kakao, apple, device] }, description: "device는 로그인을 마치지 않은 계정. 이 값으로 거르거나 사용자 번호로 찾을 때만 나온다(목록과 통계는 로그인을 마친 회원만 센다)" }
+        - { name: platform, in: query, schema: { type: string, enum: [ios, android, unknown] }, description: "그 기기로 로그인한 적이 있는 회원. unknown은 기기를 아직 모르는 회원(2026-12-18 전에 로그인한 뒤 앱을 다시 열지 않음)" }
         - { name: sort, in: query, schema: { type: string, enum: [new, seen], default: new } }
         - { name: before, in: query, schema: { type: integer, format: int64 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
@@ -1986,6 +1987,7 @@ paths:
                         createdAt: { type: string, format: date-time }
                         lastSeenAt: { type: string, format: date-time }
                         logins: { type: array, items: { type: string } }
+                        platforms: { type: array, items: { type: string, enum: [ios, android] }, description: "로그인한 기기의 종류. 앱이 홈을 열 때 알림을 물으며 보내는 platform으로 적는다. 비면 모름" }
                         email: { type: string, description: 먼저 연결한 로그인의 이메일. `a***@example.com`처럼 가린다 }
                         suspendedAt: { type: string, format: date-time, nullable: true }
                         plus: { type: boolean, description: 지금 유효한 구독이 있는지 }
@@ -2002,7 +2004,8 @@ paths:
       operationId: adminUserDetail
       summary: 회원 한 사람
       description: |
-        가입 · 마지막 이용 · 기록 수 · 최근 30일 이용, 로그인 수단(이메일은 `a***@example.com`처럼 가린다),
+        가입 · 마지막 이용 · 기록 수 · 최근 30일 이용, 로그인 수단(이메일은 `a***@example.com`처럼 가린다), 기기 종류(`user.platforms`)와
+        지금 로그인해 있는 기기 수(`user.devices`, 그중 `user.devicesIos` · `user.devicesAndroid`, 나머지는 모름),
         보낸 문의 30건, 결제 문의 기록 30건, 겪은 오류 20가지, 자주 연 화면 12개. 결제 기록은 `/admin/iap/users/{id}`에 있다.
       security:
         - adminSession: []
