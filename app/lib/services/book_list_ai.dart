@@ -57,9 +57,12 @@ List<int>? aiBytesOf(List<int> bytes, String fileName) {
   return utf16 || !out.contains(0) ? out : null;
 }
 
+/// 확인창(features/book/import_list_screen.dart _askAi) 문구의 판. 서버(book_import.go importNotice)는 이보다 낮은 판의 앱이 보낸 것을 Google에 보내지 않는다
+const aiNotice = 2;
+
 /// 파일 내용을 서버로 보내 책 목록을 받는다(사용자가 확인창에서 'AI로 읽기'를 누른 뒤에만 부른다)
 Future<AiBookList> readBookListWithAi(List<int> bytes) async =>
-    aiListOf(await api('POST', '/books/import', await SyncService.instance.serverToken(), {'file': base64Encode(bytes)}, _wait));
+    aiListOf(await api('POST', '/books/import', await SyncService.instance.serverToken(), {'file': base64Encode(bytes), 'notice': aiNotice}, _wait));
 
 /// 서버 답 → 가져올 줄(모르는 모양의 값은 빈 칸으로)
 AiBookList aiListOf(Object? r, {DateTime? now}) {

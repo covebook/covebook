@@ -107,7 +107,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
       if (_year case final n?) (n.from, _Row(title: n.title, body: n.body, at: n.from, unread: _yearUnread, onPress: n.action == null ? null : () => goYearShelf(context, n.year))),
       for (final n in _items ?? const <IapNotice>[])
         if (n.text case (final title, final body)) (n.createdAt, _Row(title: title, body: body, at: n.createdAt, unread: n.unread)),
-      for (final p in _news ?? const <HomePopup>[]) (p.at, _Row(title: p.title, body: p.body, at: p.at, unread: p.unread && !_opened.contains(p.id), onPress: () => _open(p))),
+      for (final p in _news ?? const <HomePopup>[]) (p.at, _Row(title: p.inbox.title, body: p.inbox.body, at: p.at, unread: p.unread && !_opened.contains(p.id), onPress: () => _open(p))),
     ];
     final order = [for (var i = 0; i < rows.length; i++) i]
       ..sort((a, b) {

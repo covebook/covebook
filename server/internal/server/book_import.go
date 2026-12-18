@@ -61,7 +61,24 @@ var (
 	importNotText = apiError{422, "not_text", "글자로 된 파일만 읽을 수 있어요"}
 	importNoBooks = apiError{422, "not_book_list", "파일에서 책 목록을 찾지 못했어요"}
 	importLimit   = apiError{429, "import_limit", "오늘은 AI로 더 읽을 수 없어요. 내일 다시 시도해 주세요"}
+	importOldApp  = apiError{426, "app_update", "앱을 새 버전으로 업데이트하면 AI로 읽을 수 있어요"}
 )
+
+// importNotice는 앱 확인창 문구의 판. 2(2026-12-18): Gemini API 무료 이용 조건으로 바꾸며 'Google이 받은 글을 AI 개선에 쓰고 사람이 읽을 수 있다'를
+// 알리게 했다. 그 문구를 보여 주지 않은 옛 앱(1판)의 요청은 보내지 않고 업데이트를 권한다(동의 없이 제3자 제공이 되지 않게, privacy.html 'AI로 책 목록 읽기')
+const importNotice = 2
+
+// 보내기 전에 지우는 개인정보: 이메일 주소와 전화번호(휴대폰, 구분 기호가 있는 유선). 책 목록에는 필요 없고, 무료 이용 조건의 Google은 받은 글을 개선에 쓴다.
+// ISBN(978…) · 날짜 · 쪽수는 0으로 시작하지 않거나 구분이 달라 걸리지 않는다
+var (
+	importEmail = regexp.MustCompile(`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+`)
+	importPhone = regexp.MustCompile(`(?:\+82[ -]?|\b0)1[016789][ .-]?\d{3,4}[ .-]?\d{4}\b|\b0(?:2|[3-6]\d)[ .)-]\d{3,4}[ .-]\d{4}\b`)
+)
+
+// redactPersonal은 한 줄에서 이메일 주소와 전화번호를 지운다
+func redactPersonal(s string) string {
+	return importPhone.ReplaceAllString(importEmail.ReplaceAllString(s, "(이메일)"), "(전화번호)")
+}
 
 // askModel은 모델에게 한 번 묻는다(시험에서는 가짜)
 type askModel func(context.Context, llm.Request) (llm.Response, error)
@@ -113,7 +130,8 @@ func (s *Server) bookImport(ask askModel) handler {
 			return importOff
 		}
 		var in struct {
-			File []byte `json:"file"`
+			File   []byte `json:"file"`
+			Notice int    `json:"notice"` // 앱이 보여 준 확인창 문구의 판(importNotice)
 		}
 		if err = json.NewDecoder(http.MaxBytesReader(w, r.Body, importBodyMax)).Decode(&in); err != nil {
 			var big *http.MaxBytesError
@@ -121,6 +139,9 @@ func (s *Server) bookImport(ask askModel) handler {
 				return importTooBig
 			}
 			return bad
+		}
+		if in.Notice < importNotice {
+			return importOldApp
 		}
 		if len(in.File) > importMaxBytes {
 			return importTooBig
@@ -226,7 +247,7 @@ func importLines(text string) ([]srcLine, int) {
 	var out []srcLine
 	runes := 0
 	for i, raw := range strings.Split(text, "\n") {
-		line := cleanText(raw)
+		line := redactPersonal(cleanText(raw))
 		if squash(line) == "" && !strings.ContainsAny(line, "★☆⭐") {
 			continue
 		}

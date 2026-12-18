@@ -3,6 +3,8 @@
 //  - 책장이 다 뜨고 다른 창 · 꾸미기 · 읽는 중이 아닐 때만. 책이 한 권도 없으면 첫 책 꽂기 안내가 먼저라 띄우지 않는다
 //  - 알림에도 남아 종 아이콘에 빨간 점이 켜진다(services/popup.dart newsUnread). 단추나 '다시 보지 않기'를 누르면 읽은 것, 닫기만 하면 점은 남는다
 //  - 늘 닫을 수 있고(닫기 · 바깥 · 뒤로), 또 보일 수 있는 팝업이면 '다시 보지 않기'를 둔다(전자상거래법 다크패턴 규제, AGENTS.md 결제 절)
+//  - 왼쪽 회색 단추(2026-12-18 사용자 '확인 버튼 말고 좌측에도 회색선 버튼, 각각 어디로 갈 수 있게'): 운영자가 글과 여는 곳을 정한다. 여는 곳이 없으면
+//    이름만 바꾼 '닫기'이고, 어딘가 열면 맨 아래에 '닫기'를 따로 둔다('다시 보지 않기'가 있으면 그 옆)
 library;
 
 import 'dart:async';
@@ -33,6 +35,16 @@ Future<void> showHomePopup(BuildContext context, HomePopup p, {ImageProvider? im
             markNewsSeen(p);
             p.link == 'page' ? openNews(context, p) : open(p.link);
           }),
+    // 이 앱이 모르는 곳을 여는 왼쪽 단추는 그 글 대신 '닫기'로 둔다(글만 보고 눌렀는데 닫히면 헷갈린다)
+    left: p.leftLink.isNotEmpty && popupLinkKnown(p.leftLink)
+        ? AlertButton(p.leftButton, onPress: () {
+            unawaited(log(p.id, 'left'));
+            markNewsSeen(p);
+            p.leftLink == 'page' ? openNews(context, p) : open(p.leftLink);
+          })
+        : p.leftButton.isNotEmpty && p.leftLink.isEmpty
+            ? AlertButton(p.leftButton, style: AlertStyle.cancel)
+            : null,
     sub: p.again ? AlertButton('다시 보지 않기', onPress: () {
             unawaited(log(p.id, 'hide'));
             markNewsSeen(p);

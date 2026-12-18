@@ -24,6 +24,8 @@ import (
 //   - 스토어(유료 상품)로 보내는 팝업은 한 사람에게 한 번만: 거절한 사람에게 같은 구매 권유를 다시 띄우지 않는다(전자상거래법 다크패턴 규제, AGENTS.md)
 //   - 앱의 '알림'에도 남는다(V40 inbox, 2026-12-17 사용자 '종 아이콘에 빨간 점, 알림에 기록, 누르면 페이지'): 지금 보이는 팝업과 이미 받은 팝업.
 //     끄거나 기간이 끝나도 받은 사람의 알림에는 남고, 지우면 알림에서도 사라진다. 구매 권유(스토어)는 결제 고지와 섞이지 않게 남기지 않는다(ADR-0003 L7)
+//   - 팝업 · 알림 한 줄 · 게시물(그 안내의 페이지)이 각자 내용을 가진다(V45, 2026-12-18 사용자 '팝업이랑 게시물이랑 알람 내용 다르게').
+//     비운 칸은 팝업 것을 쓴다. 팝업에는 왼쪽 회색 단추도 둘 수 있고(글 · 여는 곳), 팝업을 끄고 알림에만 남길 수도 있다
 const (
 	popupTitleMax  = 60
 	popupBodyMax   = 500
@@ -35,6 +37,10 @@ const (
 
 // 단추가 여는 앱 안 화면. 앱(features/home/home_popup.dart popupScreens)과 같은 이름을 쓴다. page는 이 안내의 페이지(자세한 글)
 var popupLinks = map[string]bool{"page": true, "books": true, "read": true, "records": true, "stats": true, "store": true, "inquiry": true}
+
+// 게시물 그림: 빈 값은 팝업 그림 그대로, popupNoImage는 그림 없음
+const popupNoImage = "none"
+
 var popupAudiences = map[string]bool{"all": true, "free": true, "plus": true, "admin": true}
 var popupPlatforms = map[string]bool{"all": true, "android": true, "ios": true}
 var popupEvery = map[string]bool{"open": true, "day": true, "week": true}
@@ -61,45 +67,73 @@ func (s *Server) popupPlusSQL(ctx context.Context) (string, error) {
 }
 
 type popupInput struct {
-	Title    string     `json:"title"`
-	Body     string     `json:"body"`
-	Detail   string     `json:"detail"`
-	Image    string     `json:"image"`
-	Button   string     `json:"button"`
-	Link     string     `json:"link"`
-	Inbox    *bool      `json:"inbox"`
-	Audience string     `json:"audience"`
-	Platform string     `json:"platform"`
-	MaxShows int        `json:"maxShows"`
-	Every    string     `json:"every"`
-	StartsAt *time.Time `json:"startsAt"`
-	EndsAt   *time.Time `json:"endsAt"`
+	Title      string     `json:"title"`
+	Body       string     `json:"body"`
+	Image      string     `json:"image"`
+	Button     string     `json:"button"`
+	Link       string     `json:"link"`
+	LeftButton string     `json:"leftButton"` // 왼쪽 회색 단추 글(비면 '닫기')
+	LeftLink   string     `json:"leftLink"`   // 왼쪽 단추가 여는 곳(비면 닫기만)
+	ShowPopup  *bool      `json:"showPopup"`  // 팝업으로 띄울지(적지 않으면 띄운다)
+	Inbox      *bool      `json:"inbox"`
+	InboxTitle string     `json:"inboxTitle"` // 알림 한 줄(비면 팝업 것)
+	InboxBody  string     `json:"inboxBody"`
+	PageTitle  string     `json:"pageTitle"` // 게시물(비면 팝업 것)
+	PageImage  string     `json:"pageImage"` // 빈 값 팝업 그림 그대로 · "none" 그림 없음 · 그림 번호
+	Detail     string     `json:"detail"`    // 게시물 글(비면 팝업 내용)
+	PageButton string     `json:"pageButton"`
+	PageLink   string     `json:"pageLink"`
+	Audience   string     `json:"audience"`
+	Platform   string     `json:"platform"`
+	MaxShows   int        `json:"maxShows"`
+	Every      string     `json:"every"`
+	StartsAt   *time.Time `json:"startsAt"`
+	EndsAt     *time.Time `json:"endsAt"`
 }
 
 func popupBad(message string) error { return apiError{400, "invalid_popup", message} }
 
 // clean은 값을 다듬고 잘못된 값을 사람이 읽을 말로 돌려준다
 func (p *popupInput) clean() error {
-	p.Title, p.Body, p.Detail, p.Button, p.Link = strings.TrimSpace(p.Title), strings.TrimSpace(p.Body), strings.TrimSpace(p.Detail), strings.TrimSpace(p.Button), strings.TrimSpace(p.Link)
+	for _, v := range []*string{&p.Title, &p.Body, &p.Detail, &p.Button, &p.Link, &p.LeftButton, &p.LeftLink, &p.InboxTitle, &p.InboxBody, &p.PageTitle, &p.PageImage, &p.PageButton, &p.PageLink} {
+		*v = strings.TrimSpace(*v)
+	}
+	// 스토어(유료 상품)로 보내는 단추가 하나라도 있으면 구매 권유다
+	shop := p.Link == "store" || p.LeftLink == "store" || p.PageLink == "store"
+	if p.ShowPopup == nil {
+		on := true
+		p.ShowPopup = &on
+	}
 	if p.Inbox == nil { // 적지 않았으면 남긴다
-		on := p.Link != "store"
+		on := !shop
 		p.Inbox = &on
 	}
+	runes := utf8.RuneCountInString
 	switch {
-	case p.Title == "" || utf8.RuneCountInString(p.Title) > popupTitleMax:
+	case p.Title == "" || runes(p.Title) > popupTitleMax:
 		return popupBad(fmt.Sprintf("제목을 %d자 안으로 적어 주세요.", popupTitleMax))
-	case utf8.RuneCountInString(p.Body) > popupBodyMax:
+	case runes(p.InboxTitle) > popupTitleMax || runes(p.PageTitle) > popupTitleMax:
+		return popupBad(fmt.Sprintf("제목은 %d자까지예요.", popupTitleMax))
+	case runes(p.Body) > popupBodyMax || runes(p.InboxBody) > popupBodyMax:
 		return popupBad(fmt.Sprintf("내용은 %d자까지예요.", popupBodyMax))
-	case utf8.RuneCountInString(p.Detail) > popupDetailMax:
-		return popupBad(fmt.Sprintf("자세한 글은 %d자까지예요.", popupDetailMax))
-	case p.Detail != "" && !*p.Inbox && p.Link != "page":
-		return popupBad("자세한 글을 볼 곳이 없어요. 알림에 남기거나 단추가 이 안내의 페이지를 열게 해 주세요.")
-	case p.Link == "store" && *p.Inbox:
-		return popupBad("스토어로 보내는 팝업은 알림에 남길 수 없어요(결제 안내와 구매 권유를 섞지 않는 규정).")
-	case utf8.RuneCountInString(p.Button) > popupButtonMax:
+	case runes(p.Detail) > popupDetailMax:
+		return popupBad(fmt.Sprintf("게시물 글은 %d자까지예요.", popupDetailMax))
+	case !*p.ShowPopup && !*p.Inbox:
+		return popupBad("팝업도 알림도 끄면 보일 곳이 없어요. 둘 가운데 하나는 켜 주세요.")
+	case shop && *p.Inbox:
+		return popupBad("스토어로 보내는 안내는 알림에 남길 수 없어요(결제 안내와 구매 권유를 섞지 않는 규정).")
+	case runes(p.Button) > popupButtonMax || runes(p.LeftButton) > popupButtonMax || runes(p.PageButton) > popupButtonMax:
 		return popupBad(fmt.Sprintf("단추 글은 %d자까지예요.", popupButtonMax))
 	case (p.Button == "") != (p.Link == ""):
 		return popupBad("단추를 쓰려면 단추 글과 여는 곳을 둘 다 정해 주세요.")
+	case p.Button == "" && (p.LeftButton != "" || p.LeftLink != ""):
+		return popupBad("왼쪽 단추는 오른쪽 단추가 있을 때만 둘 수 있어요.")
+	case p.LeftLink != "" && p.LeftButton == "":
+		return popupBad("왼쪽 단추 글을 적어 주세요.")
+	case (p.PageButton == "") != (p.PageLink == ""):
+		return popupBad("게시물 단추를 쓰려면 단추 글과 여는 곳을 둘 다 정해 주세요.")
+	case p.PageLink == "page":
+		return popupBad("게시물 단추는 다른 곳을 열어야 해요.")
 	case !popupAudiences[p.Audience] || !popupPlatforms[p.Platform] || !popupEvery[p.Every]:
 		return bad
 	case p.MaxShows < 0 || p.MaxShows > 100:
@@ -108,14 +142,27 @@ func (p *popupInput) clean() error {
 		return popupBad("끝나는 때는 시작보다 뒤여야 해요.")
 	case p.Image != "" && !fileID.MatchString(p.Image):
 		return bad
+	case p.PageImage != "" && p.PageImage != popupNoImage && !fileID.MatchString(p.PageImage):
+		return bad
 	}
-	if p.Link != "" && !popupLinks[p.Link] {
-		u, err := url.Parse(p.Link)
-		if err != nil || u.Scheme != "https" || u.Host == "" || len(p.Link) > popupLinkMax {
+	for _, l := range []string{p.Link, p.LeftLink, p.PageLink} {
+		if l == "" || popupLinks[l] {
+			continue
+		}
+		u, err := url.Parse(l)
+		if err != nil || u.Scheme != "https" || u.Host == "" || len(l) > popupLinkMax {
 			return popupBad("주소는 https://로 시작해야 해요.")
 		}
 	}
-	if p.Link == "store" && p.MaxShows != 1 {
+	// 게시물은 알림에서 누르거나 팝업 단추로 연다. 볼 길이 없는데 게시물 내용을 적었으면 알린다
+	pageOpen := *p.Inbox || *p.ShowPopup && (p.Link == "page" || p.LeftLink == "page")
+	if !pageOpen && (p.Detail != "" || p.PageTitle != "" || p.PageImage != "" || p.PageButton != "") {
+		return popupBad("게시물을 볼 곳이 없어요. 알림에 남기거나 팝업 단추가 게시물을 열게 해 주세요.")
+	}
+	if !*p.Inbox { // 알림 한 줄은 알림에 남길 때만 쓴다
+		p.InboxTitle, p.InboxBody = "", ""
+	}
+	if shop && *p.ShowPopup && p.MaxShows != 1 {
 		return popupBad("스토어로 보내는 팝업은 한 사람에게 한 번만 보일 수 있어요(거절한 사람에게 같은 구매 권유를 다시 띄우지 않는 법 규정).")
 	}
 	return nil
@@ -160,7 +207,7 @@ func (s *Server) popupNext(w http.ResponseWriter, r *http.Request) error {
 	err = s.DB.QueryRow(r.Context(), `SELECT `+popupPageCols+`, q.max_shows=0 OR COALESCE(v.shown,0)+1 < q.max_shows
 		FROM `+popupFrom+`
 		WHERE u.id=$1 AND `+popupForSQL(plus)+`
-			AND v.hidden_at IS NULL
+			AND q.show_popup AND v.hidden_at IS NULL
 			AND (q.max_shows=0 OR COALESCE(v.shown,0) < q.max_shows)
 			AND (v.last_at IS NULL OR CASE q.every
 				WHEN 'open' THEN true
@@ -174,28 +221,73 @@ func (s *Server) popupNext(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	out.fill()
 	writeJSON(w, 200, map[string]any{"popup": out, "unread": unread})
 	return nil
 }
 
-// popupPage는 앱이 받는 안내 하나(팝업 · 알림 한 줄 · 그 안내의 페이지가 같은 값을 쓴다)
+// popupPage는 앱이 받는 안내 하나. 팝업 · 알림 한 줄(inbox) · 게시물(page)이 각자 내용을 가진다(V45). 비운 칸은 팝업 것으로 채워 보낸다.
+// 맨 위 title · body · image · button · link는 팝업. detail은 옛 앱(12-18 전)이 게시물에서 팝업 내용 아래 잇는 글이다
 type popupPage struct {
-	ID     int64     `json:"id"`
-	Title  string    `json:"title"`
-	Body   string    `json:"body"`
-	Detail string    `json:"detail"`
-	Image  string    `json:"image"`
-	Button string    `json:"button"`
-	Link   string    `json:"link"`
-	At     time.Time `json:"at"`     // 올린 때
-	Unread bool      `json:"unread"` // 알림에 남고 아직 안 읽었다
+	ID         int64     `json:"id"`
+	Title      string    `json:"title"`
+	Body       string    `json:"body"`
+	Detail     string    `json:"detail"`
+	Image      string    `json:"image"`
+	Button     string    `json:"button"`
+	Link       string    `json:"link"`
+	LeftButton string    `json:"leftButton"` // 왼쪽 회색 단추 글(빈 값이면 '닫기')
+	LeftLink   string    `json:"leftLink"`   // 왼쪽 단추가 여는 곳(빈 값이면 닫기만)
+	Inbox      popupLine `json:"inbox"`
+	Page       popupPost `json:"page"`
+	At         time.Time `json:"at"`     // 올린 때
+	Unread     bool      `json:"unread"` // 알림에 남고 아직 안 읽었다
+}
+
+// popupLine은 알림 한 줄
+type popupLine struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// popupPost는 게시물(알림에서 누르거나 팝업 단추로 여는 그 안내의 페이지)
+type popupPost struct {
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	Image  string `json:"image"`
+	Button string `json:"button"`
+	Link   string `json:"link"`
 }
 
 const popupFrom = "users u CROSS JOIN popups q LEFT JOIN popup_views v ON v.popup_id=q.id AND v.user_id=u.id"
-const popupPageCols = "q.id, q.title, q.body, q.detail, COALESCE(q.image_id,''), q.button, q.link, GREATEST(COALESCE(q.published_at, q.created_at), q.starts_at) AS at, q.inbox AND v.read_at IS NULL"
+const popupPageCols = `q.id, q.title, q.body, q.detail, COALESCE(q.image_id,''), q.button, q.link, q.left_button, q.left_link,
+	q.inbox_title, q.inbox_body, q.page_title, q.page_image, q.page_button, q.page_link,
+	GREATEST(COALESCE(q.published_at, q.created_at), q.starts_at) AS at, q.inbox AND v.read_at IS NULL`
 
 func (p *popupPage) fields() []any {
-	return []any{&p.ID, &p.Title, &p.Body, &p.Detail, &p.Image, &p.Button, &p.Link, &p.At, &p.Unread}
+	return []any{&p.ID, &p.Title, &p.Body, &p.Page.Body, &p.Image, &p.Button, &p.Link, &p.LeftButton, &p.LeftLink,
+		&p.Inbox.Title, &p.Inbox.Body, &p.Page.Title, &p.Page.Image, &p.Page.Button, &p.Page.Link, &p.At, &p.Unread}
+}
+
+// fill은 읽은 뒤 비운 칸을 팝업 것으로 채운다
+func (p *popupPage) fill() {
+	or := func(v *string, base string) {
+		if *v == "" {
+			*v = base
+		}
+	}
+	or(&p.Inbox.Title, p.Title)
+	or(&p.Inbox.Body, p.Body)
+	or(&p.Page.Title, p.Title)
+	or(&p.Page.Body, p.Body)
+	switch p.Page.Image {
+	case "":
+		p.Page.Image = p.Image
+	case popupNoImage:
+		p.Page.Image = ""
+	}
+	// 옛 앱은 게시물에 팝업 내용을 먼저 보이고 detail을 잇는다: 겹치는 앞부분은 빼고 준다
+	p.Detail = strings.TrimSpace(strings.TrimPrefix(p.Page.Body, p.Body))
 }
 
 func (s *Server) popupUnread(ctx context.Context, user int64, platform, plus string) (int64, error) {
@@ -223,7 +315,11 @@ func (s *Server) popupInbox(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p popupPage, err error) { return p, row.Scan(p.fields()...) })
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p popupPage, err error) {
+		err = row.Scan(p.fields()...)
+		p.fill()
+		return p, err
+	})
 	if err != nil {
 		return err
 	}
@@ -238,7 +334,8 @@ func (s *Server) popupInbox(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// popupEvent는 앱이 팝업에서 일어난 일을 알린다. POST /popups/{id}/events {"event":"shown"|"click"|"hide"|"read"}
+// popupEvent는 앱이 팝업에서 일어난 일을 알린다. POST /popups/{id}/events {"event":"shown"|"click"|"left"|"hide"|"read"}
+// click: 오른쪽 단추(또는 게시물 단추), left: 왼쪽 회색 단추(V45)
 // read: 알림 화면에서 봤다. 팝업에서 단추나 '다시 보지 않기'를 눌러도 읽은 것으로 친다(종의 빨간 점이 꺼진다)
 func (s *Server) popupEvent(w http.ResponseWriter, r *http.Request) error {
 	user, err := s.user(r)
@@ -259,6 +356,7 @@ func (s *Server) popupEvent(w http.ResponseWriter, r *http.Request) error {
 	set := map[string]string{
 		"shown": "shown=popup_views.shown+1, last_at=now()",
 		"click": "clicked_at=COALESCE(popup_views.clicked_at, now()), read_at=COALESCE(popup_views.read_at, now())",
+		"left":  "left_at=COALESCE(popup_views.left_at, now()), read_at=COALESCE(popup_views.read_at, now())",
 		"hide":  "hidden_at=COALESCE(popup_views.hidden_at, now()), read_at=COALESCE(popup_views.read_at, now())",
 		"read":  "read_at=COALESCE(popup_views.read_at, now())",
 	}[in.Event]
@@ -266,8 +364,9 @@ func (s *Server) popupEvent(w http.ResponseWriter, r *http.Request) error {
 		return bad
 	}
 	// 없는(그사이 지운) 팝업이면 아무것도 적지 않는다
-	tag, err := s.DB.Exec(r.Context(), `INSERT INTO popup_views(popup_id, user_id, shown, last_at, clicked_at, hidden_at, read_at)
-		SELECT id, $2, CASE WHEN $3='shown' THEN 1 ELSE 0 END, CASE WHEN $3='shown' THEN now() END, CASE WHEN $3='click' THEN now() END, CASE WHEN $3='hide' THEN now() END, CASE WHEN $3<>'shown' THEN now() END
+	tag, err := s.DB.Exec(r.Context(), `INSERT INTO popup_views(popup_id, user_id, shown, last_at, clicked_at, left_at, hidden_at, read_at)
+		SELECT id, $2, CASE WHEN $3='shown' THEN 1 ELSE 0 END, CASE WHEN $3='shown' THEN now() END, CASE WHEN $3='click' THEN now() END, CASE WHEN $3='left' THEN now() END,
+			CASE WHEN $3='hide' THEN now() END, CASE WHEN $3<>'shown' THEN now() END
 		FROM popups WHERE id=$1
 		ON CONFLICT (popup_id, user_id) DO UPDATE SET `+set, id, user, in.Event)
 	if err != nil {
@@ -309,22 +408,25 @@ type popupRow struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedBy string    `json:"updatedBy"`
 	UpdatedAt time.Time `json:"updatedAt"`
-	People    int64     `json:"people"`  // 한 번이라도 본 사람
-	Shows     int64     `json:"shows"`   // 보인 횟수
-	Clicked   int64     `json:"clicked"` // 단추를 누른 사람
-	Hidden    int64     `json:"hidden"`  // '다시 보지 않기'를 누른 사람
-	Read      int64     `json:"read"`    // 알림에서 읽은 사람(팝업에서 단추 · '다시 보지 않기'를 누른 사람도)
+	People    int64     `json:"people"`      // 한 번이라도 본 사람
+	Shows     int64     `json:"shows"`       // 보인 횟수
+	Clicked   int64     `json:"clicked"`     // 오른쪽 단추(또는 게시물 단추)를 누른 사람
+	LeftClick int64     `json:"leftClicked"` // 왼쪽 단추로 어딘가 간 사람
+	Hidden    int64     `json:"hidden"`      // '다시 보지 않기'를 누른 사람
+	Read      int64     `json:"read"`        // 알림에서 읽은 사람(팝업에서 단추 · '다시 보지 않기'를 누른 사람도)
 }
 
 const popupListSQL = `SELECT q.id, q.title, q.body, q.detail, COALESCE(q.image_id,''), q.button, q.link, q.inbox, q.audience, q.platform, q.max_shows, q.every, q.starts_at, q.ends_at,
+		q.left_button, q.left_link, q.show_popup, q.inbox_title, q.inbox_body, q.page_title, q.page_image, q.page_button, q.page_link,
 		q.enabled, q.created_by, q.created_at, q.updated_by, q.updated_at,
-		count(v.user_id) FILTER (WHERE v.shown>0), COALESCE(sum(v.shown),0)::bigint, count(v.clicked_at), count(v.hidden_at), count(v.read_at)
+		count(v.user_id) FILTER (WHERE v.shown>0), COALESCE(sum(v.shown),0)::bigint, count(v.clicked_at), count(v.left_at), count(v.hidden_at), count(v.read_at)
 	FROM popups q LEFT JOIN popup_views v ON v.popup_id=q.id`
 
 func scanPopup(row pgx.CollectableRow) (popupRow, error) {
 	var o popupRow
 	err := row.Scan(&o.ID, &o.Title, &o.Body, &o.Detail, &o.Image, &o.Button, &o.Link, &o.Inbox, &o.Audience, &o.Platform, &o.MaxShows, &o.Every, &o.StartsAt, &o.EndsAt,
-		&o.Enabled, &o.CreatedBy, &o.CreatedAt, &o.UpdatedBy, &o.UpdatedAt, &o.People, &o.Shows, &o.Clicked, &o.Hidden, &o.Read)
+		&o.LeftButton, &o.LeftLink, &o.ShowPopup, &o.InboxTitle, &o.InboxBody, &o.PageTitle, &o.PageImage, &o.PageButton, &o.PageLink,
+		&o.Enabled, &o.CreatedBy, &o.CreatedAt, &o.UpdatedBy, &o.UpdatedAt, &o.People, &o.Shows, &o.Clicked, &o.LeftClick, &o.Hidden, &o.Read)
 	return o, err
 }
 
@@ -361,10 +463,15 @@ func (s *Server) adminPopupCreate(w http.ResponseWriter, r *http.Request) error 
 	if err := in.clean(); err != nil {
 		return err
 	}
+	if err := s.popupPageImageOK(r.Context(), in.PageImage); err != nil {
+		return err
+	}
 	var id int64
-	err := s.DB.QueryRow(r.Context(), `INSERT INTO popups(title, body, image_id, button, link, audience, platform, max_shows, every, starts_at, ends_at, created_by, updated_by, detail, inbox)
-		VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$14) RETURNING id`,
-		in.Title, in.Body, in.Image, in.Button, in.Link, in.Audience, in.Platform, in.MaxShows, in.Every, in.StartsAt, in.EndsAt, who, in.Detail, *in.Inbox).Scan(&id)
+	err := s.DB.QueryRow(r.Context(), `INSERT INTO popups(title, body, image_id, button, link, audience, platform, max_shows, every, starts_at, ends_at, created_by, updated_by, detail, inbox,
+			left_button, left_link, show_popup, inbox_title, inbox_body, page_title, page_image, page_button, page_link)
+		VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
+		in.Title, in.Body, in.Image, in.Button, in.Link, in.Audience, in.Platform, in.MaxShows, in.Every, in.StartsAt, in.EndsAt, who, in.Detail, *in.Inbox,
+		in.LeftButton, in.LeftLink, *in.ShowPopup, in.InboxTitle, in.InboxBody, in.PageTitle, in.PageImage, in.PageButton, in.PageLink).Scan(&id)
 	if err != nil {
 		return popupImageGone(err)
 	}
@@ -390,9 +497,14 @@ func (s *Server) adminPopupUpdate(w http.ResponseWriter, r *http.Request) error 
 	if err = in.clean(); err != nil {
 		return err
 	}
+	if err = s.popupPageImageOK(r.Context(), in.PageImage); err != nil {
+		return err
+	}
 	tag, err := s.DB.Exec(r.Context(), `UPDATE popups SET title=$2, body=$3, image_id=NULLIF($4,''), button=$5, link=$6, audience=$7, platform=$8, max_shows=$9, every=$10,
-		starts_at=$11, ends_at=$12, updated_by=$13, detail=$14, inbox=$15, updated_at=now() WHERE id=$1`,
-		id, in.Title, in.Body, in.Image, in.Button, in.Link, in.Audience, in.Platform, in.MaxShows, in.Every, in.StartsAt, in.EndsAt, who, in.Detail, *in.Inbox)
+		starts_at=$11, ends_at=$12, updated_by=$13, detail=$14, inbox=$15, left_button=$16, left_link=$17, show_popup=$18, inbox_title=$19, inbox_body=$20,
+		page_title=$21, page_image=$22, page_button=$23, page_link=$24, updated_at=now() WHERE id=$1`,
+		id, in.Title, in.Body, in.Image, in.Button, in.Link, in.Audience, in.Platform, in.MaxShows, in.Every, in.StartsAt, in.EndsAt, who, in.Detail, *in.Inbox,
+		in.LeftButton, in.LeftLink, *in.ShowPopup, in.InboxTitle, in.InboxBody, in.PageTitle, in.PageImage, in.PageButton, in.PageLink)
 	if err != nil {
 		return popupImageGone(err)
 	}
@@ -401,6 +513,21 @@ func (s *Server) adminPopupUpdate(w http.ResponseWriter, r *http.Request) error 
 	}
 	s.popupImagesCleanup(r)
 	w.WriteHeader(204)
+	return nil
+}
+
+// popupPageImageOK는 게시물에 따로 고른 그림이 아직 있는지 본다(팝업 그림과 달리 외래 키가 없다: 빈 값 · "none"도 쓰는 칸이라)
+func (s *Server) popupPageImageOK(ctx context.Context, id string) error {
+	if id == "" || id == popupNoImage {
+		return nil
+	}
+	var ok bool
+	if err := s.DB.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM popup_images WHERE id=$1)", id).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return popupBad("그림을 다시 올려 주세요.")
+	}
 	return nil
 }
 
@@ -501,7 +628,7 @@ func (s *Server) adminPopupImage(w http.ResponseWriter, r *http.Request) error {
 
 // popupImagesCleanup은 어느 팝업도 쓰지 않는 그림을 지운다(올리고 하루가 지난 것만: 지금 적고 있는 팝업의 그림일 수 있다)
 func (s *Server) popupImagesCleanup(r *http.Request) {
-	if _, err := s.DB.Exec(r.Context(), "DELETE FROM popup_images i WHERE created_at < now() - interval '1 day' AND NOT EXISTS(SELECT 1 FROM popups WHERE image_id=i.id)"); err != nil {
+	if _, err := s.DB.Exec(r.Context(), "DELETE FROM popup_images i WHERE created_at < now() - interval '1 day' AND NOT EXISTS(SELECT 1 FROM popups WHERE image_id=i.id OR page_image=i.id)"); err != nil {
 		log.Printf("popup images cleanup: %v", err)
 	}
 }

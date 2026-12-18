@@ -14,8 +14,41 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-HomePopup popup({int id = 7, String title = '새 책장 위젯이 나왔어요', String body = '위젯이 세 가지로 늘었어요.', String detail = '', String image = '', String button = '', String link = '', DateTime? at, bool unread = false, bool again = false}) =>
-    (id: id, title: title, body: body, detail: detail, image: image, button: button, link: link, at: at, unread: unread, again: again);
+/// 서버가 빈 칸을 채워 주는 것처럼: 알림 한 줄 · 게시물은 따로 주지 않으면 팝업 것
+HomePopup popup({
+  int id = 7,
+  String title = '새 책장 위젯이 나왔어요',
+  String body = '위젯이 세 가지로 늘었어요.',
+  String image = '',
+  String button = '',
+  String link = '',
+  String leftButton = '',
+  String leftLink = '',
+  String? inboxTitle,
+  String? pageTitle,
+  String? pageBody,
+  String? pageImage,
+  String pageButton = '',
+  String pageLink = '',
+  DateTime? at,
+  bool unread = false,
+  bool again = false,
+}) =>
+    (
+      id: id,
+      title: title,
+      body: body,
+      image: image,
+      button: button,
+      link: link,
+      leftButton: leftButton,
+      leftLink: leftLink,
+      inbox: (title: inboxTitle ?? title, body: body),
+      page: (title: pageTitle ?? title, body: pageBody ?? body, image: pageImage ?? image, button: pageButton, link: pageLink),
+      at: at,
+      unread: unread,
+      again: again,
+    );
 
 void main() {
   test('서버 답 읽기: 없으면 null, 제목이 없으면 띄우지 않는다', () {
@@ -24,9 +57,19 @@ void main() {
     expect(popupOf({'popup': {'id': 3, 'title': ' '}}), isNull);
     final p = popupOf({'popup': {'id': 3, 'title': '안내', 'body': '글', 'image': '', 'button': '보기', 'link': 'books', 'again': true}})!;
     expect((p.id, p.title, p.button, p.link, p.again), (3, '안내', '보기', 'books', true));
-    expect((p.detail, p.at, p.unread), ('', null, false)); // 옛 서버 답
-    final n = popupOf({'popup': {'id': 4, 'title': '안내', 'detail': ' 긴 글 ', 'at': '2026-12-17T01:00:00Z', 'unread': true}})!;
-    expect((n.detail, n.at, n.unread), ('긴 글', DateTime.utc(2026, 12, 17, 1), true));
+    // 12-18 전 서버 답: 알림 한 줄은 팝업 것, 게시물은 팝업 내용 + 자세한 글 + 팝업 단추, 왼쪽 단추는 '닫기'
+    expect((p.inbox, p.page, p.leftButton, p.at, p.unread), ((title: '안내', body: '글'), (title: '안내', body: '글', image: '', button: '보기', link: 'books'), '', null, false));
+    final n = popupOf({'popup': {'id': 4, 'title': '안내', 'body': '짧은 글', 'detail': ' 긴 글 ', 'button': '자세히', 'link': 'page', 'at': '2026-12-17T01:00:00Z', 'unread': true}})!;
+    expect((n.page.body, n.page.button, n.at, n.unread), ('짧은 글\n\n긴 글', '', DateTime.utc(2026, 12, 17, 1), true));
+    // 새 서버 답: 팝업 · 알림 한 줄 · 게시물이 따로
+    final v = popupOf({
+      'popup': {
+        'id': 5, 'title': '팝업 제목', 'body': '팝업 글', 'button': '보기', 'link': 'books', 'leftButton': '자세히', 'leftLink': 'page',
+        'inbox': {'title': '알림 제목', 'body': '알림 글'},
+        'page': {'title': '게시물 제목', 'body': '게시물 글', 'image': 'abc', 'button': '묻기', 'link': 'inquiry'},
+      }
+    })!;
+    expect((v.leftButton, v.leftLink, v.inbox, v.page), ('자세히', 'page', (title: '알림 제목', body: '알림 글'), (title: '게시물 제목', body: '게시물 글', image: 'abc', button: '묻기', link: 'inquiry')));
   });
 
   test('단추가 여는 곳: 앱이 아는 화면과 https만', () {
@@ -110,7 +153,7 @@ void main() {
     addTearDown(clearNews);
     await host(t);
     newsUnread.value = 2;
-    final p = popup(detail: '첫 문단\n\n둘째 문단', button: '자세히 보기', link: 'page', at: DateTime(2026, 12, 17), unread: true, again: true);
+    final p = popup(pageBody: '첫 문단\n\n둘째 문단', button: '자세히 보기', link: 'page', at: DateTime(2026, 12, 17), unread: true, again: true);
     unawaited(showHomePopup(ctx, p, open: opened.add, log: log));
     await t.pumpAndSettle();
     await t.tap(find.text('닫기'));
@@ -121,7 +164,7 @@ void main() {
     await t.tap(find.text('자세히 보기'));
     await t.pumpAndSettle();
     expect(find.byType(NewsScreen), findsOneWidget);
-    expect(find.text('위젯이 세 가지로 늘었어요.'), findsOneWidget);
+    expect(find.text('위젯이 세 가지로 늘었어요.'), findsNothing); // 게시물 글을 따로 적었으면 팝업 내용은 없다
     expect(find.text('첫 문단\n\n둘째 문단'), findsOneWidget);
     expect(find.text('2026년 12월 17일'), findsOneWidget);
     expect(find.text('자세히 보기'), findsNothing); // 이미 그 페이지라 단추를 두지 않는다
@@ -139,7 +182,7 @@ void main() {
 
   testWidgets('알림 목록: 결제 고지와 날짜 순서로 섞이고, 안내만 눌러서 페이지가 열린다', (t) async {
     final news = [
-      popup(id: 1, title: '겨울 벽지가 나왔어요', body: '눈 오는 벽지 두 가지예요.', detail: '내 책장에서 꾸미기를 눌러 주세요.', button: '책장 보기', link: 'books', at: DateTime(2026, 12, 17), unread: true),
+      popup(id: 1, title: '겨울 벽지가 나왔어요', body: '눈 오는 벽지 두 가지예요.', pageTitle: '겨울 벽지 쓰는 법', pageBody: '내 책장에서 꾸미기를 눌러 주세요.', pageButton: '책장 보기', pageLink: 'books', at: DateTime(2026, 12, 17), unread: true),
       popup(id: 2, title: '점검 안내', body: '긴 안내 글이에요. ' * 30, at: DateTime(2026, 11, 2)),
     ];
     final items = [IapNotice(kind: 'cancel_scheduled', id: 9, createdAt: DateTime(2026, 12, 1), readAt: DateTime(2026, 12, 2))];
@@ -164,6 +207,7 @@ void main() {
       await t.tap(find.text('겨울 벽지가 나왔어요'));
       await t.pumpAndSettle();
       expect(find.byType(NewsScreen), findsOneWidget);
+      expect(find.text('겨울 벽지 쓰는 법'), findsOneWidget);
       expect(find.text('내 책장에서 꾸미기를 눌러 주세요.'), findsOneWidget);
       expect(find.text('책장 보기').hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -186,12 +230,63 @@ void main() {
       return const SizedBox.shrink();
     })));
     await t.runAsync(() => precacheImage(img, ctx));
-    await t.pumpWidget(MaterialApp(home: NewsScreen(popup(image: 'a', button: '가기', link: 'newscreen'), image: img)));
+    await t.pumpWidget(MaterialApp(home: NewsScreen(popup(image: 'a', pageButton: '가기', pageLink: 'newscreen'), image: img)));
     await t.pumpAndSettle();
     expect(find.byType(Image), findsOneWidget);
     expect(t.getSize(find.byType(Image)).width, greaterThan(300));
     expect(find.text('가기'), findsNothing);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('왼쪽 회색 단추: 어딘가 열면 맨 아래 다시 보지 않기 · 닫기, 이름만 바꾼 닫기, 모르는 곳이면 닫기', (t) async {
+    addTearDown(clearNews);
+    await host(t);
+    final p = popup(button: '위젯 보기', link: 'books', leftButton: '읽으러', leftLink: 'read', again: true);
+    unawaited(showHomePopup(ctx, p, open: opened.add, log: log));
+    await t.pumpAndSettle();
+    for (final s in ['읽으러', '위젯 보기', '다시 보지 않기', '닫기']) {
+      expect(find.text(s).hitTestable(), findsOneWidget, reason: s);
+    }
+    // 나란히(시험 글꼴은 글자가 넓어 짧은 글로 본다. 길면 세로로 쌓는 것은 아래 큰 글씨 시험)
+    expect(t.getCenter(find.text('읽으러')).dx, lessThan(t.getCenter(find.text('위젯 보기')).dx));
+    expect(t.getCenter(find.text('다시 보지 않기')).dy, closeTo(t.getCenter(find.text('닫기')).dy, 1));
+    await t.tap(find.text('읽으러'));
+    await t.pumpAndSettle();
+    expect(opened, ['read']);
+    expect(logged.last, (7, 'left'));
+    // 닫기만 누르면 아무 데도 가지 않고 알리지 않는다
+    unawaited(showHomePopup(ctx, p, open: opened.add, log: log));
+    await t.pumpAndSettle();
+    logged.clear();
+    await t.tap(find.text('닫기'));
+    await t.pumpAndSettle();
+    expect(opened, ['read']);
+    expect(logged, isEmpty);
+    // 한 번만 보일 팝업이면 맨 아래는 닫기만
+    unawaited(showHomePopup(ctx, popup(button: '보기', link: 'books', leftButton: '자세히', leftLink: 'page'), open: opened.add, log: log));
+    await t.pumpAndSettle();
+    expect(find.text('닫기').hitTestable(), findsOneWidget);
+    expect(find.text('다시 보지 않기'), findsNothing);
+    await t.tap(find.text('자세히'));
+    await t.pumpAndSettle();
+    expect(find.byType(NewsScreen), findsOneWidget);
+    Navigator.of(t.element(find.byType(NewsScreen))).pop();
+    await t.pumpAndSettle();
+    // 여는 곳 없이 이름만 바꾼 닫기
+    unawaited(showHomePopup(ctx, popup(button: '보기', link: 'books', leftButton: '나중에'), open: opened.add, log: log));
+    await t.pumpAndSettle();
+    expect(find.text('나중에').hitTestable(), findsOneWidget);
+    expect(find.text('닫기'), findsNothing);
+    await t.tap(find.text('나중에'));
+    await t.pumpAndSettle();
+    expect(find.text('보기'), findsNothing);
+    // 이 앱이 모르는 곳이면 그 글 대신 닫기
+    unawaited(showHomePopup(ctx, popup(button: '보기', link: 'books', leftButton: '새 화면', leftLink: 'newscreen'), open: opened.add, log: log));
+    await t.pumpAndSettle();
+    expect(find.text('새 화면'), findsNothing);
+    expect(find.text('닫기').hitTestable(), findsOneWidget);
+    await t.tap(find.text('닫기'));
+    await t.pumpAndSettle();
   });
 
   testWidgets('이 앱이 모르는 화면으로 보내는 단추는 두지 않는다', (t) async {

@@ -13,9 +13,30 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import '../db/kv_store.dart';
 import 'sync.dart' show ApiError, SyncService, api, syncBase, syncTokenKey;
 
-/// detail: 페이지에서 body 아래로 이어지는 자세한 글. image: 그림 번호(없으면 빈 글). link: page(이 안내의 페이지) · 앱 안 화면 이름 · https 주소.
-/// at: 올린 때. unread: 알림에 남고 아직 안 읽었다. again: 닫아도 또 보일 수 있는지
-typedef HomePopup = ({int id, String title, String body, String detail, String image, String button, String link, DateTime? at, bool unread, bool again});
+/// 팝업 · 알림 한 줄(inbox) · 게시물(page)이 각자 내용을 가진다(서버 V45, 2026-12-18 사용자 '팝업이랑 게시물이랑 알람 내용 다르게'). 서버가 빈 칸을 팝업 것으로 채워 준다.
+/// title · body · image · button · link는 팝업. image: 그림 번호(없으면 빈 글). link: page(게시물) · 앱 안 화면 이름 · https 주소.
+/// leftButton · leftLink: 팝업 왼쪽 회색 단추(글이 비면 '닫기', 여는 곳이 비면 닫기만). at: 올린 때. unread: 알림에 남고 아직 안 읽었다. again: 닫아도 또 보일 수 있는지
+typedef HomePopup = ({
+  int id,
+  String title,
+  String body,
+  String image,
+  String button,
+  String link,
+  String leftButton,
+  String leftLink,
+  NewsLine inbox,
+  NewsPage page,
+  DateTime? at,
+  bool unread,
+  bool again,
+});
+
+/// 알림 한 줄
+typedef NewsLine = ({String title, String body});
+
+/// 게시물: 알림에서 누르거나 팝업 단추(page)로 여는 그 안내의 페이지(features/home/news_screen.dart). button이 비면 아래 단추 없음
+typedef NewsPage = ({String title, String body, String image, String button, String link});
 
 /// 알림에 남은 안 읽은 안내 수(서버 값). 책장 머리 종의 빨간 점과 내 정보 '새 알림 N개'가 결제 고지 수와 더해 쓴다
 final newsUnread = ValueNotifier<int>(0);
@@ -31,16 +52,25 @@ HomePopup? popupOf(Object? r) => r is Map ? _popup(r['popup']) : null;
 HomePopup? _popup(Object? m) {
   if (m is! Map) return null;
   final id = (m['id'] as num?)?.toInt() ?? 0;
-  String s(String k) => '${m[k] ?? ''}'.trim();
+  String s(String k, [Object? from]) => '${(from is Map ? from : m)[k] ?? ''}'.trim();
   if (id <= 0 || s('title').isEmpty) return null;
+  final inbox = m['inbox'], page = m['page'];
+  // 12-18 전 서버: 알림 한 줄은 팝업 것, 게시물은 팝업 내용 + 자세한 글(detail) + 팝업 단추
+  final oldBody = [s('body'), s('detail')].where((t) => t.isNotEmpty).join('\n\n');
+  final oldLink = s('link') == 'page' ? '' : s('link');
   return (
     id: id,
     title: s('title'),
     body: s('body'),
-    detail: s('detail'),
     image: s('image'),
     button: s('button'),
     link: s('link'),
+    leftButton: s('leftButton'),
+    leftLink: s('leftLink'),
+    inbox: inbox is Map ? (title: s('title', inbox), body: s('body', inbox)) : (title: s('title'), body: s('body')),
+    page: page is Map
+        ? (title: s('title', page), body: s('body', page), image: s('image', page), button: s('button', page), link: s('link', page))
+        : (title: s('title'), body: oldBody, image: s('image'), button: oldLink.isEmpty ? '' : s('button'), link: oldLink),
     at: DateTime.tryParse(s('at')),
     unread: m['unread'] == true,
     again: m['again'] == true,
@@ -97,7 +127,7 @@ void clearNews() {
   newsUnread.value = 0;
 }
 
-/// 팝업에서 일어난 일을 알린다: shown 띄웠다 · click 단추를 눌렀다 · hide 다시 보지 않기 · read 알림에서 봤다
+/// 팝업에서 일어난 일을 알린다: shown 띄웠다 · click 오른쪽(또는 게시물) 단추를 눌렀다 · left 왼쪽 단추로 어딘가 갔다 · hide 다시 보지 않기 · read 알림에서 봤다
 Future<void> logPopup(int id, String event) => _chain = _chain.catchError((_) {}).then((_) async {
       await KvStore.set(_pendingKey, jsonEncode([...await _pending(), [id, event]]));
       final token = await KvStore.get(syncTokenKey);

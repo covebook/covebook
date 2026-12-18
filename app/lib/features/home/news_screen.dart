@@ -1,5 +1,5 @@
 // 안내 페이지(화면 목록 414): 홈 팝업을 '알림'에서 누르거나 팝업의 '자세히'를 눌렀을 때 열리는 그 안내만의 화면
-// (2026-12-17 사용자 '알람에 기록되고 누르면 페이지 따로 생기고'). 글 · 그림 · 단추는 운영자가 관리자 화면에서 정한다(services/popup.dart)
+// (2026-12-17 사용자 '알람에 기록되고 누르면 페이지 따로 생기고'). 글 · 그림 · 단추는 운영자가 관리자 화면에서 팝업과 따로 정한다(게시물, services/popup.dart NewsPage)
 library;
 
 import 'package:flutter/material.dart';
@@ -22,8 +22,8 @@ class NewsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = news;
-    // 페이지를 여는 단추(page)는 이미 이 화면이라 두지 않는다
+    final p = news.page;
+    // 이 앱이 모르는 곳을 여는 단추는 두지 않는다
     final go = p.button.isNotEmpty && appLinkKnown(p.link);
     return Screen(
       title: '알림',
@@ -31,16 +31,15 @@ class NewsScreen extends StatelessWidget {
           ? Btn(
               label: p.button,
               onPress: () {
-                logPopup(p.id, 'click').ignore();
+                logPopup(news.id, 'click').ignore();
                 openAppLink(context, p.link);
               })
           : null,
       children: [
         if (p.image.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: Space.l), child: _Picture(image ?? NetworkImage(popupImageUrl(p.image)))),
         Semantics(header: true, child: WordText(p.title, style: AppType.title)),
-        if (p.at != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(iapDate(p.at!), style: AppType.caption)),
-        for (final s in [p.body, p.detail])
-          if (s.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.l), child: WordText(s, style: AppType.body)),
+        if (news.at case final at?) Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(iapDate(at), style: AppType.caption)),
+        if (p.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.l), child: WordText(p.body, style: AppType.body)),
         const SizedBox(height: Space.item),
       ],
     );

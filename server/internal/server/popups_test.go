@@ -144,6 +144,20 @@ func TestPopups(t *testing.T) {
 		"store in inbox":    {"button": "보기", "link": "store", "maxShows": 1, "inbox": true},
 		"store twice":       {"button": "보기", "link": "store", "maxShows": 2},
 		"store unlimited":   {"button": "보기", "link": "store", "maxShows": 0},
+		// V45: 왼쪽 단추 · 게시물 · 알림 한 줄 · 팝업 끄기
+		"left without right":     {"leftButton": "나중에"},
+		"left link without text": {"button": "보기", "link": "books", "leftLink": "read"},
+		"left http":              {"button": "보기", "link": "books", "leftButton": "가기", "leftLink": "http://example.com"},
+		"left store in inbox":    {"button": "보기", "link": "books", "leftButton": "사기", "leftLink": "store", "maxShows": 1, "inbox": true},
+		"long left":              {"button": "보기", "link": "books", "leftButton": strings.Repeat("가", popupButtonMax+1)},
+		"page button only":       {"pageButton": "보기"},
+		"page opens page":        {"pageButton": "보기", "pageLink": "page"},
+		"page store in inbox":    {"pageButton": "사기", "pageLink": "store", "inbox": true},
+		"nowhere":                {"showPopup": false, "inbox": false},
+		"hidden page title":      {"pageTitle": "게시물", "inbox": false},
+		"bad page image":         {"pageImage": "../x"},
+		"missing page image":     {"pageImage": strings.Repeat("b", 32)},
+		"long inbox title":       {"inboxTitle": strings.Repeat("가", popupTitleMax+1)},
 	} {
 		if code, _ := js("POST", "/admin/popups", "", admin, base(over)); code != 400 {
 			t.Fatalf("%s: %d", name, code)
@@ -354,6 +368,51 @@ func TestPopups(t *testing.T) {
 		gone(id)
 	}
 
+	// V45: 팝업 · 알림 한 줄 · 게시물이 따로. 비운 칸은 팝업 것, 옛 앱의 detail은 게시물 글에서 팝업 내용과 겹치는 앞부분을 뺀 것
+	id = create(map[string]any{"button": "보러 가기", "link": "books", "leftButton": "자세히", "leftLink": "page",
+		"inboxTitle": "알림 제목", "inboxBody": "알림 내용", "pageTitle": "게시물 제목", "detail": "위젯이 세 가지로 늘었어요.\n\n게시물에만 있는 글", "pageButton": "문의하기", "pageLink": "inquiry"})
+	enable(id, true)
+	p := next(tok, "ios")
+	inboxOf, _ := p["inbox"].(map[string]any)
+	page, _ := p["page"].(map[string]any)
+	if p == nil || p["leftButton"] != "자세히" || p["leftLink"] != "page" || p["button"] != "보러 가기" || p["detail"] != "게시물에만 있는 글" ||
+		inboxOf["title"] != "알림 제목" || inboxOf["body"] != "알림 내용" || page["title"] != "게시물 제목" || page["button"] != "문의하기" || page["link"] != "inquiry" {
+		t.Fatalf("parts %v", p)
+	}
+	event(id, tok, "left")
+	_, out = js("GET", "/admin/popups", "", admin, nil)
+	if row = out["items"].([]any)[0].(map[string]any); row["leftClicked"].(float64) != 1 || row["clicked"].(float64) != 0 || row["read"].(float64) != 1 || row["leftButton"] != "자세히" || row["showPopup"] != true {
+		t.Fatalf("left click %v", row)
+	}
+	gone(id)
+	// 비우면 팝업 것
+	id = create(nil)
+	enable(id, true)
+	p = next(other, "ios")
+	inboxOf, _ = p["inbox"].(map[string]any)
+	page, _ = p["page"].(map[string]any)
+	if inboxOf["title"] != "새 기능이 나왔어요" || inboxOf["body"] != "위젯이 세 가지로 늘었어요." || page["title"] != "새 기능이 나왔어요" || page["body"] != "위젯이 세 가지로 늘었어요." || p["detail"] != "" || p["leftButton"] != "" {
+		t.Fatalf("fallback %v", p)
+	}
+	gone(id)
+	// 팝업을 끄면 알림에만 남는다
+	id = create(map[string]any{"showPopup": false})
+	enable(id, true)
+	if p := next(other, "ios"); p != nil {
+		t.Fatalf("popup off but shown %v", p)
+	}
+	if items, n := inbox(other); len(items) != 1 || n != 1 {
+		t.Fatalf("inbox only %v %d", items, n)
+	}
+	gone(id)
+	// 알림에 남기지 않으면 알림 한 줄은 저장하지 않는다
+	id = create(map[string]any{"inbox": false, "inboxTitle": "버릴 제목"})
+	_, out = js("GET", "/admin/popups", "", admin, nil)
+	if row = out["items"].([]any)[0].(map[string]any); row["inboxTitle"] != "" {
+		t.Fatalf("inbox title kept %v", row)
+	}
+	gone(id)
+
 	// 그림: 종류는 내용으로 보고, 로그인 없이 받고, 안 쓰는 그림은 하루 뒤에 지운다
 	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 64)...)
 	upload := func(data []byte) (int, string) {
@@ -393,6 +452,22 @@ func TestPopups(t *testing.T) {
 	}
 	if code, _, _ = do("GET", "/popups/images/"+img, "", "", nil); code != 200 {
 		t.Fatalf("image in use was removed %d", code)
+	}
+	// 게시물 그림: 비우면 팝업 그림, none이면 없음, 따로 고르면 그 그림(그 그림도 쓰는 동안은 지우지 않는다)
+	if code, _ = js("POST", "/admin/popups/"+id, "", admin, base(map[string]any{"image": img, "pageImage": "none"})); code != 204 {
+		t.Fatalf("page without image %d", code)
+	}
+	if p := next(other, "ios"); p == nil || p["image"] != img || p["page"].(map[string]any)["image"] != "" {
+		t.Fatalf("page image none %v", p)
+	}
+	if code, _ = js("POST", "/admin/popups/"+id, "", admin, base(map[string]any{"pageImage": img})); code != 204 {
+		t.Fatalf("page image only %d", code)
+	}
+	if p := next(other, "ios"); p == nil || p["image"] != "" || p["page"].(map[string]any)["image"] != img {
+		t.Fatalf("page image only %v", p)
+	}
+	if code, _, _ = do("GET", "/popups/images/"+img, "", "", nil); code != 200 {
+		t.Fatalf("page image in use was removed %d", code)
 	}
 	gone(id)
 	if code, _, _ = do("GET", "/popups/images/"+img, "", "", nil); code != 404 {

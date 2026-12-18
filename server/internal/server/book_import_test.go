@@ -78,6 +78,25 @@ func TestBookImportText(t *testing.T) {
 	}
 }
 
+// 보내기 전에 이메일 · 전화번호를 지우고, ISBN · 날짜 · 쪽수는 그대로 둔다(2026-12-18 무료 이용 조건)
+func TestBookImportRedactsPersonal(t *testing.T) {
+	for in, want := range map[string]string{
+		"데미안, 헤세, 빌린 사람 kim.min-su@example.co.kr":             "데미안, 헤세, 빌린 사람 (이메일)",
+		"소년이 온다 / 010-1234-5678 / 01098765432":                "소년이 온다 / (전화번호) / (전화번호)",
+		"채식주의자 +82 10 1234 5678, 02-123-4567":                 "채식주의자 (전화번호), (전화번호)",
+		"9788937460449 데미안 2026-12-18 320쪽 978-89-374-6044-9": "9788937460449 데미안 2026-12-18 320쪽 978-89-374-6044-9",
+		"1984, 조지 오웰, 2025.01.05 완독, 별 4.5":                   "1984, 조지 오웰, 2025.01.05 완독, 별 4.5",
+	} {
+		if got := redactPersonal(in); got != want {
+			t.Errorf("%q → %q, want %q", in, got, want)
+		}
+	}
+	lines, _ := importLines("데미안, me@example.com\n소년이 온다 010-1111-2222\n")
+	if len(lines) != 2 || strings.Contains(lines[0].text+lines[1].text, "example") || strings.Contains(lines[1].text, "1111") {
+		t.Fatalf("lines kept personal info: %+v", lines)
+	}
+}
+
 func TestBookImportLines(t *testing.T) {
 	lines := linesOf(t, "읽은 책\r\n\r\n<b>데미안</b>\t헤르만 헤세 https://evil.example/x?a=1\r\n<데미안>​ \U000E0049 me@example.com\n<script>\nalert('소년이 온다')\n</script>\n모순")
 	want := []srcLine{{1, "읽은 책"}, {3, "데미안 | 헤르만 헤세"}, {4, "<데미안>"}, {8, "모순"}}
@@ -342,7 +361,7 @@ func TestBookImportRoute(t *testing.T) {
 		return w.Code, out, w.Header()
 	}
 	file := func(b []byte) io.Reader {
-		return strings.NewReader(`{"file":"` + base64.StdEncoding.EncodeToString(b) + `"}`)
+		return strings.NewReader(`{"notice":2,"file":"` + base64.StdEncoding.EncodeToString(b) + `"}`)
 	}
 	code := func(out map[string]any) string {
 		e, _ := out["error"].(map[string]any)
@@ -369,13 +388,14 @@ func TestBookImportRoute(t *testing.T) {
 		code int
 		want string
 	}{
-		"깨진 본문":     {strings.NewReader("{"), 400, "bad_request"},
-		"base64 아님": {strings.NewReader(`{"file":"!!"}`), 400, "bad_request"},
-		"빈 파일":      {file(nil), 422, "not_book_list"},
-		"그림":        {file([]byte{0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1}), 422, "not_text"},
-		"큰 본문":      {file(bytes.Repeat([]byte("a"), importMaxBytes*2)), 413, "import_too_large"},
-		"줄이 많음":     {file([]byte(strings.Repeat("데미안\n", importMaxLines+1))), 413, "import_too_large"},
-		"글자가 많음":    {file([]byte(strings.Repeat(strings.Repeat("가", 99)+"\n", importMaxRunes/99+2))), 413, "import_too_large"},
+		"깨진 본문":          {strings.NewReader("{"), 400, "bad_request"},
+		"옛 앱(새 안내를 안 봄)": {strings.NewReader(`{"file":"` + base64.StdEncoding.EncodeToString(list) + `"}`), 426, "app_update"},
+		"base64 아님":      {strings.NewReader(`{"file":"!!"}`), 400, "bad_request"},
+		"빈 파일":           {file(nil), 422, "not_book_list"},
+		"그림":             {file([]byte{0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1}), 422, "not_text"},
+		"큰 본문":           {file(bytes.Repeat([]byte("a"), importMaxBytes*2)), 413, "import_too_large"},
+		"줄이 많음":          {file([]byte(strings.Repeat("데미안\n", importMaxLines+1))), 413, "import_too_large"},
+		"글자가 많음":         {file([]byte(strings.Repeat(strings.Repeat("가", 99)+"\n", importMaxRunes/99+2))), 413, "import_too_large"},
 	} {
 		if c, out, _ := call(h, user, v.body); c != v.code || code(out) != v.want {
 			t.Errorf("%s: %d %v", name, c, out)

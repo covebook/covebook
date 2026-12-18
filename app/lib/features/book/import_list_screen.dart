@@ -176,8 +176,9 @@ class _ImportListScreenState extends State<ImportListScreen> {
     return _searchAll();
   }
 
-  /// 'AI로 읽기': 무엇을 어디로 보내는지 알리고, 확인을 눌렀을 때만 보낸다
-  void _askAi() => appAlert(context, 'AI로 읽을까요?', '파일에 적힌 글을 책장한켠 서버를 거쳐 Google(미국)의 AI로 보내 책 목록만 읽어요. 책장한켠 서버에는 저장하지 않아요. 보내지 않아도 책은 검색하거나 직접 추가할 수 있어요.', [
+  /// 'AI로 읽기': 무엇을 어디로 보내는지 알리고, 확인을 눌렀을 때만 보낸다. 2026-12-18 Gemini API 무료 이용 조건: Google이 받은 글을 AI 개선에 쓰고
+  /// 사람이 읽을 수 있다는 것까지 알린다(제3자 제공 동의, privacy.html). 문구를 바꾸면 services/book_list_ai.dart aiNotice와 서버 importNotice를 함께 올린다
+  void _askAi() => appAlert(context, 'AI로 읽을까요?', '파일에 적힌 글을 책장한켠 서버를 거쳐 Google(미국)의 AI로 보내 책 목록만 읽어요. Google은 받은 글을 AI 개선에 쓰고, 사람이 읽을 수도 있어요. 이메일과 전화번호는 지우고 보내요. 다른 개인정보가 있으면 빼고 골라 주세요. 보내지 않아도 책은 검색하거나 직접 추가할 수 있어요.', [
         const AlertButton('취소', style: AlertStyle.cancel),
         AlertButton('AI로 읽기', onPress: _readAi),
       ]);

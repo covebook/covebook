@@ -913,7 +913,8 @@ paths:
         - 로그인(소셜 계정)한 사람만. 한 계정 하루 10번, 서버 전체 한 시간 200번까지(넘으면 429와 Retry-After). 읽을 수 없어 거절한 파일은 세지 않는다.
         - 파일은 256KB, 글이 있는 줄 600줄, 4만 자까지(넘으면 413). 글자는 UTF-8 · UTF-16(BOM) · CP949를 읽는다.
         - 파일의 글은 자료로만 다룬다. 책 목록이 아니면 422이고, 제목 · 저자 · 출판사 · ISBN · 날짜 · 별점은 보낸 글에 실제로 있는 것만 돌려준다.
-        - 파일과 모델의 답은 저장하지 않고 로그에도 남기지 않는다.
+        - 파일과 모델의 답은 저장하지 않고 로그에도 남기지 않는다. 보내기 전에 이메일 주소와 전화번호는 지운다(Gemini API 무료 이용 조건이라 Google이 받은 글을 개선에 쓴다).
+        - `notice`는 앱이 보여 준 확인창 문구의 판. 2보다 낮으면(옛 앱) Google에 보내지 않고 426이다.
         - Google 키(`LLM_KEYS`)와 `GEMINI_MODEL`이 없는 서버는 503이다(앱은 `/healthz`의 `llmKeys`가 0이면 단추를 보이지 않는다).
       requestBody:
         required: true
@@ -921,9 +922,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [file]
+              required: [file, notice]
               properties:
                 file: { type: string, format: byte, description: 파일 내용(base64) }
+                notice: { type: integer, minimum: 2, description: "앱이 보여 준 확인창 문구의 판(2: Google이 받은 글을 AI 개선에 쓴다는 것까지 알린 판)" }
       responses:
         "200":
           description: 파일에서 읽은 책. 아직 서재에 넣지 않았다(앱이 책 검색으로 찾아 보여 주고 사용자가 확인한 것만 넣는다)
@@ -942,6 +944,11 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/NeedsSocial" }
+        "426":
+          description: 옛 앱이라 새 확인창 문구를 보여 주지 않았다(`app_update`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "413":
           description: 파일이 크다(`import_too_large`)
           content:
@@ -1093,6 +1100,23 @@ paths:
                         image: { type: string }
                         button: { type: string }
                         link: { type: string }
+                        leftButton: { type: string, description: "왼쪽 회색 단추 글. 비었으면 '닫기'" }
+                        leftLink: { type: string, description: 왼쪽 단추가 여는 곳. 비었으면 닫기만 }
+                        inbox:
+                          type: object
+                          description: 알림 한 줄(비운 칸은 팝업 것으로 채워 준다)
+                          properties:
+                            title: { type: string }
+                            body: { type: string }
+                        page:
+                          type: object
+                          description: 게시물(알림에서 누르거나 단추가 `page`로 여는 페이지). 비운 칸은 팝업 것으로 채워 준다
+                          properties:
+                            title: { type: string }
+                            body: { type: string }
+                            image: { type: string, description: 그림 번호. 없으면 빈 글 }
+                            button: { type: string, description: 아래 단추 글. 비었으면 단추 없음 }
+                            link: { type: string }
                         at: { type: string, format: date-time, description: 올린 때 }
                         unread: { type: boolean }
                   unread: { type: integer, description: 안 읽은 안내 수 }
@@ -1103,7 +1127,7 @@ paths:
       tags: [홈 팝업]
       operationId: nextPopup
       summary: 지금 띄울 홈 팝업
-      description: 앱이 책장 탭을 열 때 한 번 묻는다. 켜져 있고 · 기간 안이고 · 대상이 맞고 · 정한 횟수를 다 보지 않았고 · '다시 보지 않기'를 누르지 않은 팝업 가운데 최근에 만든 것 하나. 없으면 `popup`이 null이다.
+      description: 앱이 책장 탭을 열 때 한 번 묻는다. 켜져 있고 · 팝업으로 띄우게 했고(`showPopup`) · 기간 안이고 · 대상이 맞고 · 정한 횟수를 다 보지 않았고 · '다시 보지 않기'를 누르지 않은 팝업 가운데 최근에 만든 것 하나. 없으면 `popup`이 null이다.
       parameters:
         - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
       responses:
@@ -1120,10 +1144,27 @@ paths:
                       id: { type: integer, format: int64 }
                       title: { type: string }
                       body: { type: string }
-                      detail: { type: string, description: 이 안내의 페이지에 짧은 글 아래로 이어지는 자세한 글. 없으면 빈 글 }
+                      detail: { type: string, description: "옛 앱(12-18 전)이 게시물에서 팝업 내용 아래 잇는 글. 새 앱은 `page`를 쓴다" }
                       image: { type: string, description: "`GET /popups/images/{id}`의 번호. 없으면 빈 글" }
                       button: { type: string, description: 비었으면 '확인'만 둔다 }
-                      link: { type: string, description: "`page`(이 안내의 페이지) · 앱 안 화면 이름 · https 주소. 모르는 이름이면 단추를 두지 않는다" }
+                      link: { type: string, description: "오른쪽 단추가 여는 곳: `page`(게시물) · 앱 안 화면 이름 · https 주소. 모르는 이름이면 단추를 두지 않는다" }
+                      leftButton: { type: string, description: "왼쪽 회색 단추 글. 비었으면 '닫기'" }
+                      leftLink: { type: string, description: 왼쪽 단추가 여는 곳. 비었으면 닫기만 }
+                      inbox:
+                        type: object
+                        description: 알림 한 줄(비운 칸은 팝업 것으로 채워 준다)
+                        properties:
+                          title: { type: string }
+                          body: { type: string }
+                      page:
+                        type: object
+                        description: 게시물(알림에서 누르거나 단추가 `page`로 여는 페이지). 비운 칸은 팝업 것으로 채워 준다
+                        properties:
+                          title: { type: string }
+                          body: { type: string }
+                          image: { type: string, description: 그림 번호. 없으면 빈 글 }
+                          button: { type: string, description: 아래 단추 글. 비었으면 단추 없음 }
+                          link: { type: string }
                       at: { type: string, format: date-time, description: 올린 때 }
                       unread: { type: boolean, description: 알림에 남고 아직 안 읽었다 }
                       again: { type: boolean, description: 닫아도 또 보일 수 있는 팝업인지('다시 보지 않기'를 둔다) }
@@ -1135,7 +1176,7 @@ paths:
       tags: [홈 팝업]
       operationId: postPopupEvent
       summary: 팝업에서 일어난 일
-      description: "`shown`은 띄웠다(본 횟수를 센다), `click`은 단추를 눌렀다, `hide`는 '다시 보지 않기'를 눌렀다, `read`는 알림에서 봤다. `click`과 `hide`도 읽은 것으로 친다."
+      description: "`shown`은 띄웠다(본 횟수를 센다), `click`은 오른쪽 단추(또는 게시물 단추)를 눌렀다, `left`는 왼쪽 단추로 어딘가 갔다, `hide`는 '다시 보지 않기'를 눌렀다, `read`는 알림에서 봤다. `click` · `left` · `hide`도 읽은 것으로 친다."
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
       requestBody:
@@ -1146,7 +1187,7 @@ paths:
               type: object
               required: [event]
               properties:
-                event: { type: string, enum: [shown, click, hide, read] }
+                event: { type: string, enum: [shown, click, left, hide, read] }
       responses:
         "204": { description: 적었다 }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -2847,11 +2888,20 @@ paths:
                         id: { type: integer, format: int64 }
                         title: { type: string, maxLength: 60 }
                         body: { type: string, maxLength: 500 }
-                        detail: { type: string, maxLength: 5000, description: 이 안내의 페이지에만 보이는 자세한 글. 알림에 남기거나 단추가 `page`일 때만 }
-                        inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). `link`가 `store`면 남길 수 없다" }
+                        detail: { type: string, maxLength: 5000, description: "게시물(알림에서 누르거나 단추가 `page`로 여는 페이지)의 글. 비우면 팝업 `body`. 알림에 남기거나 단추가 `page`일 때만" }
+                        inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). 어느 단추든 `store`면 남길 수 없다" }
+                        showPopup: { type: boolean, description: "팝업으로 띄울지(적지 않으면 띄운다). 끄면 알림에만 남는다. `inbox`와 둘 다 끌 수는 없다" }
+                        inboxTitle: { type: string, maxLength: 60, description: 알림 한 줄 제목. 비우면 팝업 `title`. 알림에 남기지 않으면 저장하지 않는다 }
+                        inboxBody: { type: string, maxLength: 500, description: 알림 한 줄 내용. 비우면 팝업 `body` }
+                        pageTitle: { type: string, maxLength: 60, description: 게시물 제목. 비우면 팝업 `title` }
+                        pageImage: { type: string, description: "게시물 그림. 비우면 팝업 그림 그대로, `none`이면 그림 없음, 아니면 `POST /admin/popups/images`가 준 번호" }
+                        pageButton: { type: string, maxLength: 16, description: 게시물 아래 단추 글. 비우면 단추 없음(`pageLink`도 비운다) }
+                        pageLink: { type: string, maxLength: 500, description: "게시물 단추가 여는 곳: 앱 안 화면 또는 https 주소(`page`는 안 된다)" }
                         image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
                         button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
-                        link: { type: string, maxLength: 500, description: "단추가 여는 곳: `page`(이 안내의 페이지) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                        link: { type: string, maxLength: 500, description: "팝업 오른쪽 단추가 여는 곳: `page`(게시물) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                        leftButton: { type: string, maxLength: 16, description: "팝업 왼쪽 회색 단추 글. 비우면 '닫기'. 오른쪽 단추가 있을 때만" }
+                        leftLink: { type: string, maxLength: 500, description: "왼쪽 단추가 여는 곳(`link`와 같은 값). 비우면 닫기만 한다" }
                         audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
                         platform: { type: string, enum: [all, android, ios] }
                         maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
@@ -2865,7 +2915,8 @@ paths:
                         updatedAt: { type: string, format: date-time }
                         people: { type: integer, description: 한 번이라도 본 사람 }
                         shows: { type: integer, description: 보인 횟수 }
-                        clicked: { type: integer, description: 단추를 누른 사람 }
+                        clicked: { type: integer, description: 오른쪽 단추(또는 게시물 단추)를 누른 사람 }
+                        leftClicked: { type: integer, description: 왼쪽 단추로 어딘가 간 사람 }
                         hidden: { type: integer, description: "'다시 보지 않기'를 누른 사람" }
                         read: { type: integer, description: 알림에서 읽은 사람(팝업에서 단추 · '다시 보지 않기'를 누른 사람도) }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2886,11 +2937,20 @@ paths:
               properties:
                 title: { type: string, maxLength: 60 }
                 body: { type: string, maxLength: 500 }
-                detail: { type: string, maxLength: 5000, description: 이 안내의 페이지에만 보이는 자세한 글. 알림에 남기거나 단추가 `page`일 때만 }
-                inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). `link`가 `store`면 남길 수 없다" }
+                detail: { type: string, maxLength: 5000, description: "게시물(알림에서 누르거나 단추가 `page`로 여는 페이지)의 글. 비우면 팝업 `body`. 알림에 남기거나 단추가 `page`일 때만" }
+                inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). 어느 단추든 `store`면 남길 수 없다" }
+                showPopup: { type: boolean, description: "팝업으로 띄울지(적지 않으면 띄운다). 끄면 알림에만 남는다. `inbox`와 둘 다 끌 수는 없다" }
+                inboxTitle: { type: string, maxLength: 60, description: 알림 한 줄 제목. 비우면 팝업 `title`. 알림에 남기지 않으면 저장하지 않는다 }
+                inboxBody: { type: string, maxLength: 500, description: 알림 한 줄 내용. 비우면 팝업 `body` }
+                pageTitle: { type: string, maxLength: 60, description: 게시물 제목. 비우면 팝업 `title` }
+                pageImage: { type: string, description: "게시물 그림. 비우면 팝업 그림 그대로, `none`이면 그림 없음, 아니면 `POST /admin/popups/images`가 준 번호" }
+                pageButton: { type: string, maxLength: 16, description: 게시물 아래 단추 글. 비우면 단추 없음(`pageLink`도 비운다) }
+                pageLink: { type: string, maxLength: 500, description: "게시물 단추가 여는 곳: 앱 안 화면 또는 https 주소(`page`는 안 된다)" }
                 image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
                 button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
-                link: { type: string, maxLength: 500, description: "단추가 여는 곳: `page`(이 안내의 페이지) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                link: { type: string, maxLength: 500, description: "팝업 오른쪽 단추가 여는 곳: `page`(게시물) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                leftButton: { type: string, maxLength: 16, description: "팝업 왼쪽 회색 단추 글. 비우면 '닫기'. 오른쪽 단추가 있을 때만" }
+                leftLink: { type: string, maxLength: 500, description: "왼쪽 단추가 여는 곳(`link`와 같은 값). 비우면 닫기만 한다" }
                 audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
                 platform: { type: string, enum: [all, android, ios] }
                 maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }
@@ -2962,11 +3022,20 @@ paths:
               properties:
                 title: { type: string, maxLength: 60 }
                 body: { type: string, maxLength: 500 }
-                detail: { type: string, maxLength: 5000, description: 이 안내의 페이지에만 보이는 자세한 글. 알림에 남기거나 단추가 `page`일 때만 }
-                inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). `link`가 `store`면 남길 수 없다" }
+                detail: { type: string, maxLength: 5000, description: "게시물(알림에서 누르거나 단추가 `page`로 여는 페이지)의 글. 비우면 팝업 `body`. 알림에 남기거나 단추가 `page`일 때만" }
+                inbox: { type: boolean, description: "앱 알림에도 남길지(만들 때 적지 않으면 남긴다). 어느 단추든 `store`면 남길 수 없다" }
+                showPopup: { type: boolean, description: "팝업으로 띄울지(적지 않으면 띄운다). 끄면 알림에만 남는다. `inbox`와 둘 다 끌 수는 없다" }
+                inboxTitle: { type: string, maxLength: 60, description: 알림 한 줄 제목. 비우면 팝업 `title`. 알림에 남기지 않으면 저장하지 않는다 }
+                inboxBody: { type: string, maxLength: 500, description: 알림 한 줄 내용. 비우면 팝업 `body` }
+                pageTitle: { type: string, maxLength: 60, description: 게시물 제목. 비우면 팝업 `title` }
+                pageImage: { type: string, description: "게시물 그림. 비우면 팝업 그림 그대로, `none`이면 그림 없음, 아니면 `POST /admin/popups/images`가 준 번호" }
+                pageButton: { type: string, maxLength: 16, description: 게시물 아래 단추 글. 비우면 단추 없음(`pageLink`도 비운다) }
+                pageLink: { type: string, maxLength: 500, description: "게시물 단추가 여는 곳: 앱 안 화면 또는 https 주소(`page`는 안 된다)" }
                 image: { type: string, description: "`POST /admin/popups/images`가 준 번호. 없으면 빈 글" }
                 button: { type: string, maxLength: 16, description: 단추 글. 비우면 '확인'만 있는 안내(`link`도 비운다) }
-                link: { type: string, maxLength: 500, description: "단추가 여는 곳: `page`(이 안내의 페이지) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                link: { type: string, maxLength: 500, description: "팝업 오른쪽 단추가 여는 곳: `page`(게시물) · 앱 안 화면(`books` `read` `records` `stats` `store` `inquiry`) 또는 https 주소" }
+                leftButton: { type: string, maxLength: 16, description: "팝업 왼쪽 회색 단추 글. 비우면 '닫기'. 오른쪽 단추가 있을 때만" }
+                leftLink: { type: string, maxLength: 500, description: "왼쪽 단추가 여는 곳(`link`와 같은 값). 비우면 닫기만 한다" }
                 audience: { type: string, enum: [all, free, plus, admin], description: "`admin`은 운영자 계정에만(켜기 전 확인용)" }
                 platform: { type: string, enum: [all, android, ios] }
                 maxShows: { type: integer, minimum: 0, maximum: 100, description: 한 사람에게 모두 몇 번. 0이면 제한 없음. `link`가 `store`면 1만 된다 }

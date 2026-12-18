@@ -48,8 +48,12 @@ Future<void> appAlert(BuildContext context, String title, [String? message, List
 
 /// 운영자가 띄우는 안내(홈 팝업, features/home/home_popup.dart): 확인창과 같은 판에 맨 위 그림(판 폭 가득)과 맨 아래 회색 글자 단추('다시 보지 않기')를 더할 수 있다.
 /// action이 없으면 '확인' 하나, 있으면 왼쪽 '닫기' · 오른쪽 action. 바깥 누르기 · 뒤로 가기는 늘 닫기다(sub로 치지 않는다)
-Future<void> appNotice(BuildContext context, {required String title, String? message, ImageProvider? image, AlertButton? action, AlertButton? sub}) async {
-  final dismiss = action == null ? const AlertButton('확인') : const AlertButton('닫기', style: AlertStyle.cancel);
+/// left: 왼쪽 회색 단추를 운영자가 정한 것(2026-12-18). cancel 모양이면 이름만 바꾼 닫기, 아니면 어딘가 여는 단추라
+/// 맨 아래에 '닫기'를 따로 둔다(늘 닫을 수 있게, sub가 있으면 그 오른쪽 반에). action이 없으면 쓰지 않는다
+Future<void> appNotice(BuildContext context, {required String title, String? message, ImageProvider? image, AlertButton? action, AlertButton? left, AlertButton? sub}) async {
+  const close = AlertButton('닫기', style: AlertStyle.cancel);
+  final goes = action != null && left != null && left.style != AlertStyle.cancel;
+  final dismiss = action == null ? const AlertButton('확인') : goes ? close : left ?? close;
   final picked = await showGeneralDialog<AlertButton>(
     context: context,
     barrierDismissible: false,
@@ -60,20 +64,21 @@ Future<void> appNotice(BuildContext context, {required String title, String? mes
     pageBuilder: (ctx, _, _) => _AlertPage(
       title: title,
       message: message,
-      list: [dismiss, ?action],
-      cancel: action == null ? null : dismiss,
+      list: goes ? [left, action] : [dismiss, ?action],
+      cancel: action == null || goes ? null : dismiss,
       dismissTo: dismiss,
       closable: true,
       stacked: false,
       image: image,
       sub: sub,
+      close: goes ? close : null,
     ),
   );
   picked?.onPress?.call();
 }
 
 class _AlertPage extends StatefulWidget {
-  const _AlertPage({required this.title, required this.message, required this.list, required this.cancel, required this.dismissTo, required this.closable, required this.stacked, this.top, this.image, this.sub});
+  const _AlertPage({required this.title, required this.message, required this.list, required this.cancel, required this.dismissTo, required this.closable, required this.stacked, this.top, this.image, this.sub, this.close});
   final String title;
   final String? message;
   final List<AlertButton> list;
@@ -86,6 +91,9 @@ class _AlertPage extends StatefulWidget {
 
   /// 단추 아래 회색 글자 단추
   final AlertButton? sub;
+
+  /// 단추 아래 회색 글자 '닫기'(두 단추가 다 어딘가 열 때). sub와 함께면 한 줄을 반씩 나눈다('다시 보지 않기' · '닫기')
+  final AlertButton? close;
 
   @override
   State<_AlertPage> createState() => _AlertPageState();
@@ -128,7 +136,7 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
 
   @override
   Widget build(BuildContext context) {
-    final list = widget.list, cancel = widget.cancel, sub = widget.sub;
+    final list = widget.list, cancel = widget.cancel, sub = widget.sub, close = widget.close;
     final actions = list.where((b) => b != cancel).toList();
     // ConfirmDialog 단추 크기 large(CancelButton · ConfirmButton 기본값). 지우기 확인도 테마색 채움(primary):
     // 2026-11-21 사용자 '이런 거 테마색으로 하라고!!!'(감상 삭제 창의 빨간 채움 단추). 삭제 시트(61)와 같다. 하는 일은 단추 이름('삭제')이 말한다
@@ -137,7 +145,7 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
     String leftKind(AlertButton b) => b.style == AlertStyle.destructive ? 'primary' : 'secondary';
 
     // 아래 끝이 글자 단추('취소'만 아래에 따로 있는 창)인지: 행동 둘 + 취소, 또는 늘 쌓는 창의 취소. 단추 하나 · 둘(좌우)은 칠한 단추
-    final endsWithText = sub != null || cancel != null && (actions.length >= 2 || widget.stacked);
+    final endsWithText = sub != null || close != null || cancel != null && (actions.length >= 2 || widget.stacked);
 
     Widget body(double width) {
       // 단추 하나: 폭 가득 채운 단추(large). 오른쪽 끝 글자 단추는 자리가 어색하고 창 아래가 비어 보였다(2026-11-20 사용자 '확인 위치가 이상하고 밑으로 너무 길지 않나')
@@ -223,7 +231,12 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
             padding: EdgeInsets.fromLTRB(Space.page, Space.page, Space.page, Space.page - (endsWithText ? textButtonInset : 0)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               body(box.maxWidth - Space.page * 2),
-              if (sub != null) SubAction(label: sub.text, onPress: () => Navigator.pop(context, sub)),
+              if (sub != null && close != null)
+                Row(children: [
+                  for (final b in [sub, close]) Expanded(child: SubAction(label: b.text, onPress: () => Navigator.pop(context, b))),
+                ])
+              else if (sub ?? close case final b?)
+                SubAction(label: b.text, onPress: () => Navigator.pop(context, b)),
             ]),
           ),
         ]),
