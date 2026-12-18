@@ -6,7 +6,7 @@
 |---|---|---|
 | 쓰는 사람 | 개발자, 시험하는 사람 | 스토어에서 받은 사용자 |
 | 코드 | 개발자가 바로 push | dev에서 온 PR만. 직접 push, 강제 push, 삭제는 막혀 있다 |
-| 서버 | KoDeploy 개발 앱, 개발 DB와 사진 저장소 | KoDeploy `covebook`, `https://covebook.kodeploy.com` |
+| 서버 | KoDeploy `covebook-dev`, `https://covebook-dev.kodeploy.com`. 개발 DB와 사진 저장소 | KoDeploy `covebook`, `https://covebook.kodeploy.com` |
 | 안드로이드 | push마다 비공개 테스트(alpha) | 손으로 실행하면 내부 테스트(internal). 거기서 프로덕션으로 승급 |
 | 아이폰 | push마다 TestFlight | 손으로 실행하면 App Store Connect. 그 빌드를 골라 심사에 낸다 |
 | 폰에 보이는 이름 | 책장한켠 dev | 책장한켠 |
@@ -39,16 +39,18 @@
 
 ## 개발 서버 만들기 (한 번만)
 
+2026-12-18에 `covebook-dev`로 만들었다. 다시 만들 때를 위해 남겨 둔다.
+
 KoDeploy에서 앱을 하나 더 만든다.
 
 | 칸 | 값 |
 |---|---|
 | 저장소, 브랜치 | 이 저장소, `dev` |
-| 경로 | `server` (Dockerfile) |
+| 빌드 방식 | Dockerfile 사용, 경로 `server/Dockerfile` |
 | 포트 | 8080 |
 | DB | PostgreSQL (새로 만든다. 운영 DB를 쓰지 않는다) |
 | 스토리지 | 켠다 (앱마다 버킷이 따로 생긴다) |
-| GitHub Actions 배포 허용 | 첫 배포 뒤 켠다 |
+| GitHub Actions 배포 허용 | 첫 배포 뒤 켠다. 워크플로 파일은 `.github/workflows/kodeploy-server.yml` |
 
 환경 변수는 운영 앱 것에서 필요한 것만 옮기고 아래는 다르게 넣는다. 값은 저장소에 적지 않는다.
 
@@ -60,6 +62,8 @@ KoDeploy에서 앱을 하나 더 만든다.
 | `ALERT_DISCORD_WEBHOOK` | 비우거나 다른 채널 |
 | `KAKAO_ADMIN_KEY` | 비운다 |
 | `IAP_*` | 결제를 시험할 때만 |
+
+운영 앱에서 그대로 옮길 것은 로그인과 책 검색 값이다: `KAKAO_APP_ID` · `KAKAO_REST_KEY` · `KAKAO_LOGIN_REST_KEY` · `KAKAO_CLIENT_SECRET` · `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` · `APPLE_CLIENT_ID` · `APPLE_TEAM_ID` · `APPLE_KEY_ID` · `APPLE_PRIVATE_KEY` · `APPLE_TOKEN_ENCRYPTION_KEY` · `YES24_API_KEY`. 로그인 값이 없으면 개발용 앱을 쓸 수 없으니(로그인해야 들어간다) `DEV_SERVER_URL`은 이 값들을 넣은 뒤에 켠다.
 
 마지막으로 GitHub 저장소 변수 두 개를 넣는다. 비어 있으면 dev push에서 개발 서버 배포와 앱 빌드를 건너뛴다.
 
