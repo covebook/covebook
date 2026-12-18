@@ -2892,7 +2892,7 @@ function deviceCount(u) {
   if (u.devices > known) parts.push('모름 ' + num(u.devices - known));
   return num(u.devices) + '대' + (parts.length && u.devices ? ' (' + parts.join(', ') + ')' : '');
 }
-function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : tag('good', '이용 중'); }
+function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : tag('good', '정상'); }
 function members(f) {
   clear();
   f = f || { q: '', status: '', role: '', login: '', platform: '', sort: 'new' };
@@ -2901,7 +2901,7 @@ function members(f) {
   var q = input({ label: '찾기', placeholder: '사용자 번호, 닉네임, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
   v.appendChild(el('div', { cls: 'bar' }, [
     field('찾기', q),
-    field('상태', choose({ label: '상태', value: f.status, change: again('status'), options: [['', '모두'], ['active', '이용 중'], ['suspended', '정지']] })),
+    field('상태', choose({ label: '상태', value: f.status, change: again('status'), options: [['', '모두'], ['active', '정상'], ['suspended', '정지']] })),
     field('등급', choose({ label: '등급', value: f.role, change: again('role'), options: [['', '모두'], ['user', '일반'], ['admin', '운영자']] })),
     field('로그인 수단', choose({ label: '로그인 수단', value: f.login, change: again('login'), options: [['', '모두'], ['google', '구글'], ['kakao', '카카오'], ['apple', '애플'], ['device', '로그인 안 마침']] })),
     field('기기', choose({ label: '기기', value: f.platform, change: again('platform'), options: [['', '모두'], ['ios', '아이폰'], ['android', '안드로이드'], ['unknown', '모름']] })),
@@ -2915,7 +2915,7 @@ function members(f) {
     empty: empty('조건에 맞는 회원이 없어요', '로그인을 마친 회원만 보여요. 닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
-      { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '이용 중'; } },
+      { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '정상'; } },
       { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
       { k: 'platforms', name: '기기', sort: false, text: function (u) { return platformList(u.platforms); } },
       { k: 'email', name: '이메일' },
@@ -2968,7 +2968,7 @@ function member(id) {
     if (admin) acts.appendChild(btn('운영자 등급 관리', function () { go('roles'); }));
     else fill(acts, [u.suspendedAt ? btn('정지 풀기', function () { unsuspend(u, again); }) : btn('이용 정지', function () { suspend(u, again); }), btn('계정 삭제', function () { removeMember(u); }, 'danger')]);
     v.appendChild(el('div', { cls: 'tiles' }, [
-      tile({ label: '상태', value: u.suspendedAt ? '정지' : admin ? '운영자' : '이용 중', note: u.suspendedAt ? when(u.suspendedAt) + '부터' : '가입 ' + when(u.createdAt).slice(0, 10), bad: !!u.suspendedAt }),
+      tile({ label: '상태', value: u.suspendedAt ? '정지' : admin ? '운영자' : '정상', note: u.suspendedAt ? when(u.suspendedAt) + '부터' : '가입 ' + when(u.createdAt).slice(0, 10), bad: !!u.suspendedAt }),
       tile({ label: '마지막 이용', value: ago(u.lastSeenAt), note: when(u.lastSeenAt) }),
       tile({ label: '최근 30일', value: num(u.activeDays30d) + '일 씀', note: '화면 열람 ' + num(u.screenViews30d) + '번' }),
       tile({ label: '독서 시간', value: minutes(u.readMinutes), note: u.lastReadAt ? '마지막 독서 ' + ago(u.lastReadAt) : '독서 기록 없음' })
