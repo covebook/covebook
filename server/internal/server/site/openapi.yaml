@@ -3376,7 +3376,92 @@ paths:
                   subscriptions: { type: array, items: { type: object, additionalProperties: true } }
                   notifications: { type: array, items: { type: object, additionalProperties: true } }
                   notices: { type: array, items: { type: object, additionalProperties: true } }
+                  grants: { type: array, items: { type: object, additionalProperties: true }, description: 운영자 지급(닫힌 것 포함, 최근 100). active는 지금 유효한지 }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/users/{id}/grants":
+    post:
+      tags: [관리자]
+      operationId: adminIapGrant
+      summary: 플러스 주기(운영자 지급)
+      description: |
+        스토어 결제 없이 권한을 준다(운영진 · 시험 계정 · 보상). 구독 테이블이 아니라 `iap_grants`에 적어 매출 · 장부 · 스토어 대조에 섞이지 않는다.
+        같은 사람 · 같은 권한에 다시 주면 앞의 지급을 닫고 새로 연다(기한 바꾸기). 준 사람은 운영자 세션 이름으로 남는다.
+        결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entitlement, reason]
+              properties:
+                entitlement: { type: string, example: plus, description: 상품 목록에 있는 권한 이름 }
+                expiresAt: { type: [string, "null"], format: date-time, description: "끝나는 시각(지금보다 뒤, 10년 안). 없거나 null이면 기한 없음" }
+                reason: { type: string, minLength: 1, maxLength: 200, description: 사용자에게 보이지 않는 사유 }
+      responses:
+        "201":
+          description: 줬다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grant: { type: object, additionalProperties: true }
+                  replaced: { type: array, items: { type: integer, format: int64 }, description: 닫은 앞 지급의 번호 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: 상품 목록에 없는 권한(`iap_grant_unknown`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  "/admin/iap/grants/{id}/revoke":
+    post:
+      tags: [관리자]
+      operationId: adminIapRevokeGrant
+      summary: 준 플러스 회수
+      description: 권한이 바로 사라진다. 스토어 구독은 그대로다. 이미 닫힌 지급이면 `already`가 참이다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 회수했다(또는 이미 닫혀 있었다)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grant: { type: object, additionalProperties: true }
+                  already: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/grants:
+    get:
+      tags: [관리자]
+      operationId: adminIapGrants
+      summary: 지금 유효한 운영자 지급 목록
+      description: 최근에 준 것부터 500건. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 지급 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grants: { type: array, items: { type: object, additionalProperties: true } }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/iap/lookup:
     get:
@@ -5562,7 +5647,7 @@ components:
       type: object
       description: 지금 가진 것(테이블에서 계산한다)
       properties:
-        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독이 주는 권한 이름(책장한켠은 `[\"plus\"]` 또는 `[]`)" }
+        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독과 운영자 지급이 주는 권한 이름(책장한켠은 `[\"plus\"]` 또는 `[]`)" }
         unitsByTarget:
           type: object
           description: '대상마다 산 수량(책장한켠: `{"2026": 2}`). 산 것이 없는 대상은 없다'
@@ -5582,6 +5667,15 @@ components:
                 autoRenew: { type: boolean }
                 period: { type: string, enum: [month, year] }
             - { type: "null" }
+        grants:
+          type: array
+          description: 지금 유효한 운영자 지급(관리자 화면에서 준 플러스). 권한은 이미 entitlements에 있다. 사유와 준 사람은 싣지 않는다
+          items:
+            type: object
+            properties:
+              entitlement: { type: string, example: plus }
+              expiresAt: { type: [string, "null"], format: date-time, description: null이면 기한 없음 }
+              grantedAt: { type: string, format: date-time }
     IapMe:
       allOf:
         - { $ref: "#/components/schemas/IapStatus" }

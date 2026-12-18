@@ -16,7 +16,7 @@ import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'purchase_confirm.dart';
 import 'store_frame.dart';
-import 'subscription_screen.dart' show openSubscription, storeName;
+import 'subscription_screen.dart' show openSubscription, plusGrantUntil, storeName;
 
 /// skin: 위 책장에 보일 모양(미리 보던 모양을 이어 보인다). back: 결제 완료 화면의 돌아가기 단추 글
 Future<void> openPlans(BuildContext context, {SkinChoice? skin, String back = '돌아가기'}) => Navigator.of(context, rootNavigator: true)
@@ -94,6 +94,7 @@ class _PlanScreenState extends State<PlanScreen> {
   Widget build(BuildContext context) {
     final sub = _e.subscription;
     final active = sub != null && sub.active;
+    final grant = active ? null : _e.grantFor(plusEntitlement);
     final plans = active ? const <IapPlan>[] : _iap.plans;
     final p = planStill(plans, _picked);
     final store = storeName(iapRoute);
@@ -120,6 +121,11 @@ class _PlanScreenState extends State<PlanScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         for (final b in plusBenefits(android: defaultTargetPlatform == TargetPlatform.android)) _Benefit(b),
         const SizedBox(height: Space.l),
+        // 운영자가 준 플러스를 쓰는 중이면 알려 준다(구독은 그대로 할 수 있다)
+        if (grant != null) ...[
+          WordText('운영자가 준 플러스를 쓰고 있어요(${plusGrantUntil(grant)}).', style: AppType.sub),
+          const SizedBox(height: Space.s),
+        ],
         body,
         const SizedBox(height: Space.l),
         WordText(kPlusFreeNote, textAlign: TextAlign.center, style: AppType.subLink),
