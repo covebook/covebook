@@ -103,18 +103,17 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('메모는 문장 바로 밑, 책 출처 위에 회색으로(사진 갈피도)', (t) async {
+  testWidgets('메모는 책 출처 아래에 문장과 같은 명조로(사진 갈피도)', (t) async {
     Finder at(String v) => find.byWidgetPredicate((w) => w is Text && plainOf(w) == v);
     for (final photo in [null, 'file:///none.jpg']) {
       final data = BookmarkCardData(text: '그어 둔 문장', title: '채식주의자', date: '2026.12.17', author: '한강', memo: '내 생각', photoUri: photo, photoRatio: 1);
       await pump(t, SingleChildScrollView(child: BookmarkCard(data: data, width: 300, seed: 's', showMemo: true)));
-      final text = t.getBottomLeft(at('그어 둔 문장')), memo = t.getTopLeft(at('내 생각'));
-      expect(memo.dy, greaterThanOrEqualTo(text.dy));
-      expect(memo.dy - text.dy, lessThan(24));
-      expect(t.getBottomLeft(at('내 생각')).dy, lessThan(t.getTopLeft(at('채식주의자').last).dy));
+      final text = t.getBottomLeft(at('그어 둔 문장')), source = t.getBottomLeft(at('채식주의자').last), memo = t.getTopLeft(at('내 생각'));
+      expect(source.dy, greaterThan(text.dy));
+      expect(memo.dy, greaterThan(source.dy));
       final style = t.widget<Text>(at('내 생각')).style!;
-      expect(style.color, AppColors.inkSoft);
-      expect(style.fontSize, 15);
+      expect(style.fontFamily, AppFonts.family(AppFonts.reading));
+      expect(style.fontSize, 16);
       await pump(t, SingleChildScrollView(child: BookmarkCard(data: data, width: 300, seed: 's')));
       expect(at('내 생각'), findsNothing);
       t.takeException(); // 없는 사진
