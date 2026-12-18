@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../app/app_env.dart' show versionLabel;
 import '../../services/ambient.dart' show scenes;
 import '../../services/sync.dart';
 import '../../store/settings_store.dart';
@@ -62,7 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (iapOn) unreadAlertsChanged.addListener(_changed);
     _s.load();
     PackageInfo.fromPlatform().then((p) {
-      if (mounted) setState(() => _version = p.version);
+      if (mounted) setState(() => _version = versionLabel(p.version));
     }, onError: (_) {});
     _checkReplies();
   }

@@ -24,10 +24,12 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:label="책장한켠"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round">
+        <!-- 개발용 빌드가 기록을 따로 두는 폴더 이름(운영은 빈 값). 위젯이 앱과 같은 자리를 읽는다(lib/app/app_env.dart) -->
+        <meta-data android:name="app.covebook.home" android:value="${appHome}" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
