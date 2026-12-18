@@ -174,7 +174,7 @@ class _YearShelfState extends State<YearShelf> {
     final lib = _lib;
     if (lib == null) return;
     // '실물'을 고른 책의 표지는 책등 사진도 받는다
-    final spineFor = {for (final b in lib.books) if (b.coverArtUri case final u? when spineLooks.of(b.id) == SpineLook.photo) u};
+    final spineFor = spinePhotoCovers(lib.books);
     for (final uri in {for (final b in lib.books) ?b.coverArtUri}) {
       loadCoverPhoto(uri, withSpine: spineFor.contains(uri)).then((p) {
         if (p != null && mounted) setState(() => _photos = {..._photos, uri: p});

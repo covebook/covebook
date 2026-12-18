@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import '../domain/binding_material.dart';
 import '../domain/color.dart' show hexOf, titleInk;
 import '../domain/cover_url.dart' show isSpineImage, spineOfCover;
+import '../domain/types.dart' show Book;
 import '../scene_config/spine_look.dart';
 import '../services/cover_cache.dart' show loadCover, rawImageInLine;
 
@@ -108,7 +109,7 @@ const _stripeW = 0.012;
 
 /// 표지 사진 한 장(그림 + 흰 여백) + 옆면 모양에 쓰는 그림(줄무늬, 실물이면 책등 사진)
 class CoverPhoto {
-  const CoverPhoto(this.image, this.mat, {this.stripe, this.spine});
+  const CoverPhoto(this.image, this.mat, {this.stripe, this.spine, this.spineMissed = false});
   final ui.Image image;
   final CoverMat mat;
   final SpineStripe? stripe;
@@ -116,7 +117,10 @@ class CoverPhoto {
   /// YES24 책등 사진('실물'을 골랐고 좁고 긴 그림이 있을 때만)
   final ui.Image? spine;
 
-  static Future<CoverPhoto> of(ui.Image image, {ui.Image? spine}) async {
+  /// 책등 사진을 받으려 했지만 받지 못했다(인터넷이 끊겼거나 늦었다): 책장이 잠시 뒤·앱으로 돌아올 때 다시 받는다
+  final bool spineMissed;
+
+  static Future<CoverPhoto> of(ui.Image image, {ui.Image? spine, bool spineMissed = false}) async {
     final data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
     final rgba = data?.buffer.asUint8List();
     final mat = (rgba == null ? null : whiteMat(image.width, image.height, rgba)) ?? CoverMat.none;
@@ -126,7 +130,7 @@ class CoverPhoto {
       final img = await rawImageInLine(px.pixels, 1, px.rows);
       if (img != null) stripe = SpineStripe(img, px.acc, px.rows);
     }
-    return CoverPhoto(image, mat, stripe: stripe, spine: spine);
+    return CoverPhoto(image, mat, stripe: stripe, spine: spine, spineMissed: spineMissed);
   }
 }
 
@@ -145,10 +149,19 @@ class CoverPhoto {
   }
 }
 
+/// '실물'을 고른 책의 표지 주소: 이 표지는 책등 사진도 받는다(같은 표지를 쓰는 책 하나라도 실물이면).
+/// 받을 책 목록에서 바로 고른다(책장이 아직 들고 있지 않은 책도 맞게)
+Set<String> spinePhotoCovers(Iterable<Book> books) => {for (final b in books) if (b.coverArtUri case final u? when spineLooks.of(b.id) == SpineLook.photo) u};
+
 final _made = <String, Future<CoverPhoto?>>{};
 
+/// 책등 사진을 못 받은 횟수(표지 주소별). 세 번 못 받으면 이번 실행에서는 단색으로 둔다(없는 그림을 계속 묻지 않게)
+final _spineMisses = <String, int>{};
+const _spineTries = 3;
+
 /// 표지 사진(주소)을 받아 그릴 준비를 한다: 흰 여백·줄무늬를 재고, [withSpine](이 표지의 책 가운데 '실물'을 고른 책이 있으면)이면 YES24 책등 사진도 받는다.
-/// 같은 주소·같은 모양은 한 번만(못 받았으면 다음에 다시)
+/// 같은 주소·같은 모양은 한 번만(못 받았으면 다음에 다시). 책등 사진만 못 받았으면 표지는 그대로 쓰고 [CoverPhoto.spineMissed]로 알린다:
+/// 전에는 그 결과를 그대로 기억해 앱을 끄기 전까지 '실물'이 단색으로 남았다(2026-12-18)
 Future<CoverPhoto?> loadCoverPhoto(String uri, {bool withSpine = false}) {
   final key = '$uri|${withSpine ? 's' : ''}';
   return _made[key] ??= () async {
@@ -158,14 +171,19 @@ Future<CoverPhoto?> loadCoverPhoto(String uri, {bool withSpine = false}) {
       return null;
     }
     ui.Image? spine;
+    var missed = false;
     final side = withSpine ? spineOfCover(uri, 'XL') : null;
     if (side != null) {
       final s = await loadCover(side);
       // 책등이 없는 책은 YES24가 '이미지 준비중' 대체 그림(넓은 그림)을 주므로 좁고 긴 그림만 쓴다
       if (s != null && isSpineImage(s.width, s.height)) spine = s;
+      if (s == null && (_spineMisses[uri] = (_spineMisses[uri] ?? 0) + 1) < _spineTries) {
+        missed = true;
+        _made.remove(key);
+      }
     }
     if (_made.length > 256) _made.remove(_made.keys.first);
-    return CoverPhoto.of(img, spine: spine);
+    return CoverPhoto.of(img, spine: spine, spineMissed: missed);
   }();
 }
 

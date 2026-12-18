@@ -2370,9 +2370,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _coverRetry?.cancel();
     _coverRetry = null;
     if (!mounted) return;
-    final missing = [for (final b in _libBooks) if (b.coverArtUri case final u? when !_photos.containsKey(u)) u];
+    // 못 받은 표지, 그리고 '실물'인데 책등 사진만 못 받은 표지
+    final missing = [
+      for (final b in _libBooks)
+        if (b.coverArtUri case final u? when !_photos.containsKey(u) || (_photos[u]!.spineMissed && spineLooks.of(b.id) == SpineLook.photo)) b,
+    ];
     if (missing.isEmpty) return;
-    _loadCovers(missing);
+    _loadCovers(missing, again: true);
     _coverRetry = Timer(Duration(seconds: math.min(600, 30 << math.min(_coverTries, 5))), _retryCovers);
     _coverTries++;
   }
@@ -2451,7 +2455,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (edit == null) _syncOnboarding(lib);
     // 로딩 화면 글: 서재를 다 읽고 책장을 그리기 시작한다('책을 진열하는 중' → '책장을 정리하는 중')
     if (startStep.value == 2) startStep.value = 3;
-    _loadCovers([for (final b in lib.books) ?b.coverArtUri]);
+    _loadCovers(lib.books);
     // 못 받은 표지는 잠시 뒤 다시(앞서 걸어 둔 다시 받기가 있으면 그대로)
     _coverRetry ??= Timer(const Duration(seconds: 30), _retryCovers);
     final shelves = placeShelves(lib);
@@ -2635,21 +2639,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 책 옆면 모양(꾸미기 › 디자인 '책 옆면', 책마다)이 바뀌었다: 표지 사진을 그 모양으로 다시 준비한다(실물이면 책등 사진도 받는다). 오는 대로 바꿔 그린다
   void _spineLookChanged() {
-    if (mounted) _loadCovers([for (final b in _libBooks) ?b.coverArtUri], again: true);
+    if (mounted) _loadCovers(_libBooks, again: true);
   }
 
-  /// 표지 사진을 받는다(기기에 있으면 바로). 하나 올 때마다 다시 그린다
+  /// 이 책들의 표지 사진을 받는다(기기에 있으면 바로). 하나 올 때마다 다시 그린다.
+  /// '실물'을 골랐는지는 넘겨받은 책으로 본다: 처음 그릴 때는 [_libBooks]가 아직 비어 있어 책등 사진 없이 받아 두고
+  /// 다시 받지 않았다(2026-12-18 사용자 '실물로 하다가 앱 나갔다 오니까 실물 빠져' — 앱을 다시 켜면 단색으로 보였다)
   bool _pruned = false;
-  void _loadCovers(List<String> uris, {bool again = false}) {
+  void _loadCovers(Iterable<Book> books, {bool again = false}) {
     if (!_pruned) {
       _pruned = true;
       pruneCoverCache();
     }
     final t0 = DateTime.now();
-    var left = uris.toSet().length;
-    // '실물'을 고른 책의 표지: 책등 사진도 받는다
-    final spineFor = {for (final b in _libBooks) if (b.coverArtUri case final u? when spineLooks.of(b.id) == SpineLook.photo) u};
-    for (final uri in uris.toSet()) {
+    final uris = {for (final b in books) ?b.coverArtUri};
+    var left = uris.length;
+    final spineFor = spinePhotoCovers(books);
+    for (final uri in uris) {
       if (!again && _photos.containsKey(uri)) {
         left--;
         continue;
