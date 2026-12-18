@@ -142,11 +142,12 @@ object ReadingCard {
       v.setViewVisibility(R.id.rw_sound, if (wide) View.VISIBLE else View.GONE)
       if (wide) {
         val sound = timer.optJSONObject("sound")
-        val on = sound?.optBoolean("on") == true
-        val name = sound?.optString("name") ?: ""
-        v.setImageViewResource(R.id.rw_sound_icon, if (on) R.drawable.rw_ic_volume else R.drawable.rw_ic_volume_off)
-        v.setTextViewText(R.id.rw_sound_name, if (on) name else "소리 꺼짐")
-        v.setContentDescription(R.id.rw_sound, if (on) "$name 켜짐, 눌러서 소리 끄기" else if (name.isEmpty()) "소리 꺼짐, 눌러서 켜기" else "소리 꺼짐, 눌러서 $name 켜기")
+        val now = soundNow(sound)?.optString("name")
+        val next = nextSound(sound)?.optString("name")
+        v.setImageViewResource(R.id.rw_sound_icon, if (now != null) R.drawable.rw_ic_volume else R.drawable.rw_ic_volume_off)
+        v.setTextViewText(R.id.rw_sound_name, now ?: "소리 꺼짐")
+        val tap = if (next != null) "눌러서 $next 켜기" else if (now != null) "눌러서 소리 끄기" else "눌러서 켜기"
+        v.setContentDescription(R.id.rw_sound, if (now != null) "$now 켜짐, $tap" else "소리 꺼짐, $tap")
         v.setOnClickPendingIntent(R.id.rw_sound, soundTap(ctx, id, bookId, 12))
       }
     } else {
@@ -242,7 +243,8 @@ object ReadingCard {
   }
 
   /**
-   * 스피커(WidgetSoundActivity): 앱이 떠 있으면 앱의 소리를 켜고 끈다(타이머 화면의 스피커와 같다). 위젯은 먼저 바꿔 그리고, 앱이 곧 진짜 값을 넘긴다.
+   * 스피커(WidgetSoundActivity): 누를 때마다 꺼짐 → 빗소리 → 벽난로 → 꺼짐(2026-12-18 사용자. 차례는 앱이 넘긴 all).
+   * 앱이 떠 있으면 다음 소리를 정해 앱에 보낸다. 위젯은 먼저 바꿔 그리고, 앱이 곧 진짜 값을 넘긴다.
    * 앱이 꺼져 있으면 소리를 낼 곳이 없어 앱을 열고 켠다(앱이 takeOpen으로 'sound:책 id'를 꺼낸다). 꺼져 있는데 켜짐으로 남아 보이던 위젯은 꺼짐으로 고치기만 한다
    */
   fun sound(activity: Context, bookId: String) {
@@ -250,15 +252,30 @@ object ReadingCard {
     val d = data(ctx) ?: return
     val timer = timerOf(d, bookId) ?: return
     val sound = timer.optJSONObject("sound") ?: JSONObject()
-    val on = sound.optBoolean("on")
-    if (!ReadingWidgetChannel.engineAlive && !on) {
+    val next = if (ReadingWidgetChannel.engineAlive) nextSound(sound) else null
+    if (next == null && soundNow(sound) == null) {
       openIntent(ctx, "sound:$bookId")?.let { activity.startActivity(it) }
       return
     }
-    timer.put("sound", sound.put("on", !on))
+    timer.put("sound", sound.put("now", next?.optString("id") ?: JSONObject.NULL))
     save(ctx, d.toString())
     app.covebook.shelfwidget.ShelfWidgetProvider.updateReading(ctx)
-    ReadingWidgetChannel.send(if (on) "soundOff" else "soundOn", bookId, { ok -> if (ok == false) Log.w(TAG, "app did not take the sound action") })
+    ReadingWidgetChannel.send("sound", bookId, { ok -> if (ok == false) Log.w(TAG, "app did not take the sound action") }, scene = next?.optString("id"))
+  }
+
+  // 지금 나는 소리({id, name}). 꺼져 있거나 앱이 아직 넘기지 않았으면 null
+  private fun soundNow(sound: JSONObject?): JSONObject? {
+    val all = sound?.optJSONArray("all") ?: return null
+    val now = sound.optStringOrNull("now") ?: return null
+    return (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("id") == now }
+  }
+
+  // 스피커를 누르면 갈 소리: 꺼짐 → 첫 소리 → 다음 소리 → … 마지막 소리 다음은 꺼짐(null)
+  private fun nextSound(sound: JSONObject?): JSONObject? {
+    val all = sound?.optJSONArray("all") ?: return null
+    val now = soundNow(sound)?.optString("id")
+    val at = (0 until all.length()).firstOrNull { all.getJSONObject(it).optString("id") == now } ?: -1
+    return all.optJSONObject(at + 1)
   }
 
   // 바꾼 뒤의 시계(위젯에 바로 보일 값): 없으면 시작, 재는 중이면 멈춤, 멈춰 있으면 이어 하기

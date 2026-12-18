@@ -48,7 +48,7 @@ import '../store/mini_timer_store.dart';
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
 import '../store/year_notice.dart' show YearNotices;
-import '../store/timer_scene.dart' show soundWantedFor, tapSpeaker, timerSoundOn;
+import '../store/timer_scene.dart' show setTimerSound, soundWantedFor, timerSoundOn;
 import '../ui/alert.dart';
 import '../ui/feedback.dart' show showToast;
 import '../ui/tab_icons.dart';
@@ -568,7 +568,8 @@ class _AppShellState extends State<AppShell> {
     await _settled.future;
     if (sound) await SettingsStore.instance.load();
     if (!mounted || ReadingStore.instance.active == null) return;
-    if (sound && !timerSoundOn) tapSpeaker(on: false);
+    // 위젯의 스피커는 꺼짐 다음이 늘 첫 소리(빗소리)다
+    if (sound && !timerSoundOn) setTimerSound(scenes.first.id);
     final nav = Navigator.of(context, rootNavigator: true);
     var onTop = false;
     // 맨 위 화면만 본다(바로 true를 돌려 아무것도 닫지 않는다)

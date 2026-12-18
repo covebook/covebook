@@ -69,16 +69,16 @@ object ReadingWidgetChannel {
   val engineAlive: Boolean get() = channel != null
 
   /**
-   * 앱 엔진이 떠 있으면 앱의 타이머(toggle) · 소리(soundOn · soundOff)로 보낸다. done(true): 앱이 했다, done(false): 앱이 받지 못했다(아무것도 하지 않는다),
+   * 앱 엔진이 떠 있으면 앱의 타이머(toggle) · 소리(sound, scene: 켤 소리 id · 끄면 null)로 보낸다. done(true): 앱이 했다, done(false): 앱이 받지 못했다(아무것도 하지 않는다),
    * done(null): 엔진이 없다 → 부른 쪽이 저장을 직접 고친다. 앱이 막 켜지는 중이라 아직 받을 준비가 안 됐으면 잠깐 뒤 다시 보낸다
    */
-  fun send(action: String, bookId: String?, done: (Boolean?) -> Unit, attempt: Int = 0) {
+  fun send(action: String, bookId: String?, done: (Boolean?) -> Unit, scene: String? = null, attempt: Int = 0) {
     val ch = channel ?: return done(null)
-    ch.invokeMethod("action", mapOf("action" to action, "book" to bookId), object : MethodChannel.Result {
+    ch.invokeMethod("action", mapOf("action" to action, "book" to bookId, "scene" to scene), object : MethodChannel.Result {
       override fun success(r: Any?) = done(true)
       override fun error(code: String, msg: String?, details: Any?) = done(false)
       override fun notImplemented() {
-        if (attempt < 4) main.postDelayed({ send(action, bookId, done, attempt + 1) }, 500) else done(false)
+        if (attempt < 4) main.postDelayed({ send(action, bookId, done, scene, attempt + 1) }, 500) else done(false)
       }
     })
   }

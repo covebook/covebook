@@ -2,6 +2,7 @@
 // 배경이 곧 소리다: 배경을 넘기면 소리도 바뀌고, 소리 고르는 창이 따로 없다.
 // - 새 독서는 늘 책 표지 · 무음으로 시작한다('기본 타이머는 무음으로 두는 게 좋을 것 같아'). 같은 독서 동안은 화면을 나갔다 와도 고른 배경 그대로.
 // - 스피커: 책 표지에서 누르면 마지막으로 쓴 소리 배경으로(처음이면 빗소리), 소리 배경에서 누르면 배경은 두고 소리만 끄고 켠다.
+// - 위젯의 스피커: 누를 때마다 꺼짐 → 빗소리 → 벽난로 → 꺼짐([setTimerSound], 2026-12-18 사용자). 배경도 그 소리로 바뀐다
 // - 소리를 끈 채 다른 소리 배경으로 넘기면 끈 채로 둔다(갑자기 소리가 나지 않게). 책 표지에서 스피커를 누르면 다시 켜진다.
 // 배경은 그 독서 id와 함께 설정에 남긴다: 위젯처럼 이 파일을 지나지 않고 시작한 독서도 저절로 책 표지 · 무음이 된다
 library;
@@ -39,8 +40,8 @@ TimerScene get timerScene => _sceneOf(ReadingStore.instance.active?.id);
 /// 멈춘 독서는 이어 읽으면 날 소리라 켜짐으로 보인다. 타이머 화면의 스피커와 위젯이 같이 쓴다
 bool get timerSoundOn => _wants(timerScene) && (Ambient.instance.on || !ReadingStore.instance.running);
 
-/// 스피커를 누르면 켜지고 꺼지는 소리(책 표지면 마지막으로 쓴 소리)
-String get timerSoundScene => timerScene.page == coverPage ? SettingsStore.instance.scene : timerScene.page;
+/// 지금 나는 것으로 보이는 소리(꺼져 있으면 null)
+String? get timerSoundNow => timerSoundOn ? timerScene.page : null;
 
 /// 그 독서가 소리를 켠 채인지(설정을 읽은 뒤에 부른다)
 bool soundWantedFor(String readingId) => _wants(_sceneOf(readingId));
@@ -101,6 +102,17 @@ String tapSpeaker({required bool on}) {
   }
   _follow();
   return timerScene.page;
+}
+
+/// 소리를 바로 고른다(위젯의 스피커). null이면 끈다(배경은 그대로). 이미 그 상태면 아무것도 하지 않는다
+void setTimerSound(String? scene) {
+  final id = ReadingStore.instance.active?.id;
+  if (id == null || scene == timerSoundNow || (scene != null && !scenes.any((s) => s.id == scene))) return;
+  final cur = timerScene;
+  // 켜 두었지만 재생하지 못한 소리를 끄는 것도 여기(책 표지는 끌 소리가 없다)
+  if (scene == null && cur.page == coverPage) return;
+  _put(id, scene ?? cur.page, muted: scene == null);
+  _follow();
 }
 
 /// 읽던 책을 바꿔 새 기록으로 이어 잴 때: 보던 배경과 소리를 새 기록으로 옮긴다

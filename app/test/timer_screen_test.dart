@@ -260,6 +260,32 @@ void main() {
     expect(soundWantedFor('ss2'), isTrue);
   });
 
+  screenTest('위젯의 스피커: 빗소리 → 벽난로 → 꺼짐으로 돌고, 열려 있는 타이머 화면 배경도 따라 바뀐다', (t) async {
+    begin();
+    await open(t);
+    expect(timerSoundNow, isNull);
+    setTimerSound(null); // 책 표지는 끌 소리가 없다
+    expect(timerScene, (page: coverPage, muted: false));
+    setTimerSound('rain');
+    await t.pumpAndSettle();
+    expect(timerScene, (page: 'rain', muted: false));
+    expect(find.bySemanticsLabel('창가의 빗소리 켜짐, 눌러서 소리 끄기'), findsOneWidget);
+    setTimerSound('fire');
+    await t.pumpAndSettle();
+    expect((timerScene, timerSoundNow), ((page: 'fire', muted: false), 'fire'));
+    expect(find.bySemanticsLabel('벽난로 켜짐, 눌러서 소리 끄기'), findsOneWidget);
+    setTimerSound(null);
+    await t.pumpAndSettle();
+    expect((timerScene, timerSoundNow), ((page: 'fire', muted: true), null));
+    expect(find.bySemanticsLabel('소리 꺼짐, 눌러서 벽난로 켜기'), findsOneWidget);
+    // 꺼짐 다음은 마지막으로 쓴 소리가 아니라 다시 빗소리, 모르는 소리는 무시
+    setTimerSound('wave');
+    expect(timerSoundNow, isNull);
+    setTimerSound('rain');
+    await t.pumpAndSettle();
+    expect(timerSoundNow, 'rain');
+  });
+
   screenTest('소리 배경을 누르면 영상이 멈추고 다시 누르면 움직인다. 단추를 누르는 것은 배경 멈추기가 아니다', (t) async {
     begin();
     showTimerPage('rain');

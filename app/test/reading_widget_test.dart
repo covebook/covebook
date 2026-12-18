@@ -1,7 +1,6 @@
 // 홈 화면 '읽는 책' 위젯(2026-12-02): 넘기는 값과, 위젯이 놓여 있을 때 앱이 꺼져 있던 동안의 시간
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/domain/reading.dart';
-import 'package:chaekjang/services/ambient.dart';
 import 'package:chaekjang/services/reading_widget.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -107,11 +106,13 @@ void main() {
       final reading = shelfReadingData(lib, active: a, ids: const ['b3', 'b1']);
       expect(((reading['books']! as Map)['b3']! as Map)['canStart'], isTrue);
       expect(reading['timer'], {'id': 'ss_9', 'book': 'b3', 'running': true, 'since': 1000, 'acc': 5000});
-      // 재는 동안은 지금 소리와 이름도(2026-12-17 사용자 '위젯에 소리 아이콘도 … 무슨 소린지도'), 재지 않으면 없다
-      final rain = shelfReadingData(lib, active: a, ids: const ['b3'], sound: (on: true, name: sceneShortName('rain')));
-      expect((rain['timer']! as Map)['sound'], {'on': true, 'name': '빗소리'});
-      expect(sceneShortName('fire'), '벽난로');
-      expect(shelfReadingData(lib, active: null, ids: const ['b3'], sound: (on: false, name: '빗소리'))['timer'], isNull);
+      // 재는 동안은 지금 소리와, 스피커를 누를 때마다 도는 차례도(2026-12-18 사용자: 빗소리 → 벽난로 → 꺼짐). 재지 않으면 없다
+      const all = [{'id': 'rain', 'name': '빗소리'}, {'id': 'fire', 'name': '벽난로'}];
+      final rain = shelfReadingData(lib, active: a, ids: const ['b3'], sound: (now: 'rain'));
+      expect((rain['timer']! as Map)['sound'], {'now': 'rain', 'all': all});
+      final off = shelfReadingData(lib, active: a, ids: const ['b3'], sound: (now: null));
+      expect((off['timer']! as Map)['sound'], {'now': null, 'all': all});
+      expect(shelfReadingData(lib, active: null, ids: const ['b3'], sound: (now: null))['timer'], isNull);
     });
   });
 }

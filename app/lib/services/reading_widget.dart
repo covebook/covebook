@@ -8,7 +8,8 @@
 // 위젯이 놓여 있으면 시간은 실제 시계로 잰다(위젯이 스스로 흐르는 시계를 보여 주므로 앱이 꺼져 있던 동안도 센다, ReadingStore.wallClock).
 // iOS는 위젯이 앱 상자 밖이라 저장을 고치지 못한다: 위젯이 누른 시각을 남기고(rw.pending), 앱이 앞으로 올 때 그 시각으로 따라 한다(takePending).
 // 위젯에서 시작한 독서는 분위기 소리를 켜지 않는다(홈 화면에서 갑자기 소리가 나지 않게). Android는 재는 동안 위젯의 스피커로 켜고 끈다
-// (2026-12-17 사용자 '위젯에 소리 아이콘도 … 무슨 소린지도'): 앱이 꺼져 있으면 소리를 낼 곳이 없어 앱이 열리며 켜진다('sound:책 id')
+// (2026-12-17 사용자 '위젯에 소리 아이콘도 … 무슨 소린지도'). 누를 때마다 꺼짐 → 빗소리 → 벽난로 → 꺼짐(2026-12-18 사용자
+// '한 번 더 누르면 난로 … 한 번 더 누르면 꺼지게'): 차례(all)를 넘겨 위젯이 다음 소리를 정하고, 앱은 그 소리로 맞춘다(빠르게 눌러도 어긋나지 않는다). 앱이 꺼져 있으면 소리를 낼 곳이 없어 앱이 열리며 켜진다('sound:책 id')
 library;
 
 import 'dart:async';
@@ -49,13 +50,13 @@ Map<String, Object?>? _timerOf(Active? active) => active == null
     : {'id': active.id, 'book': active.myBookId, 'running': active.runningSince != null, 'since': active.runningSince, 'acc': active.accumulatedMs};
 
 /// Android 책장 위젯 읽기 화면에 넘길 값(시험할 수 있게 순수 함수): 위젯 칸에 있는 책(ids)마다 제목 · 지은이 · 쪽 · 표지 · 갈피, 진행 중 독서 하나.
-/// sound: 지금 독서의 소리(켜졌는지 · 켜고 꺼지는 소리 이름). canStart: 완독한 책은 위젯에서 바로 재지 않는다(다시 읽기를 물어야 해서 앱을 연다). 다른 책을 재는 중인지는 위젯이 timer로 가린다
+/// sound: 지금 나는 소리의 id(꺼져 있으면 now: null)와, 위젯의 스피커가 도는 소리 차례. canStart: 완독한 책은 위젯에서 바로 재지 않는다(다시 읽기를 물어야 해서 앱을 연다). 다른 책을 재는 중인지는 위젯이 timer로 가린다
 Map<String, Object?> shelfReadingData(
   Library lib, {
   required Active? active,
   required List<String> ids,
   Map<String, String> covers = const {},
-  ({bool on, String name})? sound,
+  ({String? now})? sound,
 }) {
   final books = <String, Object?>{};
   for (final id in ids) {
@@ -72,7 +73,12 @@ Map<String, Object?> shelfReadingData(
     };
   }
   final timer = _timerOf(active);
-  if (timer != null && sound != null) timer['sound'] = {'on': sound.on, 'name': sound.name};
+  if (timer != null && sound != null) {
+    timer['sound'] = {
+      'now': sound.now,
+      'all': [for (final s in scenes) {'id': s.id, 'name': sceneShortName(s.id)}],
+    };
+  }
   return {'v': 2, 'books': books, 'timer': timer};
 }
 
@@ -213,7 +219,7 @@ class ReadingWidget with WidgetsBindingObserver {
         final c = await _coverOf(lib.lib, id);
         if (c != null) covers[id] = c;
       }
-      text = jsonEncode(shelfReadingData(lib.lib, active: active, ids: ids, covers: covers, sound: (on: timerSoundOn, name: sceneShortName(timerSoundScene))));
+      text = jsonEncode(shelfReadingData(lib.lib, active: active, ids: ids, covers: covers, sound: (now: timerSoundNow)));
     } else {
       final ids = readListIds(lib.lib, day: today(), activeId: active?.myBookId, added: SettingsStore.instance.readList);
       final cover = await _coverOf(lib.lib, featuredRead(lib.lib, ids, active).id);
@@ -243,11 +249,13 @@ class ReadingWidget with WidgetsBindingObserver {
     return null;
   }
 
-  // 위젯의 스피커: 타이머 화면의 스피커를 누른 것과 같다(책 표지면 마지막으로 쓴 소리 배경으로). 이미 그 상태면 그대로
-  Future<void> _sound(bool on) async {
+  // 위젯의 스피커: 위젯이 고른 다음 소리로(null이면 끈다). 타이머 화면 배경도 따라 바뀐다
+  Future<void> _sound(String? scene) async {
     await ReadingStore.instance.load();
     await SettingsStore.instance.load();
-    if (ReadingStore.instance.active != null && timerSoundOn != on) tapSpeaker(on: !on);
+    setTimerSound(scene);
+    // 위젯은 먼저 바꿔 그려 두었다: 켜지 못했으면 넘길 값이 앞과 같아도 다시 넘겨 바로잡는다
+    _sent = '';
     _schedule();
   }
 
@@ -262,8 +270,8 @@ class ReadingWidget with WidgetsBindingObserver {
         final book = args['book'] as String?;
         await widgetToggle(book: book, page: book == null ? null : LibraryModel.instance.lib.books[book]?.currentPage);
         return true;
-      case 'soundOn' || 'soundOff':
-        await _sound(args['action'] == 'soundOn');
+      case 'sound':
+        await _sound(args['scene'] as String?);
         return true;
     }
     throw MissingPluginException();

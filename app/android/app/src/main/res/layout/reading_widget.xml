@@ -90,7 +90,7 @@
           android:src="@drawable/rw_ic_play" />
       </LinearLayout>
 
-      <!-- 재는 중: 스피커 + 지금 소리 이름(2026-12-17 사용자 '무슨 소린지도 있고'). 누르면 켜고 끈다. 위젯이 좁으면 숨긴다 -->
+      <!-- 재는 중: 스피커 + 지금 소리 이름(2026-12-17 사용자 '무슨 소린지도 있고'). 누를 때마다 빗소리 → 벽난로 → 꺼짐(2026-12-18). 위젯이 좁으면 숨긴다 -->
       <LinearLayout
         android:id="@+id/rw_sound"
         android:layout_width="wrap_content"
