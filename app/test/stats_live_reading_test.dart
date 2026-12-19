@@ -13,11 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 const t1 = '2026-11-01T01:00:00.000Z';
 const min = 60000;
 
-Library lib({Map<String, Session> sessions = const {}, Map<String, Bookmark> bookmarks = const {}}) => Library(
+Library lib({Map<String, Session> sessions = const {}}) => Library(
       editions: {'ed1': Edition(id: 'ed1', title: '소년이 온다', authors: const ['한강'], source: 'photo', pageCount: 216, createdAt: t1, updatedAt: t1)},
       books: {'bk1': MyBook(id: 'bk1', editionId: 'ed1', status: ReadStatus.reading, createdAt: t1, updatedAt: t1)},
       sessions: {...sessions},
-      bookmarks: {...bookmarks},
     );
 
 /// 지금부터 [ms]만큼 읽은 독서. 자정 바로 뒤에 시험해도 오늘이 되게 시작 시각은 지금으로 두고 읽은 시간만 쌓는다
@@ -61,10 +60,9 @@ void main() {
         expect(sessionDay(s), today());
       }
     });
-    test('1분이 안 되면 끝내도 기록하지 않으므로 얹지 않는다. 그동안 갈피를 남겼으면 얹는다', () {
-      expect(liveSession(lib(), active(59 * 1000, running: false), now), isNull);
-      final withMark = lib(bookmarks: {'bm1': Bookmark(id: 'bm1', myBookId: 'bk1', sessionId: 'ss1', text: '한 줄', createdAt: t1, updatedAt: t1)});
-      expect(liveSession(withMark, active(59 * 1000, running: false), now), isNotNull);
+    test('몇 초 읽은 것도 얹는다(끝내면 그만큼 기록된다, 2026-12-19)', () {
+      expect(liveSession(lib(), active(3 * 1000, running: false), now)!.durationMs, 3000);
+      expect(liveSession(lib(), active(0, running: true), now), isNotNull, reason: '막 시작한 독서');
     });
     test('재는 독서가 없거나 이미 저장한 기록이면 얹지 않는다, 지운 책이면 책 없이', () {
       expect(liveSession(lib(), null, now), isNull);
@@ -104,13 +102,16 @@ void main() {
   testWidgets('재는 동안 1분마다 다시 센다', (t) async {
     final sem = t.ensureSemantics();
     await pumpStats(t, lib());
-    set(active(59 * 1000 + 900, running: true));
+    set(active(0, running: true));
     await t.pump();
-    expect(todayCell('기록 없음'), findsOneWidget);
+    expect(plainHas('지금 읽는 중'), findsOneWidget, reason: '시작하자마자');
+    set(active(119 * 1000 + 900, running: true));
+    await t.pump();
+    expect(todayCell('소년이 온다, 1분'), findsOneWidget);
     // 시험 시계는 빨리 감아도 DateTime.now는 실제 시각이라 실제로 조금 기다린다
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     await t.pump(const Duration(seconds: 1));
-    expect(todayCell('소년이 온다, 1분'), findsOneWidget);
+    expect(todayCell('소년이 온다, 2분'), findsOneWidget);
     set(null);
     await t.pumpAndSettle();
     sem.dispose();

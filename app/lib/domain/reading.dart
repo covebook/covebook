@@ -335,20 +335,17 @@ FinishDraft finishActive(Active a, num now, [num? endAt]) {
   return FinishDraft(id: a.id, myBookId: a.myBookId, startedAt: a.startedAt, endedAt: isoOf(end), durationMs: duration, startPage: a.startPage);
 }
 
-/// 이보다 짧은 독서는 기록으로 남기지 않는다(켤 때 멈춰 있던 독서도 이보다 짧으면 지운다)
-const staleMinMs = 60 * 1000;
-
-/// 1분이 안 되는 독서는 기록으로 남기지 않는다(2026-12-17: 잘못 누른 몇 초가 달력의 '읽은 날'과 기록 목록에 남았다. 멈춰 둔 독서 · 책 바꾸기는 전부터 1분이 기준이었다).
-/// 그동안 갈피를 남겼으면 짧아도 남긴다
-bool tooShortToKeep(Library lib, FinishDraft d) => d.durationMs < staleMinMs && !lib.bookmarks.values.any((m) => m.sessionId == d.id);
+/// 이보다 짧으면 기록할 시간이 없다(화면의 가장 작은 단위가 1초). 그 밖의 독서는 몇 초라도 모두 기록한다.
+/// 2026-12-17에 '1분이 안 되면 기록하지 않기'를 넣었다가 2026-12-19 사용자 '기록 안 되는거 고쳐'로 뺐다: 짧게 읽고 ■를 누르면 달력에도 기록에도 남지 않아
+/// 장애로 보였다(잘못 누른 몇 초는 기록 줄에서 지운다)
+const recordMinMs = 1000;
 
 /// 지금 재는(또는 멈춰 둔) 독서를 지금 끝냈을 때의 기록. 통계가 저장한 기록과 함께 세어 읽은 시간이 바로 보인다
 /// (2026-12-19 사용자 '읽은직후에 바로 달력에 반영이 안 되는데': ■로 끝내야만 달력에 나와, 멈춰 두거나 장면만 닫으면 읽기 탭의 '오늘 N분'과 달랐다).
-/// 끝내도 기록하지 않을 짧은 독서와 이미 저장한 독서는 null
+/// 막 시작한 때부터 넣는다(통계는 1분마다 다시 세서, 짧다고 빼면 시작하고 바로 온 달력에 1분 동안 없다). 이미 저장한 독서는 null
 Session? liveSession(Library lib, Active? a, num now) {
   if (a == null || lib.sessions.containsKey(a.id)) return null;
   final d = wholeSeconds(finishActive(a, now));
-  if (tooShortToKeep(lib, d)) return null;
   return Session(
     id: d.id,
     startedAt: d.startedAt,

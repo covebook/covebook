@@ -119,7 +119,7 @@ class _FinishScreenState extends State<FinishScreen> {
 
   // 저장하지 않고 뒤로: 묻지 않고 적은 데까지 저장하고 시작한 화면으로 돌아가 토스트로 알린다
   // (2026-11-26 사용자 '화면 나가면 그냥 거기까지 기록하고 (팝업이나 그렇게 떠서 하는 거면 그냥 기록하고)'. 전에는 '저장하지 않고 나갈까요?'를 물었다).
-  // 막힌 쪽 칸(전체 쪽수보다 큼 · 시작 쪽보다 앞)은 빼고 시간 · 메모는 남긴다. 1분이 안 되고 적은 것도 없으면 기록하지 않고 알린다(finish_reading saveDraftAsIs).
+  // 막힌 쪽 칸(전체 쪽수보다 큼 · 시작 쪽보다 앞)은 빼고 시간 · 메모는 남긴다. 몇 초라도 기록한다(finish_reading saveDraftAsIs).
   // 저장하지 못하면 초안은 적은 칸까지 읽기 탭에 남고 돌아온 화면에서 확인창으로 알린다
   void _leaveSaving() {
     if (_leaving || _saving || _saved != null) return;
@@ -133,7 +133,7 @@ class _FinishScreenState extends State<FinishScreen> {
     final nav = Navigator.of(context);
     _toStart();
     saveDraftAsIs(draft).then((saved) {
-      if (nav.mounted) saved ? showReadSaved(nav, draft) : showTooShort(nav, draft);
+      if (nav.mounted && saved) showReadSaved(nav, draft);
     }, onError: (Object e) {
       if (nav.mounted) appAlert(nav.context, '저장하지 못했어요', '독서 기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });
@@ -452,17 +452,5 @@ void showReadSaved(NavigatorState nav, FinishDraft d) {
   showToast(nav.context, '$when ${formatDurationShort(total)} 읽었어요', action: '달력에서 보기', oneLine: true, onAction: () {
     root.popUntil((r) => r.isFirst);
     AppNav.instance.goCalendar(day);
-  });
-}
-
-/// 1분이 안 돼 기록하지 않은 독서를 알린다(2026-12-17). 그래도 남기고 싶으면 '기록하기'. 1초도 안 되면 말할 것이 없다
-void showTooShort(NavigatorState nav, FinishDraft d) {
-  if (d.durationMs < 1000) return;
-  showToast(nav.context, '1분이 안 돼 기록하지 않았어요', action: '기록하기', oneLine: true, onAction: () {
-    keepShortReading(d).then((_) {
-      if (nav.mounted) showReadSaved(nav, d);
-    }, onError: (Object e) {
-      if (nav.mounted) appAlert(nav.context, '독서 기록을 저장하지 못했어요', errorText(e));
-    });
   });
 }

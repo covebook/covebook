@@ -33,13 +33,10 @@ int? pageOf(String? v) {
   return v != null && v.trim().isNotEmpty && n != null && n > 0 ? n : null;
 }
 
-/// 기록하지 않은 짧은 독서를 그래도 남긴다(토스트 '기록하기')
-Future<void> keepShortReading(FinishDraft d) => LibraryModel.instance.addSession(SessionInput(id: d.id, myBookId: d.myBookId, startedAt: d.startedAt, endedAt: d.endedAt, durationMs: d.durationMs));
-
 /// 적어 둔 그대로 저장(묻지 않고 거기까지 기록, 2026-11-26 사용자 '화면 나가면 그냥 거기까지 기록하고 (팝업이나 그렇게 떠서 하는 거면 그냥 기록하고)').
 /// 칸 글자를 넘기지 않으면 초안에 남은 것(쪽 · 메모, 시작 쪽은 그 책의 지금 쪽)을 쓴다. 독서 끝 화면이 저장 단추에서 막는 쪽
 /// (전체 쪽수보다 큼 · 시작 쪽보다 앞)은 빼고 시간과 메모는 남긴다. 저장하면 true.
-/// 1분이 안 되고 적은 것도 없으면 기록하지 않는다(false. 부른 쪽이 '1분이 안 돼 기록하지 않았어요'를 알리고 '기록하기'를 준다)
+/// 몇 초라도 기록한다. 1초가 안 되면 기록할 시간이 없어 초안만 비우고 false
 Future<bool> saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages, String? memo}) {
   final job = _saveDraftAsIs(draft, startPage: startPage, pages: pages, memo: memo);
   final wait = job.then<void>((_) {}, onError: (Object _) {});
@@ -58,8 +55,7 @@ Future<bool> _saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages
   final model = LibraryModel.instance;
   await model.load();
   final n = draft.notes;
-  final typed = pageOf(pages ?? n?.pages) != null || (memo ?? n?.memo ?? '').trim().isNotEmpty;
-  if (draft.durationMs < 1000 || (!typed && tooShortToKeep(model.lib, draft))) {
+  if (draft.durationMs < recordMinMs) {
     await ReadingStore.instance.clearPending();
     return false;
   }
@@ -78,7 +74,7 @@ Future<bool> _saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages
 /// 앱을 다시 켰을 때 남아 있던 독서를 묻지 않고 거기까지 기록한다(2026-11-26 사용자 '멈춰 둔 독서가 있어요 이런 거 그냥 기록해').
 /// 전에는 창 셋이 물었다: 저장하지 않은 독서 기록이 있어요 · 멈춰 둔 독서가 있어요 · 지난 독서가 중간에 멈췄어요.
 /// - 끝내고 저장하지 않은 초안: 적어 둔 쪽 · 메모 그대로
-/// - 멈춰 둔 독서(켤 때 일시정지였던 것, 1분 미만은 ReadingStore.load가 지운다): 멈춘 때까지
+/// - 멈춰 둔 독서(켤 때 일시정지였던 것, 1초 미만은 ReadingStore.load가 지운다): 멈춘 때까지
 /// - 앱이 꺼져 멈춘 독서: 마지막으로 확인된 때까지(1분 미만 꺼졌던 것은 읽던 중이라 그 시간도 넣는다, askGapMs)
 /// 저장한 기록을 돌려준다. 저장하지 못하면 예외(그 기록은 저장 전 초안으로 읽기 탭에 남고 다음에 켤 때 다시 저장한다)
 Future<List<FinishDraft>> settleLeftoverReading() async {
@@ -130,7 +126,7 @@ Future<Object?> resumeReading([num? at]) async {
   }
   final draft = rs.finish(a.lastBeat);
   try {
-    if (draft != null && draft.durationMs >= 1000) {
+    if (draft != null && draft.durationMs >= recordMinMs) {
       await saveFinishedReading(draft, startPage: draft.startPage);
     } else {
       await rs.clearPending();
@@ -174,7 +170,7 @@ Future<String?> saveAndStartOther(String? nextBookId) async {
   final rs = ReadingStore.instance;
   final draft = rs.finish();
   if (draft == null) return null;
-  if (draft.durationMs >= 1000) {
+  if (draft.durationMs >= recordMinMs) {
     await saveFinishedReading(draft, startPage: draft.startPage);
   } else {
     await rs.clearPending();

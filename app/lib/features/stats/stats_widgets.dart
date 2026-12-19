@@ -494,16 +494,18 @@ class SessionRow extends StatelessWidget {
     final name = bookTitle(lib, s.myBookId) ?? NoBookCover.name;
     final range = live == null ? timeRange(s.startedAt, s.endedAt) : [live! ? '지금 읽는 중' : '일시정지', '${timeLabel(DateTime.parse(s.startedAt))}부터'].join(metaSep);
     final pause = live == null && hasPause(s);
+    // 재는 중인 시간은 분까지만(초를 적으면 1분 동안 멈춘 것처럼 보인다)
+    final time = live ?? false ? formatDuration(math.max(1, s.durationMs)) : formatDurationShort(s.durationMs);
     final w = BookRow.coverWidth(BookRowSize.small);
     final id = s.myBookId;
     return BookRow(
       cover: id != null && lib.books.containsKey(id) ? LinkedCover(lib: lib, id: id, width: w) : NoBookCover(width: w),
       title: name,
       meta: range,
-      label: [name, ...range.split(metaSep), formatDurationShort(s.durationMs), if (pause) '일시정지 시간 제외', if (live != null) '읽기 화면으로'].join(', '),
+      label: [name, ...range.split(metaSep), time, if (pause) '일시정지 시간 제외', if (live != null) '읽기 화면으로'].join(', '),
       onPress: onPress,
       trailing: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        Text(formatDurationShort(s.durationMs), style: AppType.recordDuration),
+        Text(time, style: AppType.recordDuration),
         // 공통 규칙 9장: 일시정지를 뺀 시간 표시는 '일시정지 시간 제외' 한 말('실제 독서'였다)
         if (pause) Text('일시정지 시간 제외', style: AppType.caption),
       ]),

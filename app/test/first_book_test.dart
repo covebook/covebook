@@ -5,13 +5,12 @@ import 'dart:ui' as ui;
 
 import 'package:chaekjang/app/app_nav.dart';
 import 'package:chaekjang/domain/library.dart';
-import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
 import 'package:chaekjang/domain/reading.dart' show FinishDraft;
 import 'package:chaekjang/features/bookmark/bookmark_empty.dart';
 import 'package:chaekjang/features/home/first_book_coach.dart';
 import 'package:chaekjang/features/home/first_mark_sheet.dart';
 import 'package:chaekjang/features/home/place_sheet.dart';
-import 'package:chaekjang/features/reading/finish_screen.dart' show showReadSaved, showTooShort;
+import 'package:chaekjang/features/reading/finish_screen.dart' show showReadSaved;
 import 'package:chaekjang/features/reading/read_list.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:chaekjang/store/mini_timer_store.dart' show MiniTimerPlace;
@@ -20,7 +19,6 @@ import 'package:chaekjang/store/reading_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/ui/kit.dart' show Space;
 import 'package:chaekjang/ui/theme.dart';
-import 'package:chaekjang/store/finish_reading.dart' show saveDraftAsIs;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -368,34 +366,6 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('방금 꽂은 책으로 읽기를 시작해 보세요'), findsNothing);
     expect(find.text('읽기 목록에 추가'), findsOneWidget);
-  });
-
-  testWidgets('1분이 안 되는 독서는 기록하지 않고 알린다. 기록하기를 누르면 남고, 갈피를 남겼거나 적은 것이 있으면 짧아도 남는다(2026-12-17)', (t) async {
-    t.view.physicalSize = const Size(1080, 2400);
-    t.view.devicePixelRatio = 3;
-    addTearDown(t.view.reset);
-    final m = LibraryModel.instance;
-    final l = lib();
-    final at = DateTime.now().toUtc().toIso8601String();
-    m.useForTest(Library(editions: l.editions, books: l.books, bookmarks: {'m': Bookmark(id: 'm', myBookId: 'b1', sessionId: '갈피', text: '글', createdAt: at, updatedAt: at)}));
-    m.writeChanges = (_) async {};
-    addTearDown(() => m.writeChanges = applyLocalChanges);
-    FinishDraft draft(String id, int ms) => FinishDraft(id: id, startedAt: at, endedAt: at, durationMs: ms, myBookId: 'b1');
-    expect(await t.runAsync(() => saveDraftAsIs(draft('짧음', 42000))), isFalse);
-    expect(await t.runAsync(() => saveDraftAsIs(draft('갈피', 42000))), isTrue);
-    expect(await t.runAsync(() => saveDraftAsIs(draft('쪽', 42000), pages: '12')), isTrue);
-    expect(await t.runAsync(() => saveDraftAsIs(draft('일분', 60000))), isTrue);
-    expect(m.lib.sessions.keys, unorderedEquals(['갈피', '쪽', '일분']));
-    await t.pumpWidget(MaterialApp(home: Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () => showTooShort(Navigator.of(c), draft('짧음', 42000)), child: const Text('끝')))))));
-    await t.tap(find.text('끝'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.textContaining('1분이 안 돼 기록하지 않았어요', findRichText: true), findsWidgets);
-    await t.tap(find.text('기록하기'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(m.lib.sessions['짧음']?.durationMs, 42000);
-    await t.pumpAndSettle(const Duration(seconds: 6));
   });
 
   group('독서를 끝낸 알림', () {

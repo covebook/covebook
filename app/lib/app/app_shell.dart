@@ -26,7 +26,7 @@ import '../features/home/home_popup.dart';
 import '../features/home/home_screen.dart';
 import '../features/home/year_notice_dialog.dart' show offerYearNotice;
 import '../features/iap/store_screen.dart' show openStore;
-import '../features/reading/finish_screen.dart' show showReadSaved, showTooShort;
+import '../features/reading/finish_screen.dart' show showReadSaved;
 import '../features/reading/read_list.dart';
 import '../features/reading/reading_screen.dart' show closeReadingScene, readingSceneRoute;
 import '../features/record/record_tab.dart' show RecordTab;
@@ -370,8 +370,7 @@ class _AppShellState extends State<AppShell> {
     if (d == null || !mounted) return;
     closeReadingScene(Navigator.of(context));
     saveDraftAsIs(d).then((saved) {
-      if (!mounted) return;
-      if (!saved) return showTooShort(Navigator.of(context), d);
+      if (!mounted || !saved) return;
       // 다른 독서 알림처럼 한 줄(2026-12-16 사용자 '2줄 말고 한 줄로'). 책 제목은 뺐다: 돌아온 읽기 탭 맨 위가 그 책이다
       showToast(context, '전화 등으로 끊겨서 ${withJosa(formatDurationPrecise(d.durationMs), '을', '를')} 기록했어요', oneLine: true);
     }, onError: (Object e) {
@@ -542,7 +541,7 @@ class _AppShellState extends State<AppShell> {
     final nav = Navigator.of(context, rootNavigator: true);
     closeReadingScene(nav);
     saveDraftAsIs(d).then((saved) {
-      if (nav.mounted) saved ? showReadSaved(nav, d) : showTooShort(nav, d);
+      if (nav.mounted && saved) showReadSaved(nav, d);
     }, onError: (Object e) {
       if (mounted) appAlert(context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });
