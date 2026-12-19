@@ -3,7 +3,7 @@
 // 2026-11-24 사용자 시안: 머리 '+'는 책장에 꽂기 시트(place_sheet.dart, 표지를 끌어 원하는 자리에 꽂는다. 책 추가 화면은 시트의 '새 책 찾기'),
 // 책을 끄는 동안 아래 흰 X(빼기 자리, RemoveZone)에 놓으면 책장에서 뺀다.
 // 2026-11-27 사용자 첫 책 꽂기 안내: 빈 책장이면 하단 탭 위에 '첫 책 꽂기'(책 고르기 · 검색 → 책을 들고 돌아와 꽂기 시트, 그 표지만 밝게 first_book_coach.dart).
-// 첫 책이 놓이면 안내를 끝내고 적어 둔다(store/onboarding_store.dart)
+// 첫 책이 놓이면 꾸미기 → 첫 갈피 → 책 빼기 차례로 잇고, 다 하면 적어 둔다(store/onboarding_store.dart)
 library;
 
 import 'dart:async';
@@ -21,7 +21,7 @@ import '../../app/idle_bars.dart';
 import '../../services/qa_probe.dart';
 import '../../services/cover_colors.dart';
 import '../../ui/alert.dart' show appAlert;
-import '../../ui/feedback.dart' show errorText, showToast;
+import '../../ui/feedback.dart' show errorText, showToast, toastShowing;
 import '../../ui/kit.dart' show Btn, Pressable, Shape, Space, contentMax, ToastAvoid;
 import 'locked_rows.dart';
 import '../../store/entitlement_store.dart';
@@ -604,7 +604,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     await _placement.ensure();
     if (!mounted || _decorating) return;
     _placedNow.clear();
-    setState(() => _placeOpen = true);
+    setState(() {
+      _takeOn = false;
+      _placeOpen = true;
+    });
     TapSettle.changed();
     tabBarHidden.value = true;
     MiniTimerPlace.instance.setHidden(true);
@@ -622,6 +625,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       MiniTimerPlace.instance.setHidden(false);
       IdleBars.instance.poke();
       _leaveYear();
+      if (Onboarding.instance.nextBook != null) _offerNextSoon();
     }
   }
 
@@ -734,17 +738,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 서버의 서재를 받는 중이면 아직 정하지 않는다: 책이 있는 계정인데 받기 전이라 빈 책장으로 보였다(2026-12-17 QA)
     if (l == null || _firstPull) return;
     if (!ob.loaded) {
-      // 첫 갈피 차례에서 앱을 껐으면 책장이 보이고 잠깐 뒤 다시 띄운다
+      // 첫 책 다음 차례에서 앱을 껐으면 책장이 보이고 잠깐 뒤 그 차례부터 다시 띄운다
       ob.load(anyBooks: lib.books.isNotEmpty || l.placements.isNotEmpty).then((_) {
-        if (mounted && ob.markBook != null) _offerMarkSoon();
+        if (mounted && ob.nextBook != null) _offerNextSoon();
       }).ignore();
       return;
     }
     if (ob.active && l.placements.isNotEmpty) {
-      // 다른 길(책 추가의 '책장에 진열' · 동기화)로 책이 생겼다: 한 권이면 그 책으로 첫 갈피 차례, 여러 권이면 끝
+      // 다른 길(책 추가의 '책장에 진열' · 동기화)로 책이 생겼다: 한 권이면 그 책으로 다음 차례, 여러 권이면 끝
       ob.finish(l.placements.length == 1 ? l.placements.first.bookId : null);
       _stopCoach();
-      if (ob.markBook != null) _offerMarkSoon();
+      if (ob.nextBook != null) _offerNextSoon();
+    } else if (_takeOn && ob.takeBook != null && placementOf(l, ob.takeBook!) == null) {
+      // 빼 볼 책을 다른 길(책 시트 · 다른 기기)로 뺐다: 안내는 끝
+      _endTake();
+      ob.stop();
     }
   }
 
@@ -778,7 +786,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   /// 첫 책이 책장에 놓였다: 첫 책 차례를 끝내 적어 두고(다시 띄우지 않는다) 시트를 내리고 그 책을 보여 준다(그 줄로 넘기고 잠깐 윤곽 빛).
-  /// 놓은 선반을 잠깐 그대로 보여 준 뒤 첫 갈피 차례(2026-11-27 사용자 '꽂은 뒤에는 선반이 잠깐 그대로 보여야 내가 놓은 느낌이 살아')
+  /// 놓은 선반을 잠깐 그대로 보여 준 뒤 다음 차례(2026-11-27 사용자 '꽂은 뒤에는 선반이 잠깐 그대로 보여야 내가 놓은 느낌이 살아')
   void _firstPlaced(String id) {
     Onboarding.instance.finish(id);
     _stopCoach();
@@ -786,50 +794,66 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (!mounted) return;
     _pendingFocus = id;
     _tryFocus();
-    _markShown = DateTime.now();
-    _offerMarkSoon(_markPause);
+    _nextShown = DateTime.now();
+    _offerNextSoon(_nextPause);
   }
 
-  // ---------- 첫 갈피(첫 안내 마지막 차례, 2026-11-27 사용자) ----------
-  /// 첫 책을 꽂은 뒤 선반을 그대로 보여 주는 시간(윤곽 빛 2.5초 안)
-  static const _markPause = Duration(milliseconds: 1800);
-  Timer? _markTimer;
-  bool _markOpen = false;
+  // ---------- 첫 책 다음 차례들: 꾸미기 → 첫 갈피 → 책 빼기(2026-12-18 사용자) ----------
+  /// 차례 사이에 선반을 그대로 보여 주는 시간(윤곽 빛 2.5초 안)
+  static const _nextPause = Duration(milliseconds: 1800);
+  Timer? _nextTimer;
+  bool _nextOpen = false;
 
-  /// 책장이 (다른 탭 · 화면 · 시트 없이) 보이기 시작한 때: 그로부터 [_markPause] 뒤에 띄운다
-  DateTime? _markShown;
+  /// 책장이 (다른 탭 · 화면 · 시트 없이) 보이기 시작한 때: 그로부터 [_nextPause] 뒤에 띄운다
+  DateTime? _nextShown;
 
-  void _offerMarkSoon([Duration d = const Duration(milliseconds: 800)]) {
-    _markTimer?.cancel();
-    _markTimer = Timer(d, _offerMark);
+  void _offerNextSoon([Duration d = const Duration(milliseconds: 800)]) {
+    _nextTimer?.cancel();
+    _nextTimer = Timer(d, _offerNext);
   }
 
-  /// 첫 갈피 시트: 책장 탭이 앞에 있고 위에 다른 화면 · 시트가 없고 책장을 다 그렸을 때만(아니면 조금 있다 다시 본다).
-  /// 그 책이 없어졌거나 책장에서 뺐거나 이미 갈피가 있으면 이 차례는 끝낸다
-  Future<void> _offerMark() async {
-    final ob = Onboarding.instance, id = ob.markBook, model = LibraryModel.instance;
-    if (id == null || !mounted || _markOpen) return;
-    if (!model.loaded) return _offerMarkSoon();
+  /// 다음 차례를 띄운다: 책장 탭이 앞에 있고 위에 다른 화면 · 시트 · 알림이 없고 책장을 다 그렸을 때만(아니면 조금 있다 다시 본다).
+  /// 그 책이 없어졌거나 책장에서 뺐으면 안내를 끝내고, 이미 갈피가 있으면 갈피 차례만 건너뛴다
+  Future<void> _offerNext() async {
+    final ob = Onboarding.instance, id = ob.nextBook, model = LibraryModel.instance;
+    if (id == null || !mounted || _nextOpen || _takeOn) return;
+    if (!model.loaded) return _offerNextSoon();
     final lib = model.lib, l = _placement.layout;
     final b = lib.books[id];
-    if (b == null || b.hiddenAt != null || (l != null && placementOf(l, id) == null) || lib.bookmarks.values.any((m) => m.myBookId == id)) {
-      ob.finishMark();
+    if (b == null || b.hiddenAt != null || (l != null && placementOf(l, id) == null)) {
+      ob.stop();
       return;
     }
-    final visible = l != null && MiniTimerPlace.instance.tab == '/' && ModalRoute.of(context)?.isCurrent != false && !_placeOpen && !_decorating && _drag == null;
+    if (ob.markBook != null && lib.bookmarks.values.any((m) => m.myBookId == id)) ob.finishMark();
+    final visible = l != null && MiniTimerPlace.instance.tab == '/' && ModalRoute.of(context)?.isCurrent != false && !_placeOpen && !_decorating && _drag == null && !toastShowing;
     if (!visible) {
-      _markShown = null;
-      return _offerMarkSoon();
+      _nextShown = null;
+      return _offerNextSoon();
     }
-    final wait = _markPause - DateTime.now().difference(_markShown ??= DateTime.now());
-    if (wait > Duration.zero) return _offerMarkSoon(wait);
+    final wait = _nextPause - DateTime.now().difference(_nextShown ??= DateTime.now());
+    if (wait > Duration.zero) return _offerNextSoon(wait);
     // 굽는 중이면 다 그린 뒤에(올라오는 갈피가 새 그림 위에 보이게)
-    if (_busy || _case == null) return _offerMarkSoon(const Duration(milliseconds: 300));
-    _markOpen = true;
+    if (_busy || _case == null) return _offerNextSoon(const Duration(milliseconds: 300));
+    if (ob.decoBook != null) {
+      _nextOpen = true;
+      final go = await showFirstDecoSheet(context);
+      _nextOpen = false;
+      _nextShown = null;
+      ob.finishDeco();
+      if (!mounted) return;
+      if (go == true) await _enterDecorate(id);
+      if (mounted) _offerNextSoon();
+      return;
+    }
+    if (ob.takeBook != null) return _startTake(id);
+    _nextOpen = true;
     final pick = await showFirstMarkSheet(context, title: bookTitle(lib, id) ?? '이 책');
-    _markOpen = false;
+    _nextOpen = false;
+    _nextShown = null;
     ob.finishMark();
-    if (!mounted || pick == null) return;
+    if (!mounted) return;
+    _offerNextSoon();
+    if (pick == null) return;
     if (pick.write) {
       await openNewBookmark(context, book: id);
       return;
@@ -846,6 +870,57 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       _riseWant = null;
       if (mounted) appAlert(context, '갈피를 꽂지 못했어요', errorText(e));
     }
+  }
+
+  /// 책 빼기 안내 겹(FirstTakeCoach)을 보이는 중: 하단 탭 · 작은 타이머를 숨기고 그 자리에 X를 보인다
+  bool _takeOn = false;
+
+  /// 빼 볼 책을 보이게 넘기고 안내 겹을 올린다. 화면 읽기를 쓰면 끌기를 해 볼 수 없어 건너뛴다(책 시트 '책장에서 빼기'가 있다)
+  void _startTake(String id) {
+    if (MediaQuery.accessibleNavigationOf(context)) return Onboarding.instance.finishTake();
+    _pendingFocus = id;
+    _tryFocus();
+    setState(() => _takeOn = true);
+    TapSettle.changed();
+    tabBarHidden.value = true;
+    MiniTimerPlace.instance.setHidden(true);
+  }
+
+  void _endTake() {
+    if (!_takeOn || !mounted) return;
+    setState(() => _takeOn = false);
+    TapSettle.changed();
+    tabBarHidden.value = false;
+    MiniTimerPlace.instance.setHidden(false);
+    IdleBars.instance.poke();
+  }
+
+  void _skipTake() {
+    _endTake();
+    Onboarding.instance.finishTake();
+  }
+
+  /// 빼 본 책은 잠깐 빈자리를 보여 준 뒤 있던 자리로 돌려 둔다(방금 고른 첫 책이 사라진 빈 책장으로 안내가 끝나지 않게)
+  Future<void> _putBack(String id, int mark, PlacementStore place) async {
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (!mounted) return;
+    try {
+      await _undoRemove(id, mark, place);
+    } catch (_) {/* 못 돌려놓았으면 아래에서 알린다 */}
+    if (!mounted) return;
+    final l = place.layout;
+    if (l != null && placementOf(l, id) != null) {
+      _pendingFocus = id;
+      _tryFocus();
+    } else {
+      showToast(context, '책은 내 책에 있어요. 책장에 꽂기로 다시 꽂을 수 있어요.');
+    }
+  }
+
+  /// 안내 겹이 비울 그 책의 화면 자리
+  Rect? _takeRect() {
+    final r = _outlineOf(Onboarding.instance.takeBook)?.getBounds();
+    return r?.translate(0, _scroll.hasClients ? -_scroll.offset : 0);
   }
 
   /// 갈피 올리기: 갈피를 꽂은 책. 새로 구운 줄에 그 책 갈피가 들어오면(_run) 바탕 그림에서 그 탭만 빼고(_riseId) 위 겹이 책 속에서 올린다
@@ -925,6 +1000,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (_decorating) return;
     _placeOpen = false;
     _stopCoach();
+    _takeOn = false;
     _decorating = true;
     _decoTab = DecorateTab.books;
     // 되돌리기는 이번 꾸미기에서 한 것만(앞서 추가하거나 옮긴 것은 건드리지 않는다)
@@ -954,6 +1030,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     MiniTimerPlace.instance.setHidden(false);
     IdleBars.instance.poke();
     _leaveYear();
+    if (Onboarding.instance.nextBook != null) _offerNextSoon();
   }
 
   /// 고른 책의 조작부 값(자세·기대기 가능 방향·회전 범위·앞뒤 범위)
@@ -1405,10 +1482,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   /// 빼기 자리에 놓았다: 책장에서 뺀다(책은 내 책에 남는다. 책 시트 '책장에서 빼기'와 같다). 토스트로 되돌린다
   Future<void> _dropToRemove(String id, String shelfId) async {
+    // 첫 안내의 책 빼기 차례였는지는 빼기 전에 본다(저장하면 책장을 다시 읽으며 안내가 먼저 끝날 수 있다)
+    final practice = Onboarding.instance.takeBook == id;
     setState(() {
       _drag = null;
       _overRemove = false;
-      if (_editId == id) _editId = null;
+      if (_editId == id) {
+        _editId = null;
+        // 뺄 책의 조작부가 저장을 기다리는 동안 올라왔다 사라지지 않게
+        _panel = null;
+      }
     });
     _dropDragSprite();
     _dragTarget = null;
@@ -1429,12 +1512,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       appAlert(context, '책장에서 빼지 못했어요', '책은 책장에 그대로 있어요. ${err == null ? '잠시 뒤 다시 시도해 주세요.' : errorText(err)}');
       return;
     }
-    if (_decorating) _decoUndo.add(_placeUndo);
+    if (practice) {
+      Onboarding.instance.finishTake();
+      if (_decorating) _exitDecorate();
+    } else if (_decorating) {
+      _decoUndo.add(_placeUndo);
+    }
     _computePanel();
     // 뺀 줄은 바로 그 배치로(새로 굽기가 끝날 때까지 빈칸으로 보이게)
     final l = place.layout;
     if (l != null) _showPreview(l, {shelfId}, key: 'removed:${DateTime.now().microsecondsSinceEpoch}', bake: false);
     final mark = place.editMark;
+    if (practice) {
+      showToast(context, '이렇게 빼면 돼요. 이번 책은 다시 꽂아 둘게요.');
+      return _putBack(id, mark, place);
+    }
     showToast(context, '책장에서 뺐어요. 내 책에 그대로 있어요.', action: '되돌리기', onAction: () => _undoRemove(id, mark, place));
   }
 
@@ -2168,7 +2260,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       final rowH = qaFrames && _geom != null && _geom!.geo.isNotEmpty ? _geom!.geo.first.height : 1.0;
       final base = onOverlay ? _overlayPainter : (frozen.width == w ? _frozenPainter : null);
       final rows = painter.onlyRows(only);
-      Widget frozenImage() => RawImage(image: frozen, width: size.width, height: size.height, scale: dpr, filterQuality: FilterQuality.none, fit: BoxFit.fill);
+      // 굳힌 그림은 제 높이 그대로 놓는다: 꾸미기에 들고 나며 책장 높이(아래 조작부 몫)가 바뀐 채 미리 보기가 뜨면 새 높이에 눌려 아래 선반이 어긋났다(2026-12-18 에뮬)
+      Widget frozenImage() => Positioned(
+            left: 0,
+            top: 0,
+            width: size.width,
+            height: frozen.height / dpr,
+            child: RawImage(image: frozen, width: size.width, height: frozen.height / dpr, scale: dpr, filterQuality: FilterQuality.none, fit: BoxFit.fill),
+          );
       Widget bandImage(ui.Image img) => Positioned(
             left: 0,
             top: top,
@@ -2695,7 +2794,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     LibraryModel.instance.removeListener(_libraryChanged);
     Onboarding.instance.removeListener(_onbChanged);
     _coachTimer?.cancel();
-    _markTimer?.cancel();
+    _nextTimer?.cancel();
     _rise.dispose();
     _coachCover.dispose();
     _coachSheet.dispose();
@@ -2704,7 +2803,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (AppNav.instance.shelfBack == _shelfBack) AppNav.instance.shelfBack = null;
     _failRetry?.cancel();
     if (iapOn) EntitlementStore.instance.removeListener(_entitlementChanged);
-    if (_decorating) MiniTimerPlace.instance.setHidden(false);
+    if (_decorating || _takeOn) MiniTimerPlace.instance.setHidden(false);
     for (final i in _atlases) {
       i.dispose();
     }
@@ -3011,13 +3110,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         );
     // 꾸미는 중 기기 뒤로 = 꾸미기 끝내기(끄던 책은 제자리로). 앱 껍데기는 꾸미는 동안(탭 바가 숨은 동안) 뒤로를 홈에 맡긴다(2026-11-15 QA 민혁 F2)
     return PopScope(
-      canPop: !_decorating && !_placeOpen,
+      canPop: !_decorating && !_placeOpen && !_takeOn,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_placeOpen && !_decorating) {
           _closePlace();
           return;
         }
+        if (_takeOn && !_decorating) return _skipTake();
         if (!_decorating) return;
         _exitDecorate();
       },
@@ -3183,6 +3283,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                     duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
                     builder: (context, a, child) => Opacity(opacity: a, child: child),
                     child: FirstBookCoach(target: t, top: pad.top + homeHeaderHeight, floor: sheet.top - Space.s, blocked: _plankBands()),
+                  );
+                },
+              ),
+            ),
+          // 책 빼기 안내 겹(첫 안내의 마지막 차례): 그 책과 아래 X만 밝게. 책을 들면 바로 걷힌다(_startDecorate)
+          if (_takeOn && !_decorating && !_placeOpen && _drag == null)
+            Positioned.fill(
+              key: const ValueKey('first-take-coach'),
+              child: ListenableBuilder(
+                listenable: _scroll,
+                builder: (context, _) {
+                  final t = _takeRect();
+                  if (t == null) return const SizedBox.shrink();
+                  return TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+                    builder: (context, a, child) => Opacity(opacity: a, child: child),
+                    child: FirstTakeCoach(target: t, top: pad.top + homeHeaderHeight, blocked: _plankBands(), onSkip: _skipTake),
                   );
                 },
               ),

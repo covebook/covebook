@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sim:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 60
     defaults:

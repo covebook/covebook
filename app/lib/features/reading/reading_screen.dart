@@ -227,7 +227,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   }
 
   /// 정지 = 독서 끝(2026-11-27 사용자 '그냥 정지 누르면 끝나는 거라니까?'): 끝내고 소리를 멈추고 화면을 닫은 뒤, 묻지 않고 그 책에 거기까지 기록한다
-  /// (독서 끝 화면에서 뒤로 · 통화로 끊길 때와 같은 저장, saveDraftAsIs). 시작한 화면에 토스트. 1분이 안 되면 기록하지 않고 알린다(showTooShort)
+  /// (독서 끝 화면에서 뒤로 · 통화로 끊길 때와 같은 저장, saveDraftAsIs). 시작한 화면에 토스트. 몇 초라도 기록한다(2026-12-19)
   void _stop() {
     _elapsed = _reading.elapsed;
     final d = _reading.finish();
@@ -236,7 +236,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     _leave();
     if (d == null) return;
     saveDraftAsIs(d).then((saved) {
-      if (nav.mounted) saved ? showReadSaved(nav, d) : showTooShort(nav, d);
+      if (nav.mounted && saved) showReadSaved(nav, d);
     }, onError: (Object e) {
       if (nav.mounted) appAlert(nav.context, '독서 기록을 저장하지 못했어요', '기록은 읽기 탭에 남아 있어요. ${errorText(e)}');
     });

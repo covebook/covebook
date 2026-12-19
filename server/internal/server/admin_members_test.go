@@ -83,6 +83,24 @@ func TestAdminMembers(t *testing.T) {
 	if row := out["items"].([]any)[0].(map[string]any); row["nickname"] != nick || row["logins"].([]any)[0] != "google" || row["role"] != "user" {
 		t.Fatalf("목록 줄: %v", row)
 	}
+	if row := out["items"].([]any)[0].(map[string]any); row["plus"] != false || row["plusGrant"] != false {
+		t.Fatalf("지급 전 플러스: %v", row)
+	}
+	// 운영자 지급(결제 키트 v0.12.0 iap_grants): 스토어 구독(plus)과 따로 plusGrant로 보인다. 회수하면 꺼진다
+	if _, err = db.Exec(ctx, "INSERT INTO iap_grants(user_id, entitlement, expires_at, reason, granted_by) VALUES($1, 'plus', now() + interval '1 day', '시험', 'ops')", id); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ = call("GET", "/admin/users?q="+fmt.Sprint(id), "", true, nil)
+	if row := out["items"].([]any)[0].(map[string]any); row["plus"] != false || row["plusGrant"] != true {
+		t.Fatalf("지급 뒤 플러스: %v", row)
+	}
+	if _, err = db.Exec(ctx, "UPDATE iap_grants SET revoked_at=now() WHERE user_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ = call("GET", "/admin/users?q="+fmt.Sprint(id), "", true, nil)
+	if row := out["items"].([]any)[0].(map[string]any); row["plusGrant"] != false {
+		t.Fatalf("회수 뒤 플러스: %v", row)
+	}
 	if _, out, _ = call("GET", "/admin/users?login=device&q="+fmt.Sprint(id), "", true, nil); out["total"] != 0.0 {
 		t.Fatalf("로그인을 연결한 계정은 기기 계정이 아님: %v", out)
 	}

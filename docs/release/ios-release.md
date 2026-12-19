@@ -1,6 +1,6 @@
 # Apple 로그인 · TestFlight 내부 테스트
 
-이 구성은 앱스토어 공개 심사나 외부 테스트를 제출하지 않는다. `main` 변경 → 서명 빌드 → App Store Connect의 TestFlight 업로드까지 자동화한다. App Store Connect에서 **내부 그룹**을 만들고 자동 배포를 켜면 초대한 내부 사용자만 설치할 수 있다. 공개 링크는 만들지 않는다.
+이 구성은 앱스토어 공개 심사나 외부 테스트를 제출하지 않는다. `dev` 변경 → 서명 빌드 → App Store Connect의 TestFlight 업로드까지 자동화한다(개발용 앱, 개발 서버). 앱스토어에 낼 빌드는 `main`에서 손으로 실행해 만든다(운영 서버, [dev-and-main.md](dev-and-main.md)). App Store Connect에서 **내부 그룹**을 만들고 자동 배포를 켜면 초대한 내부 사용자만 설치할 수 있다. 공개 링크는 만들지 않는다.
 
 ## 현재 연결 상태
 
@@ -32,7 +32,7 @@ Apple Developer에서 앱 ID에 **Sign in with Apple**을 켜고, 앱과 연결�
 2. 서버 변수 설정 → DB 마이그레이션과 서버 재배포. GitHub push만으로 서버가 자동 재배포되는 것은 아니다.
 3. App Store Connect 앱 생성 → 내부 TestFlight 그룹/사용자와 수출 규정 정보 설정.
 4. 아래 서명·업로드 값을 GitHub Actions secrets/variables에 저장. 비밀 키를 이슈·코멘트·문서에 붙이지 않는다.
-5. Actions의 `iOS: private TestFlight`를 `main`에서 수동 실행해 첫 빌드/업로드를 확인.
+5. Actions의 `iOS: private TestFlight`를 수동 실행해 첫 빌드/업로드를 확인.
 6. 실제 기기에서 Apple 로그인(이메일 공유/가리기), 재로그인, 취소, 계정 삭제와 기존 로그인 회귀 확인.
 7. 저장소 변수 `IOS_RELEASE=true`를 설정하면 이후 앱 변경을 자동 업로드한다. 끄려면 `false`로 변경한다.
 
@@ -61,7 +61,7 @@ Apple Developer에서 앱 ID에 **Sign in with Apple**을 켜고, 앱과 연결�
 | `IOS_DISTRIBUTION_PASSWORD` | `.p12` 내보내기 비밀번호 |
 | `IOS_PROVISION_PROFILE` | `app.covebook` App Store 프로파일 `.mobileprovision`의 Base64 |
 
-Apple 로그인 capability를 켠 **App Store 배포 프로파일**이 필요하다. Development/Ad Hoc/다른 앱의 프로파일은 preflight에서 거절한다. `.p12`의 인증서와 프로파일의 인증서가 일치해야 한다. CI는 임시 keychain에 인증서를 설치하고 실행 후 삭제한다. 빌드 파일을 공개 GitHub Release에 올리지 않는다. 앱은 `SYNC_URL=https://covebook.kodeploy.com`으로 빌드한다.
+Apple 로그인 capability를 켠 **App Store 배포 프로파일**이 필요하다. Development/Ad Hoc/다른 앱의 프로파일은 preflight에서 거절한다. `.p12`의 인증서와 프로파일의 인증서가 일치해야 한다. CI는 임시 keychain에 인증서를 설치하고 실행 후 삭제한다. 빌드 파일을 공개 GitHub Release에 올리지 않는다. 앱은 `main`에서 만들면 `SYNC_URL=https://covebook.kodeploy.com`으로 빌드한다.
 
 TestFlight 업로드만 수행하고 외부 배포와 공개 앱 심사는 제출하지 않는다. 내부 그룹에서 자동 배포를 켜야 테스트 사용자에게 새 빌드가 보인다.
 

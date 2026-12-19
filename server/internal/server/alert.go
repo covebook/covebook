@@ -101,6 +101,9 @@ func (a *alerter) Send(msg string) {
 // post는 디스코드에 글 하나를 올린다. 오류 글에 주소가 들어가지 않게 상태만 돌려준다
 func (a *alerter) post(msg string) error {
 	text := alertPrefix + msg
+	if devServer() {
+		text = "[개발] " + text
+	}
 	if utf8.RuneCountInString(text) > alertMaxLen {
 		text = string([]rune(text)[:alertMaxLen]) + "…"
 	}

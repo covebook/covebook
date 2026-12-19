@@ -169,22 +169,26 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
                 aspectRatio: 4 / 3,
                 child: Stack(fit: StackFit.expand, children: [
                   MobileScanner(controller: _scanner, onDetect: _onDetect, errorBuilder: (ctx, e) => _CameraError(e)),
-                  // 비출 자리(가운데 가로로 긴 틀)와 안내
-                  IgnorePointer(
-                    child: Center(
-                      child: FractionallySizedBox(
-                        widthFactor: 0.72,
-                        heightFactor: 0.38,
-                        child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xE6FFFFFF), width: 2))),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 12,
+                  // 비출 자리(가운데 가로로 긴 틀)와 안내. 카메라를 열지 못하면 뺀다(권한 안내 글과 겹쳤다, 2026-12-18)
+                  ValueListenableBuilder<MobileScannerState>(
+                    valueListenable: _scanner,
+                    builder: (context, cam, guide) => cam.error != null ? const SizedBox.shrink() : guide!,
                     child: IgnorePointer(
-                      child: Text('바코드를 틀 안에 비추면 바로 찾아요', textAlign: TextAlign.center, style: AppType.label.copyWith(color: AppColors.white, shadows: const [Shadow(color: Color(0x80000000), blurRadius: 6)])),
+                      child: Stack(fit: StackFit.expand, children: [
+                        Center(
+                          child: FractionallySizedBox(
+                            widthFactor: 0.72,
+                            heightFactor: 0.38,
+                            child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xE6FFFFFF), width: 2))),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 12,
+                          child: Text('바코드를 틀 안에 비추면 바로 찾아요', textAlign: TextAlign.center, style: AppType.label.copyWith(color: AppColors.white, shadows: const [Shadow(color: Color(0x80000000), blurRadius: 6)])),
+                        ),
+                      ]),
                     ),
                   ),
                 ]),

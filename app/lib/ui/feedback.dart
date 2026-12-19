@@ -48,6 +48,9 @@ void showToast(BuildContext context, String text, {String? action, VoidCallback?
   HapticFeedback.selectionClick();
 }
 
+/// 아래 알림이 떠 있는 동안(첫 안내의 책 빼기 차례가 알림과 겹치지 않게 기다린다)
+bool get toastShowing => _current != null;
+
 class _ToastHandle {
   OverlayEntry? entry;
   void remove() {

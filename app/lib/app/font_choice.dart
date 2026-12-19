@@ -8,11 +8,11 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../services/font_files.dart';
 import '../store/settings_store.dart';
 import '../ui/theme.dart';
+import 'app_env.dart';
 
 /// 글씨체가 바뀔 때마다 1씩 오른다(앱 테마가 이것을 듣고 기본 글꼴을 바꾼다)
 final fontChoice = ValueNotifier<int>(0);
@@ -44,7 +44,7 @@ Future<void> _apply() async {
 }
 
 Future<Directory> _fontDir() async {
-  final base = Platform.isIOS ? await getApplicationDocumentsDirectory() : await getApplicationSupportDirectory();
+  final base = await appHome();
   return Directory('${base.path}/fonts');
 }
 

@@ -50,7 +50,7 @@ func (s *Server) storagePut(ctx context.Context, key string, data []byte) error 
 		if err != nil {
 			return err
 		}
-		_, err = client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(data)})
+		_, err = client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(devKey(key)), Body: bytes.NewReader(data)})
 		return err
 	}
 	path := filePath(key)
@@ -77,7 +77,7 @@ func (s *Server) storageRead(ctx context.Context, key string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		out, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		out, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(devKey(key))})
 		if err != nil {
 			return nil, err
 		}
@@ -92,7 +92,7 @@ func (s *Server) storageList(ctx context.Context, prefix string) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		p := s3.NewListObjectsV2Paginator(client, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), Prefix: aws.String(prefix)})
+		p := s3.NewListObjectsV2Paginator(client, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), Prefix: aws.String(devKey(prefix))})
 		var keys []string
 		for p.HasMorePages() {
 			page, err := p.NextPage(ctx)
@@ -101,7 +101,7 @@ func (s *Server) storageList(ctx context.Context, prefix string) ([]string, erro
 			}
 			for _, item := range page.Contents {
 				if item.Key != nil {
-					keys = append(keys, *item.Key)
+					keys = append(keys, strings.TrimPrefix(*item.Key, devKey("")))
 				}
 			}
 		}
@@ -133,7 +133,7 @@ func (s *Server) storageDelete(ctx context.Context, key string) error {
 		if err != nil {
 			return err
 		}
-		_, err = client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		_, err = client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(devKey(key))})
 		return err
 	}
 	err := os.Remove(filePath(key))
@@ -496,6 +496,9 @@ func (s *Server) wakeDeletionWorker() {
 	}
 }
 func (s *Server) unlinkKakao(ctx context.Context, subject string) error {
+	if devServer() {
+		return nil // 끊으면 운영 계정이 막힌다(env.go)
+	}
 	admin := os.Getenv("KAKAO_ADMIN_KEY")
 	if admin == "" {
 		return fmt.Errorf("kakao_not_configured")

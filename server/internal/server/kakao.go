@@ -41,7 +41,8 @@ func kakaoLoginKey() string {
 	return os.Getenv("KAKAO_REST_KEY")
 }
 func kakaoEnabled() bool {
-	return kakaoLoginKey() != "" && os.Getenv("KAKAO_ADMIN_KEY") != "" && os.Getenv("KAKAO_APP_ID") != "" && os.Getenv("PUBLIC_BASE_URL") != ""
+	// 개발 서버는 연결을 끊지 않아 관리자 키가 없어도 된다(env.go)
+	return kakaoLoginKey() != "" && (os.Getenv("KAKAO_ADMIN_KEY") != "" || devServer()) && os.Getenv("KAKAO_APP_ID") != "" && os.Getenv("PUBLIC_BASE_URL") != ""
 }
 func redirectParam(raw, key, val string) string {
 	sep := "?"

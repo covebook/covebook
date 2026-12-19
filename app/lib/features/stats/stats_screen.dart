@@ -7,19 +7,26 @@
 // 가운데 '‹ 2026년 11월 ›' → 캘린더|분석 순서, 기간 고르기(월별 · 연도별)는 뺐다(늘 한 달), 분석 맨 위 숫자 셋(읽은 시간 · 읽은 날 · 독서 횟수) 한 줄
 // 2026-11-24 사용자 '모든 책 선택은 저 사이로 추가해줘': 통계 탭도 책 고르기를 맨 위 줄 오른쪽 '모든 책 ⌄' 대신 한 책으로 연 독서 기록과 같은 테두리 칸으로
 // (캘린더는 달력과 그날 기록 머리 사이, 분석은 달 바로 아래). 고르면 칸에 표지 · 책 이름(검정) · 저자(작은 회색)
+// 2026-12-19 사용자 '읽은직후에 바로 달력에 반영이 안 되는데': 끝내지 않은 독서(재는 중 · 멈춤)도 지금까지 읽은 시간으로 함께 센다(liveSession).
+// 저장한 기록만 세서, 멈춰 두거나 장면만 닫고 오면 읽기 탭의 '오늘 N분'이 달력에는 없었다
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../app/app_nav.dart' show AppNav;
 import '../../domain/library.dart';
+import '../../domain/reading.dart' show liveSession;
 import '../../services/qa_probe.dart';
 import '../../store/library_model.dart';
 import '../../store/mini_timer_store.dart' show MiniTimerPlace;
+import '../../store/reading_store.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../book/book_screen.dart' show openBook;
 import '../bookmark/book_picker.dart' show pickBook;
+import '../reading/reading_screen.dart' show openReadingScene;
 import 'chart_data.dart';
 import 'session_edit_screen.dart' show openSessionEdit, openSessionAdd;
 import 'stats_widgets.dart';
@@ -52,6 +59,7 @@ String _dayPart(int h) => switch (h) {
 
 class _StatsScreenState extends State<StatsScreen> {
   final _model = LibraryModel.instance;
+  final _reading = ReadingStore.instance;
   Library? get _lib => _model.loaded ? _model.lib : null;
   String _view = 'calendar';
   late int _y;
@@ -68,6 +76,8 @@ class _StatsScreenState extends State<StatsScreen> {
     _book = widget.initialBook;
     _model.addListener(_changed);
     _model.load();
+    _reading.addListener(_readingChanged);
+    _tickLater();
     _resume = AppLifecycleListener(onResume: _followToday);
     if (widget.tab) {
       AppNav.instance.addListener(_navDay);
@@ -107,6 +117,8 @@ class _StatsScreenState extends State<StatsScreen> {
   @override
   void dispose() {
     _model.removeListener(_changed);
+    _reading.removeListener(_readingChanged);
+    _minute?.cancel();
     _resume.dispose();
     if (widget.tab) {
       AppNav.instance.removeListener(_navDay);
@@ -135,6 +147,18 @@ class _StatsScreenState extends State<StatsScreen> {
     if (mounted) setState(() {});
   }
 
+  void _readingChanged() {
+    _tickLater();
+    _changed();
+  }
+
+  /// 재는 동안 읽은 시간의 분이 바뀔 때마다 다시 센다(화면의 시간은 분까지라 초마다 그리지 않는다)
+  Timer? _minute;
+  void _tickLater() {
+    _minute?.cancel();
+    _minute = _reading.running ? Timer(Duration(milliseconds: 60000 - _reading.elapsed.round() % 60000 + 200), _readingChanged) : null;
+  }
+
   void _shift(int k) => setState(() {
         _picked = null;
         var mm = _m + k, yy = _y;
@@ -153,9 +177,11 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget build(BuildContext context) => qaProbe('stats', _qaBuild(context));
 
   Widget _qaBuild(BuildContext context) {
-    final lib = _lib;
-    if (lib == null) return Screen(back: !widget.tab, title: widget.tab ? '통계' : '독서 기록', hideTitle: widget.tab, children: const [Loading()]);
+    final saved = _lib;
+    if (saved == null) return Screen(back: !widget.tab, title: widget.tab ? '통계' : '독서 기록', hideTitle: widget.tab, children: const [Loading()]);
     final now = DateTime.now();
+    final live = liveSession(saved, _reading.active, now.millisecondsSinceEpoch);
+    final lib = live == null ? saved : saved.copy(sessions: {...saved.sessions, live.id: live});
     final book = _book != null && lib.books.containsKey(_book) ? _book : null;
     final period = monthPeriod(_y, _m);
     final st0 = periodStats(lib, period, book);
@@ -277,7 +303,11 @@ class _StatsScreenState extends State<StatsScreen> {
   List<Widget> _dayRecords(Library lib, String selected, num selMs, List<Session> selSessions, String? book) => [
         StatHead(title: dayTitle(selected), top: selMs > 0 ? formatDuration(selMs) : null),
         const SizedBox(height: Space.s),
-        for (final s in selSessions) SessionRow(lib: lib, session: s, onPress: () => openSessionEdit(context, s.id)),
+        for (final s in selSessions)
+          // 끝내지 않은 독서는 고칠 기록이 아직 없어 읽기 화면으로
+          _model.lib.sessions.containsKey(s.id)
+              ? SessionRow(lib: lib, session: s, onPress: () => openSessionEdit(context, s.id))
+              : SessionRow(lib: lib, session: s, live: _reading.running, onPress: () => openReadingScene(context)),
         ListItem(label: '독서 기록 추가', chevron: true, onPress: () => openSessionAdd(context, bookId: book, day: selected)),
       ];
 

@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -26,6 +28,12 @@ android {
         // 시험 빌드(app.covebook.flqa)는 'QA 시험 빌드' 키. lib/services/native_login.dart의 kakaoNativeKey·kakaoQaNativeKey와 같은 값
         val qaBuild = (project.findProperty("appIdSuffix") as String?)?.trimStart('.') == "flqa"
         manifestPlaceholders["kakaoScheme"] = "kakao" + if (qaBuild) "c4bb117637fe6f725f697b033b775ec9" else "86ba9f3ec4b64b2b00d66ddd1aaa2058"
+        // 개발용 빌드(--dart-define=APP_ENV=dev, lib/app/app_env.dart)는 앱 이름에 dev를 붙이고 기록을 files/dev에 둔다.
+        // Flutter는 --dart-define을 base64로 바꿔 쉼표로 이어 dart-defines 속성으로 넘긴다
+        val devBuild = (project.findProperty("dart-defines") as String?).orEmpty().split(",")
+            .any { it.isNotEmpty() && String(Base64.getDecoder().decode(it)) == "APP_ENV=dev" }
+        manifestPlaceholders["appLabel"] = if (devBuild) "책장한켠 dev" else "책장한켠"
+        manifestPlaceholders["appHome"] = if (devBuild) "dev" else ""
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
