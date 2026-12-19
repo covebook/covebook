@@ -33,10 +33,6 @@ int? pageOf(String? v) {
   return v != null && v.trim().isNotEmpty && n != null && n > 0 ? n : null;
 }
 
-/// 1분이 안 되는 독서는 기록으로 남기지 않는다(2026-12-17: 잘못 누른 몇 초가 달력의 '읽은 날'과 기록 목록에 남았다. 멈춰 둔 독서 · 책 바꾸기는 전부터 1분이 기준이었다).
-/// 그동안 갈피를 남겼으면 짧아도 남긴다
-bool _tooShort(FinishDraft d) => d.durationMs < staleMinMs && !LibraryModel.instance.lib.bookmarks.values.any((m) => m.sessionId == d.id);
-
 /// 기록하지 않은 짧은 독서를 그래도 남긴다(토스트 '기록하기')
 Future<void> keepShortReading(FinishDraft d) => LibraryModel.instance.addSession(SessionInput(id: d.id, myBookId: d.myBookId, startedAt: d.startedAt, endedAt: d.endedAt, durationMs: d.durationMs));
 
@@ -63,7 +59,7 @@ Future<bool> _saveDraftAsIs(FinishDraft draft, {String? startPage, String? pages
   await model.load();
   final n = draft.notes;
   final typed = pageOf(pages ?? n?.pages) != null || (memo ?? n?.memo ?? '').trim().isNotEmpty;
-  if (draft.durationMs < 1000 || (!typed && _tooShort(draft))) {
+  if (draft.durationMs < 1000 || (!typed && tooShortToKeep(model.lib, draft))) {
     await ReadingStore.instance.clearPending();
     return false;
   }

@@ -479,24 +479,28 @@ class BookRecordView extends StatelessWidget {
 /// 독서 기록 한 줄(책 줄 BookRow 작게 40): 시간대 · 오른쪽 읽은 시간(일시정지가 있었으면 아래 '일시정지 시간 제외'). 누르면 [onPress](기록 수정).
 /// 통계 캘린더의 그날 기록과 읽기 탭의 다른 날 기록이 같은 줄을 쓴다(2026-11-26)
 class SessionRow extends StatelessWidget {
-  const SessionRow({super.key, required this.lib, required this.session, required this.onPress});
+  const SessionRow({super.key, required this.lib, required this.session, required this.onPress, this.live});
   final Library lib;
   final Session session;
   final VoidCallback onPress;
+
+  /// 아직 끝내지 않은 독서(liveSession): 재는 중이면 true, 멈춰 두었으면 false. 저장한 기록은 null.
+  /// 끝 시각이 없어 시각 범위 대신 책 정보 내 기록과 같은 '지금 읽는 중 | 오후 9:05부터'
+  final bool? live;
 
   @override
   Widget build(BuildContext context) {
     final s = session;
     final name = bookTitle(lib, s.myBookId) ?? NoBookCover.name;
-    final range = timeRange(s.startedAt, s.endedAt);
-    final pause = hasPause(s);
+    final range = live == null ? timeRange(s.startedAt, s.endedAt) : [live! ? '지금 읽는 중' : '일시정지', '${timeLabel(DateTime.parse(s.startedAt))}부터'].join(metaSep);
+    final pause = live == null && hasPause(s);
     final w = BookRow.coverWidth(BookRowSize.small);
     final id = s.myBookId;
     return BookRow(
       cover: id != null && lib.books.containsKey(id) ? LinkedCover(lib: lib, id: id, width: w) : NoBookCover(width: w),
       title: name,
       meta: range,
-      label: [name, range, formatDurationShort(s.durationMs), if (pause) '일시정지 시간 제외'].join(', '),
+      label: [name, ...range.split(metaSep), formatDurationShort(s.durationMs), if (pause) '일시정지 시간 제외', if (live != null) '읽기 화면으로'].join(', '),
       onPress: onPress,
       trailing: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Text(formatDurationShort(s.durationMs), style: AppType.recordDuration),

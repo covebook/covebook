@@ -16,9 +16,6 @@ import 'late_notify.dart';
 
 const _stateKey = 'reading-state:v2';
 
-/// 켤 때 이보다 짧게 읽고 멈춘 독서는 기록할 것이 없어 지운다
-const staleMinMs = 60 * 1000;
-
 const _oldKey = 'active-reading:v1';
 const _oldPendingKey = 'finished-reading:v1';
 const _beatMs = 5000;
