@@ -276,7 +276,7 @@ func adminPasswordEnabled() bool { return strings.TrimSpace(os.Getenv("ADMIN_USE
 // 로그인 화면이 안 되는 로그인 칸을 보이지 않으려고 묻는다(로그인 전이라 누구나 볼 수 있다. 이름이나 개수는 주지 않는다)
 func (s *Server) adminLoginMethods(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"google": googleEnabled(), "kakao": kakaoEnabled(), "password": adminPasswordEnabled()})
+	writeJSON(w, 200, map[string]any{"google": googleEnabled(), "kakao": kakaoEnabled(), "password": adminPasswordEnabled(), "dev": devServer()})
 	return nil
 }
 

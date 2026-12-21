@@ -1,17 +1,16 @@
-// 첫 안내(2026-11-27 사용자): 꽂기 시트 표지 누르기 · 끌기, 안내 겹(글 · 화살표 자리), 안내 상태(첫 책 → 첫 갈피 → 끝), 첫 갈피 시트,
+// 첫 안내(2026-11-27 · 12-18 사용자): 꽂기 시트 표지 누르기 · 끌기, 안내 겹(글 · 화살표 자리), 안내 상태(첫 책 → 꾸미기 → 첫 갈피 → 책 빼기 → 끝), 꾸미기 · 첫 갈피 시트,
 // 읽기 탭은 따로 안내 없음, 독서를 끝낸 알림('오늘 N분 읽었어요' · 오른쪽 '달력에서 보기'), 갈피 빈 화면 한 줄
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:chaekjang/app/app_nav.dart';
 import 'package:chaekjang/domain/library.dart';
-import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
 import 'package:chaekjang/domain/reading.dart' show FinishDraft;
 import 'package:chaekjang/features/bookmark/bookmark_empty.dart';
 import 'package:chaekjang/features/home/first_book_coach.dart';
 import 'package:chaekjang/features/home/first_mark_sheet.dart';
 import 'package:chaekjang/features/home/place_sheet.dart';
-import 'package:chaekjang/features/reading/finish_screen.dart' show showReadSaved, showTooShort;
+import 'package:chaekjang/features/reading/finish_screen.dart' show showReadSaved;
 import 'package:chaekjang/features/reading/read_list.dart';
 import 'package:chaekjang/store/library_model.dart';
 import 'package:chaekjang/store/mini_timer_store.dart' show MiniTimerPlace;
@@ -20,7 +19,6 @@ import 'package:chaekjang/store/reading_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/ui/kit.dart' show Space;
 import 'package:chaekjang/ui/theme.dart';
-import 'package:chaekjang/store/finish_reading.dart' show saveDraftAsIs;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -193,26 +191,117 @@ void main() {
   });
 
   group('안내 상태', () {
-    test('첫 책을 꽂으면 그 책으로 첫 갈피 차례, 첫 갈피가 끝나면 다시 안내하지 않는다', () {
+    test('첫 책을 꽂으면 그 책으로 꾸미기 → 첫 갈피 → 책 빼기 차례, 다 하면 다시 안내하지 않는다', () {
       final o = Onboarding.instance..reset(active: true);
       expect(o.active, isTrue);
-      expect(o.markBook, isNull);
+      expect(o.nextBook, isNull);
       o.finish('b1');
       expect(o.active, isFalse);
-      expect(o.markBook, 'b1');
+      expect((o.decoBook, o.markBook, o.takeBook), ('b1', null, null));
       // 이미 넘어갔으면 그대로
       o.finish('b2');
-      expect(o.markBook, 'b1');
+      expect(o.nextBook, 'b1');
+      // 제 차례가 아닌 것은 건너뛰지 않는다
+      o.finishTake();
+      expect(o.decoBook, 'b1');
+      o.finishDeco();
+      expect((o.decoBook, o.markBook, o.takeBook), (null, 'b1', null));
       o.finishMark();
-      expect(o.markBook, isNull);
+      expect((o.decoBook, o.markBook, o.takeBook), (null, null, 'b1'));
+      o.finishTake();
+      expect(o.nextBook, isNull);
       expect(o.active, isFalse);
     });
 
-    test('다른 길로 여러 권이 생겨 끝나면 첫 갈피 차례도 없다', () {
+    test('그 책이 없어지면 남은 차례도 없다. 첫 책을 아직 안 꽂았으면 그대로', () {
+      for (final o in [Onboarding.instance..reset(firstBookId: 'b1', deco: true), Onboarding.instance..reset(firstBookId: 'b1', take: true)]) {
+        o.stop();
+        expect(o.nextBook, isNull);
+      }
+      final o = Onboarding.instance..reset(active: true);
+      o.stop();
+      expect(o.active, isTrue);
+    });
+
+    test('다른 길로 여러 권이 생겨 끝나면 다음 차례도 없다', () {
       final o = Onboarding.instance..reset(active: true);
       o.finish();
       expect(o.active, isFalse);
-      expect(o.markBook, isNull);
+      expect(o.nextBook, isNull);
+    });
+  });
+
+  group('책 빼기 안내 겹', () {
+    const screen = Size(360, 800);
+    const zone = Offset(180, 732);
+    final bands = [(top: 248.0, bottom: 276.0), (top: 425.0, bottom: 452.0), (top: 600.0, bottom: 630.0)];
+
+    for (final (name, book) in const [
+      ('왼쪽 첫 줄', Rect.fromLTWH(24, 120, 30, 128)),
+      ('오른쪽 첫 줄', Rect.fromLTWH(300, 120, 30, 128)),
+      ('가운데 둘째 줄', Rect.fromLTWH(165, 300, 30, 125)),
+      ('왼쪽 맨 아래 줄', Rect.fromLTWH(24, 470, 30, 130)),
+    ]) {
+      test('$name 책: 글 · 단추가 화면 안, 책 · 선반 판 · X와 겹치지 않고 곡선은 책 아래에서 X 바깥까지', () {
+        final l = takeCoachLayout(screen: screen, target: book, zone: zone, content: const Size(150, 112), top: 80, blocked: bands);
+        expect(l.box.left, greaterThanOrEqualTo(Space.page));
+        expect(l.box.right, lessThanOrEqualTo(screen.width - Space.page));
+        expect(l.box.overlaps(book), isFalse, reason: '${l.box}');
+        expect(l.box.bottom, lessThan(zone.dy - Space.hit));
+        expect(l.box.top, greaterThanOrEqualTo(80));
+        for (final b in bands) {
+          expect(l.box.bottom <= b.top || l.box.top >= b.bottom, isTrue, reason: '판 띠 $b와 겹침 ${l.box}');
+        }
+        expect(l.from.dy, greaterThan(book.bottom));
+        expect((l.to - zone).distance, closeTo(Space.hit, 0.01));
+      });
+    }
+
+    testWidgets('두 줄 글 · 다음에 할게요. 단추만 누르기를 받고 나머지는 아래 책장으로 지나간다', (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      var below = 0, skipped = 0;
+      const book = Rect.fromLTWH(24, 120, 30, 128);
+      await t.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: screen),
+          child: Stack(children: [
+            Positioned.fill(child: GestureDetector(onTap: () => below++, child: const ColoredBox(color: Colors.white))),
+            Positioned.fill(child: FirstTakeCoach(target: book, top: 80, blocked: bands, onSkip: () => skipped++)),
+          ]),
+        ),
+      ));
+      expect(find.text(firstTakeCoachText), findsOneWidget);
+      // 흰 점은 되풀이해 움직인다(pumpAndSettle을 쓰지 않는다)
+      await t.pump(const Duration(milliseconds: 1200));
+      expect(t.takeException(), isNull);
+      await t.tapAt(book.center);
+      await t.pump(const Duration(milliseconds: 500));
+      expect((below, skipped), (1, 0));
+      await t.tap(find.text('다음에 할게요'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect((below, skipped), (1, 1));
+    });
+  });
+
+  group('꾸미기 시트', () {
+    testWidgets('꾸며 보기는 참, 다음에 할게요는 건너뛰기', (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      final got = <bool?>[];
+      await t.pumpWidget(MaterialApp(
+        home: Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () async => got.add(await showFirstDecoSheet(c)), child: const Text('열기'))))),
+      ));
+      for (final label in ['꾸며 보기', '다음에 할게요']) {
+        await t.tap(find.text('열기'));
+        await t.pumpAndSettle();
+        expect(find.text('책을 꾸며 볼까요'), findsOneWidget);
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+      expect(got, [true, null]);
     });
   });
 
@@ -277,34 +366,6 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('방금 꽂은 책으로 읽기를 시작해 보세요'), findsNothing);
     expect(find.text('읽기 목록에 추가'), findsOneWidget);
-  });
-
-  testWidgets('1분이 안 되는 독서는 기록하지 않고 알린다. 기록하기를 누르면 남고, 갈피를 남겼거나 적은 것이 있으면 짧아도 남는다(2026-12-17)', (t) async {
-    t.view.physicalSize = const Size(1080, 2400);
-    t.view.devicePixelRatio = 3;
-    addTearDown(t.view.reset);
-    final m = LibraryModel.instance;
-    final l = lib();
-    final at = DateTime.now().toUtc().toIso8601String();
-    m.useForTest(Library(editions: l.editions, books: l.books, bookmarks: {'m': Bookmark(id: 'm', myBookId: 'b1', sessionId: '갈피', text: '글', createdAt: at, updatedAt: at)}));
-    m.writeChanges = (_) async {};
-    addTearDown(() => m.writeChanges = applyLocalChanges);
-    FinishDraft draft(String id, int ms) => FinishDraft(id: id, startedAt: at, endedAt: at, durationMs: ms, myBookId: 'b1');
-    expect(await t.runAsync(() => saveDraftAsIs(draft('짧음', 42000))), isFalse);
-    expect(await t.runAsync(() => saveDraftAsIs(draft('갈피', 42000))), isTrue);
-    expect(await t.runAsync(() => saveDraftAsIs(draft('쪽', 42000), pages: '12')), isTrue);
-    expect(await t.runAsync(() => saveDraftAsIs(draft('일분', 60000))), isTrue);
-    expect(m.lib.sessions.keys, unorderedEquals(['갈피', '쪽', '일분']));
-    await t.pumpWidget(MaterialApp(home: Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () => showTooShort(Navigator.of(c), draft('짧음', 42000)), child: const Text('끝')))))));
-    await t.tap(find.text('끝'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.textContaining('1분이 안 돼 기록하지 않았어요', findRichText: true), findsWidgets);
-    await t.tap(find.text('기록하기'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(m.lib.sessions['짧음']?.durationMs, 42000);
-    await t.pumpAndSettle(const Duration(seconds: 6));
   });
 
   group('독서를 끝낸 알림', () {

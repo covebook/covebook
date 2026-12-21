@@ -3,6 +3,9 @@ platform :ios do
   desc "Sign Flutter build and upload only to TestFlight"
   lane :beta do
     root = File.expand_path("..", __dir__)
+    # 개발용(dev 브랜치, 개발 서버) 또는 운영(main, 앱스토어에 낼 빌드). 값은 워크플로가 정한다
+    dev = ENV.fetch("APP_ENV") == "dev"
+    server = ENV.fetch("SERVER_URL")
     api_key = app_store_connect_api_key(
       key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
       key_content: ENV.fetch("ASC_PRIVATE_KEY").gsub('\\n', "\n"), in_house: false
@@ -22,15 +25,25 @@ platform :ios do
       team_id: ENV.fetch("APPLE_TEAM_ID"), targets: ["Runner"], build_configurations: ["Release"],
       code_sign_identity: "Apple Distribution", profile_name: ENV.fetch("IOS_PROFILE_NAME")
     )
+    # 폰에서 어느 앱인지 보이게 개발용은 이름에 dev를 붙인다(안드로이드는 build.gradle.kts의 appLabel)
+    if dev
+      plist = File.join(root, "ios/Runner/Info.plist")
+      text = File.read(plist, encoding: "UTF-8")
+      named = text.sub(%r{(<key>CFBundleDisplayName</key>\s*<string>)[^<]*}) { "#{$1}책장한켠 dev" }
+      UI.user_error!("CFBundleDisplayName not found") if named == text
+      File.write(plist, named)
+    end
     Dir.chdir(root) do
       sh("flutter", "build", "ipa", "--release", "--build-number=#{ENV.fetch('IOS_BUILD_NUMBER')}",
-       "--dart-define=SYNC_URL=https://covebook.kodeploy.com",
+       "--dart-define=APP_ENV=#{dev ? 'dev' : 'prod'}",
+       "--dart-define=SYNC_URL=#{server}", "--dart-define=API_URL=#{server}",
        "--dart-define=IAP=#{ENV.fetch('IAP_ENABLED', 'false')}",
        "--export-options-plist=#{ENV.fetch('RUNNER_TEMP')}/ExportOptions.plist")
     end
     upload_to_testflight(
       api_key: api_key, app_identifier: "app.covebook", ipa: Dir[File.join(root, "build/ios/ipa/*.ipa")].fetch(0),
       distribute_external: false, skip_submission: true,
+      changelog: dev ? "개발 서버용 빌드예요. 앱스토어에 내지 않아요." : "운영 서버용 빌드예요. 앱스토어에 낼 수 있어요.",
       skip_waiting_for_build_processing: false
     )
   end

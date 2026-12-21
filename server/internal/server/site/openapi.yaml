@@ -99,6 +99,7 @@ paths:
                     description: AI로 책 목록 읽기에 쓸 수 있는 키 수. 키가 없거나 관리자가 껐으면(`POST /admin/ai`) 0이고, 앱은 `AI로 읽기`를 보이지 않는다.
                   community: { type: boolean, description: 커뮤니티를 열었는지 }
                   iap: { type: boolean, description: 결제가 켜졌는지 }
+                  dev: { type: boolean, description: "개발 서버인지(`APP_ENV=dev`). 운영은 `false`" }
   /privacy:
     get:
       tags: [공개 페이지]
@@ -1731,6 +1732,7 @@ paths:
                   google: { type: boolean }
                   kakao: { type: boolean }
                   password: { type: boolean, description: 이름·비밀번호 비상용 로그인(ADMIN_USERS) }
+                  dev: { type: boolean, description: 개발 서버인지(화면 이름에 적는다) }
   /admin/logout:
     post:
       tags: [관리자]
@@ -2926,6 +2928,116 @@ paths:
           description: 경보 받을 곳이 설정되지 않음
         "502":
           description: 디스코드로 보내지 못함
+  /admin/marketing/drafts:
+    get:
+      tags: [관리자]
+      operationId: adminListMarketingDrafts
+      summary: 마케팅 초안 목록
+      description: |
+        게시물 · 스레드 글 · 쇼츠 초안을 글마다 가장 최근 판본으로 준다. 초안은 따로 도는 검수 데몬에 있고 이 서버는 넘겨 주기만 한다.
+        `MARKETING_URL`과 `MARKETING_TOKEN`이 없는 서버에서는 `503 marketing_off`, 데몬이 응답하지 않으면 `502 marketing_down`이다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [reviewing, changes_requested, approved, rejected], default: reviewing } }
+      responses:
+        "200":
+          description: 초안 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  app: { type: string, description: 앱 이름 }
+                  drafts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        kind: { type: string, description: "post · threads · shorts" }
+                        title: { type: string }
+                        caption: { type: string, description: 게시할 문구 }
+                        ai: { type: boolean, description: 게시할 때 AI 표시를 켜야 하는지 }
+                        version: { type: integer, description: 몇 번째 판본인지 }
+                        files: { type: array, items: { type: string }, description: "파일 이름. 내용은 `/admin/marketing/drafts/{id}/files/{순번}`" }
+                        status: { type: string, enum: [reviewing, changes_requested, approved, rejected] }
+                        reason: { type: string }
+                        decidedBy: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        checklist: { type: array, items: { type: string }, description: 승인 전에 볼 것 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/drafts/{id}/files/{n}:
+    get:
+      tags: [관리자]
+      operationId: adminMarketingDraftFile
+      summary: 마케팅 초안의 파일
+      description: 그림과 영상만 준다. 순번은 목록의 `files` 순서(0부터)다. 없으면 `410 marketing_gone`.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: n, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 99 } }
+      responses:
+        "200":
+          description: 파일 그대로
+          content:
+            image/*: { schema: { type: string, format: binary } }
+            video/*: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410":
+          description: 그 파일이 없음
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/drafts/{id}/decision:
+    post:
+      tags: [관리자]
+      operationId: adminDecideMarketingDraft
+      summary: 마케팅 초안 승인 · 수정요청 · 반려
+      description: |
+        승인하면 다음 게시 시각에 예약되고 그 시각에 게시된다. 승인한 것을 수정요청으로 바꾸면 예약이 풀린다.
+        결정한 사람은 로그인한 운영자로 남는다. 수정요청과 반려는 사유가 있어야 한다. 그 사이 새 판본이 올라왔으면 `409 marketing_refused`다. 본문 8KiB.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [approve, request_changes, reject] }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string, description: 무엇을 했는지 한 줄(예약 시각 포함) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 옛 판본이거나 지금 상태에서 할 수 없는 결정
+        "410":
+          description: 그 초안이 없음
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
   /admin/popups:
     get:
       tags: [관리자]
@@ -3374,7 +3486,92 @@ paths:
                   subscriptions: { type: array, items: { type: object, additionalProperties: true } }
                   notifications: { type: array, items: { type: object, additionalProperties: true } }
                   notices: { type: array, items: { type: object, additionalProperties: true } }
+                  grants: { type: array, items: { type: object, additionalProperties: true }, description: 운영자 지급(닫힌 것 포함, 최근 100). active는 지금 유효한지 }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  "/admin/iap/users/{id}/grants":
+    post:
+      tags: [관리자]
+      operationId: adminIapGrant
+      summary: 플러스 주기(운영자 지급)
+      description: |
+        스토어 결제 없이 권한을 준다(운영진 · 시험 계정 · 보상). 구독 테이블이 아니라 `iap_grants`에 적어 매출 · 장부 · 스토어 대조에 섞이지 않는다.
+        같은 사람 · 같은 권한에 다시 주면 앞의 지급을 닫고 새로 연다(기한 바꾸기). 준 사람은 운영자 세션 이름으로 남는다.
+        결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entitlement, reason]
+              properties:
+                entitlement: { type: string, example: plus, description: 상품 목록에 있는 권한 이름 }
+                expiresAt: { type: [string, "null"], format: date-time, description: "끝나는 시각(지금보다 뒤, 10년 안). 없거나 null이면 기한 없음" }
+                reason: { type: string, minLength: 1, maxLength: 200, description: 사용자에게 보이지 않는 사유 }
+      responses:
+        "201":
+          description: 줬다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grant: { type: object, additionalProperties: true }
+                  replaced: { type: array, items: { type: integer, format: int64 }, description: 닫은 앞 지급의 번호 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: 상품 목록에 없는 권한(`iap_grant_unknown`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  "/admin/iap/grants/{id}/revoke":
+    post:
+      tags: [관리자]
+      operationId: adminIapRevokeGrant
+      summary: 준 플러스 회수
+      description: 권한이 바로 사라진다. 스토어 구독은 그대로다. 이미 닫힌 지급이면 `already`가 참이다. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: 회수했다(또는 이미 닫혀 있었다)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grant: { type: object, additionalProperties: true }
+                  already: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/iap/grants:
+    get:
+      tags: [관리자]
+      operationId: adminIapGrants
+      summary: 지금 유효한 운영자 지급 목록
+      description: 최근에 준 것부터 500건. 결제를 켠 서버에서만 있다.
+      x-feature: iap
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 지급 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grants: { type: array, items: { type: object, additionalProperties: true } }
         "404": { $ref: "#/components/responses/NotFound" }
   /admin/iap/lookup:
     get:
@@ -5560,7 +5757,7 @@ components:
       type: object
       description: 지금 가진 것(테이블에서 계산한다)
       properties:
-        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독이 주는 권한 이름(책장한켠은 `[\"plus\"]` 또는 `[]`)" }
+        entitlements: { type: array, items: { type: string }, description: "지금 유효한 구독과 운영자 지급이 주는 권한 이름(책장한켠은 `[\"plus\"]` 또는 `[]`)" }
         unitsByTarget:
           type: object
           description: '대상마다 산 수량(책장한켠: `{"2026": 2}`). 산 것이 없는 대상은 없다'
@@ -5580,6 +5777,15 @@ components:
                 autoRenew: { type: boolean }
                 period: { type: string, enum: [month, year] }
             - { type: "null" }
+        grants:
+          type: array
+          description: 지금 유효한 운영자 지급(관리자 화면에서 준 플러스). 권한은 이미 entitlements에 있다. 사유와 준 사람은 싣지 않는다
+          items:
+            type: object
+            properties:
+              entitlement: { type: string, example: plus }
+              expiresAt: { type: [string, "null"], format: date-time, description: null이면 기한 없음 }
+              grantedAt: { type: string, format: date-time }
     IapMe:
       allOf:
         - { $ref: "#/components/schemas/IapStatus" }

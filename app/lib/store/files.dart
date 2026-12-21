@@ -4,12 +4,12 @@ library;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
-import 'package:path_provider/path_provider.dart';
 
+import '../app/app_env.dart';
 import '../services/photo_size.dart';
 
 Future<Directory> imageDir() async {
-  final base = Platform.isIOS ? await getApplicationDocumentsDirectory() : await getApplicationSupportDirectory();
+  final base = await appHome();
   final d = Directory('${base.path}/images');
   if (!d.existsSync()) d.createSync(recursive: true);
   return d;

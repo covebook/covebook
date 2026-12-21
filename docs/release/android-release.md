@@ -39,27 +39,29 @@ base64 -w 0 chaekjang-upload.jks > chaekjang-upload.jks.base64
 | Variable | `ANDROID_VERSION_CODE_OFFSET` | 선택. 이미 올린 빌드가 있을 때 versionCode 바닥을 올리는 정수 |
 
 업로드를 요청한 실행은 AAB 빌드 전에 실제 서비스 계정과 Play 앱 접근 권한을 확인한다(`.github/scripts/check_play_access.py`). 검사용 임시 edit를 만들고 Alpha 트랙을 조회한 뒤 폐기하며 출시를 업로드하거나 commit하지 않는다. 키 JSON·비밀키·인증 토큰은 출력하지 않는다.
-서버 주소는 워크플로에 적혀 있다(`--dart-define=SYNC_URL=https://covebook.kodeploy.com`). 바꾸려면 워크플로를 고친다. 앱 배포와 별도로 운영 서버에도 호환되는 동기화 코드를 배포해야 한다. 동기화 응답의 `syncEpoch`가 2 이상이 아니면 앱은 기록을 기기에 보관하고 서버 업데이트를 안내한다.
+서버 주소는 브랜치가 정한다: `main`은 `https://covebook.kodeploy.com`, `dev`는 저장소 변수 `DEV_SERVER_URL`([dev-and-main.md](dev-and-main.md)). 앱 배포와 별도로 운영 서버에도 호환되는 동기화 코드를 배포해야 한다. 동기화 응답의 `syncEpoch`가 2 이상이 아니면 앱은 기록을 기기에 보관하고 서버 업데이트를 안내한다.
 
 ## 2. 배포하는 법
 
-자동으로 돌지 않는다. main에서 손으로만 돌린다: Actions > "CD: Android Flutter AAB" > Run workflow.
+- `dev`에 `app/**` 변경이 push되면 개발용 앱이 비공개 테스트(`alpha`)에 올라간다.
+- 스토어에 낼 앱은 손으로 만든다: Actions > "CD: Android Flutter AAB" > Run workflow > 브랜치 `main`. 내부 테스트(`internal`)에 올라간다.
+- 트랙은 고를 수 없다. 개발용 앱이 스토어로 나가지 않게 브랜치가 정한다.
 
 | 입력 | 뜻 | 기본값 |
 | --- | --- | --- |
-| `track` | 올릴 테스트 트랙. `alpha`, `internal`, `beta` 중 하나 | `alpha` |
-| `version_name` | 버전 이름(예: `0.2.0`) | `0.2.0` |
+| `version_name` | 버전 이름(예: `0.2.0`) | `app/pubspec.yaml`의 version |
+| `enable_iap` | 결제 화면을 켠다 | 켜짐 |
 | `dry_run` | 켜면 AAB만 만들어 아티팩트로 남기고 Play 업로드는 건너뛴다 | 꺼짐 |
 
-- 이 전용 서비스 계정은 프로덕션 출시 권한이 없다. 정식 출시는 Play Console에서 한다.
+- 이 전용 서비스 계정은 프로덕션 출시 권한이 없다. 정식 출시는 Play Console에서 내부 테스트의 운영 버전을 프로덕션으로 승급해 한다. 비공개 테스트 버전은 개발 서버를 보므로 승급하지 않는다.
 - versionCode는 2025-01-01부터의 분 단위 시각이라 겹치지 않는다. 한 번에 하나만 돈다.
 
 ## 3. 빌드가 하는 일
 
-Play 권한 사전 검사(업로드할 때만) → 버전 정하기 → 키스토어 복원 → `flutter build appbundle --release` → AAB 아티팩트 저장 → Play 업로드(업로드할 때만) → 서명 파일 지우기.
+앱이 볼 서버 확인(`/healthz`의 `dev`) → Play 권한 사전 검사(업로드할 때만) → 버전 정하기 → 키스토어 복원 → `flutter build appbundle --release` → AAB 아티팩트 저장 → Play 업로드(업로드할 때만) → 서명 파일 지우기.
 
 - Flutter 버전은 워크플로에 고정돼 있다(3.47.6).
-- `.github/scripts/test_check_play_access.py`(권한 검사 단위 테스트)는 옛 워크플로에서만 돌았다. 지금은 CI에서 돌지 않으므로 검사 스크립트를 고치면 손으로 돌린다: `python -m unittest discover -s .github/scripts -p 'test_check_play_access.py' -v`
+- `.github/scripts/test_check_*.py`(검사 스크립트 단위 테스트)는 CI에서 돌지 않는다. 스크립트를 고치면 손으로 돌린다: `python -m unittest discover -s .github/scripts -p 'test_check_*.py' -v`
 
 ## 4. 2026-10-27 업로드 복구 기록 (옛 React Native 워크플로)
 

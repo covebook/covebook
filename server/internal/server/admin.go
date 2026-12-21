@@ -24,6 +24,7 @@ import (
 
 // adminCSP는 페이지에 든 <script>와 <style>의 해시만 허용하는 정책을 만든다. 페이지를 고치면 해시도 따라 바뀐다.
 // 밖에서 스크립트·그림·글꼴을 불러올 수 없고(글꼴은 이 서버의 /admin/font/만), 요청은 같은 출처로만 가며, 다른 사이트가 이 페이지를 틀 안에 넣을 수 없다
+// blob:은 페이지가 세션 헤더를 붙여 받아 온 그림과 영상(마케팅 검수의 초안 파일)을 보이는 데만 쓴다. 주소로는 세션을 실을 수 없어서다
 func adminCSP(html []byte) string {
 	src := func(tag string) string {
 		open, end := []byte("<"+tag+">"), []byte("</"+tag+">")
@@ -40,7 +41,7 @@ func adminCSP(html []byte) string {
 		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
 	return "default-src 'none'; script-src " + src("script") + "; style-src " + src("style") +
-		"; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"; font-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 func adminPage() http.HandlerFunc {

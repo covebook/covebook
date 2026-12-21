@@ -270,6 +270,21 @@ func TestPopups(t *testing.T) {
 		}
 		gone(id)
 	}
+	// 운영자 지급(결제 키트 v0.12.0 iap_grants)도 플러스다: 플러스 대상 안내를 받고 무료 대상 안내는 받지 않는다
+	if _, err = db.Exec(ctx, "INSERT INTO iap_grants(user_id, entitlement, expires_at, reason, granted_by) VALUES($1, 'plus', NULL, '시험', 'ops')", user); err != nil {
+		t.Fatal(err)
+	}
+	for audience, want := range map[string]bool{"free": false, "plus": true} {
+		id = create(map[string]any{"audience": audience})
+		enable(id, true)
+		if got := next(tok, "ios") != nil; got != want {
+			t.Fatalf("지급받은 사람에게 %s 안내: shown=%v", audience, got)
+		}
+		gone(id)
+	}
+	if _, err = db.Exec(ctx, "DELETE FROM iap_grants WHERE user_id=$1", user); err != nil {
+		t.Fatal(err)
+	}
 	// 운영자 계정에만 보이는 확인용
 	id = create(map[string]any{"audience": "admin"})
 	enable(id, true)

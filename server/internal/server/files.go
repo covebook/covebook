@@ -105,7 +105,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		_, err = client.PutObject(r.Context(), &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(data)})
+		_, err = client.PutObject(r.Context(), &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(devKey(key)), Body: bytes.NewReader(data)})
 	} else {
 		path := filePath(key)
 		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -160,7 +160,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		res, e := client.GetObject(r.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		res, e := client.GetObject(r.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(devKey(key))})
 		if e != nil {
 			return e
 		}

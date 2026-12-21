@@ -1,6 +1,7 @@
 package app.covebook.readingwidget
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import org.json.JSONObject
@@ -17,8 +18,13 @@ object ReadingWidgetStore {
   private const val TAG = "ReadingWidget"
   private const val KEY = "reading-state:v2"
 
-  // 앱 KvStore 파일(lib/db/local_db.dart libraryPath: getApplicationSupportDirectory = filesDir, SQLite/ExpoSQLiteStorage)
-  private fun dbFile(ctx: Context) = File(ctx.filesDir, "SQLite/ExpoSQLiteStorage")
+  // 앱 KvStore 파일(lib/db/local_db.dart libraryPath: getApplicationSupportDirectory = filesDir, SQLite/ExpoSQLiteStorage).
+  // 개발용 빌드는 그 앞에 dev(lib/app/app_env.dart, 매니페스트 app.covebook.home)
+  private fun dbFile(ctx: Context): File {
+    val meta = ctx.packageManager.getApplicationInfo(ctx.packageName, PackageManager.GET_META_DATA).metaData
+    val home = meta?.getString("app.covebook.home").orEmpty()
+    return File(if (home.isEmpty()) ctx.filesDir else File(ctx.filesDir, home), "SQLite/ExpoSQLiteStorage")
+  }
 
   /** 시작(없으면) · 멈춤(재는 중) · 이어 하기(멈춰 있으면). 바뀐 진행 중 독서(JSON)를 돌려준다. 못 했으면 null */
   fun toggle(ctx: Context, bookId: String?, page: Double?): JSONObject? = edit(ctx, bookId, page, null)

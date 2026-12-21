@@ -335,6 +335,28 @@ FinishDraft finishActive(Active a, num now, [num? endAt]) {
   return FinishDraft(id: a.id, myBookId: a.myBookId, startedAt: a.startedAt, endedAt: isoOf(end), durationMs: duration, startPage: a.startPage);
 }
 
+/// 이보다 짧으면 기록할 시간이 없다(화면의 가장 작은 단위가 1초). 그 밖의 독서는 몇 초라도 모두 기록한다.
+/// 2026-12-17에 '1분이 안 되면 기록하지 않기'를 넣었다가 2026-12-19 사용자 '기록 안 되는거 고쳐'로 뺐다: 짧게 읽고 ■를 누르면 달력에도 기록에도 남지 않아
+/// 장애로 보였다(잘못 누른 몇 초는 기록 줄에서 지운다)
+const recordMinMs = 1000;
+
+/// 지금 재는(또는 멈춰 둔) 독서를 지금 끝냈을 때의 기록. 통계가 저장한 기록과 함께 세어 읽은 시간이 바로 보인다
+/// (2026-12-19 사용자 '읽은직후에 바로 달력에 반영이 안 되는데': ■로 끝내야만 달력에 나와, 멈춰 두거나 장면만 닫으면 읽기 탭의 '오늘 N분'과 달랐다).
+/// 막 시작한 때부터 넣는다(통계는 1분마다 다시 세서, 짧다고 빼면 시작하고 바로 온 달력에 1분 동안 없다). 이미 저장한 독서는 null
+Session? liveSession(Library lib, Active? a, num now) {
+  if (a == null || lib.sessions.containsKey(a.id)) return null;
+  final d = wholeSeconds(finishActive(a, now));
+  return Session(
+    id: d.id,
+    startedAt: d.startedAt,
+    endedAt: d.endedAt,
+    durationMs: d.durationMs,
+    createdAt: d.startedAt,
+    updatedAt: d.endedAt,
+    myBookId: lib.books.containsKey(d.myBookId) ? d.myBookId : null,
+  );
+}
+
 // ---------- 읽기 상태·다시 읽기(지금 앱 domain/library.ts applyStatus·rereadRound) ----------
 
 /// 시작일이 완독일보다 늦으면 완독일로 당긴다(2026-12-17 QA: 오늘 '읽는 중'으로 넣은 책에 어제 날짜로 마지막 쪽까지 적으면 완독일이 시작일보다 앞섰다)

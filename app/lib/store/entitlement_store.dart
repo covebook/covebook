@@ -5,7 +5,7 @@ library;
 
 import 'package:iap_kit/iap_kit.dart';
 
-export 'package:iap_kit/iap_kit.dart' show EntitlementStore, IapProduct, IapSubscription, iapCachedEntitlementsValid;
+export 'package:iap_kit/iap_kit.dart' show EntitlementStore, IapGrant, IapProduct, IapSubscription, iapCachedEntitlementsValid;
 
 /// 결제 기능을 켠 빌드인지. 기본은 꺼짐
 const iapOn = bool.fromEnvironment('IAP');

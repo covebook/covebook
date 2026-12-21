@@ -4,7 +4,7 @@ name: "iOS: reading widget compile"
 # 그 전에는 여기서만 프로젝트 복사본(CI 작업 폴더)에 위젯 타깃을 붙여(tool/add_reading_widget.rb) 시뮬레이터로 앱과 함께 빌드한다. 저장소의 프로젝트는 바꾸지 않는다
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths: ['app/ios/**', 'app/lib/services/reading_widget.dart', '.github/workflows/ios-widget-check.yml']
   workflow_dispatch:
 permissions:

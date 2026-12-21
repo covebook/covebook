@@ -1,24 +1,19 @@
 name: "CD: Android Flutter AAB"
 
 # Flutter 앱(app/)을 Play 'app.covebook'에 올린다. 옛 앱(RN)과 같은 앱 id·같은 업로드 키라 그 위에 업데이트로 깔린다.
-# 2026-11-18 사용자: CI/CD 자동으로 — main에 app/** 변경이 푸시되면 비공개 테스트(alpha)에 자동으로 올린다(예전 RN 워크플로처럼).
-# versionName은 app/pubspec.yaml의 version(+ 앞), versionCode는 분 단위 시각. 손으로 돌리면 트랙·이름을 고를 수 있다
+# 브랜치가 앱이 볼 서버와 올릴 트랙을 정한다(2026-12-18부터 나눔):
+#   dev push(app/**)  → 개발용 앱('책장한켠 dev', 개발 서버)을 비공개 테스트(alpha)에. 저장소 변수 DEV_SERVER_URL이 비어 있으면 돌지 않는다
+#   main 수동 실행     → 스토어에 낼 앱(운영 서버)을 내부 테스트(internal)에. main push로는 만들지 않는다.
+#                       정식 출시는 Play Console에서 사람이 내부 테스트 버전을 프로덕션으로 승급해 한다
+# 비공개 테스트 버전은 개발 서버를 보므로 프로덕션으로 승급하지 않는다.
+# versionName은 app/pubspec.yaml의 version(+ 앞), versionCode는 분 단위 시각. 손으로 돌리면 이름을 고를 수 있다
 # 예전 RN 앱과 그 워크플로(android-playstore-deploy.yml)는 2026-11-18에 지웠고, Flutter가 그 자리(app/)로 옮겨 왔다.
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths: ['app/**', '.github/workflows/android-flutter-play.yml']
   workflow_dispatch:
     inputs:
-      track:
-        description: "Play Console release track"
-        required: true
-        default: "alpha"
-        type: choice
-        options:
-          - alpha
-          - internal
-          - beta
       version_name:
         description: "versionName (비우면 app/pubspec.yaml의 version)"
         required: false
@@ -44,16 +39,25 @@ concurrency:
 
 jobs:
   deploy-flutter-android:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') ||
+      (github.ref == 'refs/heads/dev' && vars.DEV_SERVER_URL != '')
     name: Build Flutter AAB and upload to Play
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: app
+    env:
+      APP_ENV: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}
+      SERVER_URL: ${{ github.ref == 'refs/heads/main' && 'https://covebook.kodeploy.com' || vars.DEV_SERVER_URL }}
+      PLAY_TRACK: ${{ github.ref == 'refs/heads/main' && 'internal' || 'alpha' }}
     steps:
-      # 결제 화면을 켠 채로 만든다(2026-12-11 정식 출시 준비, 사업자 준비 끝). main push 빌드도 켜져 비공개 테스트(alpha)에 올라간다.
+      # 결제 화면을 켠 채로 만든다(2026-12-11 정식 출시 준비, 사업자 준비 끝). push 빌드도 켜져 비공개 테스트(alpha)에 올라간다.
       # 라이선스 테스터가 아닌 사람이 사면 실제 결제가 된다. 전에는 결제 켠 빌드를 internal 트랙에만 올리게 막았다(2026-12-10~11)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check the server this build will use
+        run: python3 ../.github/scripts/check_app_server.py
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -75,7 +79,7 @@ jobs:
         working-directory: .
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          REQUESTED_PLAY_TRACK: ${{ inputs.track || 'alpha' }}
+          REQUESTED_PLAY_TRACK: ${{ env.PLAY_TRACK }}
         run: |
           python -m pip install --disable-pip-version-check --quiet 'google-auth>=2,<3' 'requests>=2,<3'
           python .github/scripts/check_play_access.py
@@ -120,13 +124,15 @@ jobs:
           flutter build appbundle --release \
             --build-number="$ANDROID_VERSION_CODE" \
             --build-name="$ANDROID_VERSION_NAME" \
-            --dart-define=SYNC_URL=https://covebook.kodeploy.com \
+            --dart-define=APP_ENV="$APP_ENV" \
+            --dart-define=SYNC_URL="$SERVER_URL" \
+            --dart-define=API_URL="$SERVER_URL" \
             --dart-define=IAP="$IAP_ENABLED"
 
       - name: Upload AAB artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: chaekjang-flutter-${{ env.ANDROID_VERSION_CODE }}-aab
+          name: chaekjang-flutter-${{ env.APP_ENV }}-${{ env.ANDROID_VERSION_CODE }}-aab
           path: app/build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
@@ -138,8 +144,9 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: app.covebook
           releaseFiles: app/build/app/outputs/bundle/release/app-release.aab
-          track: ${{ inputs.track || 'alpha' }}
+          track: ${{ env.PLAY_TRACK }}
           status: completed
+          releaseName: ${{ env.ANDROID_VERSION_NAME }} (${{ env.ANDROID_VERSION_CODE }}, ${{ env.APP_ENV == 'dev' && '개발 서버용 · 승급 금지' || '운영' }})
 
       - name: Remove signing material
         if: always()
@@ -154,6 +161,7 @@ jobs:
             echo "- package: \`app.covebook\`"
             echo "- versionName: \`${ANDROID_VERSION_NAME}\`"
             echo "- versionCode: \`${ANDROID_VERSION_CODE}\`"
-            echo "- track: \`${{ inputs.track || 'alpha' }}\`"
+            echo "- 서버: \`${APP_ENV}\` ${SERVER_URL}"
+            echo "- track: \`${PLAY_TRACK}\`"
             echo "- Play 업로드: \`$([ "${{ inputs.dry_run }}" = "true" ] && echo 건너뜀 || echo 실행)\`"
           } >> "$GITHUB_STEP_SUMMARY"

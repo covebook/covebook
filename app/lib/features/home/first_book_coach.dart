@@ -3,6 +3,9 @@
 // 표지 위 빈 벽에 흰 글 두 줄 '눌러서 꽂거나 / 원하는 칸으로 끌어 보세요'와 가는 흰 곡선 화살표 하나가 표지 오른쪽 위 모서리를 가리킨다.
 // 글은 선반 판 띠와 시트를 피해 표지에 가장 가까운 빈 벽에 둔다(작은 화면에서도 표지 · 선반을 가리지 않게).
 // 누르기는 모두 아래로 지나간다: 표지를 누르거나 끄는 것은 시트가 그대로 받는다(끌기를 시작하면 홈이 이 겹을 바로 걷는다)
+//
+// 책 빼기 안내 겹(첫 안내의 마지막 차례, 2026-12-18 사용자 '책 삭제(드래그해서 이렇게)까지'): 같은 덮개 위에 꽂은 책과 아래 X만 밝게 두고,
+// 흰 점이 책을 꾹 누른 뒤 곡선을 따라 X로 내려가는 것을 되풀이해 보여 준다. 책을 들면(꾹 눌러 끌기) 홈이 이 겹을 걷는다
 library;
 
 import 'dart:math' as math;
@@ -11,9 +14,23 @@ import 'package:flutter/material.dart';
 
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
+import 'decorate_panel.dart' show RemoveZone;
 
 /// 안내 글(두 줄 고정: 줄을 넘치면 글자만 줄인다)
 const firstBookCoachText = '눌러서 꽂거나\n원하는 칸으로 끌어 보세요';
+
+/// 빈 벽 구간: [top, floor]에서 선반 판 띠를 뺀 것(위에서부터)
+List<({double top, double bottom})> _freeWall(double top, double floor, List<({double top, double bottom})> blocked) {
+  final free = <({double top, double bottom})>[];
+  var y = top;
+  for (final b in [...blocked]..sort((a, c) => a.top.compareTo(c.top))) {
+    if (b.bottom <= y || b.top >= floor) continue;
+    if (b.top > y) free.add((top: y, bottom: math.min(b.top, floor)));
+    y = math.max(y, b.bottom);
+  }
+  if (y < floor) free.add((top: y, bottom: floor));
+  return free;
+}
 
 /// 글 · 화살표 자리(화면 좌표): 시험이 자리 규칙을 따로 본다
 @visibleForTesting
@@ -25,15 +42,7 @@ const firstBookCoachText = '눌러서 꽂거나\n원하는 칸으로 끌어 보�
   required double floor,
   List<({double top, double bottom})> blocked = const [],
 }) {
-  // 빈 벽 구간: [top, floor]에서 선반 판 띠를 뺀 것(위에서부터)
-  final free = <({double top, double bottom})>[];
-  var y = top;
-  for (final b in [...blocked]..sort((a, c) => a.top.compareTo(c.top))) {
-    if (b.bottom <= y || b.top >= floor) continue;
-    if (b.top > y) free.add((top: y, bottom: math.min(b.top, floor)));
-    y = math.max(y, b.bottom);
-  }
-  if (y < floor) free.add((top: y, bottom: floor));
+  final free = _freeWall(top, floor, blocked);
   // 표지에 가장 가까운(가장 아래) 구간 중 글이 위아래 여백까지 들어가는 곳. 없으면 가장 넓은 곳
   final need = text.height + Space.l * 2;
   final fits = [for (final f in free) if (f.bottom - f.top >= need) f];
@@ -99,10 +108,140 @@ class FirstBookCoach extends StatelessWidget {
   }
 }
 
+/// 책 빼기 안내 글(두 줄 고정)
+const firstTakeCoachText = '책을 꾹 눌러\n아래로 끌면 빠져요';
+
+/// 책 빼기 안내 자리(화면 좌표): 글 · 단추 묶음은 책 아래 첫 빈 벽(없으면 위)에서 책 반대쪽으로 비키고, 곡선은 책 아래에서 X 바로 위로 간다
+@visibleForTesting
+({Rect box, Offset from, Offset control, Offset to}) takeCoachLayout({
+  required Size screen,
+  required Rect target,
+  required Offset zone,
+  required Size content,
+  required double top,
+  List<({double top, double bottom})> blocked = const [],
+}) {
+  const reach = Space.hit; // X 둘레 빛(RemoveZone)을 덮지 않는 거리
+  final floor = zone.dy - reach - Space.l;
+  final need = content.height + Space.l * 2;
+  bool fits(({double top, double bottom}) f) => f.bottom - f.top >= need;
+  final below = _freeWall(math.min(target.bottom, floor), floor, blocked), above = _freeWall(top, math.max(top, target.top), blocked);
+  final pick = below.where(fits).firstOrNull ??
+      above.where(fits).lastOrNull ??
+      (target.bottom + need <= floor ? (top: target.bottom, bottom: floor) : (top: top, bottom: math.max(top + need, target.top)));
+  final y = (pick.top + pick.bottom - content.height) / 2;
+  // 책이 왼쪽이면 오른쪽에, 오른쪽이면 왼쪽에: 곡선과 겹치지 않게
+  final left = target.center.dx <= screen.width / 2;
+  final lo = left ? math.min(target.center.dx + Space.xxl, screen.width / 2) : Space.page;
+  final hi = left ? screen.width - Space.page : math.max(target.center.dx - Space.xxl, screen.width / 2);
+  final w = math.min(content.width, hi - lo);
+  final box = Rect.fromLTWH(left ? math.max(lo, math.min((lo + hi - w) / 2, hi - w)) : math.max(lo, (lo + hi - w) / 2), y, w, content.height);
+  final from = Offset(target.center.dx, target.bottom + Space.s);
+  final control = Offset(target.center.dx, zone.dy - reach);
+  // 곡선 끝: X에서 곡선이 오는 쪽으로 빛 바로 바깥
+  final d = control - zone;
+  final to = zone + (d.distance == 0 ? const Offset(0, -1) : d / d.distance) * reach;
+  return (box: box, from: from, control: control, to: to);
+}
+
+class FirstTakeCoach extends StatefulWidget {
+  const FirstTakeCoach({super.key, required this.target, required this.top, required this.onSkip, this.blocked = const []});
+
+  /// 빼 볼 책 자리(화면 좌표)
+  final Rect target;
+
+  /// 글을 둘 수 있는 위 끝(머리줄 아래)
+  final double top;
+  final VoidCallback onSkip;
+  final List<({double top, double bottom})> blocked;
+
+  @override
+  State<FirstTakeCoach> createState() => _FirstTakeCoachState();
+}
+
+class _FirstTakeCoachState extends State<FirstTakeCoach> with SingleTickerProviderStateMixin {
+  /// 흰 점 한 바퀴: 책 위에서 꾹 누르고(앞 3분의 1) 곡선을 따라 X로 내려가 사라진다
+  late final _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _loop.stop();
+    } else if (!_loop.isAnimating) {
+      _loop.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final screen = mq.size;
+    final style = AppType.section.copyWith(color: AppColors.white);
+    final tp = TextPainter(text: TextSpan(text: firstTakeCoachText, style: style), textDirection: TextDirection.ltr, textAlign: TextAlign.center, textScaler: mq.textScaler)..layout();
+    final content = Size(tp.width, tp.height + Space.m + Space.hit);
+    final textH = tp.height;
+    tp.dispose();
+    final zone = Offset(screen.width / 2, screen.height - mq.padding.bottom - RemoveZone.lift);
+    final l = takeCoachLayout(screen: screen, target: widget.target, zone: zone, content: content, top: widget.top, blocked: widget.blocked);
+    final hole = RRect.fromRectAndRadius(widget.target.inflate(FirstBookCoach.holePad), const Radius.circular(FirstBookCoach.holeRadius));
+    return Stack(children: [
+      Positioned.fill(
+        child: IgnorePointer(
+          child: CustomPaint(
+            painter: _CoachPainter(hole: hole, from: l.from, control: l.control, to: l.to, press: widget.target.center, loop: mq.disableAnimations ? null : _loop),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        height: mq.padding.bottom + RemoveZone.lift * 2,
+        child: IgnorePointer(child: ExcludeSemantics(child: RemoveZone(active: false, centerFromBottom: mq.padding.bottom + RemoveZone.lift))),
+      ),
+      Positioned.fromRect(
+        rect: l.box,
+        child: Column(children: [
+          SizedBox(
+            height: textH,
+            child: IgnorePointer(
+              child: Semantics(
+                liveRegion: true,
+                label: firstTakeCoachText.replaceAll('\n', ' '),
+                excludeSemantics: true,
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(firstTakeCoachText, softWrap: false, textAlign: TextAlign.center, style: style)),
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.m),
+          SizedBox(
+            height: Space.hit,
+            child: FittedBox(fit: BoxFit.scaleDown, child: Btn(label: '다음에 할게요', kind: 'glassDark', size: 'small', onPress: widget.onSkip)),
+          ),
+        ]),
+      ),
+    ]);
+  }
+}
+
 class _CoachPainter extends CustomPainter {
-  _CoachPainter({required this.hole, required this.from, required this.control, required this.to});
+  _CoachPainter({required this.hole, required this.from, required this.control, required this.to, this.press, this.loop}) : super(repaint: loop);
   final RRect hole;
   final Offset from, control, to;
+
+  /// 되풀이해 보여 줄 흰 점(책 빼기): 꾹 누르는 자리와 한 바퀴의 때
+  final Offset? press;
+  final Animation<double>? loop;
+
+  /// 흰 점 반지름
+  static const _dot = 12.0;
 
   /// 화살표 선 굵기 · 촉 길이 · 촉 벌림
   static const _stroke = 2.0, _head = 10.0, _spread = 0.5;
@@ -131,8 +270,27 @@ class _CoachPainter extends CustomPainter {
       ..moveTo(to.dx + turn(back, _spread).dx * _head, to.dy + turn(back, _spread).dy * _head)
       ..lineTo(to.dx, to.dy)
       ..lineTo(to.dx + turn(back, -_spread).dx * _head, to.dy + turn(back, -_spread).dy * _head), line);
+    if ((press, loop) case (final p?, final t?)) _paintDot(canvas, p, t.value);
   }
 
+  /// 흰 점: 책 위에 나타나 꾹 누르고(둘레 테가 좁아진다) 곡선을 따라 내려가 X에 닿으면 사라진다
+  void _paintDot(Canvas canvas, Offset p, double t) {
+    const hold = 0.35, gone = 0.85;
+    final k = Curves.easeInOutCubic.transform(((t - hold) / (gone - hold)).clamp(0.0, 1.0));
+    final at = k < 0.15 ? Offset.lerp(p, from, k / 0.15)! : _onCurve((k - 0.15) / 0.85);
+    final alpha = t < 0.1 ? t / 0.1 : t > gone ? 1 - (t - gone) / (1 - gone) : 1.0;
+    final squeeze = 1 - (t / hold).clamp(0.0, 1.0);
+    // 밝은 책 위에서도 보이게 둘레에 덮개색 그늘을 깐다(흰 책 위의 흰 점이 안 보였다, 2026-12-18 에뮬)
+    canvas.drawCircle(at, _dot + Space.s + Space.m * squeeze, Paint()..color = AppColors.coachScrim.withValues(alpha: AppColors.coachScrim.a * alpha));
+    canvas.drawCircle(at, _dot, Paint()..color = AppColors.white.withValues(alpha: 0.95 * alpha));
+    canvas.drawCircle(at, _dot + Space.xs + Space.m * squeeze, Paint()
+      ..color = AppColors.white.withValues(alpha: 0.7 * alpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _stroke);
+  }
+
+  Offset _onCurve(double t) => from * ((1 - t) * (1 - t)) + control * (2 * t * (1 - t)) + to * (t * t);
+
   @override
-  bool shouldRepaint(_CoachPainter old) => old.hole != hole || old.from != from || old.control != control || old.to != to;
+  bool shouldRepaint(_CoachPainter old) => old.hole != hole || old.from != from || old.control != control || old.to != to || old.press != press || old.loop != loop;
 }

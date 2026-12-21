@@ -5,8 +5,9 @@ library;
 
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+
+import '../app/app_env.dart';
 
 /// 지금 앱 MIGRATIONS 수(PRAGMA user_version)
 const schemaVersion = 10;
@@ -243,9 +244,9 @@ Future<void> ensureEssayTable(DatabaseExecutor d) async {
 
 Database? _db;
 
-/// 지금 앱(expo-sqlite)이 서재를 두는 곳: 안드로이드 files/SQLite, iOS Documents/SQLite
+/// 지금 앱(expo-sqlite)이 서재를 두는 곳: 안드로이드 files/SQLite, iOS Documents/SQLite(개발용 빌드는 그 앞에 dev, app/app_env.dart)
 Future<String> libraryPath([String name = 'chaekjang.db']) async {
-  final base = Platform.isIOS ? await getApplicationDocumentsDirectory() : await getApplicationSupportDirectory();
+  final base = await appHome();
   final dir = Directory('${base.path}/SQLite');
   if (!dir.existsSync()) dir.createSync(recursive: true);
   return '${dir.path}/$name';

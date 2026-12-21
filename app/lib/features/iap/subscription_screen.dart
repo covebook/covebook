@@ -77,6 +77,12 @@ String iapDate(DateTime t) {
   return '${d.year}년 ${d.month}월 ${d.day}일';
 }
 
+/// 운영자가 준 플러스(결제 키트 운영자 지급, 관리자 화면에서 준다)의 기한. 결제가 없어 해지할 것도 없다
+String plusGrantUntil(IapGrant g) {
+  final until = g.expiresAt;
+  return until == null ? '기한 없음' : '${iapDate(until)}까지';
+}
+
 /// 스토어에 환불을 신청하러 간다.
 /// 아이폰에서 App Store 구독이면 StoreKit의 환불 요청 시트를 앱 위에 띄운다(TestFlight·샌드박스 구매도 고를 수 있다).
 /// 시트를 띄울 거래가 없거나 실패하면 스토어의 환불 주소로 간다. 환불을 요청했으면 true
@@ -194,10 +200,21 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
     // 끝난 구독으로 보이지 않고 해지 단추를 둔다(QA 2026-12-17)
     final retry = sub != null && !sub.active && sub.billingRetry;
     final ended = sub == null || (!sub.active && !retry);
+    // 스토어 구독 없이 운영자가 준 플러스: 결제가 없어 해지 단추를 두지 않는다
+    final grant = ended ? _e.grantFor(plusEntitlement) : null;
     return Screen(
       title: '구독 관리',
       children: [
-        if (ended)
+        if (grant != null) ...[
+          ListGroup(children: [
+            const ListItem(label: '요금제', value: '운영자가 준 플러스'),
+            ListItem(label: '이용 기한', value: plusGrantUntil(grant)),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
+            child: WordText('결제 없이 쓰는 플러스라 결제되지 않고 해지할 것도 없어요.${grant.expiresAt == null ? '' : ' 기한이 지나면 무료로 돌아가요. 만든 책장과 기록은 그대로 있어요.'}', style: AppType.sub),
+          ),
+        ] else if (ended)
           Padding(
             padding: const EdgeInsets.only(top: Space.s, bottom: Space.item),
             child: WordText(sub == null ? '구독하고 있지 않아요.' : '구독이 끝났어요. 만든 책장과 기록은 그대로 있어요.', style: AppType.body),

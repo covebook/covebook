@@ -16,9 +16,6 @@ import 'late_notify.dart';
 
 const _stateKey = 'reading-state:v2';
 
-/// 켤 때 이보다 짧게 읽고 멈춘 독서는 기록할 것이 없어 지운다
-const staleMinMs = 60 * 1000;
-
 const _oldKey = 'active-reading:v1';
 const _oldPendingKey = 'finished-reading:v1';
 const _beatMs = 5000;
@@ -124,10 +121,10 @@ class ReadingStore extends ChangeNotifier with LateNotify, WidgetsBindingObserve
         final r = recoverOnLoad(a, _now(), wall: wall);
         var ra = r.active;
         stale = false;
-        // 멈춰 둔 독서(일시정지, 꺼짐 복구 아님): 1분도 안 읽은 것은 남길 기록이 없어 지우고, 나머지는 앱 틀이 멈춘 때까지 기록한다
+        // 멈춰 둔 독서(일시정지, 꺼짐 복구 아님): 앱 틀이 멈춘 때까지 기록한다(1초도 안 읽은 것만 지운다. 2026-12-19까지는 1분이 안 되면 지웠다)
         // (2026-11-26 사용자 '멈춰 둔 독서가 있어요 이런 거 그냥 기록해', '읽은 적도 없는데 1:37이 계속 떠 있어'. 전에는 12시간 넘은 것만 물었고 그 밖은 작은 타이머로 남았다)
         if (ra != null && ra.runningSince == null && r.interrupted == null) {
-          if (ra.accumulatedMs < staleMinMs) {
+          if (ra.accumulatedMs < recordMinMs) {
             ra = null;
           } else {
             stale = true;

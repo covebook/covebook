@@ -204,7 +204,7 @@ func TestAdminLoginOff(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/admin/login/methods", nil))
 		out := map[string]any{}
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
-		if w.Code != 200 || len(out) != 3 {
+		if w.Code != 200 || len(out) != 4 || out["dev"] != false {
 			t.Fatalf("methods %d %v", w.Code, out)
 		}
 		return out["password"]
