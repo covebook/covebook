@@ -541,8 +541,9 @@ func TestAdminErrorStatus(t *testing.T) {
 	a, aID := device()
 	b, bID := device()
 	c, cID := device()
+	// 1분 전으로 두면 자정 바로 뒤에는 어제 것이 된다(2026-12-22 0시 CI)
 	for _, u := range []int64{aID, bID, cID} {
-		e.event(u, "/book", time.Now().Add(-time.Minute))
+		e.event(u, "/book", time.Now())
 	}
 	send(a, "0.2.0")
 	out := e.get("/admin/errors?days=7")

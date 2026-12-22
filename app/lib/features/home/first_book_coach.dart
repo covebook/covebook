@@ -16,6 +16,70 @@ import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'decorate_panel.dart' show RemoveZone;
 
+/// 시작 글(두 줄 고정)
+const firstStartCoachText = '내 책장이 생겼어요\n첫 책부터 꽂아 볼까요?';
+
+/// 시작 겹(첫 안내의 맨 처음, 2026-12-22 사용자 '회원가입하자마자 … 첫 책 누르기도 회색으로 시작해야지'): 같은 덮개를 화면 전체에 깔고
+/// 흰 글 두 줄 · '첫 책 꽂기' · '다음에 할게요'만 밝게 둔다. 고를 것은 이 둘뿐이라 아래 책장 · 머리 단추는 눌리지 않는다.
+/// 글은 단추에서 가장 가까운 빈 벽에(선반 판을 피한다)
+class FirstStartCoach extends StatelessWidget {
+  const FirstStartCoach({super.key, required this.top, required this.bottom, required this.onStart, required this.onSkip, this.blocked = const []});
+
+  /// 글을 둘 수 있는 위 끝(머리줄 아래)과, 화면 아래 끝에서 띄울 높이(시스템 막대)
+  final double top, bottom;
+  final VoidCallback onStart, onSkip;
+  final List<({double top, double bottom})> blocked;
+
+  /// 단추 둘이 차지하는 높이(위에서부터 첫 책 꽂기 · 사이 · 다음에 할게요)
+  static const _buttons = ControlSize.buttonL + Space.m + Space.hit;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final style = AppType.section.copyWith(color: AppColors.white);
+    final tp = TextPainter(text: TextSpan(text: firstStartCoachText, style: style), textDirection: TextDirection.ltr, textAlign: TextAlign.center, textScaler: mq.textScaler)..layout();
+    final textH = tp.height;
+    tp.dispose();
+    final floor = mq.size.height - bottom - Space.l - _buttons;
+    final free = _freeWall(top, floor, blocked);
+    final fits = free.where((f) => f.bottom - f.top >= textH + Space.l * 2);
+    final wall = fits.isEmpty ? (top: math.max(top, floor - textH - Space.l * 2), bottom: floor) : fits.last;
+    return BlockSemantics(
+      child: Stack(children: [
+        // 덮개가 누르기 · 밀기를 받는다(아래 책장으로 지나가지 않는다)
+        Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: () {}, onPanUpdate: (_) {}, child: const ColoredBox(color: AppColors.coachScrim))),
+        Positioned(
+          left: Space.page,
+          right: Space.page,
+          top: (wall.top + wall.bottom - textH) / 2,
+          height: textH,
+          child: Semantics(
+            liveRegion: true,
+            label: firstStartCoachText.replaceAll('\n', ' '),
+            excludeSemantics: true,
+            child: FittedBox(fit: BoxFit.scaleDown, child: Text(firstStartCoachText, softWrap: false, textAlign: TextAlign.center, style: style)),
+          ),
+        ),
+        Positioned(
+          left: Space.page,
+          right: Space.page,
+          bottom: bottom + Space.l,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: contentMax),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: double.infinity, child: Btn(label: '첫 책 꽂기', size: 'xlarge', onPress: onStart)),
+                const SizedBox(height: Space.m),
+                SizedBox(height: Space.hit, child: FittedBox(fit: BoxFit.scaleDown, child: Btn(label: '다음에 할게요', kind: 'glassDark', size: 'small', onPress: onSkip))),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 /// 안내 글(두 줄 고정: 줄을 넘치면 글자만 줄인다)
 const firstBookCoachText = '눌러서 꽂거나\n원하는 칸으로 끌어 보세요';
 
