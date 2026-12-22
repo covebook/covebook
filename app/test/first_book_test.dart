@@ -213,6 +213,25 @@ void main() {
       expect(o.active, isFalse);
     });
 
+    test('시작 겹: 빈 책장이면 켜지고, 다음에 할게요면 단추만 남고, 첫 책을 꽂으면 없다', () {
+      final o = Onboarding.instance..reset(active: true);
+      expect(o.start, isTrue);
+      o.startLater();
+      expect((o.start, o.active), (false, true));
+      o.reset(active: true);
+      o.finish('b1');
+      expect(o.start, isFalse);
+      // 책이 있던 서재 · 아직 읽지 않은 서재
+      expect((o..reset()).start, isFalse);
+      expect((o..reset(loaded: false, active: true)).start, isFalse);
+      // 다음 계정은 처음부터
+      o
+        ..reset(active: true, later: true)
+        ..forget()
+        ..reset(active: true);
+      expect(o.start, isTrue);
+    });
+
     test('그 책이 없어지면 남은 차례도 없다. 첫 책을 아직 안 꽂았으면 그대로', () {
       for (final o in [Onboarding.instance..reset(firstBookId: 'b1', deco: true), Onboarding.instance..reset(firstBookId: 'b1', take: true)]) {
         o.stop();
@@ -228,6 +247,54 @@ void main() {
       o.finish();
       expect(o.active, isFalse);
       expect(o.nextBook, isNull);
+    });
+  });
+
+  group('시작 겹', () {
+    final bands = [(top: 248.0, bottom: 276.0), (top: 425.0, bottom: 452.0), (top: 600.0, bottom: 630.0)];
+
+    for (final (name, screen, scale) in const [('보통 화면', Size(360, 800), 1.0), ('작은 화면', Size(320, 568), 1.0), ('큰 글자', Size(360, 800), 2.0)]) {
+      testWidgets('$name: 화면 전체를 덮고 단추 둘만 받는다. 글은 단추 위', (t) async {
+        t.view.physicalSize = screen * 3;
+        t.view.devicePixelRatio = 3;
+        addTearDown(t.view.reset);
+        var below = 0, start = 0, skip = 0;
+        await t.pumpWidget(MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(size: screen, textScaler: TextScaler.linear(scale)),
+            child: Stack(children: [
+              Positioned.fill(child: GestureDetector(onTap: () => below++, child: const ColoredBox(color: Colors.white))),
+              Positioned.fill(child: FirstStartCoach(top: 80, bottom: 24, blocked: bands, onStart: () => start++, onSkip: () => skip++)),
+            ]),
+          ),
+        ));
+        expect(t.takeException(), isNull);
+        final scrim = find.byWidgetPredicate((w) => w is ColoredBox && w.color == AppColors.coachScrim);
+        expect(t.getSize(scrim), screen);
+        final text = t.getRect(find.text(firstStartCoachText)), btn = t.getRect(find.text('첫 책 꽂기'));
+        expect(t.widget<Text>(find.text(firstStartCoachText)).style?.color, AppColors.white);
+        expect(text.bottom, lessThan(btn.top));
+        expect(t.getRect(find.text('다음에 할게요')).bottom, lessThanOrEqualTo(screen.height - 24));
+        await t.tapAt(const Offset(40, 120));
+        await t.pump(const Duration(milliseconds: 500));
+        expect((below, start, skip), (0, 0, 0));
+        await t.tap(find.text('첫 책 꽂기'));
+        await t.pump(const Duration(milliseconds: 500));
+        await t.tap(find.text('다음에 할게요'));
+        await t.pump(const Duration(milliseconds: 500));
+        expect((below, start, skip), (0, 1, 1));
+      });
+    }
+
+    testWidgets('글은 선반 판과 겹치지 않는다', (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(home: FirstStartCoach(top: 80, bottom: 24, blocked: bands, onStart: () {}, onSkip: () {})));
+      final text = t.getRect(find.text(firstStartCoachText));
+      for (final b in bands) {
+        expect(text.bottom <= b.top || text.top >= b.bottom, isTrue, reason: '판 띠 $b와 겹침 $text');
+      }
     });
   });
 

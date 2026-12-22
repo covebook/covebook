@@ -621,8 +621,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     setState(() => _placeOpen = false);
     TapSettle.changed();
     if (!_decorating) {
-      tabBarHidden.value = false;
-      MiniTimerPlace.instance.setHidden(false);
+      // 꽂지 않고 닫으면 시작 겹으로 돌아간다: 하단 탭이 한 번 번쩍이지 않게 숨긴 채 둔다
+      _startBars = _startOn;
+      tabBarHidden.value = _startBars;
+      MiniTimerPlace.instance.setHidden(_startBars);
       IdleBars.instance.poke();
       _leaveYear();
       if (Onboarding.instance.nextBook != null) _offerNextSoon();
@@ -723,6 +725,28 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   bool get _coachOn {
     final id = _coachId, l = _placement.layout;
     return id != null && Onboarding.instance.active && _placeOpen && !_decorating && _drag == null && l != null && placementOf(l, id) == null;
+  }
+
+  /// 첫 안내의 시작 겹(어두운 화면 위 '첫 책 꽂기')을 보이나: 책장이 비었고 위에 시트 · 꾸미기 · 끌기가 없을 때
+  bool get _startOn => Onboarding.instance.start && !_firstPull && _shelfEmpty && !_decorating && !_placeOpen && _drag == null;
+
+  /// 시작 겹이 떠 있는 동안 하단 탭 · 작은 타이머를 숨긴다(덮개가 하단 탭은 덮지 못한다). 걷히면 되돌린다.
+  /// 위젯 · 알림으로 다른 탭이 열리면 그동안은 보인다(숨은 채면 돌아올 길이 없다)
+  bool _startOver = false, _startBars = false;
+  void _syncStartBars(bool over) {
+    _startOver = over;
+    if (_startOver != _startBars) WidgetsBinding.instance.addPostFrameCallback((_) => _applyStartBars());
+  }
+
+  void _applyStartBars() {
+    if (!mounted) return;
+    final hide = _startOver && MiniTimerPlace.instance.tab == '/';
+    if (hide == _startBars) return;
+    _startBars = hide;
+    if (!hide && (_decorating || _placeOpen || _takeOn)) return; // 꾸미기 · 시트가 숨긴 채 이어 쓴다
+    tabBarHidden.value = hide;
+    MiniTimerPlace.instance.setHidden(hide);
+    if (!hide) IdleBars.instance.poke();
   }
 
   void _onbChanged() {
@@ -2435,6 +2459,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 가만히 있으면 아래(하단 탭 · 작은 타이머 · 덮개 · 시스템 막대)를 비운다: 내려도 되는지는 이 화면이 정한다
     IdleBars.instance.canHide = _canIdle;
     IdleBars.instance.poke();
+    MiniTimerPlace.instance.addListener(_applyStartBars);
   }
 
   /// 앱이 앞으로 오면 받지 못한 표지를 다시 받아 본다. 뒤로 가면 다시 받기를 멈춘다
@@ -2770,6 +2795,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   @override
   void dispose() {
+    MiniTimerPlace.instance.removeListener(_applyStartBars);
     if (IdleBars.instance.canHide == _canIdle) {
       IdleBars.instance.canHide = null;
       IdleBars.instance.stop();
@@ -2837,6 +2863,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     ),
     );
     final ready = _atlases.length > 1 && _rowSpots.length == _spaces.length;
+    final startOn = ready && _startOn;
+    _syncStartBars(startOn);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final snap = _snap;
     // 지금 책장 쪽(머리글 불투명도: 모아 보기로 줄이면 사라진다)
@@ -3112,7 +3140,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
         );
     // 꾸미는 중 기기 뒤로 = 꾸미기 끝내기(끄던 책은 제자리로). 앱 껍데기는 꾸미는 동안(탭 바가 숨은 동안) 뒤로를 홈에 맡긴다(2026-11-15 QA 민혁 F2)
     return PopScope(
-      canPop: !_decorating && !_placeOpen && !_takeOn,
+      canPop: !_decorating && !_placeOpen && !_takeOn && !startOn,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_placeOpen && !_decorating) {
@@ -3120,6 +3148,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
           return;
         }
         if (_takeOn && !_decorating) return _skipTake();
+        if (_startOn) return Onboarding.instance.startLater();
         if (!_decorating) return;
         _exitDecorate();
       },
@@ -3228,9 +3257,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
               bottom: pad0.bottom + TabBarStyle.gap + TabBarStyle.height + Space.l,
               child: const FloatHint('내 책장을 가져오는 중이에요'),
             ),
-          // 첫 책 꽂기(2026-11-27 사용자): 빈 책장이면 선반 아래 · 하단 탭 바로 위에 갈색 단추. 책장은 평소처럼 밝고 다른 탭도 그대로 누른다.
+          // 첫 책 꽂기(2026-11-27 사용자): 시작 겹(맨 위 FirstStartCoach)에서 '다음에 할게요'를 누른 빈 책장이면
+          // 선반 아래 · 하단 탭 바로 위에 갈색 단추. 책장은 평소처럼 밝고 다른 탭도 그대로 누른다.
           // 작은 타이머가 떠 있으면 그 위로
-          if (Onboarding.instance.active && ready && _shelfEmpty && !_decorating && !_placeOpen && _drag == null)
+          if (Onboarding.instance.active && !startOn && ready && _shelfEmpty && !_decorating && !_placeOpen && _drag == null)
             ListenableBuilder(
               listenable: ReadingStore.instance,
               builder: (context, _) => Positioned(
@@ -3269,6 +3299,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                     spot: _coachId == null ? null : (id: _coachId!, key: _coachCoverKey),
                   ),
                 ),
+              ),
+            ),
+          // 첫 안내의 시작 겹(2026-12-22 사용자): 가입하자마자 어두운 화면 위에 '첫 책 꽂기'부터
+          if (startOn)
+            Positioned.fill(
+              key: const ValueKey('first-start-coach'),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+                builder: (context, a, child) => Opacity(opacity: a, child: child),
+                child: FirstStartCoach(top: pad.top + homeHeaderHeight, bottom: pad0.bottom, blocked: _plankBands(), onStart: _firstBook, onSkip: Onboarding.instance.startLater),
               ),
             ),
           // 첫 책 안내 겹(맨 위, 누르기는 아래로 지나간다): 화면 전체 반투명 차콜 + 들고 온 책 표지만 원래 밝기, 흰 글 · 화살표
