@@ -2755,12 +2755,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     var left = uris.length;
     final spineFor = spinePhotoCovers(books);
     for (final uri in uris) {
-      if (!again && _photos.containsKey(uri)) {
+      if (!again && !coverNeedsLoad(_photos[uri], spine: spineFor.contains(uri))) {
         left--;
         continue;
       }
       loadCoverPhoto(uri, withSpine: spineFor.contains(uri)).then((photo) {
-        if (photo != null && mounted) setState(() => _photos = {..._photos, uri: photo});
+        // 먼저 부른 '책등 없는' 읽기가 늦게 끝나면 책등까지 찾은 그림을 덮지 않는다
+        final late = photo != null && !photo.spineAsked && (_photos[uri]?.spineAsked ?? false);
+        if (photo != null && !late && mounted) setState(() => _photos = {..._photos, uri: photo});
         if (--left == 0) debugPrint('[flcover] ${uris.length} covers ${DateTime.now().difference(t0).inMilliseconds}ms got ${_photos.length}');
       });
     }

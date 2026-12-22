@@ -62,6 +62,36 @@ CoverMat? whiteMat(int width, int height, Uint8List rgba) {
   return CoverMat(l, t, r, b);
 }
 
+/// 서점이 작은 표지 그림 둘레에 넣은 1화소짜리 어두운 테두리(변마다 잘라 낼 비율). 없으면 null.
+/// 큰 그림(XL)에는 없는 선이라 표지가 아니다. 2026-12-22 사용자 '아몬드 책 테두리가 사각선으로 애매하게': 밝은 표지에서 책 가장자리와
+/// 책등 이음에 검은 선으로 보였다(책 61권 가운데 15권). 테두리 옆 화소도 선이 번져 있어 두 줄을 뺀다.
+/// 원래 가장자리가 어두운 표지(검은 띠가 있는 변)와 가르려고, 맨 끝 화소가 바로 안쪽보다 뚜렷이 어두운 변이 셋 이상일 때만 테두리로 본다
+CoverMat? frameLine(int width, int height, Uint8List rgba) {
+  if (width < 40 || height < 40) return null;
+  double lum(int x, int y) {
+    final i = (y * width + x) * 4;
+    return 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+  }
+
+  // 변마다 아홉 곳에서 (맨 끝 − 셋 안쪽) 밝기 차이의 가운데 값
+  bool lined(double Function(int k, double f) at) {
+    final d = [for (var i = 1; i <= 9; i++) at(0, i / 10) - at(3, i / 10)]..sort();
+    return d[4] <= -_lineDrop;
+  }
+
+  final sides = [
+    lined((k, f) => lum(k, (height * f).floor())),
+    lined((k, f) => lum((width * f).floor(), k)),
+    lined((k, f) => lum(width - 1 - k, (height * f).floor())),
+    lined((k, f) => lum((width * f).floor(), height - 1 - k)),
+  ];
+  if (sides.where((v) => v).length < 3) return null;
+  const cut = 2;
+  return CoverMat(cut / width, cut / height, cut / width, cut / height);
+}
+
+const _lineDrop = 25.0;
+
 /// 표지 이어 쌓기 책등: 앞표지에서 책등과 맞닿는 가장자리 띠를 줄마다 평균 낸 폭 1화소 그림(책등 폭으로 늘린다)과,
 /// 제목 색을 고르는 줄 평균색 누적 합(지금 앱 coverEdgeStripe)
 class SpineStripe {
@@ -109,7 +139,7 @@ const _stripeW = 0.012;
 
 /// 표지 사진 한 장(그림 + 흰 여백) + 옆면 모양에 쓰는 그림(줄무늬, 실물이면 책등 사진)
 class CoverPhoto {
-  const CoverPhoto(this.image, this.mat, {this.stripe, this.spine, this.spineMissed = false});
+  const CoverPhoto(this.image, this.mat, {this.stripe, this.spine, this.spineMissed = false, this.spineAsked = false});
   final ui.Image image;
   final CoverMat mat;
   final SpineStripe? stripe;
@@ -120,17 +150,20 @@ class CoverPhoto {
   /// 책등 사진을 받으려 했지만 받지 못했다(인터넷이 끊겼거나 늦었다): 책장이 잠시 뒤·앱으로 돌아올 때 다시 받는다
   final bool spineMissed;
 
-  static Future<CoverPhoto> of(ui.Image image, {ui.Image? spine, bool spineMissed = false}) async {
+  /// 책등 사진까지 찾아 읽은 그림인지(책등 사진이 없는 책도 찾아봤으면 true). 아니면 '실물'인 책에는 다시 읽어야 한다([coverNeedsLoad])
+  final bool spineAsked;
+
+  static Future<CoverPhoto> of(ui.Image image, {ui.Image? spine, bool spineMissed = false, bool spineAsked = false}) async {
     final data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
     final rgba = data?.buffer.asUint8List();
-    final mat = (rgba == null ? null : whiteMat(image.width, image.height, rgba)) ?? CoverMat.none;
+    final mat = (rgba == null ? null : whiteMat(image.width, image.height, rgba) ?? frameLine(image.width, image.height, rgba)) ?? CoverMat.none;
     SpineStripe? stripe;
     final px = rgba == null ? null : _stripePixels(image.width, image.height, rgba, mat);
     if (px != null) {
       final img = await rawImageInLine(px.pixels, 1, px.rows);
       if (img != null) stripe = SpineStripe(img, px.acc, px.rows);
     }
-    return CoverPhoto(image, mat, stripe: stripe, spine: spine, spineMissed: spineMissed);
+    return CoverPhoto(image, mat, stripe: stripe, spine: spine, spineMissed: spineMissed, spineAsked: spineAsked);
   }
 }
 
@@ -152,6 +185,11 @@ class CoverPhoto {
 /// '실물'을 고른 책의 표지 주소: 이 표지는 책등 사진도 받는다(같은 표지를 쓰는 책 하나라도 실물이면).
 /// 받을 책 목록에서 바로 고른다(책장이 아직 들고 있지 않은 책도 맞게)
 Set<String> spinePhotoCovers(Iterable<Book> books) => {for (final b in books) if (b.coverArtUri case final u? when spineLooks.of(b.id) == SpineLook.photo) u};
+
+/// 들고 있는 그림([have])으로 모자라 이 표지를 읽어야 하는지: 아직 없거나, '실물'인데([spine]) 책등 사진을 찾아본 적 없는 그림이다.
+/// 책장을 처음 그리는 사이 계정에서 '실물' 설정을 받으면 단색으로 읽어 둔 그림이 그대로 남아 있다가, 아무 책이나 옆면을 바꾸는 순간
+/// 나머지가 한꺼번에 실물로 바뀌었다(2026-12-22 사용자)
+bool coverNeedsLoad(CoverPhoto? have, {required bool spine}) => have == null || (spine && !have.spineAsked);
 
 final _made = <String, Future<CoverPhoto?>>{};
 
@@ -183,7 +221,7 @@ Future<CoverPhoto?> loadCoverPhoto(String uri, {bool withSpine = false}) {
       }
     }
     if (_made.length > 256) _made.remove(_made.keys.first);
-    return CoverPhoto.of(img, spine: spine, spineMissed: missed);
+    return CoverPhoto.of(img, spine: spine, spineMissed: missed, spineAsked: withSpine);
   }();
 }
 
