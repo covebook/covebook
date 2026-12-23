@@ -230,21 +230,11 @@ func TestSitePages(t *testing.T) {
 			t.Fatalf("%s %d %s", path, w.Code, w.Header().Get("Content-Type"))
 		}
 	}
-	// 스크롤 소개 페이지(/story)는 운영에서 열리지 않는다
-	for _, path := range []string{"/story", "/media/story-shelf.mp4", "/media/story-rain.mp4"} {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		if w.Code != 404 {
-			t.Fatalf("%s should be closed outside the dev server: %d", path, w.Code)
-		}
-	}
-	// 개발 서버에서는 열리고, 그 페이지가 부르는 그림·영상·글꼴도 모두 있어야 한다
-	t.Setenv("APP_ENV", "dev")
-	dev := New(nil).Handler()
+	// 스크롤 소개 페이지(/story)가 부르는 그림·영상·글꼴도 모두 있어야 한다
 	story := httptest.NewRecorder()
-	dev.ServeHTTP(story, httptest.NewRequest("GET", "/story", nil))
+	h.ServeHTTP(story, httptest.NewRequest("GET", "/story", nil))
 	if story.Code != 200 || !strings.Contains(story.Body.String(), "나만의 책장") {
-		t.Fatalf("/story on the dev server %d", story.Code)
+		t.Fatalf("/story %d", story.Code)
 	}
 	files := regexp.MustCompile(`/(?:img|media|admin/font)/[a-z0-9.-]+`).FindAllString(story.Body.String(), -1)
 	if len(files) < 20 {
@@ -252,7 +242,7 @@ func TestSitePages(t *testing.T) {
 	}
 	for _, path := range files {
 		w := httptest.NewRecorder()
-		dev.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 {
 			t.Fatalf("story %s %d", path, w.Code)
 		}

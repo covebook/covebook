@@ -104,8 +104,7 @@ paths:
     get:
       tags: [공개 페이지]
       operationId: getStory
-      summary: 스크롤로 보여 주는 소개 페이지(홈 시안)
-      description: 아직 개발 서버(`APP_ENV=dev`)에서만 열린다. 운영은 404.
+      summary: 스크롤로 보여 주는 소개 페이지
       security: []
       responses:
         "200":
@@ -246,7 +245,7 @@ paths:
       tags: [공개 페이지]
       operationId: getStoryShelf
       summary: 소개 페이지의 책장 꾸미기 영상
-      description: 소개 페이지(`/story`)가 스크롤에 맞춰 앞뒤로 돌리는 소리 없는 영상. Range 요청을 받는다. 개발 서버에서만 열린다.
+      description: 소개 페이지(`/story`)가 스크롤에 맞춰 앞뒤로 돌리는 소리 없는 영상. Range 요청을 받는다.
       security: []
       responses:
         "200":
@@ -264,7 +263,7 @@ paths:
       tags: [공개 페이지]
       operationId: getStoryRain
       summary: 소개 페이지의 비 오는 창 영상
-      description: 소개 페이지(`/story`)의 독서 타이머 장면 뒤에서 도는 소리 없는 영상. Range 요청을 받는다. 개발 서버에서만 열린다.
+      description: 소개 페이지(`/story`)의 독서 타이머 장면 뒤에서 도는 소리 없는 영상. Range 요청을 받는다.
       security: []
       responses:
         "200":
