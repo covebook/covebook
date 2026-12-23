@@ -3142,6 +3142,74 @@ paths:
           description: 데몬이 응답하지 않음
         "503":
           description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/clips:
+    get:
+      tags: [관리자]
+      operationId: adminListMarketingClips
+      summary: 배경 영상을 AI 비서에게 맡긴 쇼츠의 상태
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 쇼츠 목록과 아직 할 일로 만들지 않은 요청 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requests: { type: integer, description: 기다리는 요청 수 }
+                  specs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        title: { type: string }
+                        status: { type: string, enum: [waiting, making, failed, done], description: "waiting 영상을 기다림 · making 만드는 중 · failed 실패 · done 검수에 올림" }
+                        error: { type: string }
+                        total: { type: integer, description: 맡긴 영상 수 }
+                        ready: { type: integer, description: 받은 영상 수 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410":
+          description: 이 기능이 없는 옛 데몬
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/clips/requests:
+    post:
+      tags: [관리자]
+      operationId: adminRequestMarketingClip
+      summary: 쇼츠 만들기 요청
+      description: 데몬이 할 일로 만들고, 완성되면 검수 목록에 올라온다. 요청만으로는 게시되지 않는다. 본문 8KiB.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [about]
+              properties:
+                about: { type: string, maxLength: 500, description: 무엇을 만들지 }
+      responses:
+        "200":
+          description: 받음
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410":
+          description: 이 기능이 없는 옛 데몬
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
   /admin/popups:
     get:
       tags: [관리자]

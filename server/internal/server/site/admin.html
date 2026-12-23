@@ -2780,9 +2780,32 @@ function marketing(status) {
   var states = [['reviewing', '검수 중'], ['changes_requested', '수정요청'], ['approved', '승인'], ['rejected', '반려']];
   var bar = el('div', { cls: 'bar' }, [seg({ label: '상태', value: status, change: marketing, options: states })]);
   v.appendChild(bar);
-  var list = el('div');
+  var work = el('div'), list = el('div');
+  v.appendChild(work);
   v.appendChild(list);
   list.appendChild(loading());
+  // 배경 영상을 AI 비서에게 맡긴 쇼츠. 이 기능이 없는 데몬이면 단추도 보이지 않는다
+  api('GET', '/admin/marketing/clips').then(function (d) {
+    bar.appendChild(btn('쇼츠 요청', function () {
+      var about = area({ label: '무엇을 만들까요', placeholder: '예: 비 오는 밤에 빗소리를 틀고 읽는 장면', max: 500 });
+      ask({ title: '쇼츠를 요청할까요?', body: '배경 영상을 만들고 자막과 목소리를 붙여 검수 목록에 올려요. 승인하기 전에는 게시되지 않아요.', ok: '요청',
+        need: { label: '무엇을 만들까요', node: about, ok: function (t) { return t.length > 0; } } }).then(function (text) {
+        if (!text) return;
+        api('POST', '/admin/marketing/clips/requests', { about: text }).then(function (r) { toast(r.result || '요청했어요.'); marketing(status); })
+          .catch(function (e) { toast(e.message || '요청하지 못했어요.', true); });
+      });
+    }));
+    if (status !== 'reviewing') return;
+    var items = (d.specs || []).filter(function (x) { return x.status !== 'done'; });
+    if (!items.length && !d.requests) return;
+    work.appendChild(el('div', { cls: 'card' }, [
+      el('div', { cls: 'top' }, [el('b', { text: '만드는 중인 쇼츠' }), d.requests ? el('span', { cls: 'meta', text: '새 요청 ' + d.requests + '건' }) : null])
+    ].concat(items.map(function (x) {
+      return el('div', {}, [
+        el('div', { cls: 'rowend' }, [el('span', { text: x.title }), tag(x.status === 'failed' ? 'bad' : 'plain mute', label({ waiting: '영상 기다리는 중 ' + x.ready + '/' + x.total, making: '만드는 중', failed: '실패' }, x.status))]),
+        x.error ? el('p', { cls: 'meta', text: x.error }) : null]);
+    }))));
+  }).catch(function () { });
   function decide(d, action, name, o) {
     var reason = o.reason ? area({ label: '사유', placeholder: '무엇을 어떻게 고치면 좋을지 적어 주세요.', max: 500 }) : null;
     ask({ title: name + ' 할까요?', body: o.body, facts: [['초안', d.title], ['종류', label(kinds, d.kind) + ', 판본 ' + d.version]], ok: name, danger: o.danger,

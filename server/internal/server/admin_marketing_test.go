@@ -29,6 +29,13 @@ func TestAdminMarketing(t *testing.T) {
 			gotBody = map[string]string{}
 			_ = json.NewDecoder(r.Body).Decode(&gotBody)
 			_, _ = io.WriteString(w, `{"result":"승인했습니다"}`)
+		case r.URL.Path == "/api/clips":
+			_, _ = io.WriteString(w, `{"specs":[],"requests":1}`)
+		case r.URL.Path == "/api/clips/requests":
+			gotBody = map[string]string{}
+			_ = json.NewDecoder(r.Body).Decode(&gotBody)
+			w.WriteHeader(202)
+			_, _ = io.WriteString(w, `{"result":"받았습니다"}`)
 		case r.URL.Path == "/api/drafts/4/decision":
 			w.WriteHeader(409)
 			_, _ = io.WriteString(w, `{"error":"새 판본이 올라왔습니다"}`)
@@ -119,6 +126,23 @@ func TestAdminMarketing(t *testing.T) {
 	w = call("POST", "/admin/marketing/drafts/4/decision", `{"action":"reject","reason":"안 맞음"}`, session)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "marketing_refused") || !strings.Contains(w.Body.String(), "새 판본") {
 		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+
+	// 쇼츠 요청: 세션이 있어야 하고, 요청한 사람은 세션의 이름으로 남는다
+	if w := call("GET", "/admin/marketing/clips", "", session); w.Code != 200 || !strings.Contains(w.Body.String(), `"requests":1`) {
+		t.Fatalf("clips: %d %s", w.Code, w.Body)
+	}
+	gotBody = nil
+	for _, c := range []struct {
+		body, sess string
+		want       int
+	}{{`{"about":"비"}`, "", 404}, {`{"about":" "}`, session, 400}, {`{"about":"` + strings.Repeat("가", 501) + `"}`, session, 400}} {
+		if w := call("POST", "/admin/marketing/clips/requests", c.body, c.sess); w.Code != c.want || gotBody != nil {
+			t.Fatalf("clip request: %d want %d %v", w.Code, c.want, gotBody)
+		}
+	}
+	if w := call("POST", "/admin/marketing/clips/requests", `{"about":" 비 오는 날 ","by":"someone-else"}`, session); w.Code != 200 || gotBody["by"] != "ops-marketing" || gotBody["about"] != "비 오는 날" {
+		t.Fatalf("clip request: %d %s %v", w.Code, w.Body, gotBody)
 	}
 
 	// 데몬이 꺼져 있으면 502

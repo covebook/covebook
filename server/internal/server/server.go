@@ -345,6 +345,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/marketing/drafts", wrap(s.adminMarketingDrafts))
 	m.HandleFunc("GET /admin/marketing/drafts/{id}/files/{n}", wrap(s.adminMarketingFile))
 	m.HandleFunc("POST /admin/marketing/drafts/{id}/decision", wrap(s.adminMarketingDecide))
+	m.HandleFunc("GET /admin/marketing/clips", wrap(s.adminMarketingClips))
+	m.HandleFunc("POST /admin/marketing/clips/requests", wrap(s.adminMarketingClipRequest))
 	m.HandleFunc("GET /admin/popups", wrap(s.adminPopups))
 	m.HandleFunc("POST /admin/popups", wrap(s.adminPopupCreate))
 	m.HandleFunc("POST /admin/popups/images", wrap(s.adminPopupImage))
