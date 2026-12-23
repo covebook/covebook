@@ -18,7 +18,11 @@ import (
 //
 // 관리자 페이지(/admin)는 admin.go가 따로 낸다(보안 헤더가 다르다)
 //
-//go:embed site/index.html site/story.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/img site/font site/media
+// 검색 설정(2026-12-24): /robots.txt · /sitemap.xml · /llms.txt(AI 검색이 읽는 앱 소개). 공개 페이지를 새로 만들면 sitemap.xml에 더한다.
+// 홈의 '자주 묻는 질문'을 고치면 머리말의 구조화 데이터(FAQPage)도 같이 고친다(TestSearchSettings가 본다).
+// 실제 /robots.txt에는 Cloudflare가 AI 학습 로봇을 막는 줄을 앞에 덧붙인다. 개발 서버는 검색에 잡히지 않게 한다(guard.go의 secure)
+//
+//go:embed site/index.html site/story.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/robots.txt site/sitemap.xml site/llms.txt site/img site/font site/media
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {

@@ -1,0 +1,28 @@
+# 책장한켠 (책장 한켠, Covebook)
+
+> 읽은 책을 책장에 한 권씩 꽂고, 읽은 시간과 마음에 남은 문장을 남기는 한국어 독서 기록 앱. iPhone과 Android에서 쓸 수 있고, 무료로 내려받는다.
+
+## 할 수 있는 일
+
+- 책장 꾸미기: 책을 세우고, 눕히고, 기대고, 앞표지가 보이게 돌려 꽂는다. 선반과 벽지를 바꿀 수 있다.
+- 홈 화면 위젯: 내 책장 한 칸을 휴대폰 홈 화면에 둔다. iPhone은 iOS 17부터 쓸 수 있다.
+- 책 추가: 제목으로 검색하거나 책 뒷면의 바코드를 찍는다. 정리해 둔 책 목록 파일도 가져올 수 있다.
+- 독서 타이머: 빗소리나 장작 소리를 들으며 읽은 시간을 기록한다.
+- 갈피: 책 속 문장을 사진으로 찍어 글자로 옮기고 메모와 함께 모아 둔다.
+- 별점, 한줄평, 감상과 독서 달력, 통계로 읽은 책을 돌아본다.
+
+## 알아둘 점
+
+- 별점, 감상, 갈피와 독서 기록은 다른 사람에게 공개되지 않는다. 직접 만든 공유 카드로 원하는 기록만 나눈다.
+- 카카오, Apple, Google 계정으로 로그인하면 새 기기에서도 이어서 쓴다.
+- 유료 벽지와 선반 색, 투명 위젯 같은 일부 꾸미기는 '책장한켠 플러스' 구독 기능이다.
+
+## 링크
+
+- [홈페이지](https://covebook.kodeploy.com/): 기능 소개와 자주 묻는 질문
+- [앱 이야기](https://covebook.kodeploy.com/story): 화면으로 보는 소개
+- [App Store](https://apps.apple.com/kr/app/id6835054912): iPhone 앱 받기
+- [Google Play](https://play.google.com/store/apps/details?id=app.covebook): Android 앱 받기
+- [이용약관](https://covebook.kodeploy.com/terms)
+- [개인정보 처리방침](https://covebook.kodeploy.com/privacy)
+- [계정 삭제 안내](https://covebook.kodeploy.com/delete-account)
