@@ -12,7 +12,6 @@ import (
 	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -126,11 +125,14 @@ func secretText(v, prefix string) []byte {
 
 // appleToken은 App Store Connect API에 낼 짧은 표(ES256 JWT)를 만든다
 func (d *storeReports) appleToken() (string, error) {
-	block, _ := pem.Decode([]byte(strings.ReplaceAll(string(secretText(d.getenv(envReportsApple), "-----BEGIN")), `\n`, "\n")))
-	if block == nil {
+	// 환경 변수 칸이 한 줄짜리면 붙여 넣을 때 줄바꿈이 사라진다. pem.Decode는 그런 키를 못 읽어서 머리와 꼬리 사이만 골라 읽는다
+	_, body, begin := strings.Cut(strings.ReplaceAll(string(secretText(d.getenv(envReportsApple), "-----BEGIN")), `\n`, "\n"), "-----BEGIN PRIVATE KEY-----")
+	body, _, end := strings.Cut(body, "-----END PRIVATE KEY-----")
+	der, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(body), ""))
+	if !begin || !end || err != nil {
 		return "", errors.New("not a .p8 key")
 	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
 		return "", errors.New("unreadable .p8 key")
 	}

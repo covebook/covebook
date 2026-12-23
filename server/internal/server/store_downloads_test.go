@@ -190,6 +190,29 @@ func TestStoreReportsProblems(t *testing.T) {
 	}
 }
 
+// 한 줄짜리 입력 칸에 붙여 줄바꿈이 사라진 키도 읽는다
+func TestAppleKeyPasteForms(t *testing.T) {
+	d, _, env := testReports(t)
+	raw, err := base64.StdEncoding.DecodeString(env[envReportsApple])
+	if err != nil {
+		t.Fatal(err)
+	}
+	p8 := string(raw)
+	for name, v := range map[string]string{
+		"그대로": p8, "윈도우 줄바꿈": strings.ReplaceAll(p8, "\n", "\r\n"), "줄바꿈 없음": strings.ReplaceAll(p8, "\n", ""),
+		"줄바꿈이 빈칸": strings.ReplaceAll(p8, "\n", " "), "줄바꿈이 글자": strings.ReplaceAll(p8, "\n", `\n`), "base64": env[envReportsApple],
+	} {
+		env[envReportsApple] = v
+		if _, err := d.appleToken(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	env[envReportsApple] = strings.ReplaceAll(p8, "-----END PRIVATE KEY-----", "")
+	if _, err := d.appleToken(); err == nil {
+		t.Error("꼬리가 잘린 키를 받았다")
+	}
+}
+
 func TestAdminDownloads(t *testing.T) {
 	db, ctx := auditTestDB(t)
 	resetAdminLogin()
