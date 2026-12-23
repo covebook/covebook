@@ -87,6 +87,69 @@ Future<void> restoreWithToast(BuildContext context) async {
   if (m != null && context.mounted) showToast(context, m);
 }
 
+/// 구독을 이 계정으로 옮기면 생기는 일(고지 문구 T1). 먼저 쓰던 계정의 플러스가 꺼지므로 누르기 전에 늘 보인다
+const kMoveNote = '다른 책장한켠 계정에서 쓰고 있었다면 그 계정에서는 플러스를 쓸 수 없게 돼요. 책과 기록은 두 계정에 그대로 있어요.';
+const kMoveAction = '이 계정으로 옮기기';
+
+/// 이 기기의 스토어 계정에 이용 중인 구독이 이미 있을 때, 결제 대신 옮길지 묻는다(2026-12-24). 저절로 옮기지 않는다.
+/// 구독 중이 되면 스스로 닫힌다
+class _MoveBody extends StatefulWidget {
+  const _MoveBody({required this.onMove, required this.done});
+  final VoidCallback onMove;
+  final bool Function() done;
+
+  @override
+  State<_MoveBody> createState() => _MoveBodyState();
+}
+
+class _MoveBodyState extends State<_MoveBody> {
+  final _iap = IapService.instance;
+  final _e = EntitlementStore.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _iap.clearResult(); // 이전 작업의 문구가 처음부터 보이지 않게
+    _iap.addListener(_changed);
+    _e.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _iap.removeListener(_changed);
+    _e.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _closeWhenDone(context, widget.done);
+    final message = widget.done() ? null : _iap.lastMessage;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      WordText('이 기기의 ${storeName(iapRoute)} 계정으로 이미 책장한켠 플러스를 구독하고 있어요. 새로 결제하지 않고 지금 로그인한 계정으로 옮겨 쓸 수 있어요.', style: AppType.body),
+      const SizedBox(height: Space.s),
+      WordText(kMoveNote, style: AppType.sub),
+      if (message != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(message, style: AppType.sub.copyWith(color: AppColors.danger))),
+      Padding(
+        padding: const EdgeInsets.only(top: Space.item),
+        child: Btn(label: _iap.busy ? '옮기는 중' : kMoveAction, busy: _iap.busy, disabled: _iap.busy || widget.done(), onPress: widget.onMove),
+      ),
+    ]);
+  }
+}
+
+/// done이 참이 되면 시트를 닫는다(위에 다른 화면을 열어 두었으면 그 화면을 사용자가 닫은 뒤)
+void _closeWhenDone(BuildContext context, bool Function() done) {
+  if (!done() || ModalRoute.isCurrentOf(context) != true) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (context.mounted && done() && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).maybePop();
+  });
+}
+
 /// '3칸 → 4칸'(칸 추가 머리 · 확인 시트)
 class ShelfGrowth extends StatelessWidget {
   const ShelfGrowth({super.key, required this.from, required this.to, required this.style, this.toStyle});
@@ -108,7 +171,7 @@ class ShelfGrowth extends StatelessWidget {
 
 /// 확인 시트 몸통. done이 참이 되면 스스로 닫힌다(위에 약관 · 환불 안내를 열어 두었으면 그 화면을 사용자가 닫은 뒤)
 class _ConfirmBody extends StatefulWidget {
-  const _ConfirmBody({required this.rows, required this.price, this.note, required this.terms, this.onSubscriptionTerms, required this.action, required this.onPay, required this.done});
+  const _ConfirmBody({required this.rows, required this.price, this.note, required this.terms, this.onSubscriptionTerms, required this.action, required this.onPay, this.onMove, required this.done});
 
   /// 이름과 값
   final List<(String, Widget)> rows;
@@ -120,6 +183,9 @@ class _ConfirmBody extends StatefulWidget {
   final VoidCallback? onSubscriptionTerms;
   final String action;
   final VoidCallback onPay;
+
+  /// 구독만: 결제했더니 다른 계정에 연결된 구독이면 결제 단추가 이 일로 바뀐다(다시 결제하지 않게)
+  final VoidCallback? onMove;
   final bool Function() done;
 
   @override
@@ -145,8 +211,15 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
     super.dispose();
   }
 
+  /// 옮기기로 바뀐 상태. 옮기다 연결이 끊겨도 그대로 두고(다시 누를 수 있게), 옮길 구독이 없다고 나오면 푼다
+  bool _move = false;
+
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (widget.onMove != null && _iap.lastMovable) _move = true;
+      if (_iap.lastResult == IapResult.inactive) _move = false;
+    });
   }
 
   Widget _row(String label, Widget value) => Padding(
@@ -160,13 +233,13 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.done() && ModalRoute.isCurrentOf(context) == true) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.done() && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).maybePop();
-      });
-    }
+    _closeWhenDone(context, widget.done);
     final result = _iap.lastResult, message = _iap.lastMessage;
-    final failed = result == IapResult.retryLater || result == IapResult.rejected ? message : null;
+    final failed = _iap.lastMovable && _move
+        ? '이 구독은 다른 책장한켠 계정에 연결돼 있어요.'
+        : result == IapResult.retryLater || result == IapResult.rejected || result == IapResult.inactive
+            ? message
+            : null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       // 조건이 길어 다 보이지 않으면 아래 끝이 흐려져 더 있음을 알린다(약관 링크와 단추는 늘 보인다)
       Flexible(
@@ -203,11 +276,17 @@ class _ConfirmBodyState extends State<_ConfirmBody> {
       ),
       PurchaseLegalLinks(route: iapRoute, center: true, onSubscriptionTerms: widget.onSubscriptionTerms),
       if (failed != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(failed, style: AppType.sub.copyWith(color: AppColors.danger))),
+      if (_move) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(kMoveNote, style: AppType.sub)),
       // 결제 대기(편의점 결제, 보호자 승인 등): 실패가 아니라 기다리는 중이라고 알린다
       if (result == IapResult.pending && message != null) Padding(padding: const EdgeInsets.only(top: Space.xs), child: WordText(message, style: AppType.body)),
       Padding(
         padding: const EdgeInsets.only(top: Space.s),
-        child: Btn(label: _iap.busy ? '결제 확인 중' : widget.action, busy: _iap.busy, disabled: _iap.busy || widget.done(), onPress: widget.onPay),
+        child: Btn(
+          label: _iap.busy ? (_move ? '옮기는 중' : '결제 확인 중') : (_move ? kMoveAction : widget.action),
+          busy: _iap.busy,
+          disabled: _iap.busy || widget.done(),
+          onPress: _move ? widget.onMove! : widget.onPay,
+        ),
       ),
     ]);
   }
@@ -246,6 +325,9 @@ Future<bool> showShelfConfirm(BuildContext context, {required int year, required
 /// 새 결제여도 already로 온다(2026-12-10 실기기, 두 스토어 모두). 누르지 않았는데 온 already(앱을 켤 때 남은 거래를 다시 낸 것 등)는 새 결제가 아니다
 bool planPurchaseDone(IapResult? result, {required bool bought}) => result == IapResult.granted || (bought && result == IapResult.already);
 
+/// 팔기 전 확인이 도는 중인지(빨리 두 번 눌러 시트가 둘 뜨지 않게)
+bool _checkingStore = false;
+
 /// 구독 한 번: 확인 시트 → 스토어 결제 → 결제 완료 화면(플러스 화면과 꾸미기가 같이 쓴다). 구독이 시작됐으면 true.
 /// 결제 확인을 기다리는 동안 시트를 닫아도 결과가 올 때까지 지켜본다. doneBack: 완료 화면 단추 글, replace: 완료 화면이 지금 화면을 대신하게
 Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice skin, required String doneBack, bool replace = false}) async {
@@ -255,9 +337,35 @@ Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice sk
   unawaited(iap.refresh());
   final nav = Navigator.of(context, rootNavigator: true);
   final store = storeName(iapRoute);
-  var bought = false, closed = false;
+  bool active() => e.subscription?.active ?? false;
+  // moved: 결제가 아니라 옮기기로 끝났다. 결제 완료 화면(T3) 대신 짧게 알린다
+  var bought = false, closed = false, moved = false;
+  void move() {
+    moved = true;
+    unawaited(iap.restorePurchases());
+  }
+
+  void tellMoved() {
+    if (moved && active() && nav.mounted) showToast(nav.context, '구독을 이 계정으로 옮겼어요. 이제 플러스를 쓸 수 있어요.');
+  }
+
+  // 이 스토어 계정의 구독이 다른 책장한켠 계정에 있으면 결제창을 띄우지 않고 옮길지 묻는다
+  if (_checkingStore) return false;
+  _checkingStore = true;
+  final bool held;
+  try {
+    held = await iap.storeHasSubscription();
+  } finally {
+    _checkingStore = false;
+  }
+  if (!context.mounted || active()) return false;
+  if (held) {
+    await showSheet<void>(context, title: '이미 구독이 있어요', scroll: true, builder: (_) => _MoveBody(onMove: move, done: active));
+    tellMoved();
+    return false;
+  }
   final result = Completer<bool>();
-  bool started() => (e.subscription?.active ?? false) && planPurchaseDone(iap.lastResult, bought: bought);
+  bool started() => !moved && active() && planPurchaseDone(iap.lastResult, bought: bought);
   void check() {
     if (result.isCompleted) return;
     if (started()) {
@@ -305,14 +413,19 @@ Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice sk
             return;
           }
           bought = true;
+          moved = false;
           iap.buy(product, plan: plan);
         },
-        done: () => e.subscription?.active ?? false,
+        onMove: move,
+        done: active,
       ),
     );
     closed = true;
     check();
-    if (!await result.future) return false;
+    if (!await result.future) {
+      tellMoved();
+      return false;
+    }
   } finally {
     e.removeListener(check);
     iap.removeListener(check);
