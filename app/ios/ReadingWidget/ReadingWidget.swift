@@ -269,7 +269,7 @@ extension Color {
   static let rwAccent = Color(red: 0x6C / 255, green: 0x53 / 255, blue: 0x4A / 255)
 }
 
-/// 위젯에서 앱 열기. path: open(그 책을 맨 앞에) · marks(그 책 갈피) · play(앱에서 시작) · sound(소리를 켠 타이머) · store(스토어)
+/// 위젯에서 앱 열기. path: open(그 책을 맨 앞에) · marks(그 책 갈피) · play(앱에서 시작) · sound(소리를 켠 타이머)
 func rwURL(_ path: String, _ book: String? = nil) -> URL {
   var c = URLComponents()
   c.scheme = "chaekjang"

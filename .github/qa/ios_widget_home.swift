@@ -101,6 +101,32 @@ final class WidgetHome: XCTestCase {
   func testWidget() {
     continueAfterFailure = true
     let any = home.descendants(matching: .any)
+    // 투명형만: 큰 위젯에서 책 누르기, 홈 화면을 '투명'으로 꾸몄을 때 배경이 비치는지
+    if ProcessInfo.processInfo.environment["ONLY"] == "clear" {
+      add("d-cut-m", page: 4)
+      add("h-cut-l", page: 5)
+      openBook("h2-cut-l-book", from: 8)
+      sleep(8)
+      shot("h3-cut-l-book-later")
+      press("책장으로 돌아가기", any, ["책장으로 돌아가기"])
+      sleep(6)
+      home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 2.5)
+      sleep(2)
+      press("편집", home.buttons, ["Edit", "편집"])
+      sleep(2)
+      press("꾸미기", any, ["Customize", "사용자화"])
+      sleep(3)
+      shot("k1-customize", tree: true)
+      press("투명", any, ["Clear", "투명"])
+      sleep(5)
+      shot("k2-clear-sheet")
+      XCUIDevice.shared.press(.home)
+      sleep(3)
+      XCUIDevice.shared.press(.home)
+      sleep(8)
+      shot("k3-clear-home")
+      return
+    }
     add("a-frame-m", page: 0)
     if openBook("b1-book") {
       press("읽기 시작", any, ["읽기 시작"])

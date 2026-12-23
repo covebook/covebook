@@ -275,7 +275,7 @@ final class ChaekjangChannels: NSObject, FlutterPlugin, FlutterSceneLifeCycleDel
 // 홈 화면 책장 위젯의 읽기 화면(Android ReadingWidgetChannel과 같은 약속, 2026-12-02 · 12-23 통일). 위젯은 앱 상자 밖이라 앱 그룹 저장소로 주고받는다:
 // - update: 위젯 칸에 있는 책마다 제목 · 지은이 · 표지 · 갈피와 진행 중 독서(JSON)를 rw.data에, 표지는 줄여 rw-covers/로 옮기고 위젯을 다시 그린다
 // - count: 놓인 위젯 수(앱이 켤 때 타이머를 실제 시계로 셀지 정한다), bookIds: 위젯 칸에 든 책
-// - takeOpen: 위젯에서 앱을 열었으면(chaekjang://widget/open · marks · play · sound?book=…, store) 그 대상을 한 번
+// - takeOpen: 위젯에서 앱을 열었으면(chaekjang://widget/open · marks · play · sound?book=…) 그 대상을 한 번
 // - takePending: 위젯에서 누른 재생 · 멈춤 · 소리(누른 차례). 앱이 앞으로 올 때, 또는 살아 있는 동안 위젯이 부르면(ring → 'action' pending) 따라 한다
 enum ReadingWidgetBridge {
   static let group = "group.app.covebook"
@@ -325,12 +325,12 @@ enum ReadingWidgetBridge {
 
   private static func ring() { channel?.invokeMethod("action", arguments: ["action": "pending"]) }
 
-  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks · /play · /sound?book=… → '이름:책 id', /store → 'store:'
+  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks · /play · /sound?book=… → '이름:책 id'
   static func opened(_ urls: [URL]) -> Bool {
     for url in urls where url.scheme == "chaekjang" && url.host == "widget" {
       let book = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "book" }?.value ?? ""
       let what = url.path.replacingOccurrences(of: "/", with: "")
-      pendingOpen = ["marks", "play", "sound", "store"].contains(what) ? "\(what):\(book)" : book
+      pendingOpen = ["marks", "play", "sound"].contains(what) ? "\(what):\(book)" : book
       return true
     }
     return false
@@ -375,7 +375,7 @@ enum ReadingWidgetBridge {
 
 // 홈 화면 책장 위젯의 칸 그림(Android ShelfWidgetChannel과 같은 약속, 2026-12-23). 앱(Dart services/shelf_widget.dart)이 그린 PNG를
 // 앱 그룹 폴더 shelf-widget/으로 옮기고, 칸 목록(sw.rows)을 적은 뒤 위젯을 다시 그린다
-// - keys: 지금 가진 칸 열쇠(위에서부터), updateRows: 바뀐 칸 그림과 전체 열쇠(열쇠가 다른 칸 · 남는 칸은 버린다), setCutLocked: 투명 위젯 잠금
+// - keys: 지금 가진 칸 열쇠(위에서부터), updateRows: 바뀐 칸 그림과 전체 열쇠(열쇠가 다른 칸 · 남는 칸은 버린다)
 enum ShelfWidgetBridge {
   private static let key = "sw.rows"
   private static var folder: URL? { ReadingWidgetBridge.dir?.appendingPathComponent("shelf-widget") }
@@ -402,13 +402,6 @@ enum ShelfWidgetBridge {
       case "updateRows":
         update(call.arguments as? [String: Any] ?? [:])
         ReadingWidgetBridge.count { result($0) }
-      case "setCutLocked":
-        let locked = (call.arguments as? [String: Any])?["locked"] as? Bool ?? false
-        let d = ReadingWidgetBridge.defaults
-        let changed = d?.bool(forKey: "sw.cutLocked") != locked
-        d?.set(locked, forKey: "sw.cutLocked")
-        if changed { WidgetCenter.shared.reloadTimelines(ofKind: "ShelfCutWidget") }
-        result(changed)
       default:
         result(FlutterMethodNotImplemented)
       }
