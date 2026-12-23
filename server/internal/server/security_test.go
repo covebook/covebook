@@ -225,7 +225,7 @@ func TestUnlinkIgnoresUnsignedBody(t *testing.T) {
 
 func TestResponseHeaders(t *testing.T) {
 	x := newSecTest(t)
-	for _, p := range []string{"/", "/privacy", "/terms", "/delete-account", "/docs", "/admin", "/healthz", "/me", "/nowhere"} {
+	for _, p := range []string{"/", "/story", "/privacy", "/terms", "/delete-account", "/docs", "/admin", "/healthz", "/me", "/nowhere"} {
 		_, _, h := x.do("GET", p, "", nil)
 		for _, k := range []string{"X-Content-Type-Options", "Strict-Transport-Security", "Referrer-Policy"} {
 			if h.Get(k) == "" {

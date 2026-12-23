@@ -100,6 +100,19 @@ paths:
                   community: { type: boolean, description: 커뮤니티를 열었는지 }
                   iap: { type: boolean, description: 결제가 켜졌는지 }
                   dev: { type: boolean, description: "개발 서버인지(`APP_ENV=dev`). 운영은 `false`" }
+  /story:
+    get:
+      tags: [공개 페이지]
+      operationId: getStory
+      summary: 스크롤로 보여 주는 소개 페이지(홈 시안)
+      description: 아직 개발 서버(`APP_ENV=dev`)에서만 열린다. 운영은 404.
+      security: []
+      responses:
+        "200":
+          description: "HTML. `Cache-Control: public, max-age=600`"
+          content:
+            text/html:
+              schema: { type: string }
   /privacy:
     get:
       tags: [공개 페이지]
@@ -216,6 +229,42 @@ paths:
       operationId: getShelfDemo
       summary: 홈페이지 시연 영상
       description: 홈페이지(`/`)의 '책장 꾸미기'에서 도는 소리 없는 영상. Range 요청을 받는다.
+      security: []
+      responses:
+        "200":
+          description: 영상 전체
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "206":
+          description: 요청한 구간
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+  /media/story-shelf.mp4:
+    get:
+      tags: [공개 페이지]
+      operationId: getStoryShelf
+      summary: 소개 페이지의 책장 꾸미기 영상
+      description: 소개 페이지(`/story`)가 스크롤에 맞춰 앞뒤로 돌리는 소리 없는 영상. Range 요청을 받는다. 개발 서버에서만 열린다.
+      security: []
+      responses:
+        "200":
+          description: 영상 전체
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "206":
+          description: 요청한 구간
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+  /media/story-rain.mp4:
+    get:
+      tags: [공개 페이지]
+      operationId: getStoryRain
+      summary: 소개 페이지의 비 오는 창 영상
+      description: 소개 페이지(`/story`)의 독서 타이머 장면 뒤에서 도는 소리 없는 영상. Range 요청을 받는다. 개발 서버에서만 열린다.
       security: []
       responses:
         "200":
