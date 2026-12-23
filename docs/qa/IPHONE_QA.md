@@ -6,7 +6,7 @@
 |---|---|---|
 | 실제 아이폰 + TestFlight | 아래 목록 | 스토어에 새 버전을 내기 전 |
 | 시뮬레이터(`ios-sim-check.yml`을 손으로 돌림) | 켜지는지, 책장 · 타이머 · 결제 화면이 깨지지 않는지 사진으로. 샌드박스 계정 로그인 · 구매는 시뮬레이터에서 되지 않는다(애플 DTS: 실기기에서만 되는 것이 정상, 2026-12-18 확인). 상품 · 가격 받기와 구글 · 카카오 로그인은 된다. 결제 흐름은 Xcode StoreKit 설정 파일(스킴의 `StoreKitConfigurationFileReference`, 경로는 `.xcodeproj` 기준)로 Xcode에서 실행하고, 그 영수증을 받는 로컬 QA 서버로 볼 수 있다(`docs/reports/2026-12-17-full-qa.md`) | 그림자 · 셰이더 · 그 세 화면을 고쳤을 때 |
-| 위젯 빌드 확인(`ios-widget-check.yml`) | 위젯 코드가 빌드되는지 | `app/ios/ReadingWidget`을 고쳤을 때 |
+| 위젯 빌드 확인(`ios-widget-check.yml`) | 위젯 코드가 빌드되는지. `home`을 켜면 가상 아이폰 홈 화면에 올려 단추를 누른 사진까지 | `app/ios/ReadingWidget`을 고쳤을 때 |
 
 ## 실제 아이폰에서 볼 것
 
