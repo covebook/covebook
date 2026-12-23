@@ -192,18 +192,23 @@ final class WidgetHome: XCTestCase {
     add("d-cut-m", page: 4)
     add("h-cut-l", page: 5)
     // 앱이 떠 있는 동안만 문서 폴더를 본다
-    fm.createFile(atPath: dir + "/on", contents: Data())
     app.activate()
+    sleep(6)
+    say("신호 폴더 " + (fm.fileExists(atPath: dir) ? "있음" : "없음 " + dir))
+    say("신호 " + (fm.createFile(atPath: dir + "/on", contents: Data()) ? "보냄" : "못 보냄"))
     say(waitFile(dir + "/on-done", 90) ? "색으로 칠함" : "색으로 못 칠함")
     XCUIDevice.shared.press(.home)
     sleep(8)
     shot("m1-mark")
     try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/a.png"))
     // 빈 화면: 홈 화면 편집에서 맨 끝 쪽
-    home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 2.5)
+    // 둘째 쪽(위에 앱 여덟 개, 아래는 빈자리)의 빈자리를 길게 눌러 편집으로 들어가고, 거기서 넘긴다. 첫 쪽에서 끌면 위젯이 잡힌다
+    home.swipeLeft()
+    sleep(3)
+    home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 2.5)
     sleep(2)
-    for _ in 0..<5 {
-      home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.72)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.72)))
+    for _ in 0..<3 {
+      home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)))
       sleep(2)
     }
     shot("m2-empty", tree: true)

@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../app/app_env.dart';
 import '../domain/backdrop.dart';
 
 const _channel = MethodChannel('app.covebook/shelf_widget');
@@ -96,7 +97,7 @@ Future<Uint8List> _crop(ui.Image img, PxRect r) async {
 /// 가상 아이폰 점검(시험 서재 빌드만): 문서 폴더의 qa-backdrop에 'on'이 생기면 색으로 칠하고, 캡처 두 장(a.png · b.png)이 오면 맞춘다
 Future<void> watchQaBackdrop() async {
   if (!const bool.fromEnvironment('QA_SEED_LIB') || !Platform.isIOS) return;
-  final dir = Directory('${Platform.environment['HOME']}/Documents/qa-backdrop')..createSync(recursive: true);
+  final dir = Directory('${(await appHome()).path}/qa-backdrop')..createSync(recursive: true);
   Timer.periodic(const Duration(seconds: 2), (t) async {
     File f(String n) => File('${dir.path}/$n');
     if (f('on').existsSync()) {
