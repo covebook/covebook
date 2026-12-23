@@ -41,7 +41,9 @@ type adminUserRow struct {
 	// 스토어 심사 계정(isReviewer). 회원 수와 통계에서 뺀다
 	Reviewer bool `json:"reviewer"`
 	// 유효한 스토어 구독이 있는지. 운영자 지급은 PlusGrant(둘 다일 수 있다)
-	Plus        bool  `json:"plus"`
+	Plus bool `json:"plus"`
+	// 그 구독이 시험 결제(샌드박스)뿐인지. 돈이 나가지 않은 구독이다
+	PlusSandbox bool  `json:"plusSandbox"`
 	PlusGrant   bool  `json:"plusGrant"`
 	Books       int64 `json:"books"`
 	Sessions    int64 `json:"sessions"`
@@ -76,15 +78,15 @@ const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM
 
 // memberColsSQL은 목록과 상세가 함께 쓰는 칸이다(memberScan이 같은 순서로 읽는다)
 func memberColsSQL(hasIAP bool) string {
-	plus, grant := "false", "false"
+	plus, sandbox, grant := "false", "false", "false"
 	if hasIAP {
-		plus, grant = plusSubSQL, plusGrantSQL
+		plus, sandbox, grant = plusSubSQL, plusSandboxSQL, plusGrantSQL
 	}
 	return `u.id, COALESCE(u.nickname,''), u.role, u.created_at, ` + memberSeenSQL + `,
 			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
 			COALESCE((SELECT array_agg(DISTINCT t.platform ORDER BY t.platform) FROM api_tokens t WHERE t.user_id=u.id AND t.platform IS NOT NULL), '{}'),
 			COALESCE((SELECT i.email FROM auth_identities i WHERE i.user_id=u.id AND i.email IS NOT NULL ORDER BY i.created_at LIMIT 1), ''),
-			u.suspended_at, COALESCE(` + isReviewer + `, false), ` + plus + `, ` + grant + `,
+			u.suspended_at, COALESCE(` + isReviewer + `, false), ` + plus + `, ` + sandbox + `, ` + grant + `,
 			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
 			(SELECT count(*) FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
 			(SELECT floor(COALESCE(sum(x.duration_ms),0)/60000)::bigint FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
@@ -93,7 +95,7 @@ func memberColsSQL(hasIAP bool) string {
 }
 
 func memberScan(o *adminUserRow) []any {
-	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Reviewer, &o.Plus, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
+	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Reviewer, &o.Plus, &o.PlusSandbox, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
 }
 
 // adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]

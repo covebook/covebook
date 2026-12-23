@@ -8,6 +8,7 @@ import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/layout_engine.dart' show addShelfTo, closeShelvesBeyond;
 import 'package:chaekjang/domain/types.dart' show BookPlacement, Shelf;
 import 'package:chaekjang/features/home/locked_rows.dart';
+import 'package:chaekjang/features/settings/inquiry_screen.dart';
 import 'package:chaekjang/features/iap/consent_screen.dart';
 import 'package:chaekjang/features/iap/notice.dart';
 import 'package:chaekjang/features/iap/notices_screen.dart';
@@ -526,6 +527,10 @@ void main() {
     final b = IapHistoryItem.from({'route': 'google', 'productId': 'plus', 'kind': 'subscription', 'state': 'revoked', 'purchasedAt': '2026-11-19T03:00:00Z', 'revokedAt': '2026-11-20T03:00:00Z'})!;
     expect((b.name, b.stateLabel, b.price), ('책장한켠 플러스', '환불됨', null));
     expect(b.line, contains('환불일'));
+    // 스토어가 일부만 돌려준 환불(애플): 비율과 남은 칸
+    final c = IapHistoryItem.from({'route': 'apple', 'productId': 'shelf', 'kind': 'product', 'state': 'revoked', 'purchasedAt': '2026-11-19T03:00:00Z', 'revokedAt': '2026-11-20T03:00:00Z', 'units': 3, 'unitsKept': 1, 'refundMilliPercent': 40000})!;
+    expect((c.stateLabel, c.refundLine), ('일부 환불됨', '환불일 2026년 11월 20일, 결제 금액의 40% 환불, 남은 선반 1칸'));
+    expect([for (final p in [1, 33333, 50500, 99999]) refundRate(p)], ['0.1%', '33.3%', '50.5%', '99.9%']);
     expect(IapHistoryItem.from({'purchasedAt': '날짜가 아님'}), isNull);
   });
 
@@ -702,6 +707,12 @@ void main() {
       final unopened = n(7, 'product_refunded', '2027-01-06T03:00:00Z', params: {'route': iapRoute, 'opened': false}).text!.$2;
       expect(unopened, contains('선반을 열지 않고 환불했습니다'));
       expect(unopened, isNot(contains('잠겼습니다')));
+      // 일부만 환불: 비율과 잠긴 칸 수. 남은 칸이 있는데 모두 잠겼다고 하지 않는다
+      final part = n(7, 'product_refunded', '2027-01-06T03:00:00Z', params: {'route': iapRoute, 'target': '2026', 'units': 2, 'refundMilliPercent': 40000});
+      expect(part.text!.$1, '추가 선반 결제 금액의 40%가 환불 처리됐습니다');
+      expect(part.text!.$2, contains('2026년 책장의 선반 2칸이 잠겼습니다'));
+      expect(part.card!.notes.single, startsWith('선반 2칸이 잠겼습니다'));
+      expect(n(7, 'subscription_refunded', '2027-01-06T03:00:00Z', params: {'route': iapRoute, 'refundMilliPercent': 25000}).text!.$1, '책장한켠 플러스 결제 금액의 25%가 환불 처리됐습니다');
       // 고지에 금액은 넣지 않는다(서버가 주지 않고, 금액은 결제한 스토어가 정한다)
       for (final x in list) {
         expect(x.text!.$2.contains(RegExp(r'\d\s*원')), isFalse, reason: x.kind);
@@ -725,6 +736,31 @@ void main() {
       expect(_says('2027년 1월 18일'), findsWidgets);
       expect(_says('다시 구독'), findsNothing);
       await _shot(t, '21-notices');
+    });
+
+    testWidgets('문의 종류를 결제 · 구독으로 고르면 환불은 스토어라고 알리고 환불 안내를 연다', (t) async {
+      await _pump(t, InquiryScreen(mail: () {}));
+      expect(find.text('환불 안내 보기'), findsNothing);
+      await t.tap(find.text('앱 오류'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('결제 · 구독'));
+      await t.pumpAndSettle();
+      expect(_says('에서 신청해 주세요'), findsOneWidget);
+      expect(find.text('문의 보내기'), findsOneWidget);
+      await _shot(t, '31-inquiry-payment');
+      await t.tap(find.text('환불 안내 보기'));
+      await t.pumpAndSettle();
+      expect(find.text('환불 안내'), findsOneWidget);
+    });
+
+    test('결제일은 고지를 쓴 날이 아니라 결제한 날이다. 결제 시각이 없는 옛 고지는 쓴 날을 보인다', () {
+      for (final kind in ['subscription', 'product']) {
+        final late = n(1, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': kind, 'units': 1, 'purchasedAt': '2026-12-22T03:00:00Z'});
+        expect(late.card!.facts, contains(('결제일', '2026년 12월 22일')), reason: kind);
+        final old = n(2, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': kind, 'units': 1});
+        expect(old.card!.facts, contains(('결제일', '2026년 12월 23일')), reason: kind);
+      }
+      expect(n(3, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': 'subscription', 'purchasedAt': '2026-12-22T03:00:00Z'}).text!.$2, contains('결제일은 2026년 12월 22일입니다'));
     });
 
     test('알림함 모양: 종류를 나누고, 글에 있는 날짜와 꼭 알릴 문장이 항목 줄에도 다 있다', () {

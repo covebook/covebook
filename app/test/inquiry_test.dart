@@ -17,7 +17,7 @@ void main() {
     expect(isInquiryLimit(StateError('x')), isFalse);
   });
 
-  test('문의 종류는 서버와 같은 네 가지', () {
-    expect([for (final k in inquiryKinds) k.id], ['bug', 'idea', 'account', 'other']);
+  test('문의 종류는 서버와 같은 다섯 가지', () {
+    expect([for (final k in inquiryKinds) k.id], ['bug', 'idea', 'account', 'payment', 'other']);
   });
 }

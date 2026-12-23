@@ -689,6 +689,8 @@ func TestAdminPayMetrics(t *testing.T) {
 	// D: 두 달 전에 사고 나흘 뒤 환불(같은 달에 시작하고 끝나 시작 · 끝 고객에 없다)
 	tx(P, uf, "D", "D1", "test.m", ms(-2).Add(d), "revoked", ms(-2).Add(5*d), 3000, nil, "subscription")
 	sub("iap_subscriptions", uf, "D", "test.m", "revoked", ms(-2).Add(5*d), false, false)
+	// D1은 일부(40%)만 환불됐다: 환불 매출은 3000이 아니라 1200이다
+	e.exec("UPDATE iap_purchases SET refund_milli_percent=40000 WHERE transaction_id='D1'")
 	// E1: 석 달 전에 사고 결제 재시도 끝에 두 달 전 끝남. E2: 같은 사람이 지난달 다시 삼(복귀). 해지 예약 중
 	tx(P, ue, "E1", "E11", "test.m", ms(-3).Add(d), "paid", nil, 3000, nil, "subscription")
 	sub("iap_subscriptions", ue, "E1", "test.m", "inactive", ms(-2).Add(d), true, true)
@@ -745,9 +747,9 @@ func TestAdminPayMetrics(t *testing.T) {
 		m1["payingUsers"].(float64) != 4 || num(m1["mau"]) != 2 || num(rev["arpu"]) != 9500 || num(rev["arppu"]) != 4750 {
 		t.Fatalf("지난달 매출 %v %v", rev, m1)
 	}
-	// 두 달 전: 구독 A2 + B + D + W = 12000, 환불 D 3000 → 9000. 돈을 낸 사람(환불 뺌) A, B, W
+	// 두 달 전: 구독 A2 + B + D + W = 12000, 환불 D 3000의 40% 1200 → 10800. 돈을 낸 사람(환불 뺌) A, B, W
 	rev = m2["revenue"].([]any)[0].(map[string]any)
-	if rev["subscriptions"].(float64) != 12000 || rev["refunds"].(float64) != 3000 || rev["net"].(float64) != 9000 || m2["payingUsers"].(float64) != 3 {
+	if rev["subscriptions"].(float64) != 12000 || rev["refunds"].(float64) != 1200 || rev["net"].(float64) != 10800 || m2["payingUsers"].(float64) != 3 {
 		t.Fatalf("두 달 전 매출 %v %v", rev, m2["payingUsers"])
 	}
 	// 유료 전환: 지난달 가입 uc, ug 중 30일 안에 낸 사람 uc

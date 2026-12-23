@@ -81,7 +81,8 @@ func (s *Server) adminInquiries(w http.ResponseWriter, r *http.Request) error {
 		order = "replied_at DESC NULLS LAST"
 	}
 	rows, err := s.DB.Query(r.Context(), `SELECT id, user_id, category, body, COALESCE(app_version,''), COALESCE(platform,''), COALESCE(os_version,''),
-			status, COALESCE(reply,''), created_at, replied_at, reply_read_at
+			status, COALESCE(reply,''), created_at, replied_at, reply_read_at,
+			(SELECT max(c.id) FROM support_cases c WHERE c.inquiry_id=inquiries.id AND c.user_id=inquiries.user_id)
 		FROM inquiries WHERE status=$1 ORDER BY `+order+`, id LIMIT 200`, status)
 	if err != nil {
 		return err
@@ -99,10 +100,11 @@ func (s *Server) adminInquiries(w http.ResponseWriter, r *http.Request) error {
 		CreatedAt  time.Time  `json:"createdAt"`
 		RepliedAt  *time.Time `json:"repliedAt"`
 		ReadAt     *time.Time `json:"replyReadAt"`
+		Case       *int64     `json:"supportCaseId"` // 이 문의로 남긴 결제 문의 처리 기록(없으면 null)
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
 		var o item
-		err := row.Scan(&o.ID, &o.User, &o.Category, &o.Body, &o.AppVersion, &o.Platform, &o.OSVersion, &o.Status, &o.Reply, &o.CreatedAt, &o.RepliedAt, &o.ReadAt)
+		err := row.Scan(&o.ID, &o.User, &o.Category, &o.Body, &o.AppVersion, &o.Platform, &o.OSVersion, &o.Status, &o.Reply, &o.CreatedAt, &o.RepliedAt, &o.ReadAt, &o.Case)
 		return o, err
 	})
 	if err != nil {

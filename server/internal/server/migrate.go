@@ -4,7 +4,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
-	"github.com/dj258255/iapkit"
+	"github.com/dj258255/iapkit/kit"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"sort"
@@ -127,7 +127,8 @@ func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 		return err
 	}
 	// 결제 키트의 테이블(iap_*)은 키트가 따로 관리한다(iapkit_schema_history). users 테이블을 가리켜서 앱 마이그레이션 뒤에 돈다
-	if err = iapkit.Migrate(ctx, db); err != nil {
+	// 키트 v0.13.0부터 회계 장부는 선택 모듈이다. 이미 깔린 DB는 그대로이고, 새 DB(시험, 새 환경)에는 켜야 테이블이 생긴다
+	if err = iapkit.Migrate(ctx, db, iapkit.WithModules(iapkit.ModuleLedger)); err != nil {
 		return err
 	}
 	return seedIAPCatalog(ctx, db)

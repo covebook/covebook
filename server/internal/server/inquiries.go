@@ -20,7 +20,7 @@ const inquiryDailyLimit = 3
 var kst = time.FixedZone("KST", 9*60*60)
 
 // 문의 종류(앱의 고르는 칸과 같은 이름)
-var inquiryCategories = map[string]bool{"bug": true, "idea": true, "account": true, "other": true}
+var inquiryCategories = map[string]bool{"bug": true, "idea": true, "account": true, "payment": true, "other": true}
 
 const (
 	inquiryBodyMax  = 2000

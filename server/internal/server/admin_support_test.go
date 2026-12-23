@@ -99,6 +99,39 @@ func TestAdminSupportCases(t *testing.T) {
 		t.Fatalf("open list %d %v", code, out)
 	}
 
+	// 앱 문의에서 남긴 기록: 회신 시각은 적은 때가 아니라 문의에 답한 때고, 문의 목록에 기록 번호가 나온다
+	var asked int64
+	replied := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if err = db.QueryRow(ctx, "INSERT INTO inquiries(user_id,category,body,status,reply,replied_at) VALUES($1,'payment','환불해 주세요','answered','답',$2) RETURNING id", user, replied).Scan(&asked); err != nil {
+		t.Fatal(err)
+	}
+	caseOf := func() any {
+		_, list := call("GET", "/admin/inquiries?status=answered", nil, true)
+		for _, x := range list["items"].([]any) {
+			if m := x.(map[string]any); int64(m["id"].(float64)) == asked {
+				return m["supportCaseId"]
+			}
+		}
+		t.Fatal("inquiry not listed")
+		return nil
+	}
+	if got := caseOf(); got != nil {
+		t.Fatalf("case before recording %v", got)
+	}
+	code, out = call("POST", "/admin/support", map[string]any{"channel": "app", "kind": "refund", "summary": "환불 문의", "userId": user, "inquiryId": asked, "acked": true}, true)
+	if code != 201 {
+		t.Fatalf("create from inquiry %d %v", code, out)
+	}
+	if got := caseOf(); got != out["id"] {
+		t.Fatalf("case after recording %v want %v", got, out["id"])
+	}
+	if err = db.QueryRow(ctx, "SELECT acked_at FROM support_cases WHERE id=$1", int64(out["id"].(float64))).Scan(&acked); err != nil || acked == nil || !acked.Equal(replied) {
+		t.Fatalf("acked %v want %v (%v)", acked, replied, err)
+	}
+	if _, err = db.Exec(ctx, "DELETE FROM support_cases WHERE inquiry_id=$1", asked); err != nil {
+		t.Fatal(err)
+	}
+
 	// 빈 요청, 회신 취소는 받지 않는다
 	if code, _ = call("POST", path, map[string]any{}, true); code != 400 {
 		t.Fatalf("empty update %d", code)

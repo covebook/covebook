@@ -58,6 +58,9 @@ class _Line {
   String? finishedAt;
   num? rating;
 
+  /// 넣을 기록: 이 줄 것 + 같은 책으로 찾아진 뒷줄 것(_markSame이 맞춘다)
+  late ImportExtras extras = row.extras;
+
   /// 앞줄과 같은 책(ISBN 열이 없는 표의 재독 줄 등). 한 번만 넣고 줄은 보이지 않는다
   bool same = false;
 
@@ -263,10 +266,18 @@ class _ImportListScreenState extends State<ImportListScreen> {
 
   /// 같은 책으로 찾아진 줄은 첫 줄만 남긴다(두 권으로 들어갔다, 2026-12-17 QA)
   void _markSame() {
-    final seen = <String>{};
+    final seen = <String, _Line>{};
     for (final l in _lines) {
       final c = l.book;
-      l.same = c != null && !seen.add(sameBookKey(c.isbn13, c.title, c.authors));
+      l.extras = l.row.extras;
+      final first = c == null ? null : seen[sameBookKey(c.isbn13, c.title, c.authors)];
+      l.same = first != null;
+      if (first != null) {
+        // 문장마다 · 다시 읽을 때마다 한 줄인 파일: 뒷줄의 기록을 첫 줄에 합친다
+        first.extras = first.extras.merge(l.row.extras, finishedAt: l.row.finishedAt, main: first.row.finishedAt);
+      } else if (c != null) {
+        seen[sameBookKey(c.isbn13, c.title, c.authors)] = l;
+      }
     }
   }
 
@@ -334,7 +345,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
     if (chosen.isEmpty || _saving) return;
     setState(() => _saving = true);
     final r = await widget.deps.add(context, [for (final l in chosen) (book: l.book!, status: l.status)],
-        marks: {for (final (i, l) in chosen.indexed) i: (finishedAt: l.finishedAt, rating: l.rating)});
+        marks: {for (final (i, l) in chosen.indexed) i: (finishedAt: l.finishedAt, rating: l.rating, extras: l.extras)});
     if (!mounted) return;
     // 실제로 더한 줄만 '추가한 책'으로. 실패한 책 · '그만하기'로 안 한 책은 '찾은 책'에 남는다
     setState(() {
@@ -357,8 +368,8 @@ class _ImportListScreenState extends State<ImportListScreen> {
       l.added = true;
       l.fail = null;
     });
-    // 파일에 별점이 있었으면 함께 옮긴다(상태 · 완독일은 책 추가 화면에서 고른 대로)
-    if (l.rating != null && LibraryModel.instance.lib.books[id]?.rating == null) await LibraryModel.instance.updateBook(id, rating: l.rating);
+    // 파일의 별점 · 감상 · 태그 들을 함께 옮긴다(상태 · 완독일은 책 추가 화면에서 고른 대로)
+    await LibraryModel.instance.addExtras(id, r.extras, rating: l.rating);
   }
 
   /// 나갈 때 물을지: 넣을 수 있는 책이나 아직 찾을 줄이 남았으면. 한 번 추가한 뒤에 남은 '뺀 책'은 안 넣기로 한 책이라 묻지 않는다
@@ -496,7 +507,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
   // 예시 파일: 열 이름이 있는 CSV(UTF-8 BOM이라 엑셀에서도 한글이 안 깨진다). 안드로이드 10+는 다운로드/책장한켠에, 아니면 공유로
   Future<void> _sample() async {
     const name = '책장한켠 예시.csv';
-    const csv = '\uFEFF제목,저자,ISBN,읽기 상태,완독일,별점\r\n소년이 온다,한강,9788936434120,읽은 책,2026-03-05,4.5\r\n데미안,헤르만 헤세,,읽는 중,,\r\n모순,양귀자,,읽고 싶은,,\r\n';
+    const csv = '\uFEFF제목,저자,ISBN,읽기 상태,시작일,완독일,별점,감상,태그\r\n소년이 온다,한강,9788936434120,읽은 책,2026-03-01,2026-03-05,4.5,오래 남는 책,"소설, 한국문학"\r\n데미안,헤르만 헤세,,읽는 중,2026-04-02,,,,\r\n모순,양귀자,,읽고 싶은,,,,,\r\n';
     try {
       final dir = await getTemporaryDirectory();
       final f = File('${dir.path}/$name');
@@ -537,9 +548,11 @@ class _ImportListScreenState extends State<ImportListScreen> {
           ],
           const SizedBox(height: Space.xl),
           const _Fold(title: '지원하는 파일과 항목', lines: [
-            '엑셀 파일(.xlsx)은 그대로, CSV는 ‘CSV UTF-8’로 저장한 파일을 골라 주세요.',
-            '첫 줄에 ‘제목’, ‘저자’, ‘ISBN’ 같은 열 이름이 있으면 더 정확하게 찾아요. 다른 독서 앱에서 내보낸 파일도 열 이름이 있으면 그대로 읽어요.',
-            '‘읽기 상태’ 열(읽은 책, 읽는 중, 읽고 싶은)과 ‘완독일’, ‘별점’ 열이 있으면 함께 옮겨요. 별점은 10점이나 100점 만점이어도 별 다섯 개에 맞춰요.',
+            '엑셀 파일(.xlsx)과 CSV 파일을 읽어요. 예전 엑셀 파일(.xls)은 .xlsx로 다시 저장해 주세요.',
+            '굿리즈, 스토리그래프, 라이브러리싱, Openreads, BookWyrm에서 내보낸 파일은 그대로 골라 주세요.',
+            '첫 줄에 ‘제목’, ‘저자’, ‘ISBN’ 같은 열 이름이 있으면 더 정확하게 찾아요. 다른 독서 앱의 파일도 열 이름이 있으면 읽어요.',
+            '‘읽기 상태’ 열(읽은 책, 읽는 중, 읽고 싶은)과 ‘시작일’, ‘완독일’, ‘별점’ 열이 있으면 함께 옮겨요. 별점은 10점이나 100점 만점이어도 별 다섯 개에 맞춰요.',
+            '‘감상’, ‘메모’, ‘태그’, ‘인상 깊은 구절’ 열도 옮겨요. 구절은 갈피가 되고, 여러 번 읽은 날짜는 회차로 남아요.',
           ]),
           const _Fold(title: '가져오기 전 확인해 주세요', last: true, lines: [
             'ISBN이 있으면 그 판으로, 없으면 제목과 저자로 찾아요.',
@@ -705,7 +718,18 @@ String _marks(_Line l) => [
       statusLabel[l.status]!,
       if (l.status == ReadStatus.read) l.finishedAt == null ? '오늘' : dateShort(l.finishedAt),
       if (l.rating != null) '별점\u00A0${Stars.label(l.rating!)}', // 좁은 폭에서 숫자만 다음 줄로 떨어지지 않게
+      ...extraNames(l.extras),
     ].join(metaSep);
+
+/// 함께 옮기는 기록의 이름들: '한줄평' · '감상' · '메모' · '태그 2개' · '갈피 3개' · '지난 완독 1번'
+List<String> extraNames(ImportExtras x) => [
+      if (x.note != null) '한줄평',
+      if (x.essay != null) '감상',
+      if (x.memo != null) '메모',
+      if (x.tags.isNotEmpty) '태그\u00A0${x.tags.length}개',
+      if (x.quotes.isNotEmpty) '갈피\u00A0${x.quotes.length}개',
+      if (x.past.isNotEmpty) '지난\u00A0완독\u00A0${x.past.length}번',
+    ];
 
 /// 수정 시트 내용: 찾은 책(다시 찾기) · 읽기 상태 · 완독일(완독일 때만) · 별점
 class _EditLine extends StatelessWidget {
@@ -719,6 +743,12 @@ class _EditLine extends StatelessWidget {
     final b = l.book!;
     final r = l.row;
     final from = [if (r.title.isNotEmpty) r.title, if (r.author.isNotEmpty) r.author, if (r.title.isEmpty && r.isbn != null) 'ISBN ${r.isbn}'].join(metaSep);
+    final x = l.extras;
+    final more = [
+      if (x.startedAt != null && l.status != ReadStatus.want) '${dateShort(x.startedAt)} 시작',
+      if (x.currentPage != null && (l.status == ReadStatus.reading || l.status == ReadStatus.paused)) '${x.currentPage}쪽까지',
+      ...extraNames(x),
+    ];
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       BookRow(
         cover: RealCover(uri: b.coverUrl, title: b.title, width: BookRow.coverWidth(BookRowSize.small), ratio: 0.72),
@@ -729,6 +759,7 @@ class _EditLine extends StatelessWidget {
       ),
       // 다른 책이 찾아졌는지 견줄 수 있게 파일에 적힌 그대로
       if (from.isNotEmpty) MetaText(['파일 ${r.line}번째 줄', from].join(metaSep), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.caption),
+      if (more.isNotEmpty) MetaText(['함께 옮겨요', ...more].join(metaSep), style: AppType.caption),
       const SizedBox(height: Space.m),
       Btn(label: '책 다시 찾기', kind: 'secondary', size: 'medium', onPress: onFind),
       const SizedBox(height: Space.xl),

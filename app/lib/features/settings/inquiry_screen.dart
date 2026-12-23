@@ -10,8 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/iap.dart' show iapRoute;
 import '../../services/inquiry.dart';
 import '../../store/draft_store.dart' show Draft, DraftKeys;
+import '../../store/entitlement_store.dart';
 import '../../ui/alert.dart';
 import '../../ui/auto_draft.dart';
 import '../../ui/draft_guard.dart';
@@ -19,6 +21,7 @@ import '../../ui/feedback.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../book/labels.dart' show dateShort;
+import '../iap/subscription_screen.dart' show showRefundSheet, storeName;
 
 const _mail = 'yuntyu01@gmail.com';
 
@@ -171,6 +174,17 @@ class _InquiryScreenState extends State<InquiryScreen> with AutoDraft {
     return '오늘 $_left번 더 보낼 수 있어요';
   }
 
+  /// '결제 · 구독'을 고르면: 환불은 스토어가 처리하니 문의 답을 기다리다 늦지 않게 신청하는 곳을 먼저 알린다. 문의는 그대로 보낼 수 있다
+  List<Widget> _refundGuide(BuildContext context) {
+    final sub = EntitlementStore.instance.subscription;
+    final route = sub?.route ?? iapRoute;
+    return [
+      NoticeText('환불은 ${storeName(route)}에서 신청해 주세요. 결제했는데 기능이 열리지 않는 것 같은 문제는 여기에 적어 주세요.'),
+      TextLink(label: '환불 안내 보기', soft: true, start: true, onPress: () => showRefundSheet(context, route, productId: sub?.productId)),
+      const SizedBox(height: Space.s),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final count = _body.trim().runes.length;
@@ -183,11 +197,12 @@ class _InquiryScreenState extends State<InquiryScreen> with AutoDraft {
         const SizedBox(height: Space.m),
         ...draftNotice(),
         SelectField(label: '종류', value: inquiryKinds.firstWhere((k) => k.id == _kind).label, placeholder: '종류를 골라 주세요', onPress: _pickKind),
+        if (_kind == 'payment') ..._refundGuide(context),
         Field(
           label: '내용',
           value: _body,
           onChange: (t) => setState(() => _body = t),
-          placeholder: '어떤 화면에서 무엇을 하다가 어떤 일이 있었는지 적어 주세요',
+          placeholder: _kind == 'payment' ? '언제 무엇을 결제했고 어떤 일이 있었는지 적어 주세요' : '어떤 화면에서 무엇을 하다가 어떤 일이 있었는지 적어 주세요',
           multiline: true,
           minHeight: 220,
           bottom: Space.s,
