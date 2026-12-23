@@ -2043,10 +2043,10 @@ function monthly(box) {
         grid({ title: '그 달에 산 거래', csv: '월별-구매-' + month.value, rows: d.bought || [], empty: empty('그 달에 산 거래가 없어요'), cols: [
           { k: 'route', name: '스토어', text: function (r) { return label(routes, r.route); } }, { k: 'product_id', name: '상품' },
           { k: 'kind', name: '종류', text: function (r) { return r.kind === 'subscription' ? '구독' : '한 번 구매'; } },
-          { k: 'bought', name: '구매', num: true }, { k: 'refunded', name: '그중 환불', num: true }, { k: 'no_price', name: '금액 없음', num: true },
+          { k: 'bought', name: '구매', num: true }, { k: 'refunded', name: '그중 환불', num: true }, { k: 'partially_refunded', name: '일부만 환불', num: true }, { k: 'no_price', name: '금액 없음', num: true },
           { k: 'consumer_total_milli', name: '소비자가 합계', num: true, text: function (r) { return won(r.consumer_total_milli, r.currency); } }] }),
         grid({ title: '그 달에 환불된 거래(산 달과 관계없이)', rows: d.refunded || [], empty: empty('그 달에 환불된 거래가 없어요'), cols: [
-          { k: 'route', name: '스토어', text: function (r) { return label(routes, r.route); } }, { k: 'product_id', name: '상품' }, { k: 'refunded', name: '환불', num: true }] })
+          { k: 'route', name: '스토어', text: function (r) { return label(routes, r.route); } }, { k: 'product_id', name: '상품' }, { k: 'refunded', name: '환불', num: true }, { k: 'partially_refunded', name: '일부만 환불', num: true }] })
       );
     }).catch(function (e) { out.replaceChildren(el('p', { cls: 'msg', text: e.message || '불러오지 못했어요.' })); });
   }
@@ -2115,6 +2115,10 @@ var payStates = { paid: ['good', '유효'], revoked: ['bad', '환불 · 회수']
 // 결제 키트는 잘 처리한 알림에도 같은 칸에 메모('연결 확인용 알림' · '상태 갱신')를 적는다. 처리함 · 넘어감이면 오류가 아니다
 function noticeError(x, noted) { return !!noted && x.result !== 'processed' && x.result !== 'ignored'; }
 var noticeResults = { received: ['info', '받음'], processed: ['good', '처리함'], ignored: ['mute', '넘어감'], failed: ['bad', '실패'] };
+// 스토어가 일부만 돌려준 환불(애플). 비율은 1000분의 1퍼센트(40% = 40000)
+function refundRate(v) { return (Math.min(999, Math.max(1, Math.round(v / 100))) / 10) + '%'; }
+function payTag(p) { var v = p.refund_milli_percent || p.refundMilliPercent; return v ? tag('warn', '일부 환불 ' + refundRate(v)) : stateTag(payStates, p.state); }
+function payText(p) { var v = p.refund_milli_percent || p.refundMilliPercent; return v ? '일부 환불 ' + refundRate(v) : (payStates[p.state] || ['', p.state])[1]; }
 function stateTag(map, k) { var s = map[k]; return s ? tag(s[0], s[1]) : tag('mute', k || '-'); }
 
 // ───── 운영자 지급(결제 키트 v0.12.0 iap_grants): 스토어 결제 없이 플러스를 준다(운영진 · 시험 계정 · 보상) ─────
@@ -2199,7 +2203,7 @@ function user(id) {
       buys.forEach(function (p) {
         steps.push({ at: p.purchased_at, tone: 'good', text: label(routes, p.route) + '에서 ' + p.product_id + ' 구매', sub: '거래 ' + p.id + '번' + (p.env === 'sandbox' ? ', 샌드박스' : '') });
         if (p.refund_requested_at) steps.push({ at: p.refund_requested_at, tone: 'warn', text: '서버가 환불을 요청', sub: '거래 ' + p.id + '번, 시도 ' + (p.refund_attempts || 0) + '번' });
-        if (p.revoked_at) steps.push({ at: p.revoked_at, tone: 'bad', text: '환불 · 회수', sub: '거래 ' + p.id + '번' });
+        if (p.revoked_at) steps.push({ at: p.revoked_at, tone: 'bad', text: p.refund_milli_percent ? payText(p) : '환불 · 회수', sub: '거래 ' + p.id + '번' });
       });
       notes.forEach(function (x) { steps.push({ at: x.received_at, tone: x.result === 'failed' ? 'bad' : 'info', text: '스토어 알림 ' + x.kind, sub: label(routes, x.route) + ', ' + (noticeResults[x.result] || ['', x.result])[1] + (x.attempts > 1 ? ', 시도 ' + x.attempts + '번' : '') }); });
       notices.forEach(function (x) { steps.push({ at: x.created_at, tone: '', text: '사용자에게 고지 ' + x.kind, sub: x.read_at ? '읽음 ' + when(x.read_at) : '아직 안 읽음' }); });
@@ -2216,14 +2220,14 @@ function user(id) {
       }
       out.appendChild(grantPanel(n, grants, load));
       out.appendChild(grid({ title: '거래', csv: '사용자' + n + '-거래', rows: buys, sort: { k: 'purchased_at', asc: false }, empty: empty('거래가 없어요', '이 사용자는 산 적이 없어요.'), cols: [
-        { k: 'id', name: '번호', num: true }, { k: 'state', name: '상태', node: function (p) { return el('span', {}, [stateTag(payStates, p.state), p.over_cap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); } },
+        { k: 'id', name: '번호', num: true }, { k: 'state', name: '상태', node: function (p) { return el('span', {}, [payTag(p), p.over_cap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); } },
         { k: 'route', name: '스토어', text: function (p) { return label(routes, p.route); } }, { k: 'product_id', name: '상품' },
         { k: 'price_milli', name: '금액', num: true, text: function (p) { return p.price_milli ? won(p.price_milli, p.currency) : '-'; } },
         { k: 'purchased_at', name: '산 때', desc: true, text: function (p) { return when(p.purchased_at); } },
         { k: 'confirmed_at', name: '스토어 확인', desc: true, node: function (p) { return p.confirmed_at ? when(p.confirmed_at) : tag('warn', '아직'); }, csv: function (p) { return when(p.confirmed_at); } },
         { k: 'revoked_at', name: '환불 · 회수', desc: true, text: function (p) { return when(p.revoked_at); } },
         { k: 'act', name: '', sort: false, csv: function () { return ''; }, node: function (p) { return btn('스토어에 다시 묻기', function () {
-          ask({ title: '스토어에 다시 물어 상태를 맞출까요?', body: '스토어의 지금 상태대로 이 거래의 권한이 주어지거나 회수될 수 있어요.', facts: [['사용자', n + '번'], ['거래', p.id + '번'], ['상품', p.product_id], ['지금 상태', (payStates[p.state] || ['', p.state])[1]]], ok: '다시 묻기' }).then(function (yes) {
+          ask({ title: '스토어에 다시 물어 상태를 맞출까요?', body: '스토어의 지금 상태대로 이 거래의 권한이 주어지거나 회수될 수 있어요.', facts: [['사용자', n + '번'], ['거래', p.id + '번'], ['상품', p.product_id], ['지금 상태', payText(p)]], ok: '다시 묻기' }).then(function (yes) {
             if (!yes) return;
             api('POST', '/admin/iap/purchases/' + p.id + '/resync').then(function (r) { toast('거래 ' + p.id + '번: ' + (r.result || '맞췄어요')); load(); }).catch(function (e) { toast(e.message || '다시 묻지 못했어요.', true); });
           });
@@ -3100,7 +3104,7 @@ function sales(f) {
       { k: 'id', name: '번호', num: true },
       { k: 'purchasedAt', name: '산 때', desc: true, text: function (p) { return when(p.purchasedAt); } },
       { k: 'userId', name: '사용자', num: true, node: function (p) { return p.userId ? el('button', { type: 'button', cls: 'link', text: String(p.userId), click: function () { go('member', p.userId); } }) : (p.archived ? '탈퇴' : '-'); }, csv: function (p) { return p.userId || ''; } },
-      { k: 'state', name: '상태', node: function (p) { return el('span', {}, [stateTag(payStates, p.state), p.overCap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); }, csv: function (p) { return (payStates[p.state] || ['', p.state])[1]; } },
+      { k: 'state', name: '상태', node: function (p) { return el('span', {}, [payTag(p), p.overCap ? el('span', {}, [' ', tag('warn', '상한 넘음')]) : null, p.env === 'sandbox' ? el('span', {}, [' ', tag('mute', '샌드박스')]) : null]); }, csv: payText },
       { k: 'route', name: '스토어', text: function (p) { return label(routes, p.route); } }, { k: 'productId', name: '상품' },
       { k: 'kind', name: '종류', text: function (p) { return (p.kind === 'subscription' ? '구독' : '한 번 구매') + (p.offerKind ? ' (' + label(offerKinds, p.offerKind) + ')' : ''); } },
       { k: 'priceMilli', name: '금액', num: true, text: function (p) { return p.priceMilli ? won(p.priceMilli, p.currency) : '-'; } },
