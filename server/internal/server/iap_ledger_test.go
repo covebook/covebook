@@ -15,8 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dj258255/iapkit"
 	"github.com/dj258255/iapkit/iap"
+	"github.com/dj258255/iapkit/kit"
 )
 
 // 회계 장부 설정을 읽는 규칙: % 단위, 경계, 틀린 값은 이름을 대며 거절
@@ -290,7 +290,7 @@ func ledgerTestKit(t *testing.T, ctx context.Context, dsn string) *pgxpool.Pool 
 	if _, err = kdb.Exec(ctx, "CREATE TABLE users (id BIGSERIAL PRIMARY KEY)"); err != nil {
 		t.Fatal(err)
 	}
-	if err = iapkit.Migrate(ctx, kdb); err != nil {
+	if err = iapkit.Migrate(ctx, kdb, iapkit.WithModules(iapkit.ModuleLedger)); err != nil {
 		t.Fatal(err)
 	}
 	return kdb

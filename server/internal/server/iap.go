@@ -14,7 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dj258255/iapkit"
+	"github.com/dj258255/iapkit/kit"
 )
 
 // 결제는 결제 키트(github.com/dj258255/iapkit)가 맡는다. 여기에는 책장 한켠만의 것만 둔다: 규칙(무엇을 어디에 얼마나 파는지), 로그인·운영자 확인 연결.
