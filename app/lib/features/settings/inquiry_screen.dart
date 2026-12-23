@@ -187,7 +187,7 @@ class _InquiryScreenState extends State<InquiryScreen> with AutoDraft {
           label: '내용',
           value: _body,
           onChange: (t) => setState(() => _body = t),
-          placeholder: '어떤 화면에서 무엇을 하다가 어떤 일이 있었는지 적어 주세요',
+          placeholder: _kind == 'payment' ? '언제 무엇을 결제했고 어떤 일이 있었는지 적어 주세요' : '어떤 화면에서 무엇을 하다가 어떤 일이 있었는지 적어 주세요',
           multiline: true,
           minHeight: 220,
           bottom: Space.s,

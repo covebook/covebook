@@ -2282,8 +2282,12 @@ function user(id) {
 var supportChannels = { app: '앱 문의', email: '이메일', store: '스토어', other: '그 밖' };
 var supportKinds = { withdrawal: '청약철회 · 해지', refund: '환불', no_entitlement: '결제했는데 권한 없음', double_charge: '이중 결제', sub_state: '구독 상태가 다름', other: '그 밖' };
 function options(map, first) { return (first ? [first] : []).concat(Object.keys(map).map(function (k) { return [k, map[k]]; })); }
+var supportPreset = null; // 앱 문의에서 넘어올 때 채울 칸(한 번 쓰고 비운다)
 function support(status, find) {
   clear();
+  var pre = supportPreset || {};
+  supportPreset = null;
+  if (pre.find) { status = 'all'; find = pre.find; }
   status = status || 'open';
   find = find || {};
   var v = $('view');
@@ -2301,19 +2305,22 @@ function support(status, find) {
   ]));
   v.appendChild(el('p', { cls: 'note', text: '적기만 하는 장부예요. 여기서 권한은 바뀌지 않아요. 이메일, 전화번호, 주문 번호는 적지 말고 사용자 번호로 이어 주세요. 끝낸 뒤 3년 보관해요.' }));
   if (status === 'open') {
-    var channel = choose({ label: '받은 곳', options: options(supportChannels) }), kind = choose({ label: '종류', options: options(supportKinds) });
-    var userNo = input({ label: '사용자 번호', placeholder: '모르면 비움', inputmode: 'numeric' }), inquiryNo = input({ label: '앱 문의 번호', placeholder: '있으면', inputmode: 'numeric' });
-    var summary = area({ label: '문의 내용', placeholder: '무슨 문의였는지 짧게', max: 1000 });
+    var channel = choose({ label: '받은 곳', options: options(supportChannels) }), kind = choose({ label: '종류', value: pre.inquiryId ? '' : undefined, options: options(supportKinds, pre.inquiryId ? ['', '종류를 골라 주세요'] : null) });
+    var userNo = input({ label: '사용자 번호', placeholder: '모르면 비움', inputmode: 'numeric', value: pre.userId || '' }), inquiryNo = input({ label: '앱 문의 번호', placeholder: '있으면', inputmode: 'numeric', value: pre.inquiryId || '' });
+    var summary = area({ label: '문의 내용', placeholder: '무슨 문의였는지 짧게', max: 1000, value: pre.summary || '' });
     var acked = el('input', { type: 'checkbox' });
+    acked.checked = !!pre.acked;
     var add = btn('문의 적기', function () {
       var body = { channel: channel.value, kind: kind.value, summary: summary.value.trim(), acked: acked.checked };
+      if (!body.kind) { say('종류를 골라 주세요.'); return; }
       if (!body.summary) { say('문의 내용을 적어 주세요.'); summary.focus(); return; }
+      if (pre.receivedAt && inquiryNo.value.trim() === String(pre.inquiryId)) body.receivedAt = pre.receivedAt;
       if (userNo.value.trim()) body.userId = Number(userNo.value.trim());
       if (inquiryNo.value.trim()) body.inquiryId = Number(inquiryNo.value.trim());
       add.disabled = true;
       api('POST', '/admin/support', body).then(function (d) { toast('문의 기록 ' + d.id + '번을 적었어요.'); support('open'); }).catch(function (e) { add.disabled = false; failed(e); });
     }, 'main');
-    v.appendChild(panel('새 문의 적기', '', [
+    v.appendChild(panel('새 문의 적기', pre.inquiryId ? '앱 문의 ' + pre.inquiryId + '번에서 옮겼어요. 이메일, 전화번호, 주문 번호가 있으면 지우고 적어 주세요.' : '', [
       el('div', { cls: 'formgrid' }, [field('받은 곳', channel), field('종류', kind), field('사용자 번호', userNo), field('앱 문의 번호', inquiryNo), el('div', { cls: 'wide' }, [field('문의 내용', summary, '1,000자까지')])]),
       el('div', { cls: 'rowend' }, [el('label', { cls: 'check' }, [acked, '받았다고 이미 회신함']), el('span', { cls: 'grow' }), add])
     ]));
@@ -2618,7 +2625,7 @@ function popupEdit(p) {
 }
 
 // ───── 문의: 왼쪽 목록에서 고르고 오른쪽에서 읽고 답한다. J · K로 다음 · 이전 문의 ─────
-var inquiryKinds = { bug: '앱 오류', idea: '기능 제안', account: '계정 · 동기화', other: '기타' };
+var inquiryKinds = { bug: '앱 오류', idea: '기능 제안', account: '계정 · 동기화', payment: '결제 · 환불', other: '기타' };
 var REPLIES = 'covebook-admin-replies';
 var baseReplies = [
   ['오류를 확인하고 있어요', '알려 주셔서 고맙습니다. 말씀하신 문제를 확인하고 있어요. 고치는 대로 새 버전에 담겠습니다.'],
@@ -2708,6 +2715,8 @@ function inquiries(status, f) {
       });
       read.replaceChildren(
         el('div', { cls: 'top rowend' }, [el('h3', { text: '문의 ' + x.id + '번' }), tag('plain mute', label(inquiryKinds, x.category)), el('span', { cls: 'grow' }),
+          x.supportCaseId ? btn('처리 기록 ' + x.supportCaseId + '번 보기', function () { supportPreset = { find: { userId: String(x.userId) } }; go('support'); }, 'quiet small')
+            : btn('결제 처리 기록에 남기기', function () { supportPreset = { userId: x.userId, inquiryId: x.id, receivedAt: x.createdAt, acked: !!x.repliedAt, summary: Array.from(x.body).slice(0, 1000).join('') }; go('support'); }, 'quiet small'),
           btn('이 사용자의 결제 보기', function () { go('user', x.userId); }, 'quiet small')]),
         el('p', { cls: 'meta', text: '사용자 ' + x.userId + '번, ' + ago(x.createdAt) }),
         el('div', { cls: 'quote', text: x.body }), ctx,
@@ -4737,7 +4746,7 @@ function tlTime(v) {
   var w = when(v), today = when(new Date().toISOString()).slice(0, 10);
   return el('time', { datetime: String(v) }, [el('small', { text: w.slice(11, 16) }), el('b', { text: w.slice(0, 10) === today ? '오늘' : w.slice(5, 10) })]);
 }
-var inquiryIcons = { bug: 'alert', idea: 'bolt', account: 'users', other: 'chat' };
+var inquiryIcons = { bug: 'alert', idea: 'bolt', account: 'users', payment: 'card', other: 'chat' };
 var homeDraw = {
   downloads: function (b, get) {
     get('/admin/downloads?days=30').then(function (d) {

@@ -143,13 +143,16 @@ func (s *Server) adminSupportCreate(w http.ResponseWriter, r *http.Request) erro
 			return bad
 		}
 	}
+	// 회신 시각: 앱 문의에 답한 것이면 답한 시각을 쓴다(적은 시각이 더 늦다). 아니면 지금
 	var acked *time.Time
 	if in.Acked {
 		acked = &now
 	}
 	var id int64
 	err := s.DB.QueryRow(r.Context(), `INSERT INTO support_cases(received_at, channel, kind, user_id, inquiry_id, summary, acked_at, created_by)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, received, in.Channel, in.Kind, in.User, in.Inquiry, summary, acked, who).Scan(&id)
+		VALUES($1,$2,$3,$4,$5,$6,
+			CASE WHEN $7::timestamptz IS NOT NULL THEN COALESCE((SELECT replied_at FROM inquiries WHERE id=$5 AND user_id=$4), $7) END,
+			$8) RETURNING id`, received, in.Channel, in.Kind, in.User, in.Inquiry, summary, acked, who).Scan(&id)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // 없는 사용자 번호
 		return apiError{400, "unknown_reference", "그 번호의 사용자가 없어요"}

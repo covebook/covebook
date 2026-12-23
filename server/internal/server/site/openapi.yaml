@@ -1274,7 +1274,7 @@ paths:
               type: object
               required: [category, body]
               properties:
-                category: { type: string, enum: [bug, idea, account, other] }
+                category: { type: string, enum: [bug, idea, account, payment, other] }
                 body: { type: string, maxLength: 2000, description: 공백을 자른 뒤 1~2000자(글자 수 기준) }
                 replyEmail: { type: string, description: 선택. 적으면 주소 모양이어야 한다(200자 이하) }
                 appVersion: { type: string, description: 200자까지만 저장(넘으면 자른다) }
@@ -2977,6 +2977,7 @@ paths:
                         createdAt: { type: string, format: date-time }
                         repliedAt: { type: [string, "null"], format: date-time }
                         replyReadAt: { type: [string, "null"], format: date-time }
+                        supportCaseId: { type: [integer, "null"], format: int64, description: 이 문의로 남긴 결제 문의 처리 기록의 번호 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   "/admin/inquiries/{id}/reply":

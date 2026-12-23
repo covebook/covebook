@@ -27,6 +27,9 @@ func TestCheckInquiry(t *testing.T) {
 	if err != nil || ok.Category != "bug" || ok.Body != "책이 안 보여요" || ok.ReplyEmail != "me@example.com" {
 		t.Fatalf("%+v %v", ok, err)
 	}
+	if _, err := checkInquiry(inquiryInput{Category: "payment", Body: "환불해 주세요"}); err != nil {
+		t.Fatalf("payment %v", err)
+	}
 	for _, in := range []inquiryInput{
 		{Category: "bug", Body: " "},
 		{Category: "money", Body: "x"},
