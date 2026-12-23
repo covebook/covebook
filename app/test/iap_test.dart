@@ -727,6 +727,16 @@ void main() {
       await _shot(t, '21-notices');
     });
 
+    test('결제일은 고지를 쓴 날이 아니라 결제한 날이다. 결제 시각이 없는 옛 고지는 쓴 날을 보인다', () {
+      for (final kind in ['subscription', 'product']) {
+        final late = n(1, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': kind, 'units': 1, 'purchasedAt': '2026-12-22T03:00:00Z'});
+        expect(late.card!.facts, contains(('결제일', '2026년 12월 22일')), reason: kind);
+        final old = n(2, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': kind, 'units': 1});
+        expect(old.card!.facts, contains(('결제일', '2026년 12월 23일')), reason: kind);
+      }
+      expect(n(3, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': 'subscription', 'purchasedAt': '2026-12-22T03:00:00Z'}).text!.$2, contains('결제일은 2026년 12월 22일입니다'));
+    });
+
     test('알림함 모양: 종류를 나누고, 글에 있는 날짜와 꼭 알릴 문장이 항목 줄에도 다 있다', () {
       final p = {'route': iapRoute, 'productId': 'plus', 'target': '2026', 'units': 1, 'graceUntil': '2027-02-03T03:00:00Z', 'expiresAt': '2027-03-01T03:00:00Z', 'revokedAt': '2027-01-04T03:00:00Z'};
       for (final (kind, extra, topic) in [
