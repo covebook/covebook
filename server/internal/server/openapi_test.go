@@ -57,7 +57,7 @@ func registeredRoutes(t *testing.T) map[string]string {
 	sources := append([]string{}, openAPISources...)
 	kit := iapkitDir(t)
 	for _, name := range iapkitSources {
-		sources = append(sources, filepath.Join(kit, name))
+		sources = append(sources, filepath.Join(kit, "kit", name))
 	}
 	for _, src := range sources {
 		b, err := os.ReadFile(filepath.FromSlash(src))
