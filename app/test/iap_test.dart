@@ -8,6 +8,7 @@ import 'package:chaekjang/domain/layout.dart';
 import 'package:chaekjang/domain/layout_engine.dart' show addShelfTo, closeShelvesBeyond;
 import 'package:chaekjang/domain/types.dart' show BookPlacement, Shelf;
 import 'package:chaekjang/features/home/locked_rows.dart';
+import 'package:chaekjang/features/settings/inquiry_screen.dart';
 import 'package:chaekjang/features/iap/consent_screen.dart';
 import 'package:chaekjang/features/iap/notice.dart';
 import 'package:chaekjang/features/iap/notices_screen.dart';
@@ -725,6 +726,21 @@ void main() {
       expect(_says('2027년 1월 18일'), findsWidgets);
       expect(_says('다시 구독'), findsNothing);
       await _shot(t, '21-notices');
+    });
+
+    testWidgets('문의 종류를 결제 · 구독으로 고르면 환불은 스토어라고 알리고 환불 안내를 연다', (t) async {
+      await _pump(t, InquiryScreen(mail: () {}));
+      expect(find.text('환불 안내 보기'), findsNothing);
+      await t.tap(find.text('앱 오류'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('결제 · 구독'));
+      await t.pumpAndSettle();
+      expect(_says('에서 신청해 주세요'), findsOneWidget);
+      expect(find.text('문의 보내기'), findsOneWidget);
+      await _shot(t, '31-inquiry-payment');
+      await t.tap(find.text('환불 안내 보기'));
+      await t.pumpAndSettle();
+      expect(find.text('환불 안내'), findsOneWidget);
     });
 
     test('결제일은 고지를 쓴 날이 아니라 결제한 날이다. 결제 시각이 없는 옛 고지는 쓴 날을 보인다', () {

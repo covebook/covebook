@@ -15,7 +15,7 @@ const inquiryKinds = [
   (id: 'bug', label: '앱 오류'),
   (id: 'idea', label: '기능 제안'),
   (id: 'account', label: '계정 · 동기화'),
-  (id: 'payment', label: '결제 · 환불'), // 2026-12-23: 환불 안내가 문의하기로 보내는데 고를 종류가 없었다
+  (id: 'payment', label: '결제 · 구독'), // 환불은 스토어가 처리하므로 이름에 넣지 않는다(2026-12-23)
   (id: 'other', label: '기타'),
 ];
 

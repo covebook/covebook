@@ -2625,13 +2625,15 @@ function popupEdit(p) {
 }
 
 // ───── 문의: 왼쪽 목록에서 고르고 오른쪽에서 읽고 답한다. J · K로 다음 · 이전 문의 ─────
-var inquiryKinds = { bug: '앱 오류', idea: '기능 제안', account: '계정 · 동기화', payment: '결제 · 환불', other: '기타' };
+var inquiryKinds = { bug: '앱 오류', idea: '기능 제안', account: '계정 · 동기화', payment: '결제 · 구독', other: '기타' };
 var REPLIES = 'covebook-admin-replies';
 var baseReplies = [
   ['오류를 확인하고 있어요', '알려 주셔서 고맙습니다. 말씀하신 문제를 확인하고 있어요. 고치는 대로 새 버전에 담겠습니다.'],
   ['다음 버전에서 고쳐요', '알려 주신 문제를 찾아 고쳤어요. 다음 버전에 들어가니, 업데이트가 나오면 받아 주세요.'],
   ['제안 고맙습니다', '좋은 제안 고맙습니다. 바로 약속드리기는 어렵지만, 다음 개선을 정할 때 함께 살펴보겠습니다.'],
-  ['더 알려 주세요', '확인하려면 조금 더 알아야 해요. 어느 화면에서 무엇을 눌렀을 때 생겼는지, 같은 일이 다시 생기는지 알려 주시겠어요?']
+  ['더 알려 주세요', '확인하려면 조금 더 알아야 해요. 어느 화면에서 무엇을 눌렀을 때 생겼는지, 같은 일이 다시 생기는지 알려 주시겠어요?'],
+  ['환불 안내(App Store)', '환불은 Apple이 심사하고 처리해서 저희가 대신 환불해 드릴 수 없어요. reportaproblem.apple.com에 결제한 Apple 계정으로 로그인한 뒤, 이 구매를 골라 환불을 요청해 주세요. 결과는 Apple이 알려 드려요.'],
+  ['환불 안내(Google Play)', '환불은 Google Play에서 신청해 주세요. play.google.com/store/account/orderhistory에 결제한 Google 계정으로 로그인하면 주문을 볼 수 있어요. 신청이 되지 않으면 결제한 날짜와 상품을 문의하기로 다시 알려 주세요. 확인해 볼게요.']
 ];
 function savedReplies() { try { return JSON.parse(localStorage.getItem(REPLIES) || '[]').filter(function (r) { return r && r[0] && r[1]; }); } catch (e) { return []; } }
 var inboxKeys = null;
