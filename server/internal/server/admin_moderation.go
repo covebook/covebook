@@ -66,6 +66,38 @@ func (s *Server) adminSuspension(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// adminReviewer는 한 계정이 스토어 심사 계정인지 정한다. POST /admin/users/{id}/reviewer {reviewer}
+// 자동으로 가린 것(admin_members.go isReviewer)보다 먼저다. 회원 수와 통계에서 빼는 데만 쓰고, 그 계정이 앱을 쓰는 데는 아무 영향이 없다
+func (s *Server) adminReviewer(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		return bad
+	}
+	var in struct {
+		Reviewer *bool `json:"reviewer"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err = decode(r, &in); err != nil {
+		return err
+	}
+	if in.Reviewer == nil {
+		return bad
+	}
+	tag, err := s.DB.Exec(r.Context(), "UPDATE users SET store_reviewer=$2 WHERE id=$1 AND role<>'admin'", id, *in.Reviewer)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return s.adminNotManageable(r, id)
+	}
+	auditDetail(r, "reviewer="+strconv.FormatBool(*in.Reviewer))
+	writeJSON(w, 200, map[string]any{"userId": id, "reviewer": *in.Reviewer})
+	return nil
+}
+
 // adminDeleteUser는 한 계정을 지운다. DELETE /admin/users/{id}
 // 앱의 회원탈퇴와 같은 일을 한다. 이탈 통계(churn_exits)에는 넣지 않는다: 스스로 떠난 사람이 아니다
 func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request) error {

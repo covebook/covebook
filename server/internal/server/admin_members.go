@@ -17,7 +17,7 @@ import (
 //   - GET /admin/users/{id}   한 사람(상태 · 가입 · 마지막 이용 · 로그인 수단 · 기록 수 · 문의 · 결제 문의 기록 · 최근 오류)
 // 남긴 글과 사진, 어떤 책을 읽었는지는 내보내지 않는다. 수와 크기만 센다.
 //   - GET /admin/system       서버 상태(버전, DB 크기와 테이블별 줄 수, 마이그레이션, 켜진 기능, 보관 기간)
-// 이메일은 가리지 않는다(2026-12-23 사용자 '다 보게 해주는 게 나을 거 같은데', 전에는 a***@example.com으로 가리고 눌러야 보였다). 대신 목록과 상세를
+// 이메일은 전체를 내보내고, 화면이 가려 두었다가 눈 표시를 누르면 보인다(2026-12-23 사용자 '이메일 항목 우측에 눈 표시, 누르면 열 전부 보이게'). 목록과 상세를
 // 누가 언제 열었는지 조작 기록에 남긴다(auditedRead). 처리방침 site/privacy.html의 이메일 쓰임: 문의에 답하고 본인인지 확인하고 이용 안내를 보낼 때.
 // 이메일로 찾을 때는 주소 전체가 맞아야 한다
 // 결제 기록은 여기 없다. 화면이 /admin/iap/users/{id}를 따로 부른다.
@@ -38,6 +38,8 @@ type adminUserRow struct {
 	// 먼저 연결한 로그인의 이메일
 	Email       string     `json:"email"`
 	SuspendedAt *time.Time `json:"suspendedAt"`
+	// 스토어 심사 계정(isReviewer). 회원 수와 통계에서 뺀다
+	Reviewer bool `json:"reviewer"`
 	// 유효한 스토어 구독이 있는지. 운영자 지급은 PlusGrant(둘 다일 수 있다)
 	Plus        bool  `json:"plus"`
 	PlusGrant   bool  `json:"plusGrant"`
@@ -55,8 +57,20 @@ const notMerged = "NOT EXISTS (SELECT 1 FROM account_predecessors ap WHERE ap.so
 // 회원으로 세는 줄: 로그인을 마친 사람. 앱이 로그인 창을 열기 전에 만든 빈 기기 계정은 창을 닫으면 그대로 남는데, 가입한 것이 아니다
 // (2026-12-17 사용자 '로그인 창을 그냥 닫으면 회원가입이 안 된 걸로 봐야 되는 거 아닌가'). 회원 목록 · 가입자 수 · 첫 책과 재방문 비율이 모두 이 조건을 쓴다.
 // 로그인이 끊겼어도(카카오 · 애플에서 연결을 끊음) 책이 있으면 쓰던 회원이고, 운영자와 정지한 계정도 늘 센다
-const isMember = notMerged + ` AND (EXISTS (SELECT 1 FROM auth_identities ai WHERE ai.user_id = u.id)
+const isSignedUp = notMerged + ` AND (EXISTS (SELECT 1 FROM auth_identities ai WHERE ai.user_id = u.id)
 	OR u.role <> 'user' OR u.suspended_at IS NOT NULL OR u.relink IS NOT NULL OR EXISTS (SELECT 1 FROM my_books mb WHERE mb.user_id = u.id))`
+
+// 스토어 심사 계정(2026-12-23 사용자 '걸러서 진짜만 보게'). 앱을 낼 때마다 구글이 새 계정으로 들어와 몇 분 쓰고 다시 오지 않는다.
+// 주소가 '영문이름.숫자다섯자리@gmail.com'이거나 구글 시험실 주소이고, 가입한 지 하루가 지나서는 쓰지 않은 계정이다(다시 쓰면 진짜 회원으로 센다).
+// 애플 심사는 주소로 가릴 수 없다. 운영자가 정한 값(users.store_reviewer, V48)이 있으면 그것을 따른다
+const isReviewer = `(u.role = 'user' AND COALESCE(u.store_reviewer, EXISTS (SELECT 1 FROM auth_identities ri WHERE ri.user_id = u.id AND ri.provider = 'google'
+	AND (lower(ri.email) ~ '^[a-z]+[.][0-9]{5}@gmail[.]com$' OR lower(ri.email) LIKE '%@cloudtestlabaccounts.com')) AND ` + memberSeenSQL + ` < u.created_at + interval '1 day'))`
+
+// 화면 기록 · 책 · 독서 기록을 셀 때 뺄 심사 계정의 번호: user_id NOT IN + reviewerIDs
+const reviewerIDs = `(SELECT u.id FROM users u WHERE ` + isReviewer + `)`
+
+// 회원 수와 통계에 세는 사람: 가입을 마쳤고 심사 계정이 아닌 사람
+const isMember = isSignedUp + " AND NOT " + isReviewer
 
 const memberSeenSQL = "GREATEST(u.last_seen_at, (SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id=u.id))"
 
@@ -70,7 +84,7 @@ func memberColsSQL(hasIAP bool) string {
 			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
 			COALESCE((SELECT array_agg(DISTINCT t.platform ORDER BY t.platform) FROM api_tokens t WHERE t.user_id=u.id AND t.platform IS NOT NULL), '{}'),
 			COALESCE((SELECT i.email FROM auth_identities i WHERE i.user_id=u.id AND i.email IS NOT NULL ORDER BY i.created_at LIMIT 1), ''),
-			u.suspended_at, ` + plus + `, ` + grant + `,
+			u.suspended_at, COALESCE(` + isReviewer + `, false), ` + plus + `, ` + grant + `,
 			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
 			(SELECT count(*) FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
 			(SELECT floor(COALESCE(sum(x.duration_ms),0)/60000)::bigint FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
@@ -79,7 +93,7 @@ func memberColsSQL(hasIAP bool) string {
 }
 
 func memberScan(o *adminUserRow) []any {
-	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Plus, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
+	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Reviewer, &o.Plus, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
 }
 
 // adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]
@@ -87,7 +101,8 @@ func memberScan(o *adminUserRow) []any {
 //	q: 숫자면 사용자 번호, @가 있으면 이메일(정확히 일치), 그 밖에는 닉네임에 든 글자
 //	status: active | suspended(이용 정지). role: user | admin. login: google | kakao | apple | device(로그인을 마치지 않은 빈 계정 포함, 연결한 로그인이 없는 계정)
 //	platform: ios | android(그 기기로 로그인한 적이 있음) | unknown(기기를 아직 모름: V44 전에 만든 로그인만 있고 그 뒤로 앱을 열지 않음)
-//	login=device와 번호로 찾을 때를 빼면 회원(isMember)만 나온다
+//	review: 없으면 심사 계정을 뺀다(찾을 때는 빼지 않는다) | only(심사 계정만) | all
+//	login=device와 번호로 찾을 때를 빼면 가입을 마친 사람(isSignedUp)만 나온다
 //	sort: new(가입 늦은 순, 기본) | seen(마지막 이용이 늦은 순). 쪽 넘김(before)은 new에서만 된다
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
@@ -149,7 +164,18 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 		return bad
 	}
 	if members {
-		where = append(where, isMember)
+		where = append(where, isSignedUp)
+	}
+	switch q.Get("review") {
+	case "":
+		if strings.TrimSpace(q.Get("q")) == "" {
+			where = append(where, "NOT "+isReviewer)
+		}
+	case "only":
+		where = append(where, isReviewer)
+	case "all":
+	default:
+		return bad
 	}
 	limit := adminUsersPage
 	if v := q.Get("limit"); v != "" {
@@ -160,8 +186,8 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 		limit = n
 	}
 	ctx := r.Context()
-	var total int64
-	if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM users u WHERE "+strings.Join(where, " AND "), args...).Scan(&total); err != nil {
+	var total, reviewers int64
+	if err := s.DB.QueryRow(ctx, "SELECT count(*), (SELECT count(*) FROM users u WHERE "+isSignedUp+" AND "+isReviewer+") FROM users u WHERE "+strings.Join(where, " AND "), args...).Scan(&total, &reviewers); err != nil {
 		return err
 	}
 	order := "u.id DESC"
@@ -207,7 +233,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 			next = items[limit-1].ID
 		}
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "next": next})
+	writeJSON(w, 200, map[string]any{"items": items, "total": total, "reviewers": reviewers, "next": next})
 	return nil
 }
 

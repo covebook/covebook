@@ -104,6 +104,56 @@ func TestAdminMembers(t *testing.T) {
 	if _, out, _ = call("GET", "/admin/users?login=device&q="+fmt.Sprint(id), "", true, nil); out["total"] != 0.0 {
 		t.Fatalf("로그인을 연결한 계정은 기기 계정이 아님: %v", out)
 	}
+	// 스토어 심사 계정(V48): 주소 모양과 쓴 기간으로 가려 목록과 회원 수에서 빼고, 하루가 지나 다시 쓰거나 운영자가 정하면 달라진다
+	if _, err = db.Exec(ctx, "DELETE FROM auth_identities WHERE email='readerkim.48213@gmail.com'"); err != nil {
+		t.Fatal(err)
+	}
+	counts := func() (listed, members, hidden float64) {
+		t.Helper()
+		_, only, _ := call("GET", "/admin/users?review=only&limit=500", "", true, nil)
+		for _, v := range only["items"].([]any) {
+			if row := v.(map[string]any); row["id"] == float64(id) && row["reviewer"] == true {
+				listed = 1
+			}
+		}
+		_, over, _ := call("GET", "/admin/overview", "", true, nil)
+		_, all, _ := call("GET", "/admin/users", "", true, nil)
+		sum := over["totals"].(map[string]any)
+		if all["total"] != sum["users"] || all["reviewers"] != sum["reviewers"] || only["total"] != sum["reviewers"] {
+			t.Fatalf("목록과 이용 현황의 수가 다름: %v %v %v", all["total"], only["total"], sum)
+		}
+		return listed, sum["users"].(float64), sum["reviewers"].(float64)
+	}
+	_, users0, hidden0 := counts()
+	step := func(what, sql string, reviewer bool) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, id); err != nil {
+			t.Fatal(err)
+		}
+		listed, users, hidden := counts()
+		n := 0.0
+		if reviewer {
+			n = 1
+		}
+		if listed != n || users != users0-n || hidden != hidden0+n {
+			t.Fatalf("%s: 심사 목록 %v, 회원 %v(전 %v), 심사 %v(전 %v)", what, listed, users, users0, hidden, hidden0)
+		}
+	}
+	step("심사 주소", "UPDATE auth_identities SET email='readerkim.48213@gmail.com' WHERE user_id=$1", true)
+	step("하루 뒤에도 씀", "UPDATE users SET created_at=now()-interval '2 days' WHERE id=$1", false)
+	for _, on := range []bool{true, false} {
+		if code, _, raw := call("POST", fmt.Sprintf("/admin/users/%d/reviewer", id), "", true, map[string]any{"reviewer": on}); code != 200 {
+			t.Fatalf("심사 계정 표시 %v: %d %s", on, code, raw)
+		}
+		step(fmt.Sprint("운영자가 정함 ", on), "UPDATE users SET nickname=nickname WHERE id=$1", on)
+	}
+	if code, _, _ := call("POST", fmt.Sprintf("/admin/users/%d/reviewer", id), "", true, map[string]any{}); code != 400 {
+		t.Fatalf("값 없이 표시: %d", code)
+	}
+	if code, _, _ := call("POST", fmt.Sprintf("/admin/users/%d/reviewer", id), "", false, map[string]any{"reviewer": true}); code != 404 {
+		t.Fatalf("로그인 없이 표시: %d", code)
+	}
+	step("주소를 되돌림", "UPDATE auth_identities SET email='"+mail+"' WHERE user_id=$1", false)
 	// 기기 종류: 앱이 홈을 열며 알림을 물을 때 보내는 platform을 그 로그인에 적는다(V44). 적기 전에는 모름, 다시 물으면 바뀐다
 	platformRow := func(filter string) (float64, string) {
 		t.Helper()

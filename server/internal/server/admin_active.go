@@ -49,7 +49,7 @@ type activity struct {
 func (s *Server) loadActivity(ctx context.Context, origin time.Time) (*activity, error) {
 	a := &activity{origin: origin, today: int(kstMidnight(time.Now()).Sub(origin).Hours()/24 + 0.5), act: map[int64][]bool{}, signup: map[int64]int{}}
 	day := origin.Format("2006-01-02")
-	rows, err := s.DB.Query(ctx, `SELECT user_id, ((at AT TIME ZONE 'Asia/Seoul')::date - $2::date) FROM events WHERE at >= $1 GROUP BY 1, 2`, origin, day)
+	rows, err := s.DB.Query(ctx, `SELECT user_id, ((at AT TIME ZONE 'Asia/Seoul')::date - $2::date) FROM events WHERE at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY 1, 2`, origin, day)
 	if err != nil {
 		return nil, err
 	}

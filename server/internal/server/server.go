@@ -329,6 +329,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/users/{id}", wrap(s.adminUserDetail))
 	m.HandleFunc("DELETE /admin/users/{id}", wrap(s.adminDeleteUser))
 	m.HandleFunc("POST /admin/users/{id}/suspension", wrap(s.adminSuspension))
+	m.HandleFunc("POST /admin/users/{id}/reviewer", wrap(s.adminReviewer))
 	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
 	m.HandleFunc("POST /admin/ai", wrap(s.adminAI))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))

@@ -624,7 +624,7 @@ func (s *Server) adminPayMetrics(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	retStart := kstMidnight(b.now).AddDate(0, 0, -(eventsKeepDays - 1))
-	rows, err = s.DB.Query(ctx, `SELECT to_char(at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), count(DISTINCT user_id) FROM events WHERE at >= $1 GROUP BY 1`, from)
+	rows, err = s.DB.Query(ctx, `SELECT to_char(at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), count(DISTINCT user_id) FROM events WHERE at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY 1`, from)
 	if err != nil {
 		return err
 	}

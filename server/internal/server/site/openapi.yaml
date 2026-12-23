@@ -2055,6 +2055,7 @@ paths:
         - { name: role, in: query, schema: { type: string, enum: [user, admin] } }
         - { name: login, in: query, schema: { type: string, enum: [google, kakao, apple, device] }, description: "device는 로그인을 마치지 않은 계정. 이 값으로 거르거나 사용자 번호로 찾을 때만 나온다(목록과 통계는 로그인을 마친 회원만 센다)" }
         - { name: platform, in: query, schema: { type: string, enum: [ios, android, unknown] }, description: "그 기기로 로그인한 적이 있는 회원. unknown은 기기를 아직 모르는 회원(2026-12-18 전에 로그인한 뒤 앱을 다시 열지 않음)" }
+        - { name: review, in: query, schema: { type: string, enum: [only, all] }, description: "없으면 스토어 심사 계정을 뺀다(`q`로 찾을 때는 빼지 않는다). only는 심사 계정만" }
         - { name: sort, in: query, schema: { type: string, enum: [new, seen], default: new } }
         - { name: before, in: query, schema: { type: integer, format: int64 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
@@ -2067,6 +2068,7 @@ paths:
                 type: object
                 properties:
                   total: { type: integer, format: int64, description: 조건 전체의 수 }
+                  reviewers: { type: integer, format: int64, description: 회원 수와 통계에서 빼는 스토어 심사 계정의 수 }
                   next: { type: integer, format: int64, nullable: true }
                   items:
                     type: array
@@ -2075,6 +2077,7 @@ paths:
                       properties:
                         id: { type: integer, format: int64 }
                         nickname: { type: string }
+                        reviewer: { type: boolean, description: "스토어 심사 계정. 구글 심사 주소의 모양이고 가입한 지 하루가 지나서는 쓰지 않았거나, 운영자가 정한 것" }
                         role: { type: string }
                         createdAt: { type: string, format: date-time }
                         lastSeenAt: { type: string, format: date-time }
@@ -2175,6 +2178,38 @@ paths:
                   userId: { type: integer, format: int64 }
                   suspended: { type: boolean }
         "400": { description: 정지인데 까닭이 없거나 300자를 넘음 }
+        "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
+        "409": { description: 운영자 계정(`admin_is_operator`) }
+  /admin/users/{id}/reviewer:
+    post:
+      tags: [관리자]
+      operationId: adminUserReviewer
+      summary: 스토어 심사 계정인지 정하기
+      description: 자동으로 가린 것보다 먼저다. 회원 수와 통계에서 빼는 데만 쓰고 앱을 쓰는 데는 영향이 없다. 바꾼 일은 조작 기록에 남는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewer]
+              properties:
+                reviewer: { type: boolean, description: true면 심사 계정, false면 진짜 회원 }
+      responses:
+        "200":
+          description: 바꾼 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  reviewer: { type: boolean }
+        "400": { description: reviewer가 없음 }
         "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
         "409": { description: 운영자 계정(`admin_is_operator`) }
   /admin/ai:
