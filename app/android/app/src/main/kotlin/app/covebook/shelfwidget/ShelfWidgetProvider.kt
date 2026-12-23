@@ -225,23 +225,28 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FRAME) {
         val o = manager.getAppWidgetOptions(id)
         val wDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
         val hDp = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
-        var card: RemoteViews? = null
-        if (mode != MODE_SHELF) {
-          // 책 읽기 화면. 앱이 그 책을 넘기지 않았으면(칸에서 빠졌으면) 책장으로 돌아간다
-          card = book?.let { b -> ReadingCard.views(context, id, b, mode == MODE_MARKS, p.getInt("idx$id", 0), wDp) { act, code -> ReadingCard.action(context, cls, id, act, code) } }
-          if (card == null) p.edit().putString("mode$id", MODE_SHELF).apply()
-          else if (Build.VERSION.SDK_INT < 31) {
-            // 칸 자리에 얹는 기능(뷰 자리 정하기)이 12부터: 그 아래는 위젯 전체(책 누르는 자리도 12부터라 보통 오지 않는다)
-            manager.updateAppWidget(id, card)
-            return
-          }
-        }
-        val views = RemoteViews(context.packageName, R.layout.shelf_widget_cut)
         val rendered = when {
           locked -> ShelfWidgetRenderer.renderLocked(context, wDp, hDp)
           kind == ShelfWidgetKind.CUT -> ShelfWidgetRenderer.renderCut(context, wDp, hDp)
           else -> ShelfWidgetRenderer.renderCard(context, wDp, hDp, frame = kind == ShelfWidgetKind.FRAME)
         }
+        val rows = rows(context)
+        // 읽기 화면을 얹을 칸(두 단 이상). 칸 자리에 얹는 기능(뷰 자리 정하기)은 12부터
+        val band = if (mode != MODE_SHELF && Build.VERSION.SDK_INT >= 31) bandOf(rows, rendered, book) else null
+        val dp = wDp.toFloat() / rendered.bitmap.width
+        var card: RemoteViews? = null
+        if (mode != MODE_SHELF) {
+          val cardH = if (band != null) (band.bottom - band.top) * dp else hDp.toFloat()
+          // 책 읽기 화면. 앱이 그 책을 넘기지 않았으면(칸에서 빠졌으면) 책장으로 돌아간다
+          card = book?.let { b -> ReadingCard.views(context, id, b, mode == MODE_MARKS, p.getInt("idx$id", 0), wDp, cardH) { act, code -> ReadingCard.action(context, cls, id, act, code) } }
+          if (card == null) p.edit().putString("mode$id", MODE_SHELF).apply()
+          else if (Build.VERSION.SDK_INT < 31) {
+            // 12 아래는 위젯 전체가 읽기 화면(책 누르는 자리도 12부터라 보통 오지 않는다)
+            manager.updateAppWidget(id, card)
+            return
+          }
+        }
+        val views = RemoteViews(context.packageName, R.layout.shelf_widget_cut)
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         views.setContentDescription(R.id.shelf_widget_image, if (locked) context.getString(R.string.shelf_widget_locked) else "${context.getString(R.string.shelf_widget_shelf)}, $year")
         if (locked) {
@@ -260,18 +265,15 @@ class ShelfWidgetProvider : ShelfWidgetBase(ShelfWidgetKind.FRAME) {
         // 같은 틀이면 런처가 새 RemoteViews를 있던 화면에 덧붙여(reapply) addView가 쌓이므로 먼저 비운다
         views.removeAllViews(R.id.shelf_widget_hits)
         if (Build.VERSION.SDK_INT >= 31) {
-          val rows = rows(context)
-          val band = if (card != null) bandOf(rows, rendered, book) else null
           if (card != null && band == null) {
             // 한 단 위젯, 또는 그 책 칸이 위젯에 보이지 않으면(크기를 줄였다) 전처럼 위젯 전체가 읽기 화면
             manager.updateAppWidget(id, card)
             return
           }
-          addBookHits(context, views, id, cls, rendered, wDp, rows, band?.row)
+          addBookHits(context, views, id, cls, rendered, wDp, rows, if (card != null) band?.row else null)
           if (card != null && band != null) {
             // 얹은 칸의 책장 그림은 지운다(그대로 두면 읽기 화면 둥근 모서리 밖으로 선반 판 끝이 삐져나왔다)
             Canvas(rendered.bitmap).drawRect(0f, band.top, rendered.bitmap.width.toFloat(), band.bottom, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
-            val dp = wDp.toFloat() / rendered.bitmap.width
             card.setViewLayoutMargin(R.id.rw_root, RemoteViews.MARGIN_TOP, band.top * dp, TypedValue.COMPLEX_UNIT_DIP)
             card.setViewLayoutHeight(R.id.rw_root, (band.bottom - band.top) * dp, TypedValue.COMPLEX_UNIT_DIP)
             views.addView(R.id.shelf_widget_hits, card)

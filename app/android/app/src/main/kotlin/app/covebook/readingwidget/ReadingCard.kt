@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -70,9 +71,10 @@ object ReadingCard {
 
   /**
    * 위젯에 보일 읽기 화면. marks: 갈피 화면, idx: 갈피 번호. act(이름, 요청 번호): 그 위젯의 단추가 보낼 방송.
-   * widthDp: 위젯 폭(좁으면 소리 자리를 두지 않는다). 앱이 그 책을 아직 넘기지 않았으면 null(책장 그림을 그린다)
+   * widthDp: 위젯 폭(좁으면 소리 자리를 두지 않는다), heightDp: 읽기 화면 높이(표지를 이 높이에 맞춘다).
+   * 앱이 그 책을 아직 넘기지 않았으면 null(책장 그림을 그린다)
    */
-  fun views(ctx: Context, id: Int, bookId: String, marksMode: Boolean, idx: Int, widthDp: Int, act: (String, Int) -> PendingIntent): RemoteViews? {
+  fun views(ctx: Context, id: Int, bookId: String, marksMode: Boolean, idx: Int, widthDp: Int, heightDp: Float, act: (String, Int) -> PendingIntent): RemoteViews? {
     val d = data(ctx)
     val book = book(d, bookId) ?: return null
     val v = RemoteViews(ctx.packageName, R.layout.reading_widget)
@@ -128,7 +130,9 @@ object ReadingCard {
     v.setViewVisibility(R.id.rw_book, View.VISIBLE)
     v.setViewVisibility(R.id.rw_marks, View.GONE)
     v.setOnClickPendingIntent(R.id.rw_shelf, act(ACT_SHELF, 11))
-    v.setImageViewBitmap(R.id.rw_cover, cover(ctx, book.optStringOrNull("cover")))
+    // 표지는 위아래 여백(14씩)만 두고 꽉 채운다: 아래 끝이 오른쪽 단추 아래 끝과 한 줄이 된다(2026-12-23 사용자 '책썸네일 하단 라인이 안 맞는데')
+    val image = cover(ctx, book.optStringOrNull("cover"), maxOf(60f, heightDp - 28))
+    v.setImageViewBitmap(R.id.rw_cover, image)
     v.setContentDescription(R.id.rw_cover, "$title, 앱에서 보기")
     if (timer != null) {
       v.setViewVisibility(R.id.rw_title, View.GONE)
@@ -137,8 +141,8 @@ object ReadingCard {
       v.setViewVisibility(R.id.rw_timer, View.VISIBLE)
       v.setTextViewText(R.id.rw_title_small, title)
       v.setChronometer(R.id.rw_timer, base, null, running)
-      // 소리: 재는 동안만. 표지(가장 넓을 때 96) · 여백 · 단추 둘을 뺀 자리에 아이콘과 이름이 들어갈 때만 보인다
-      val wide = widthDp - 28 - 96 - 14 - 96 >= 60
+      // 소리: 재는 동안만. 표지 · 여백 · 단추 둘을 뺀 자리에 아이콘과 이름이 들어갈 때만 보인다
+      val wide = widthDp - 28 - image.width / ctx.resources.displayMetrics.density - 14 - 96 >= 60
       v.setViewVisibility(R.id.rw_sound, if (wide) View.VISIBLE else View.GONE)
       if (wide) {
         val sound = timer.optJSONObject("sound")
@@ -342,10 +346,12 @@ object ReadingCard {
     return PendingIntent.getBroadcast(ctx, id * 16 + code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  // 표지: 받아 둔 파일을 줄여 읽고 모서리를 둥글게(4dp). 없으면 2:3 회색 자리
-  private fun cover(ctx: Context, path: String?): Bitmap {
+  private const val COVER_MAX_W = 140 // dp, reading_widget.xml rw_cover의 maxWidth와 같다
+
+  // 표지: 받아 둔 파일을 줄여 읽어 높이(heightDp)에 맞추고 모서리를 둥글게(4dp). 폭이 넘치는 넓은 표지는 양옆을 잘라 높이를 지킨다. 없으면 2:3 회색 자리
+  private fun cover(ctx: Context, path: String?, heightDp: Float): Bitmap {
     val density = ctx.resources.displayMetrics.density
-    val maxH = (124 * density).toInt().coerceAtLeast(120)
+    val maxH = (heightDp * density).toInt()
     var src: Bitmap? = null
     if (path != null && File(path).exists()) {
       try {
@@ -353,21 +359,26 @@ object ReadingCard {
         BitmapFactory.decodeFile(path, o)
         var sample = 1
         while (o.outHeight / (sample * 2) >= maxH) sample *= 2
-        src = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        val read = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        // 표지에 딸려 온 가는 테두리(YES24 작은 표지의 1px, 앱 ui/cover_photo.dart frameLine)를 사방 2px 잘라 없앤다
+        src = if (read != null && read.width > 40 && read.height > 40) Bitmap.createBitmap(read, 2, 2, read.width - 4, read.height - 4) else read
       } catch (e: Exception) {
         Log.w(TAG, "cover failed", e)
       }
     }
     val h = maxH
-    val w = if (src != null) (h.toFloat() * src.width / src.height).toInt().coerceIn(1, h) else (h * 2 / 3)
+    val full = if (src != null) (h.toFloat() * src.width / src.height).toInt().coerceAtLeast(1) else h * 2 / 3
+    val w = minOf(full, (COVER_MAX_W * density).toInt())
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(out)
     val r = 4 * density
     val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     if (src != null) {
-      val scaled = Bitmap.createScaledBitmap(src, w, h, true)
-      paint.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+      val scaled = Bitmap.createScaledBitmap(src, full, h, true)
+      paint.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+        setLocalMatrix(Matrix().apply { setTranslate((w - full) / 2f, 0f) })
+      }
       c.drawRoundRect(rect, r, r, paint)
       if (scaled !== src) scaled.recycle()
       src.recycle()
