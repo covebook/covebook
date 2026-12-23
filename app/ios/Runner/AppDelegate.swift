@@ -325,12 +325,12 @@ enum ReadingWidgetBridge {
 
   private static func ring() { channel?.invokeMethod("action", arguments: ["action": "pending"]) }
 
-  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks · /play · /sound?book=… → '이름:책 id'
+  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks · /play · /sound?book=… → '이름:책 id', /store(잠긴 투명 위젯) → 'store:'
   static func opened(_ urls: [URL]) -> Bool {
     for url in urls where url.scheme == "chaekjang" && url.host == "widget" {
       let book = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "book" }?.value ?? ""
       let what = url.path.replacingOccurrences(of: "/", with: "")
-      pendingOpen = ["marks", "play", "sound"].contains(what) ? "\(what):\(book)" : book
+      pendingOpen = ["marks", "play", "sound", "store"].contains(what) ? "\(what):\(book)" : book
       return true
     }
     return false
@@ -406,6 +406,14 @@ enum ShelfWidgetBridge {
       case "calibrate":
         ReadingWidgetBridge.defaults?.set((call.arguments as? [String: Any])?["on"] as? Bool ?? false, forKey: "sw.calibrate")
         WidgetCenter.shared.reloadTimelines(ofKind: cutKind)
+        result(nil)
+      case "setCutLocked":
+        // 투명형은 플러스 혜택이다. 같은 값이면 위젯을 다시 그리지 않는다
+        let locked = (call.arguments as? [String: Any])?["locked"] as? Bool ?? false
+        if let d = ReadingWidgetBridge.defaults, d.bool(forKey: "sw.cutLocked") != locked {
+          d.set(locked, forKey: "sw.cutLocked")
+          WidgetCenter.shared.reloadTimelines(ofKind: cutKind)
+        }
         result(nil)
       case "backdropState":
         backdropState { result($0) }

@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       only:
-        description: '비우면 전부, clear면 투명형과 투명 홈 화면만, backdrop이면 투명형 배경 맞추기만'
+        description: '비우면 전부, clear면 투명형과 투명 홈 화면만, backdrop이면 투명형의 잠금(결제를 켠 빌드)과 배경 맞추기만'
         type: string
         default: ''
 permissions:
@@ -46,7 +46,7 @@ jobs:
       - name: Attach widget target (CI copy only)
         run: bundle exec ruby ios/tool/add_reading_widget.rb
       - name: Build app with widget for simulator
-        run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.home && 'true' || 'false' }}
+        run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.home && 'true' || 'false' }} --dart-define=IAP=${{ inputs.only == 'backdrop' && 'true' || 'false' }}
       - name: Widget is embedded
         run: |
           ls build/ios/iphonesimulator/Runner.app/PlugIns

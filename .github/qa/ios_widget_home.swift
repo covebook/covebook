@@ -186,22 +186,64 @@ final class WidgetHome: XCTestCase {
   }
 
   func backdrop() {
-    let any = home.descendants(matching: .any)
     let dir = (ProcessInfo.processInfo.environment["APPDATA"] ?? "") + "/Documents/qa-backdrop"
     let fm = FileManager.default
+    func signal(_ name: String) { say("신호 \(name) " + (fm.createFile(atPath: dir + "/\(name)", contents: Data()) ? "보냄" : "못 보냄")) }
+    func firstPage() {
+      for _ in 0..<3 {
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+      }
+      sleep(6)
+    }
+    func capture(_ name: String, _ file: String) {
+      let png = XCUIScreen.main.screenshot().pngRepresentation
+      try? png.write(to: URL(fileURLWithPath: out + "/\(name).png"))
+      try? png.write(to: URL(fileURLWithPath: dir + "/\(file).png"))
+    }
+    func match(_ name: String, _ file: String) {
+      try? fm.removeItem(atPath: dir + "/result.txt")
+      try? fm.removeItem(atPath: dir + "/a.png")
+      try? fm.copyItem(atPath: dir + "/\(file).png", toPath: dir + "/a.png")
+      fm.createFile(atPath: dir + "/ready", contents: Data())
+      app.activate()
+      say("\(name) " + (waitFile(dir + "/result.txt", 90) ? "맞춤: " + ((try? String(contentsOfFile: dir + "/result.txt", encoding: .utf8)) ?? "") : "맞춤 결과 없음"))
+    }
     add("h-cut-l", page: 5)
+    add("d-cut-m", page: 4)
+    // 구독하지 않은 사람: 잠긴 모양이고, 누르면 앱의 스토어가 열린다
+    firstPage()
+    shot("l1-locked-page1")
+    home.swipeLeft()
+    sleep(3)
+    shot("l2-locked-page2")
+    home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)).tap()
+    sleep(10)
+    shot("l3-store")
+    app.swipeUp()
+    sleep(3)
+    shot("l4-store-widget")
+    app.terminate()
+    sleep(2)
     // 앱이 떠 있는 동안만 문서 폴더를 본다
     app.activate()
-    sleep(6)
+    sleep(25)
+    press("내 정보", app.descendants(matching: .any), ["내 정보"])
+    sleep(4)
+    press("투명 위젯", app.descendants(matching: .any), ["투명 위젯"])
+    sleep(4)
+    shot("l5-screen")
     say("신호 폴더 " + (fm.fileExists(atPath: dir) ? "있음" : "없음 " + dir))
-    say("신호 " + (fm.createFile(atPath: dir + "/on", contents: Data()) ? "보냄" : "못 보냄"))
+    signal("unlock")
+    say(waitFile(dir + "/unlock-done", 90) ? "잠금 풂" : "잠금 못 풂")
+    signal("on")
     say(waitFile(dir + "/on-done", 90) ? "색으로 칠함" : "색으로 못 칠함")
-    XCUIDevice.shared.press(.home)
-    sleep(8)
-    shot("m1-mark")
-    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/a.png"))
-    // 빈 화면: 홈 화면 편집에서 맨 끝 쪽
-    // 둘째 쪽(위에 앱 여덟 개, 아래는 빈자리)의 빈자리를 길게 눌러 편집으로 들어가고, 거기서 넘긴다. 첫 쪽에서 끌면 위젯이 잡힌다
+    firstPage()
+    capture("m1-mark-page1", "p1")
+    home.swipeLeft()
+    sleep(3)
+    capture("m1-mark-page2", "p2")
+    // 빈 화면: 셋째 쪽 빈자리를 길게 눌러 편집으로 들어가 맨 끝 쪽으로 넘긴다. 위젯이 있는 쪽에서 끌면 위젯이 잡힌다
     home.swipeLeft()
     sleep(3)
     home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 2.5)
@@ -212,39 +254,21 @@ final class WidgetHome: XCTestCase {
       home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)))
       sleep(2)
       if library.exists && library.frame.minX >= 0 && library.frame.maxX <= home.frame.width {
-        shot("m2-library")
         home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)))
         sleep(2)
         say("앱 보관함에서 되돌아옴")
         break
       }
     }
-    shot("m2-empty", tree: true)
-    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/b.png"))
+    capture("m2-empty", "b")
     press("완료", home.buttons, ["Done", "완료"])
-    fm.createFile(atPath: dir + "/ready", contents: Data())
-    app.activate()
-    say(waitFile(dir + "/result.txt", 90) ? "맞춤: " + ((try? String(contentsOfFile: dir + "/result.txt", encoding: .utf8)) ?? "") : "맞춤 결과 없음")
-    for _ in 0..<3 {
-      XCUIDevice.shared.press(.home)
-      sleep(2)
-    }
-    sleep(8)
+    match("첫 쪽", "p1")
+    match("둘째 쪽", "p2")
+    firstPage()
     shot("m3-page1")
     home.swipeLeft()
     sleep(3)
     shot("m4-page2")
-    home.swipeRight()
-    sleep(3)
-    shot("m5-page0")
-    openBook("m6-book", from: 8)
-    app.activate()
-    sleep(4)
-    press("내 정보", app.descendants(matching: .any), ["내 정보"])
-    sleep(4)
-    shot("m7-me")
-    press("투명 위젯", app.descendants(matching: .any), ["투명 위젯"])
-    sleep(4)
-    shot("m8-screen")
+    openBook("m6-book")
   }
 }

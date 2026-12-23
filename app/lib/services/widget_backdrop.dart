@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../app/app_env.dart';
 import '../domain/backdrop.dart';
+import 'shelf_widget.dart' show qaUnlockWidget, setShelfWidgetLocked;
 
 const _channel = MethodChannel('app.covebook/shelf_widget');
 
@@ -105,12 +106,18 @@ Future<Uint8List> _crop(ui.Image marked, ui.Image empty, PxRect r, String slot) 
 
 Uint8List _cut((Uint8List, Uint8List, int, PxRect, String) i) => cutBackdrop(i.$1, i.$2, i.$3, i.$4, i.$5);
 
-/// 가상 아이폰 점검(시험 서재 빌드만): 문서 폴더의 qa-backdrop에 'on'이 생기면 색으로 칠하고, 캡처 두 장(a.png · b.png)이 오면 맞춘다
+/// 가상 아이폰 점검(시험 서재 빌드만): 문서 폴더의 qa-backdrop에 'unlock'이 생기면 투명 위젯의 잠금을 풀고, 'on'이 생기면 색으로 칠하고, 캡처 두 장(a.png · b.png)이 오면 맞춘다
 Future<void> watchQaBackdrop() async {
   if (!const bool.fromEnvironment('QA_SEED_LIB') || !Platform.isIOS) return;
   final dir = Directory('${(await appHome()).path}/qa-backdrop')..createSync(recursive: true);
   Timer.periodic(const Duration(seconds: 2), (t) async {
     File f(String n) => File('${dir.path}/$n');
+    if (f('unlock').existsSync()) {
+      f('unlock').deleteSync();
+      qaUnlockWidget = true;
+      await setShelfWidgetLocked(false);
+      f('unlock-done').writeAsStringSync('ok');
+    }
     if (f('on').existsSync()) {
       f('on').deleteSync();
       await calibrateBackdrop(true);

@@ -145,7 +145,7 @@ class _PlanScreenState extends State<PlanScreen> {
 const kPlusFreeNote = '책을 기록하고 진열하는 기능은\n구독하지 않아도 그대로 쓸 수 있어요.';
 
 /// 구독으로 쓰는 것: 아이콘, 이름, 색 견본. 실제로 잠겨 있는 것만 적는다(없는 혜택을 적지 않는다).
-/// 투명 책장 위젯은 안드로이드에만 있어 안드로이드에서만 적는다
+/// 투명 책장 위젯: 아이폰은 iOS 17부터 위젯을 놓을 수 있어 함께 적는다(앱은 iOS 15부터)
 List<(String icon, String text, List<int> colors)> plusBenefits({required bool android}) {
   (String, List<int>) of(Map<String, SkinPart?> table, Set<String> paid) {
     final parts = [for (final e in table.entries) if (paid.contains(e.key) && e.value != null) e.value!];
@@ -157,7 +157,7 @@ List<(String icon, String text, List<int> colors)> plusBenefits({required bool a
   return [
     ('ShelvingUnit', '$planks 선반', plankColors),
     ('PaintRoller', '$walls 벽지', wallColors),
-    if (android) ('LayoutGrid', '투명 책장 위젯', const []),
+    ('LayoutGrid', android ? '투명 책장 위젯' : '투명 책장 위젯(iOS 17부터)', const []),
   ];
 }
 
