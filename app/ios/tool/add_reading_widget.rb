@@ -47,6 +47,8 @@ swift = group.new_reference('ReadingWidget.swift')
 group.new_reference('Info.plist')
 group.new_reference('ReadingWidget.entitlements')
 target.add_file_references([swift])
+# 갈피 문장 명조: 앱의 글꼴 파일을 그대로 가리킨다(저장소에 두 벌 두지 않는다). Info.plist의 UIAppFonts와 이름이 같아야 한다
+target.resources_build_phase.add_file_reference(group.new_reference('../../assets/fonts/NotoSerifKR-Regular.otf'))
 
 team = app.build_configurations.map { |c| c.build_settings['DEVELOPMENT_TEAM'] }.compact.first
 target.build_configurations.each do |c|

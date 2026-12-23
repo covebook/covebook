@@ -81,11 +81,12 @@ enum RWStore {
   }
 }
 
-/// 앱 clock(domain/reading.dart)과 같은 모양: 한 시간 안이면 '분:초', 넘으면 '시:분:초'
+/// 멈춘 시계: 흐르는 시계(Text .timer)와 같은 모양 '0:07' · '1:02:03'. 시스템 시계는 분 앞에 0을 붙이지 않아,
+/// 앱처럼 '00:07'로 적으면 멈출 때마다 글자가 옆으로 튀었다(2026-12-23 시뮬레이터 QA)
 func rwClock(_ ms: Double) -> String {
   let t = Int(max(0, ms) / 1000)
   let h = t / 3600, m = (t % 3600) / 60, s = t % 60
-  return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+  return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
 }
 
 // MARK: 단추(앱 인텐트)
@@ -236,8 +237,19 @@ func rwURL(_ path: String, _ book: String?) -> URL {
   return c.url ?? URL(string: "chaekjang://widget/open")!
 }
 
+extension Image {
+  /// 틴트 · 투명 홈 화면(iOS 18+)에서도 표지를 원래 색으로(아니면 하얀 칸이 된다)
+  @ViewBuilder func rwFullColor() -> some View {
+    if #available(iOS 18.0, *) { widgetAccentedRenderingMode(.fullColor) } else { self }
+  }
+}
+
 struct ReadingWidgetView: View {
   let entry: RWEntry
+  @Environment(\.widgetRenderingMode) private var mode
+
+  /// 틴트 · 투명 홈 화면: 색은 버려지고 불투명도만 남는다. 단추 바탕을 옅게 두지 않으면 위의 아이콘과 한 덩어리 흰 칸이 된다(2026-12-23 시뮬레이터 QA)
+  private var tinted: Bool { mode != .fullColor }
 
   var body: some View {
     Group {
@@ -272,9 +284,9 @@ struct ReadingWidgetView: View {
     return HStack(alignment: .top, spacing: 14) {
       Group {
         if let img = RWStore.cover(d.cover) {
-          Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
+          Image(uiImage: img).resizable().rwFullColor().aspectRatio(contentMode: .fit)
         } else {
-          RoundedRectangle(cornerRadius: 4).fill(Color.rwGrey100).aspectRatio(2.0 / 3.0, contentMode: .fit)
+          RoundedRectangle(cornerRadius: 4).fill(Color.rwGrey100.opacity(tinted ? 0.2 : 1)).aspectRatio(2.0 / 3.0, contentMode: .fit)
         }
       }
       .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -298,14 +310,14 @@ struct ReadingWidgetView: View {
             Button(intent: ShowMarksIntent()) {
               Image(systemName: "bookmark").font(.system(size: 18)).foregroundStyle(Color.rwInk)
                 .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.white))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rwGrey200, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(tinted ? 0 : 1)))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rwGrey200.opacity(tinted ? 0.5 : 1), lineWidth: 1))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("갈피 보기")
           }
           let icon = Image(systemName: running ? "pause.fill" : "play.fill").font(.system(size: 18)).foregroundStyle(.white)
-            .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 12).fill(Color.rwAccent))
+            .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 12).fill(Color.rwAccent.opacity(tinted ? 0.3 : 1)))
           if canStart {
             Button(intent: ToggleReadingIntent()) { icon }
               .buttonStyle(.plain)
@@ -338,13 +350,13 @@ struct ReadingWidgetView: View {
       }
       Link(destination: rwURL("/marks", book.id)) {
         Text(n == 0 ? "이 책에 남긴 문장이 아직 없어요." : d.marks[i].text)
-          .font(.custom("AppleMyungjo", size: 18))
+          // 앱의 갈피 문장과 같은 명조(quote 16). iOS에는 한글 명조가 없어 앱 글꼴을 위젯에도 넣는다(Info.plist UIAppFonts, tool/add_reading_widget.rb)
+          .font(.custom("NotoSerifKR-Regular", fixedSize: 16))
           .foregroundStyle(n == 0 ? Color.rwGrey500 : Color.rwInk)
-          .lineSpacing(3)
           .lineLimit(3)
           .frame(maxWidth: .infinity, alignment: .topLeading)
       }
-      .padding(.top, 14)
+      .padding(.top, 6)
       Spacer(minLength: 0)
       HStack {
         if let t = d.timer {
@@ -371,6 +383,8 @@ struct ReadingWidgetView: View {
           }
         }
       }
+      // 화살표 누르는 칸(32)의 빈 자리만큼 내려 문장 세 줄이 들어가게
+      .padding(.bottom, -8)
     }
   }
 }
