@@ -63,10 +63,15 @@ final class WidgetHome: XCTestCase {
     shot("\(name)-1-search", tree: page == 0)
     if !press("책장한켠 고르기", home.cells, ["책장한켠"]) { press("책장한켠 고르기(글)", home.staticTexts, ["책장한켠"]) }
     sleep(3)
-    for _ in 0..<page {
-      home.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)))
-      sleep(1)
+    // 아래 점(쪽 표시)의 오른쪽을 눌러 넘긴다. 손가락으로 밀면 가상 기기가 느려 되돌아가곤 했다
+    let pager = home.pageIndicators.matching(NSPredicate(format: "value ENDSWITH %@", "of 6")).firstMatch
+    for _ in 0..<12 {
+      let now = Int(((pager.value as? String) ?? "").split(separator: " ").dropFirst().first ?? "") ?? 0
+      if now == page + 1 || !pager.exists { break }
+      pager.coordinate(withNormalizedOffset: CGVector(dx: now < page + 1 ? 0.9 : 0.1, dy: 0.5)).tap()
+      sleep(2)
     }
+    say("\(name): \((pager.value as? String) ?? "쪽 모름")")
     sleep(2)
     shot("\(name)-2-preview", tree: page == 0)
     press("이 위젯 추가", home.buttons, ["Add Widget", "위젯 추가"])
@@ -78,6 +83,7 @@ final class WidgetHome: XCTestCase {
   }
 
   /// 위젯에서 책을 눌러 읽기 화면을 띄운다
+  @discardableResult
   func openBook(_ name: String, from: Int = 0) -> Bool {
     for b in books.dropFirst(from) {
       if let e = find(home.buttons, [b], wait: 1) {
@@ -100,6 +106,8 @@ final class WidgetHome: XCTestCase {
       press("읽기 시작", any, ["읽기 시작"])
       sleep(5)
       shot("b2-running")
+      sleep(6)
+      shot("b2-running-later")
       press("멈추기", any, ["멈추기"])
       sleep(3)
       shot("b3-paused")
@@ -133,8 +141,11 @@ final class WidgetHome: XCTestCase {
     add("c-niche-m", page: 2)
     add("d-cut-m", page: 4)
     add("e-frame-l", page: 1)
-    if openBook("f1-large-book", from: 0) {}
+    // 큰 위젯의 둘째 칸 책: 그 칸에만 읽기 화면이 뜬다
+    openBook("f1-large-book", from: 8)
     add("g-niche-l", page: 3)
+    openBook("g2-niche-l-book", from: 8)
     add("h-cut-l", page: 5)
+    openBook("h2-cut-l-book", from: 8)
   }
 }

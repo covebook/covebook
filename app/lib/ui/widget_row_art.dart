@@ -153,8 +153,8 @@ WidgetRowShots shootWidgetRow(RowSource full, RowSource empty, {Map<String, Cove
     backT: full.row.top ? (back0.dy - top) * k : 0,
     frontT: (at(0, 0, -shelfFront).dy - top) * k,
   );
-  // 양옆을 자를 수 있는 한계: 책 줄과 그 양옆 [widgetEdge]
-  final safe = ((holeW + holeW * widgetEdge * 2) * k).round();
+  // 양옆을 자를 수 있는 한계: 책이 꽂히는 폭(앱의 칸 폭). 이만큼은 남아야 끝에 꽂은 책도 잘리지 않는다
+  final safe = (holeW * k).ceil();
   return WidgetRowShots._(shot(full), shot(empty), shot(full, bare: true, plank: false), board(), places, safe, [
     for (final b in full.row.books)
       () {

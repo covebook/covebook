@@ -303,7 +303,8 @@ struct RWOpenIcon: View {
   }
 }
 
-/// 재는 시계: 재는 중이면 스스로 흐르고, 멈췄으면 멈춘 값
+/// 재는 시계: 재는 중이면 스스로 흐르고, 멈췄으면 멈춘 값. 앞글자를 시계와 한 글로 이으면(Text + Text) 시계가 흐르지 않고
+/// 0:00에 서 있었다(2026-12-23 가상 아이폰 점검): 따로 놓는다
 struct RWClockText: View {
   let timer: RWTimer
   var prefix: String = ""
@@ -311,7 +312,10 @@ struct RWClockText: View {
   var body: some View {
     if timer.running, let since = timer.since {
       let start = Date(timeIntervalSince1970: (since - timer.acc) / 1000)
-      (Text(prefix) + Text(start, style: .timer)).monospacedDigit()
+      HStack(spacing: 0) {
+        if !prefix.isEmpty { Text(prefix) }
+        Text(timerInterval: start...start.addingTimeInterval(24 * 3600), countsDown: false).monospacedDigit().multilineTextAlignment(.leading)
+      }
     } else {
       Text((prefix.isEmpty ? "" : "멈춤 ") + rwClock(timer.acc)).monospacedDigit()
     }

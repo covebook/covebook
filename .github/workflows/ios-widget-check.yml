@@ -97,7 +97,7 @@ jobs:
           )
           echo "books: $BOOKS"
           TEST_RUNNER_BOOKS="$BOOKS" TEST_RUNNER_OUT="$OUT" xcodebuild test -project "$RUNNER_TEMP/wui/WidgetHome.xcodeproj" -scheme WidgetHome -destination "id=$UDID" \
-            -derivedDataPath "$RUNNER_TEMP/wui/dd" -resultBundlePath "$OUT/result.xcresult" 2>&1 | tail -60
+            -derivedDataPath "$RUNNER_TEMP/wui/dd" -resultBundlePath "$RUNNER_TEMP/wui/result.xcresult" 2>&1 | tail -60
           if [ -n "$GROUP" ]; then plutil -p "$GROUP/Library/Preferences/group.app.covebook.plist" | cut -c1-600 > "$OUT/data-after.txt" || true; fi
           xcrun simctl spawn "$UDID" log show --last 8m --style compact --predicate 'process CONTAINS "ReadingWidget"' > "$OUT/widget.log" 2>&1 || true
           cat "$OUT/steps.txt" || true
