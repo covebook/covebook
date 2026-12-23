@@ -20,6 +20,23 @@
 
 급한 고침도 같은 길로 간다(`dev`에서 고치고 PR).
 
+## 다음 운영 배포에 든 결제 변경 (2026-12-24, 내고 나면 이 절을 지운다)
+
+- 결제 키트 v0.12.0 → v0.15.0. 결제 DB에 017(테이블 하나)과 023(칸 둘)이 더해진다. 있던 결제 기록과 장부는 바뀌지 않는다
+- 연습한 것: 운영판 서버로 만든 DB(결제 12건)를 `dev`판으로 올림, 두 판을 함께 켬, 아래 SQL로 되돌림, 다시 올림
+- 연습하지 못한 것: 새 키트로 실기기 샌드박스 구매. 개발 서버에 결제 값을 넣은 뒤 구독과 선반을 한 번씩 사 본다(아래 '개발 서버에서 결제 시험하기')
+- 낸 뒤 볼 것: `https://covebook.kodeploy.com/healthz`의 `iap`가 `true`, 관리자 결제 화면의 실패한 알림 수
+- 배포 뒤에는 옛 서버가 새로 켜지지 않는다. 문제가 생기면 고쳐서 다시 내는 것이 먼저다. 꼭 되돌려야 하면 운영 DB에서 아래를 돌리고 옛 버전을 배포한다. 일부 환불의 비율은 사라지고, 다시 올린 뒤 관리자 '스토어에 다시 묻기'로 채운다
+
+```sql
+BEGIN;
+ALTER TABLE iap_purchases DROP COLUMN refund_milli_percent;
+ALTER TABLE iap_withdrawn_purchases DROP COLUMN refund_milli_percent;
+DROP TABLE iap_rate;
+DELETE FROM iapkit_schema_history WHERE version IN (17, 23);
+COMMIT;
+```
+
 ## 스토어에 앱 내기
 
 1. `dev` → `main` PR을 머지하고 운영 서버 배포가 끝났는지 본다.
