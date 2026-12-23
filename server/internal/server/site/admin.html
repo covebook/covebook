@@ -3209,7 +3209,8 @@ function members(f) {
       { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '정상'; } },
       { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
       { k: 'platforms', name: '기기', sort: false, text: function (u) { return platformList(u.platforms); } },
-      { k: 'email', name: '이메일' },
+      // 파일은 밖으로 옮겨지기 쉬워 CSV에서는 가린다
+      { k: 'email', name: '이메일', csv: function (u) { return (u.email || '').replace(/^(.).*(@[^@]*)$/, '$1***$2'); } },
       { k: 'plus', name: '구독', desc: true, text: function (u) { return u.plus ? '구독 중' : u.plusGrant ? '운영자 지급' : '-'; } },
       { k: 'books', name: '책', num: true }, { k: 'sessions', name: '독서 기록', num: true },
       { k: 'readMinutes', name: '독서 시간', num: true, text: function (u) { return minutes(u.readMinutes); }, csv: function (u) { return u.readMinutes; } },
@@ -3217,7 +3218,7 @@ function members(f) {
       { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt).slice(0, 10); } },
       { k: 'lastSeenAt', name: '마지막 이용', desc: true, node: function (u) { return agoEl(u.lastSeenAt); }, csv: function (u) { return when(u.lastSeenAt); } }
     ] }));
-  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 이메일은 가려서 보여요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
+  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 이메일은 문의에 답하거나 본인인지 확인할 때만 써 주세요. 이 목록을 연 사람은 조작 기록에 남고, CSV로 받으면 이메일은 가려져요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
 }
 // 이용 정지 · 풀기. 정지하면 앱 요청이 막히고, 문의 · 회원탈퇴 · 결제 확인은 그대로 된다
 function suspend(u, done) {
@@ -3244,21 +3245,10 @@ function removeMember(u) {
     api('DELETE', '/admin/users/' + u.id).then(function () { toast(u.id + '번 계정을 지우기 시작했어요.'); go('members'); }).catch(function (e) { failed(e); });
   });
 }
-// 로그인 수단. 이메일은 가린 채로 보이고, '이메일 전체 보기'를 누를 때만 서버에 물어 온다(누가 봤는지 조작 기록에 남는다)
+// 로그인 수단. 이메일은 가리지 않는다(2026-12-23 사용자). 이 화면을 연 사람은 서버가 조작 기록에 남긴다
 function loginPanel(u, logins) {
   if (!logins.length) return panel('로그인 수단', '', [el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })]);
-  var box = el('div'), row = el('div', { cls: 'replyrow' });
-  function paint(full) {
-    box.replaceChildren(kv(logins.reduce(function (o, l, i) { var n = label(loginNames, l.provider); return o.concat([[n, (full ? full[i] && full[i].email : l.email) || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, [])));
-    if (!logins.some(function (l) { return l.email; })) return;
-    var b = full ? btn('다시 가리기', function () { paint(); }, 'small') : btn('이메일 전체 보기', function () {
-      b.disabled = true;
-      api('POST', '/admin/users/' + u.id + '/email').then(function (r) { paint(r.logins || []); }).catch(function (e) { b.disabled = false; failed(e); });
-    }, 'small');
-    row.replaceChildren(el('span', { cls: 'meta', text: '문의에 답하거나 본인인지 확인할 때만 봐 주세요. 누가 봤는지 조작 기록에 남아요.' }), b);
-  }
-  paint();
-  return panel('로그인 수단', '', [box, row]);
+  return panel('로그인 수단', '', [kv(logins.reduce(function (o, l) { var n = label(loginNames, l.provider); return o.concat([[n, l.email || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, []))]);
 }
 function member(id) {
   clear();

@@ -16,25 +16,15 @@ import (
 //   - GET /admin/users        회원 목록(찾기, 상태 · 등급 · 로그인 수단 조건, 다음 쪽)
 //   - GET /admin/users/{id}   한 사람(상태 · 가입 · 마지막 이용 · 로그인 수단 · 기록 수 · 문의 · 결제 문의 기록 · 최근 오류)
 // 남긴 글과 사진, 어떤 책을 읽었는지는 내보내지 않는다. 수와 크기만 센다.
-//   - POST /admin/users/{id}/email  그 사람의 이메일 전체(누를 때만, 조작 기록에 남는다)
 //   - GET /admin/system       서버 상태(버전, DB 크기와 테이블별 줄 수, 마이그레이션, 켜진 기능, 보관 기간)
-// 목록과 상세의 이메일은 가린 모양(a***@example.com)이다. 찾을 때는 전체 주소가 정확히 맞아야 한다(목록을 훑어 주소를 모을 수 없게).
-// 전체 주소는 한 사람씩 눌러야 보이고 누가 봤는지 남는다(2026-12-18 사용자. 처리방침 site/privacy.html의 이메일 쓰임: 문의에 답하고 본인인지 확인할 때).
+// 이메일은 가리지 않는다(2026-12-23 사용자 '다 보게 해주는 게 나을 거 같은데', 전에는 a***@example.com으로 가리고 눌러야 보였다). 대신 목록과 상세를
+// 누가 언제 열었는지 조작 기록에 남긴다(auditedRead). 처리방침 site/privacy.html의 이메일 쓰임: 문의에 답하고 본인인지 확인하고 이용 안내를 보낼 때.
+// 이메일로 찾을 때는 주소 전체가 맞아야 한다
 // 결제 기록은 여기 없다. 화면이 /admin/iap/users/{id}를 따로 부른다.
 
 var adminServerStart = time.Now()
 
 const adminUsersPage = 100
-
-// maskEmail은 이메일의 앞 글자 하나와 도메인만 남긴다
-func maskEmail(v string) string {
-	at := strings.LastIndex(v, "@")
-	if at < 1 {
-		return ""
-	}
-	first := []rune(v[:at])[0]
-	return string(first) + "***" + v[at:]
-}
 
 type adminUserRow struct {
 	ID        int64     `json:"id"`
@@ -45,7 +35,7 @@ type adminUserRow struct {
 	Logins    []string  `json:"logins"`
 	// 로그인한 기기의 종류(ios · android). 앱이 홈을 열 때 적는다(V44). 그 전 로그인만 있으면 빈 목록(모름)
 	Platforms []string `json:"platforms"`
-	// 먼저 연결한 로그인의 이메일. 가린 모양이다
+	// 먼저 연결한 로그인의 이메일
 	Email       string     `json:"email"`
 	SuspendedAt *time.Time `json:"suspendedAt"`
 	// 유효한 스토어 구독이 있는지. 운영자 지급은 PlusGrant(둘 다일 수 있다)
@@ -202,7 +192,6 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminUserRow, error) {
 		var o adminUserRow
 		err := row.Scan(memberScan(&o)...)
-		o.Email = maskEmail(o.Email)
 		return o, err
 	})
 	if err != nil {
@@ -297,13 +286,11 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 	logins, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (login, error) {
 		var o login
 		err := row.Scan(&o.Provider, &o.Email, &o.At)
-		o.Email = maskEmail(o.Email)
 		return o, err
 	})
 	if err != nil {
 		return err
 	}
-	u.Email = maskEmail(u.Email)
 	list := func(sql string) ([]map[string]any, error) {
 		rows, err := s.DB.Query(ctx, sql, id)
 		if err != nil {
@@ -336,35 +323,6 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{"user": u, "logins": logins, "inquiries": inquiries, "supportCases": cases, "errors": errs, "screens": screens})
-	return nil
-}
-
-// adminUserEmail은 한 사람의 로그인 이메일 전체를 준다. POST /admin/users/{id}/email
-// 조회인데 POST인 까닭: GET이 아닌 운영자 요청은 빠짐없이 조작 기록에 남는다(admin_audit.go). 주소 자체는 기록하지 않는다
-func (s *Server) adminUserEmail(w http.ResponseWriter, r *http.Request) error {
-	if !adminOK(r) {
-		return notFound
-	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		return bad
-	}
-	type login struct {
-		Provider string `json:"provider"`
-		Email    string `json:"email"`
-	}
-	rows, err := s.DB.Query(r.Context(), "SELECT provider, COALESCE(email,'') FROM auth_identities WHERE user_id=$1 ORDER BY created_at", id)
-	if err != nil {
-		return err
-	}
-	logins, err := pgx.CollectRows(rows, pgx.RowToStructByPos[login])
-	if err != nil {
-		return err
-	}
-	if len(logins) == 0 {
-		return notFound
-	}
-	writeJSON(w, 200, map[string]any{"userId": id, "logins": logins})
 	return nil
 }
 

@@ -75,7 +75,7 @@ func TestAdminMembers(t *testing.T) {
 	// 찾기: 번호, 닉네임(_는 글자 그대로), 이메일(전체가 맞아야 하고 대소문자는 가리지 않는다)
 	for find, want := range map[string]float64{fmt.Sprint(id): 1, "찾을_이름" + fmt.Sprint(id): 1, "reader.kim@example.com": 1, "kim@example.com": 0, fmt.Sprintf("찾을x이름%d", id): 0} {
 		code, out, raw := call("GET", "/admin/users?q="+find, "", true, nil)
-		if code != 200 || out["total"] != want || strings.Contains(strings.ToLower(raw), "reader.kim") {
+		if code != 200 || out["total"] != want || strings.Contains(raw, mail) != (want == 1) {
 			t.Fatalf("찾기 %q: %d %v", find, code, raw)
 		}
 	}
@@ -168,20 +168,20 @@ func TestAdminMembers(t *testing.T) {
 			t.Fatalf("틀린 조건 %s: %d", p, code)
 		}
 	}
-	// 한 사람: 이메일은 가려서 나간다
+	// 한 사람: 이메일은 가리지 않는다
 	code, out, raw := call("GET", fmt.Sprintf("/admin/users/%d", id), "", true, nil)
 	u, _ := out["user"].(map[string]any)
 	if code != 200 || u["nickname"] != nick || u["screenViews30d"] != 1.0 || u["activeDays30d"] != 1.0 || len(out["inquiries"].([]any)) != 1 ||
-		out["logins"].([]any)[0].(map[string]any)["email"] != "R***@example.com" || strings.Contains(raw, "Reader.Kim") {
+		out["logins"].([]any)[0].(map[string]any)["email"] != "Reader.Kim@example.com" {
 		t.Fatalf("상세: %d %v", code, raw)
 	}
 	if u["devices"] != 1.0 || u["devicesIos"] != 1.0 || u["devicesAndroid"] != 0.0 || fmt.Sprint(u["platforms"]) != "[ios]" {
 		t.Fatalf("상세 기기: %v %v %v %v", u["devices"], u["devicesIos"], u["devicesAndroid"], u["platforms"])
 	}
-	// 한 사람의 기록을 연 것은 조회여도 조작 기록에 남는다. 목록 조회는 남지 않는다
-	var opened, listed int
-	if err = db.QueryRow(ctx, "SELECT count(*) FILTER (WHERE path=$1), count(*) FILTER (WHERE path='/admin/users') FROM admin_audit WHERE method='GET'", fmt.Sprintf("/admin/users/%d", id)).Scan(&opened, &listed); err != nil || opened != 1 || listed != 0 {
-		t.Fatalf("조회 기록: 상세 %d, 목록 %d, %v", opened, listed, err)
+	// 이메일이 보이는 목록과 한 사람의 기록은 조회여도 누가 열었는지 조작 기록에 남는다. 주소는 남지 않는다
+	var opened, listed, leaked int
+	if err = db.QueryRow(ctx, "SELECT count(*) FILTER (WHERE path=$1), count(*) FILTER (WHERE path='/admin/users'), count(*) FILTER (WHERE detail ILIKE '%reader%' OR path ILIKE '%reader%') FROM admin_audit WHERE method='GET'", fmt.Sprintf("/admin/users/%d", id)).Scan(&opened, &listed, &leaked); err != nil || opened != 1 || listed == 0 || leaked != 0 {
+		t.Fatalf("조회 기록: 상세 %d, 목록 %d, 주소 %d, %v", opened, listed, leaked, err)
 	}
 	if code, _, _ = call("GET", "/admin/users/999999999", "", true, nil); code != 404 {
 		t.Fatalf("없는 사용자: %d", code)
