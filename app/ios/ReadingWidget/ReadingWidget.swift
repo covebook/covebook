@@ -1,29 +1,52 @@
-// 홈 화면 '읽는 책' 위젯(iOS 17+, 2026-12-02 사용자 시안 · Android app/covebook/readingwidget과 같은 화면 세 가지).
-// 앱(Dart services/reading_widget.dart → AppDelegate ReadingWidgetBridge)이 앱 그룹 저장소에 넘긴 값(rw.data, 표지 rw-cover.jpg)을 그린다:
-// - 책: 표지 · 제목 · 지은이 · 갈피 단추(흰 바탕 + 회색 선) · 재생 단추 · 앱으로 이동 아이콘(2026-12-03 사용자 '그냥 아이콘으로')
-// - 재는 중: 작은 제목 · 흐르는 시계(Text .timer, 위젯이 스스로 센다) · 갈피 · 멈춤
+// 책장 위젯(ShelfWidget.swift)에서 책을 누르면 그 자리에 뜨는 읽기 화면(iOS 17+). 안드로이드 ReadingCard와 같은 화면 · 같은 약속이다
+// (2026-12-23 사용자 'ios랑 안드로이드 둘 다 통일해야지'. 전에는 따로 놓는 '읽는 책' 위젯이었다):
+// - 책: '‹ 책장' · 표지 · 제목 · 지은이 · 갈피 단추 · 재생 단추 · 앱으로 이동 아이콘
+// - 재는 중(그 책을 재고 있을 때): 작은 제목 · 흐르는 시계(Text .timer, 위젯이 스스로 센다) · 스피커와 소리 이름 · 갈피 · 멈춤
 // - 갈피: '‹ 제목'(책으로) · 최근 남긴 문장 · 읽는 중 시간 · ‹ 1/3 ›(화살표는 늘, 하나뿐이면 옅게)
-// 재생 · 멈춤은 위젯 시계를 바로 바꾸고(rw.data), 누른 시각을 rw.pending에 남긴다. 앱은 다음에 앞으로 올 때 그대로 따라 한다(ReadingStore).
-// 위젯은 앱의 서재 DB를 열 수 없어서(앱 상자 밖) 이렇게 나눴다
+// 다른 책을 재는 중이거나 완독한 책이면 재생은 앱을 연다(바꿔 읽기 · 다시 읽기를 앱이 묻는다).
+// 값은 앱(Dart services/reading_widget.dart → AppDelegate ReadingWidgetBridge)이 앱 그룹 저장소 rw.data에 넘긴다.
+// 위젯은 앱의 서재 DB를 열 수 없어서(앱 상자 밖) 재생 · 멈춤 · 소리는 위젯 값을 바로 바꾸고, 누른 것을 rw.pending에 남긴 뒤 앱을 부른다(ring).
+// 앱이 살아 있으면(소리가 나는 중) 바로, 아니면 다음에 앞으로 올 때 누른 시각대로 따라 한다(ReadingStore)
 import AppIntents
-import UIKit
 import SwiftUI
+import UIKit
 import WidgetKit
 
 let readingWidgetGroup = "group.app.covebook"
-
-struct RWBook: Codable {
-  let id: String
-  let title: String
-  let author: String?
-  let page: Double?
-  let canStart: Bool?
-}
 
 struct RWMark: Codable {
   let id: String
   let text: String
   let page: Double?
+}
+
+struct RWBook: Codable {
+  let title: String
+  let author: String?
+  let page: Double?
+  let canStart: Bool?
+  let cover: String?
+  let marks: [RWMark]?
+}
+
+struct RWScene: Codable {
+  let id: String
+  let name: String
+}
+
+/// 지금 나는 소리(now, 없으면 꺼짐)와 스피커가 도는 차례(all)
+struct RWSound: Codable {
+  var now: String?
+  var all: [RWScene]?
+
+  var current: RWScene? { all?.first { $0.id == now } }
+
+  /// 꺼짐 → 첫 소리 → 다음 소리 → … 마지막 소리 다음은 꺼짐(nil)
+  var next: RWScene? {
+    guard let all, !all.isEmpty else { return nil }
+    guard let now, let i = all.firstIndex(where: { $0.id == now }) else { return all[0] }
+    return i + 1 < all.count ? all[i + 1] : nil
+  }
 }
 
 struct RWTimer: Codable {
@@ -32,108 +55,119 @@ struct RWTimer: Codable {
   var running: Bool
   var since: Double?
   var acc: Double
+  var sound: RWSound?
 }
 
 struct RWData: Codable {
-  var book: RWBook?
-  var cover: String?
-  var noBook: Bool?
-  var marks: [RWMark]
+  var v: Int?
+  var books: [String: RWBook]
   var timer: RWTimer?
+}
+
+/// 위젯이 보이는 화면. 같은 종류 · 같은 크기의 위젯은 함께 바뀐다(iOS는 놓인 위젯을 하나씩 가려 주지 않는다)
+struct RWState {
+  enum Mode: String { case shelf, book, marks }
+  var mode: Mode = .shelf
+  var book: String?
+  var index = 0
 }
 
 enum RWStore {
   static var defaults: UserDefaults? { UserDefaults(suiteName: readingWidgetGroup) }
+  static var dir: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: readingWidgetGroup) }
 
   static func load() -> RWData? {
-    guard let s = defaults?.string(forKey: "rw.data"), let d = s.data(using: .utf8) else { return nil }
-    return try? JSONDecoder().decode(RWData.self, from: d)
+    guard let s = defaults?.string(forKey: "rw.data") else { return nil }
+    return try? JSONDecoder().decode(RWData.self, from: Data(s.utf8))
   }
 
   static func save(_ d: RWData) {
-    if let data = try? JSONEncoder().encode(d), let s = String(data: data, encoding: .utf8) { defaults?.set(s, forKey: "rw.data") }
-  }
-
-  static var marksMode: Bool {
-    get { defaults?.bool(forKey: "rw.marks") ?? false }
-    set { defaults?.set(newValue, forKey: "rw.marks") }
-  }
-
-  static var index: Int {
-    get { defaults?.integer(forKey: "rw.idx") ?? 0 }
-    set { defaults?.set(newValue, forKey: "rw.idx") }
+    if let data = try? JSONEncoder().encode(d) { defaults?.set(String(decoding: data, as: UTF8.self), forKey: "rw.data") }
   }
 
   static func cover(_ name: String?) -> UIImage? {
-    guard let name, let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: readingWidgetGroup) else { return nil }
+    guard let name, let dir else { return nil }
     return UIImage(contentsOfFile: dir.appendingPathComponent(name).path)
   }
 
-  /// 위젯에서 누른 재생 · 멈춤(앱이 다음에 앞으로 올 때 따라 한다)
-  /// run: 누른 뒤 위젯에 보인 상태(앱이 나중에 따라 할 때 그사이 이미 그 상태면 건너뛴다)
-  static func addPending(book: String?, page: Double?, at: Double, run: Bool) {
+  static func state(_ slot: String) -> RWState {
+    let d = defaults
+    return RWState(mode: RWState.Mode(rawValue: d?.string(forKey: "sw.mode.\(slot)") ?? "") ?? .shelf, book: d?.string(forKey: "sw.book.\(slot)"), index: d?.integer(forKey: "sw.idx.\(slot)") ?? 0)
+  }
+
+  static func set(_ slot: String, _ s: RWState) {
+    defaults?.set(s.mode.rawValue, forKey: "sw.mode.\(slot)")
+    defaults?.set(s.book, forKey: "sw.book.\(slot)")
+    defaults?.set(s.index, forKey: "sw.idx.\(slot)")
+  }
+
+  static func addPending(_ item: [String: Any]) {
     var list = defaults?.array(forKey: "rw.pending") as? [[String: Any]] ?? []
-    var item: [String: Any] = ["at": at, "run": run]
-    if let book { item["book"] = book }
-    if let page { item["page"] = page }
     list.append(item)
     defaults?.set(list, forKey: "rw.pending")
   }
+
+  /// 앱이 아직 가져가지 않은 소리 누름이 있으면 지우고 true
+  static func dropPendingSound() -> Bool {
+    let list = defaults?.array(forKey: "rw.pending") as? [[String: Any]] ?? []
+    let rest = list.filter { $0["sound"] == nil }
+    if rest.count == list.count { return false }
+    defaults?.set(rest, forKey: "rw.pending")
+    return true
+  }
+
+  /// 앱 부르기(앱이 살아 있으면 rw.pending을 바로 가져간다)
+  static func ring() {
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("app.covebook.rw.pending" as CFString), nil, nil, true)
+  }
 }
 
-/// 앱 clock(domain/reading.dart)과 같은 모양: 한 시간 안이면 '분:초', 넘으면 '시:분:초'
+/// 멈춘 시계: 흐르는 시계(Text .timer)와 같은 모양 '0:07' · '1:02:03'. 시스템 시계는 분 앞에 0을 붙이지 않아,
+/// 앱처럼 '00:07'로 적으면 멈출 때마다 글자가 옆으로 튀었다(2026-12-23 시뮬레이터 QA)
 func rwClock(_ ms: Double) -> String {
   let t = Int(max(0, ms) / 1000)
   let h = t / 3600, m = (t % 3600) / 60, s = t % 60
-  return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+  return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
 }
 
-// MARK: 단추(앱 인텐트)
+// MARK: 단추(앱 인텐트). slot: 어느 위젯인지(종류-크기)
 
-struct ToggleReadingIntent: AppIntent {
-  static var title: LocalizedStringResource = "읽기 시작 · 멈추기"
+struct OpenBookIntent: AppIntent {
+  static var title: LocalizedStringResource = "책 펼치기"
   static var isDiscoverable = false
+  @Parameter(title: "위젯") var slot: String
+  @Parameter(title: "책") var book: String
+
+  init() {}
+  init(slot: String, book: String) {
+    self.slot = slot
+    self.book = book
+  }
 
   func perform() async throws -> some IntentResult {
-    guard var d = RWStore.load() else { return .result() }
-    let now = Date().timeIntervalSince1970 * 1000
-    let book = d.timer != nil ? d.timer?.book : d.book?.id
-    if var t = d.timer {
-      if t.running {
-        t.acc += max(0, now - (t.since ?? now))
-        t.running = false
-        t.since = nil
-      } else {
-        t.running = true
-        t.since = now
-      }
-      d.timer = t
-    } else {
-      d.timer = RWTimer(id: "", book: book, running: true, since: now, acc: 0)
-    }
-    RWStore.save(d)
-    RWStore.addPending(book: book, page: d.book?.page, at: now, run: d.timer?.running ?? true)
+    RWStore.set(slot, RWState(mode: .book, book: book))
     return .result()
   }
 }
 
-struct ShowMarksIntent: AppIntent {
-  static var title: LocalizedStringResource = "갈피 보기"
+/// '‹ 책장'(shelf) · 갈피 보기(marks) · '‹ 제목'(book)
+struct ShowIntent: AppIntent {
+  static var title: LocalizedStringResource = "위젯 화면 바꾸기"
   static var isDiscoverable = false
+  @Parameter(title: "위젯") var slot: String
+  @Parameter(title: "화면") var mode: String
 
-  func perform() async throws -> some IntentResult {
-    RWStore.marksMode = true
-    RWStore.index = 0
-    return .result()
+  init() {}
+  init(slot: String, mode: RWState.Mode) {
+    self.slot = slot
+    self.mode = mode.rawValue
   }
-}
-
-struct ShowBookIntent: AppIntent {
-  static var title: LocalizedStringResource = "책으로 돌아가기"
-  static var isDiscoverable = false
 
   func perform() async throws -> some IntentResult {
-    RWStore.marksMode = false
+    var s = RWStore.state(slot)
+    s.mode = RWState.Mode(rawValue: mode) ?? .shelf
+    if s.mode == .marks { s.index = 0 }
+    RWStore.set(slot, s)
     return .result()
   }
 }
@@ -141,50 +175,90 @@ struct ShowBookIntent: AppIntent {
 struct MoveMarkIntent: AppIntent {
   static var title: LocalizedStringResource = "갈피 넘기기"
   static var isDiscoverable = false
-
+  @Parameter(title: "위젯") var slot: String
   @Parameter(title: "방향") var step: Int
 
-  init() { step = 1 }
-  init(step: Int) { self.step = step }
+  init() {}
+  init(slot: String, step: Int) {
+    self.slot = slot
+    self.step = step
+  }
 
   func perform() async throws -> some IntentResult {
-    let n = RWStore.load()?.marks.count ?? 0
-    if n > 0 { RWStore.index = ((RWStore.index + step) % n + n) % n }
+    var s = RWStore.state(slot)
+    let n = s.book.flatMap { RWStore.load()?.books[$0]?.marks?.count } ?? 0
+    if n > 0 {
+      s.index = ((s.index + step) % n + n) % n
+      RWStore.set(slot, s)
+    }
     return .result()
   }
 }
 
-// MARK: 타임라인
+struct ToggleReadingIntent: AppIntent {
+  static var title: LocalizedStringResource = "읽기 시작 · 멈추기"
+  static var isDiscoverable = false
+  @Parameter(title: "책") var book: String
 
-struct RWEntry: TimelineEntry {
-  let date: Date
-  let data: RWData?
-  let marks: Bool
-  let index: Int
+  init() {}
+  init(book: String) { self.book = book }
+
+  func perform() async throws -> some IntentResult {
+    guard var d = RWStore.load(), let info = d.books[book], d.timer == nil || d.timer?.book == book else { return .result() }
+    let now = Date().timeIntervalSince1970 * 1000
+    var t = d.timer ?? RWTimer(id: "", book: book, running: false, since: nil, acc: 0, sound: nil)
+    if t.running {
+      t.acc += max(0, now - (t.since ?? now))
+      t.running = false
+      t.since = nil
+    } else {
+      t.running = true
+      t.since = now
+    }
+    d.timer = t
+    RWStore.save(d)
+    // run: 누른 뒤 위젯에 보인 상태(앱이 나중에 따라 할 때 그사이 이미 그 상태면 건너뛴다)
+    var item: [String: Any] = ["at": now, "run": t.running, "book": book]
+    if let page = info.page { item["page"] = page }
+    RWStore.addPending(item)
+    RWStore.ring()
+    WidgetCenter.shared.reloadAllTimelines()
+    return .result()
+  }
 }
 
-struct RWProvider: TimelineProvider {
-  func placeholder(in context: Context) -> RWEntry {
-    RWEntry(date: .now, data: RWData(book: RWBook(id: "", title: "읽는 책", author: "지은이", page: nil, canStart: true), cover: nil, noBook: false, marks: [], timer: nil), marks: false, index: 0)
-  }
+/// 스피커(소리가 나는 동안): 다음 소리로, 마지막 다음은 끔. 앱이 꺼져 소리도 이미 멎었으면 꺼짐으로만 고친다(다음에 누르면 앱을 열어 켠다)
+struct NextSoundIntent: AppIntent {
+  static var title: LocalizedStringResource = "소리 바꾸기"
+  static var isDiscoverable = false
+  @Parameter(title: "책") var book: String
 
-  func getSnapshot(in context: Context, completion: @escaping (RWEntry) -> Void) {
-    completion(context.isPreview ? placeholder(in: context) : entry())
-  }
+  init() {}
+  init(book: String) { self.book = book }
 
-  func getTimeline(in context: Context, completion: @escaping (Timeline<RWEntry>) -> Void) {
-    // 시계는 Text가 스스로 센다: 앱이 값을 넘기거나 단추를 누를 때만 다시 그린다
-    completion(Timeline(entries: [entry()], policy: .never))
-  }
-
-  private func entry() -> RWEntry {
-    RWEntry(date: .now, data: RWStore.load(), marks: RWStore.marksMode, index: RWStore.index)
+  func perform() async throws -> some IntentResult {
+    guard var d = RWStore.load(), var t = d.timer, t.book == book, var sound = t.sound, sound.current != nil else { return .result() }
+    sound.now = sound.next?.id
+    t.sound = sound
+    d.timer = t
+    RWStore.save(d)
+    RWStore.addPending(["at": Date().timeIntervalSince1970 * 1000, "sound": sound.now ?? ""])
+    RWStore.ring()
+    try? await Task.sleep(nanoseconds: 700_000_000)
+    if RWStore.dropPendingSound() {
+      sound.now = nil
+      t.sound = sound
+      d.timer = t
+      RWStore.save(d)
+    }
+    WidgetCenter.shared.reloadAllTimelines()
+    return .result()
   }
 }
 
 // MARK: 화면
 
-private extension Color {
+extension Color {
   static let rwInk = Color(red: 0x19 / 255, green: 0x1F / 255, blue: 0x28 / 255)
   static let rwGrey700 = Color(red: 0x4E / 255, green: 0x59 / 255, blue: 0x68 / 255)
   static let rwGrey600 = Color(red: 0x6B / 255, green: 0x76 / 255, blue: 0x84 / 255)
@@ -193,6 +267,23 @@ private extension Color {
   static let rwGrey200 = Color(red: 0xE5 / 255, green: 0xE8 / 255, blue: 0xEB / 255)
   static let rwGrey100 = Color(red: 0xF2 / 255, green: 0xF4 / 255, blue: 0xF6 / 255)
   static let rwAccent = Color(red: 0x6C / 255, green: 0x53 / 255, blue: 0x4A / 255)
+}
+
+/// 위젯에서 앱 열기. path: open(그 책을 맨 앞에) · marks(그 책 갈피) · play(앱에서 시작) · sound(소리를 켠 타이머)
+func rwURL(_ path: String, _ book: String? = nil) -> URL {
+  var c = URLComponents()
+  c.scheme = "chaekjang"
+  c.host = "widget"
+  c.path = "/" + path
+  if let book, !book.isEmpty { c.queryItems = [URLQueryItem(name: "book", value: book)] }
+  return c.url ?? URL(string: "chaekjang://widget/open")!
+}
+
+extension Image {
+  /// 틴트 · 투명 홈 화면(iOS 18+)에서도 그림을 원래 색으로(아니면 하얀 칸이 된다)
+  @ViewBuilder func rwFullColor() -> some View {
+    if #available(iOS 18.0, *) { widgetAccentedRenderingMode(.fullColor) } else { self }
+  }
 }
 
 /// 앱으로 이동 아이콘(↗, 글자 없이. 2026-12-03 사용자 '앱으로 이동은 바꾸고 그냥 아이콘으로 넣어')
@@ -212,7 +303,8 @@ struct RWOpenIcon: View {
   }
 }
 
-/// 재는 시계: 재는 중이면 스스로 흐르고, 멈췄으면 멈춘 값
+/// 재는 시계: 재는 중이면 스스로 흐르고, 멈췄으면 멈춘 값. 앞글자를 시계와 한 글로 이으면(Text + Text) 시계가 흐르지 않고
+/// 0:00에 서 있었다(2026-12-23 가상 아이폰 점검): 따로 놓는다
 struct RWClockText: View {
   let timer: RWTimer
   var prefix: String = ""
@@ -220,134 +312,158 @@ struct RWClockText: View {
   var body: some View {
     if timer.running, let since = timer.since {
       let start = Date(timeIntervalSince1970: (since - timer.acc) / 1000)
-      (Text(prefix) + Text(start, style: .timer)).monospacedDigit()
+      HStack(spacing: 0) {
+        if !prefix.isEmpty { Text(prefix) }
+        Text(timerInterval: start...start.addingTimeInterval(24 * 3600), countsDown: false).monospacedDigit().multilineTextAlignment(.leading)
+      }
     } else {
       Text((prefix.isEmpty ? "" : "멈춤 ") + rwClock(timer.acc)).monospacedDigit()
     }
   }
 }
 
-func rwURL(_ path: String, _ book: String?) -> URL {
-  var c = URLComponents()
-  c.scheme = "chaekjang"
-  c.host = "widget"
-  c.path = path
-  if let book, !book.isEmpty { c.queryItems = [URLQueryItem(name: "book", value: book)] }
-  return c.url ?? URL(string: "chaekjang://widget/open")!
+/// '‹ 책장' · '‹ 제목'
+private struct RWBackLabel: View {
+  let text: String
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
+      Text(text).font(.system(size: 14)).lineLimit(1)
+    }
+    .foregroundStyle(Color.rwGrey600)
+    .frame(height: 26)
+    .contentShape(Rectangle())
+  }
 }
 
-struct ReadingWidgetView: View {
-  let entry: RWEntry
+struct ReadingCard: View {
+  let slot: String
+  let bookId: String
+  let book: RWBook
+  let data: RWData
+  let state: RWState
+  let width: CGFloat
+  @Environment(\.widgetRenderingMode) private var mode
+
+  /// 틴트 · 투명 홈 화면: 색은 버려지고 불투명도만 남는다. 단추 바탕을 옅게 두지 않으면 위의 아이콘과 한 덩어리 흰 칸이 된다(2026-12-23 시뮬레이터 QA)
+  private var tinted: Bool { mode != .fullColor }
+
+  /// 그 책을 재는 중인 독서(다른 책이면 nil)
+  private var timer: RWTimer? { data.timer?.book == bookId ? data.timer : nil }
 
   var body: some View {
     Group {
-      if let d = entry.data, d.book != nil || d.noBook == true {
-        if entry.marks, let book = d.book {
-          marks(d, book)
-        } else {
-          bookView(d)
-        }
-      } else {
-        empty(entry.data == nil ? "책장한켠을 열면 읽는 책이 여기에 보여요." : "읽기 목록에 책을 넣으면 여기서 바로 읽을 수 있어요.")
-      }
+      if state.mode == .marks { marks } else { page }
     }
-    .containerBackground(.white, for: .widget)
+    .padding(16)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  private func empty(_ text: String) -> some View {
-    ZStack(alignment: .topTrailing) {
-      Link(destination: rwURL("/open", nil)) {
-        Text(text).font(.system(size: 15)).foregroundStyle(Color.rwGrey700)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-          .padding(.trailing, 28)
-      }
-      RWOpenIcon(url: rwURL("/open", nil))
-    }
-  }
-
-  private func bookView(_ d: RWData) -> some View {
-    let title = d.book?.title ?? "책 없이 읽기"
-    let running = d.timer?.running == true
-    let canStart = d.timer != nil || d.book?.canStart != false
+  private var page: some View {
+    let running = timer?.running == true
+    // 다른 책을 재는 중이거나 완독한 책은 앱을 열어 시작한다
+    let canStart = timer != nil || (data.timer == nil && book.canStart != false)
     return HStack(alignment: .top, spacing: 14) {
-      Group {
-        if let img = RWStore.cover(d.cover) {
-          Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
-        } else {
-          RoundedRectangle(cornerRadius: 4).fill(Color.rwGrey100).aspectRatio(2.0 / 3.0, contentMode: .fit)
+      Link(destination: rwURL("open", bookId)) {
+        Group {
+          if let img = RWStore.cover(book.cover) {
+            Image(uiImage: img).resizable().rwFullColor().aspectRatio(contentMode: .fit)
+          } else {
+            RoundedRectangle(cornerRadius: 4).fill(Color.rwGrey100.opacity(tinted ? 0.2 : 1)).aspectRatio(2.0 / 3.0, contentMode: .fit)
+          }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 4))
       }
-      .clipShape(RoundedRectangle(cornerRadius: 4))
+      .accessibilityLabel("\(book.title), 앱에서 보기")
       .frame(maxHeight: .infinity, alignment: .top)
       VStack(alignment: .leading, spacing: 2) {
-        HStack {
+        HStack(alignment: .top) {
+          Button(intent: ShowIntent(slot: slot, mode: .shelf)) { RWBackLabel(text: "책장") }
+            .buttonStyle(.plain)
+            .accessibilityLabel("책장으로 돌아가기")
           Spacer()
-          RWOpenIcon(url: rwURL("/open", d.book?.id))
+          RWOpenIcon(url: rwURL("open", bookId))
         }
-        if let t = d.timer {
-          Text(title).font(.system(size: 15)).foregroundStyle(Color.rwGrey700).lineLimit(1)
+        .frame(height: 26, alignment: .top)
+        if let t = timer {
+          Text(book.title).font(.system(size: 15)).foregroundStyle(Color.rwGrey700).lineLimit(1)
           RWClockText(timer: t).font(.system(size: 34)).foregroundStyle(Color.rwInk).lineLimit(1).minimumScaleFactor(0.6)
         } else {
-          Text(title).font(.system(size: 22, weight: .bold)).foregroundStyle(Color.rwInk).lineLimit(2)
-          Text(d.book?.author ?? "").font(.system(size: 15)).foregroundStyle(Color.rwGrey500).lineLimit(1)
+          Text(book.title).font(.system(size: 20, weight: .bold)).foregroundStyle(Color.rwInk).lineLimit(2).minimumScaleFactor(0.8)
+          Text(book.author ?? "").font(.system(size: 14)).foregroundStyle(Color.rwGrey500).lineLimit(1)
         }
         Spacer(minLength: 0)
         HStack(spacing: 8) {
-          Spacer()
-          if d.book != nil {
-            Button(intent: ShowMarksIntent()) {
-              Image(systemName: "bookmark").font(.system(size: 18)).foregroundStyle(Color.rwInk)
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.white))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rwGrey200, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("갈피 보기")
+          if let t = timer, width >= 300 { sound(t) }
+          Spacer(minLength: 0)
+          Button(intent: ShowIntent(slot: slot, mode: .marks)) {
+            Image(systemName: "bookmark").font(.system(size: 18)).foregroundStyle(Color.rwInk)
+              .frame(width: 44, height: 44)
+              .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(tinted ? 0 : 1)))
+              .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rwGrey200.opacity(tinted ? 0.5 : 1), lineWidth: 1))
           }
+          .buttonStyle(.plain)
+          .accessibilityLabel("갈피 보기")
           let icon = Image(systemName: running ? "pause.fill" : "play.fill").font(.system(size: 18)).foregroundStyle(.white)
-            .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 12).fill(Color.rwAccent))
+            .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 12).fill(Color.rwAccent.opacity(tinted ? 0.3 : 1)))
           if canStart {
-            Button(intent: ToggleReadingIntent()) { icon }
+            Button(intent: ToggleReadingIntent(book: bookId)) { icon }
               .buttonStyle(.plain)
-              .accessibilityLabel(running ? "멈추기" : d.timer != nil ? "이어 읽기" : "읽기 시작")
+              .accessibilityLabel(running ? "멈추기" : timer != nil ? "이어 읽기" : "읽기 시작")
           } else {
-            // 완독한 책은 다시 읽기를 물어야 해서 앱을 연다
-            Link(destination: rwURL("/open", d.book?.id)) { icon }.accessibilityLabel("읽기 시작")
+            Link(destination: rwURL("play", bookId)) { icon }.accessibilityLabel("읽기 시작")
           }
         }
       }
     }
   }
 
-  private func marks(_ d: RWData, _ book: RWBook) -> some View {
-    let n = d.marks.count
-    let i = n == 0 ? 0 : min(max(entry.index, 0), n - 1)
-    return VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        Button(intent: ShowBookIntent()) {
-          HStack(spacing: 4) {
-            Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
-            Text(book.title).font(.system(size: 15)).lineLimit(1)
-          }
-          .foregroundStyle(Color.rwGrey600)
-        }
+  /// 스피커 + 지금 소리 이름. 누를 때마다 꺼짐 → 빗소리 → 벽난로 → 꺼짐(안드로이드와 같다).
+  /// 꺼져 있을 때는 소리를 낼 앱이 자고 있을 수 있어 앱을 열어 켠다
+  @ViewBuilder private func sound(_ t: RWTimer) -> some View {
+    let now = t.sound?.current
+    let label = HStack(spacing: 4) {
+      Image(systemName: now != nil ? "speaker.wave.2" : "speaker.slash").font(.system(size: 15))
+      Text(now?.name ?? "소리 꺼짐").font(.system(size: 13)).lineLimit(1)
+    }
+    .foregroundStyle(Color.rwGrey600)
+    .frame(height: 44)
+    .contentShape(Rectangle())
+    if let now {
+      Button(intent: NextSoundIntent(book: bookId)) { label }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(book.title), 책으로 돌아가기")
+        .accessibilityLabel("\(now.name) 켜짐, \(t.sound?.next.map { "눌러서 \($0.name) 켜기" } ?? "눌러서 소리 끄기")")
+    } else {
+      Link(destination: rwURL("sound", bookId)) { label }.accessibilityLabel("소리 꺼짐, 눌러서 켜기")
+    }
+  }
+
+  private var marks: some View {
+    let list = book.marks ?? []
+    let n = list.count
+    let i = n == 0 ? 0 : min(max(state.index, 0), n - 1)
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .top) {
+        Button(intent: ShowIntent(slot: slot, mode: .book)) { RWBackLabel(text: book.title) }
+          .buttonStyle(.plain)
+          .accessibilityLabel("\(book.title), 책으로 돌아가기")
         Spacer()
-        RWOpenIcon(url: rwURL("/open", book.id))
+        RWOpenIcon(url: rwURL("open", bookId))
       }
-      Link(destination: rwURL("/marks", book.id)) {
-        Text(n == 0 ? "이 책에 남긴 문장이 아직 없어요." : d.marks[i].text)
-          .font(.custom("AppleMyungjo", size: 18))
+      .frame(height: 26, alignment: .top)
+      Link(destination: rwURL("marks", bookId)) {
+        Text(n == 0 ? "이 책에 남긴 문장이 아직 없어요." : list[i].text)
+          // 앱의 갈피 문장과 같은 명조(quote 16). iOS에는 한글 명조가 없어 앱 글꼴을 위젯에도 넣는다(Info.plist UIAppFonts, tool/add_reading_widget.rb)
+          .font(.custom("NotoSerifKR-Regular", fixedSize: 16))
           .foregroundStyle(n == 0 ? Color.rwGrey500 : Color.rwInk)
-          .lineSpacing(3)
           .lineLimit(3)
           .frame(maxWidth: .infinity, alignment: .topLeading)
       }
-      .padding(.top, 14)
+      .padding(.top, 6)
       Spacer(minLength: 0)
       HStack {
-        if let t = d.timer {
+        if let t = timer {
           RWClockText(timer: t, prefix: "읽는 중 ").font(.system(size: 13)).foregroundStyle(Color.rwGrey500)
         }
         Spacer()
@@ -355,15 +471,15 @@ struct ReadingWidgetView: View {
           // 화살표는 늘 둔다(2026-12-03 사용자 '1/1 이거 안 맞는데 < 1/3 > 이런 식으로'): 하나뿐이면 옅게(grey300) 두고 누르지 않는다
           let arrow = n > 1 ? Color.rwGrey600 : Color.rwGrey300
           HStack(spacing: 2) {
-            Button(intent: MoveMarkIntent(step: -1)) {
-              Image(systemName: "chevron.left").foregroundStyle(arrow).frame(width: 32, height: 32)
+            Button(intent: MoveMarkIntent(slot: slot, step: -1)) {
+              Image(systemName: "chevron.left").foregroundStyle(arrow).frame(width: 32, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(n <= 1)
             .accessibilityLabel("이전 갈피")
             Text("\(i + 1)/\(n)").font(.system(size: 14)).monospacedDigit().foregroundStyle(Color.rwGrey600)
-            Button(intent: MoveMarkIntent(step: 1)) {
-              Image(systemName: "chevron.right").foregroundStyle(arrow).frame(width: 32, height: 32)
+            Button(intent: MoveMarkIntent(slot: slot, step: 1)) {
+              Image(systemName: "chevron.right").foregroundStyle(arrow).frame(width: 32, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(n <= 1)
@@ -371,18 +487,8 @@ struct ReadingWidgetView: View {
           }
         }
       }
+      // 화살표 누르는 칸(32)의 빈 자리만큼 내려 문장 세 줄이 들어가게
+      .padding(.bottom, -8)
     }
-  }
-}
-
-@main
-struct ReadingWidget: Widget {
-  var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "ReadingWidget", provider: RWProvider()) { entry in
-      ReadingWidgetView(entry: entry)
-    }
-    .configurationDisplayName("읽는 책")
-    .description("읽는 책과 갈피, 독서 시간을 홈 화면에 둬요")
-    .supportedFamilies([.systemMedium])
   }
 }

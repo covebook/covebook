@@ -202,7 +202,7 @@ void main() {
         expect(order, orderedEquals([...order]..sort()));
         expect(find.byType(Chevron), findsNWidgets(2));
       }
-      final row = find.bySemanticsLabel(RegExp('^새 알림, 겨울 벽지가 나왔어요'));
+      final row = find.bySemanticsLabel(RegExp('^새 알림, 소식, 겨울 벽지가 나왔어요'));
       expect(t.getSemantics(row), isSemantics(isButton: true, hasTapAction: true));
       await t.tap(find.text('겨울 벽지가 나왔어요'));
       await t.pumpAndSettle();
@@ -219,7 +219,7 @@ void main() {
       AppNav.instance.tab = null;
       // 열어 본 안내는 목록에 돌아오면 점이 없다
       expect(find.bySemanticsLabel(RegExp('^새 알림,')), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('^겨울 벽지가 나왔어요')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^소식, 겨울 벽지가 나왔어요')), findsOneWidget);
     }
   });
 

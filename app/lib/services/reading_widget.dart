@@ -1,12 +1,13 @@
 // 홈 화면 '읽는 책' 위젯(2026-12-02 사용자 시안 '누르면 이런 식으로 … 읽은 시간 … 앱이랑 동기화해서').
 // Android: 책장 위젯에서 책을 누르면 그 위젯이 그 책의 읽기 화면으로 바뀐다(2026-12-03 사용자 '기존 위젯에서 책 클릭하면 그게 뜨는 거야').
 // 그래서 위젯 칸에 있는 책마다 제목 · 지은이 · 표지 · 갈피를 넘긴다(shelfReadingData). 따로 놓는 '읽는 책' 위젯은 없앴다.
-// iOS 17+: 책장 위젯이 없어 따로 놓는 '읽는 책' 위젯 그대로(읽기 탭 '최근 읽던 책' 한 권, readingWidgetData).
+// iOS 17+도 2026-12-23부터 같다(사용자 'ios랑 안드로이드 둘 다 통일해야지', 전에는 따로 놓는 '읽는 책' 위젯).
 // 위젯은 서버와 따로 동기화하지 않는다. 앱이 '읽는 책 · 갈피 · 타이머'를 넘기고(update), 위젯 단추는 앱의 타이머(ReadingStore)를 움직인다:
 // 앱 엔진이 떠 있으면 네이티브가 이 채널로 'action'을 보내 여기서 시작 · 멈춤 · 이어 하기를 하고(한 곳에서만 쓴다),
 // 앱이 꺼져 있으면 네이티브(ReadingWidgetStore.kt)가 같은 저장(reading-state:v2)을 직접 고친다. 앱이 다시 켜지면 그 값을 읽는다.
 // 위젯이 놓여 있으면 시간은 실제 시계로 잰다(위젯이 스스로 흐르는 시계를 보여 주므로 앱이 꺼져 있던 동안도 센다, ReadingStore.wallClock).
-// iOS는 위젯이 앱 상자 밖이라 저장을 고치지 못한다: 위젯이 누른 시각을 남기고(rw.pending), 앱이 앞으로 올 때 그 시각으로 따라 한다(takePending).
+// iOS는 위젯이 앱 상자 밖이라 저장을 고치지 못한다: 위젯이 누른 시각을 남기고(rw.pending) 앱을 부른다. 앱이 살아 있으면(소리가 나는 중)
+// 바로, 아니면 앞으로 올 때 그 시각으로 따라 한다(takePending)
 // 위젯에서 시작한 독서는 분위기 소리를 켜지 않는다(홈 화면에서 갑자기 소리가 나지 않게). Android는 재는 동안 위젯의 스피커로 켜고 끈다
 // (2026-12-17 사용자 '위젯에 소리 아이콘도 … 무슨 소린지도'). 누를 때마다 꺼짐 → 빗소리 → 벽난로 → 꺼짐(2026-12-18 사용자
 // '한 번 더 누르면 난로 … 한 번 더 누르면 꺼지게'): 차례(all)를 넘겨 위젯이 다음 소리를 정하고, 앱은 그 소리로 맞춘다(빠르게 눌러도 어긋나지 않는다). 앱이 꺼져 있으면 소리를 낼 곳이 없어 앱이 열리며 켜진다('sound:책 id')
@@ -32,9 +33,6 @@ import 'cover_cache.dart';
 import 'shelf_widget.dart' show shelfWidgetBookIds;
 
 const _channel = MethodChannel('app.covebook/reading_widget');
-
-/// 위젯이 넘겨 보는 갈피 수(최근 남긴 것부터)
-const readingWidgetMarksMax = 30;
 
 /// 책장 위젯 읽기 화면이 책마다 넘겨 보는 갈피 수(칸에 책이 많아 한 권에 30개는 넘기지 않는다)
 const shelfReadingMarksMax = 20;
@@ -80,33 +78,6 @@ Map<String, Object?> shelfReadingData(
     };
   }
   return {'v': 2, 'books': books, 'timer': timer};
-}
-
-/// 위젯에 넘길 값(시험할 수 있게 순수 함수). cover: 기기에 있는 표지 파일 경로
-Map<String, Object?> readingWidgetData(Library lib, {required Active? active, required List<String> listIds, String? cover}) {
-  final f = featuredRead(lib, listIds, active);
-  final book = f.id == null ? null : lib.books[f.id];
-  final ed = book == null ? null : lib.editions[book.editionId];
-  final timer = _timerOf(active);
-  if (book == null || ed == null) {
-    // 책 없이 재는 중이면 타이머만, 고를 책이 없으면 빈 안내
-    return {'v': 1, 'book': null, 'noBook': active != null && active.myBookId == null, 'marks': const <Object>[], 'timer': timer};
-  }
-  return {
-    'v': 1,
-    'book': {
-      'id': book.id,
-      'title': ed.title,
-      'author': ed.authors.isEmpty ? '' : ed.authors.first,
-      'page': ?book.currentPage,
-      // 완독한 책은 위젯에서 바로 재지 않는다(다시 읽기를 물어야 해서 앱을 연다, start_book confirmReread)
-      'canStart': active != null || book.status != ReadStatus.read,
-    },
-    'cover': ?cover,
-    'noBook': false,
-    'marks': _marksOf(lib, book.id, readingWidgetMarksMax),
-    'timer': timer,
-  };
 }
 
 class ReadingWidget with WidgetsBindingObserver {
@@ -161,6 +132,11 @@ class ReadingWidget with WidgetsBindingObserver {
       await rs.load();
       for (final x in list) {
         final m = (x! as Map).cast<String, Object?>();
+        // 소리(스피커): 앱이 뒤에서 소리를 내는 동안만 온다. 빈 글자는 끔
+        if (m['sound'] case final String sound) {
+          await _sound(sound.isEmpty ? null : sound);
+          continue;
+        }
         final at = m['at'] as num?;
         if (at != null) await widgetToggle(book: m['book'] as String?, page: m['page'] as num?, at: at, run: m['run'] as bool?);
       }
@@ -203,28 +179,21 @@ class ReadingWidget with WidgetsBindingObserver {
     final rs = ReadingStore.instance;
     if (!lib.loaded || !rs.loaded) return;
     final active = rs.active;
-    final String text;
-    if (Platform.isAndroid) {
-      var ids = shelfWidgetBookIds.value;
-      // 이번에 켠 앱이 아직 위젯 칸을 넘기지 않았으면 위젯에 남아 있는 칸의 책들로(빈 목록을 넘기면 위젯의 책 누르기가 앱 열기로 바뀐다)
-      if (ids.isEmpty) {
-        try {
-          ids = (await _channel.invokeListMethod<String>('bookIds')) ?? const [];
-        } catch (_) {
-          // 위젯이 없는 기기 · 시험
-        }
+    var ids = shelfWidgetBookIds.value;
+    // 이번에 켠 앱이 아직 위젯 칸을 넘기지 않았으면 위젯에 남아 있는 칸의 책들로(빈 목록을 넘기면 위젯의 책 누르기가 앱 열기로 바뀐다)
+    if (ids.isEmpty) {
+      try {
+        ids = (await _channel.invokeListMethod<String>('bookIds')) ?? const [];
+      } catch (_) {
+        // 위젯이 없는 기기 · 시험
       }
-      final covers = <String, String>{};
-      for (final id in ids) {
-        final c = await _coverOf(lib.lib, id);
-        if (c != null) covers[id] = c;
-      }
-      text = jsonEncode(shelfReadingData(lib.lib, active: active, ids: ids, covers: covers, sound: (now: timerSoundNow)));
-    } else {
-      final ids = readListIds(lib.lib, day: today(), activeId: active?.myBookId, added: SettingsStore.instance.readList);
-      final cover = await _coverOf(lib.lib, featuredRead(lib.lib, ids, active).id);
-      text = jsonEncode(readingWidgetData(lib.lib, active: active, listIds: ids, cover: cover));
     }
+    final covers = <String, String>{};
+    for (final id in ids) {
+      final c = await _coverOf(lib.lib, id);
+      if (c != null) covers[id] = c;
+    }
+    final text = jsonEncode(shelfReadingData(lib.lib, active: active, ids: ids, covers: covers, sound: (now: timerSoundNow)));
     if (text == _sent) return;
     try {
       await _channel.invokeMethod<int>('update', text);
@@ -266,6 +235,10 @@ class ReadingWidget with WidgetsBindingObserver {
     final rs = ReadingStore.instance;
     await rs.load();
     switch (args['action']) {
+      case 'pending':
+        // iOS: 앱이 살아 있는 동안 위젯에서 눌렀다(소리가 나는 중이면 바로 멈추거나 바꾼다)
+        await _takePending();
+        return true;
       case 'toggle':
         final book = args['book'] as String?;
         await widgetToggle(book: book, page: book == null ? null : LibraryModel.instance.lib.books[book]?.currentPage);

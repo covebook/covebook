@@ -21,6 +21,7 @@ import 'package:chaekjang/features/iap/subscription_screen.dart';
 import 'package:chaekjang/features/iap/withdraw_notice.dart';
 import 'package:chaekjang/scene_config/skin.dart' show skinChoice;
 import 'package:chaekjang/services/iap.dart';
+import 'package:chaekjang/services/popup.dart' show popupOf;
 import 'package:chaekjang/services/renewal_reminder.dart';
 import 'package:chaekjang/features/book/place_books.dart' show enforceShelfLimit;
 import 'package:chaekjang/store/bookcase_store.dart';
@@ -76,8 +77,8 @@ void _expectPurchaseLinks(WidgetTester t, {bool subscription = false}) {
   }
 }
 
-Future<void> _pump(WidgetTester t, Widget home) async {
-  t.view.physicalSize = const Size(1080, 2340);
+Future<void> _pump(WidgetTester t, Widget home, {double width = 1080 / 2.625, double height = 2340 / 2.625}) async {
+  t.view.physicalSize = Size(width * 2.625, height * 2.625);
   t.view.devicePixelRatio = 2.625;
   addTearDown(t.view.reset);
   await t.pumpWidget(RepaintBoundary(key: _root, child: MaterialApp(debugShowCheckedModeBanner: false, home: home)));
@@ -726,6 +727,50 @@ void main() {
       expect(_says('다시 구독'), findsNothing);
       await _shot(t, '21-notices');
     });
+
+    test('알림함 모양: 종류를 나누고, 글에 있는 날짜와 꼭 알릴 문장이 항목 줄에도 다 있다', () {
+      final p = {'route': iapRoute, 'productId': 'plus', 'target': '2026', 'units': 1, 'graceUntil': '2027-02-03T03:00:00Z', 'expiresAt': '2027-03-01T03:00:00Z', 'revokedAt': '2027-01-04T03:00:00Z'};
+      for (final (kind, extra, topic) in [
+        ('purchase_done', const <String, dynamic>{'kind': 'subscription'}, NoticeTopic.payment),
+        ('purchase_done', const {'kind': 'product'}, NoticeTopic.payment),
+        ('payment_failed', const {}, NoticeTopic.payment),
+        ('billing_retry', const {}, NoticeTopic.payment),
+        ('expired', const {}, NoticeTopic.subscription),
+        ('renewal_upcoming', const {}, NoticeTopic.subscription),
+        ('cancel_scheduled', const {}, NoticeTopic.subscription),
+        ('subscription_refunded', const {}, NoticeTopic.refund),
+        ('product_refunded', const {}, NoticeTopic.refund),
+        ('product_refunded', const {'opened': false}, NoticeTopic.refund),
+        ('product_over_cap', const {}, NoticeTopic.refund),
+      ]) {
+        final x = n(1, kind, '2026-12-18T03:00:00Z', params: {...p, ...extra});
+        final c = x.card!;
+        final shown = [c.title, for (final (a, b) in c.facts) '$a $b', ...c.notes].join(' ');
+        expect(c.topic, topic, reason: kind);
+        for (final d in RegExp(r'\d{4}년 \d+월 \d+일').allMatches('${x.text!.$1} ${x.text!.$2}')) {
+          expect(shown, contains(d[0]), reason: '$kind ${d[0]}');
+        }
+        for (final must in [kIapContractNote, '결제 수단', '구독 관리', '꽂혀 있던 책은 내 책에 보관했습니다', '이후에는 결제되지 않습니다', '선반을 열지 않고 환불했습니다', '구독이 끝납니다', '구독이 종료됐습니다']) {
+          if (x.text!.$2.contains(must)) expect(shown, contains(must), reason: '$kind $must');
+        }
+        expect(shown, isNot(contains('다시 구독')));
+      }
+      expect(n(9, 'future_kind', '2027-01-01T00:00:00Z').card, isNull);
+    });
+
+    for (final (width, scale) in [(390.0, 1.0), (320.0, 2.0)]) {
+      final news = [
+        popupOf({'popup': {'id': 1, 'title': '겨울 벽지가 나왔어요', 'body': '눈 오는 벽지 두 가지를 꾸미기에 넣었어요. 책장 머리의 꾸미기에서 벽지를 골라 보세요. 선반 색과도 잘 어울려요.', 'at': '2027-02-20T03:00:00Z', 'unread': true}})!,
+      ];
+      testWidgets('알림 화면: 종류 이름과 항목 줄, 넘침 없음(폭 $width · 글자 $scale배)', (t) async {
+        await _pump(t, Builder(builder: (c) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)), child: NoticesScreen(items: list, news: news))), width: width, height: scale == 1 ? 1500 : 3000);
+        expect(t.takeException(), isNull);
+        for (final s in ['결제', '구독', '환불', '소식', '다음 결제일', '해지 기한']) {
+          expect(find.text(s, skipOffstage: false), findsWidgets, reason: s);
+        }
+        await _shot(t, scale == 1 ? '21-notices' : '21-notices-large');
+      });
+    }
 
     testWidgets('알림 화면: 받은 알림이 없을 때', (t) async {
       await _pump(t, const NoticesScreen(items: []));

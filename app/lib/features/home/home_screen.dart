@@ -76,7 +76,7 @@ import '../../scene_config/skin.dart' show SkinChoice, setSkin, skinChoice;
 import '../../store/year_edit.dart';
 import '../../store/skin_store.dart' show keepFree, saveSkin, shownSkin, skinLocked, syncSkinEntitlement, wantedSkin;
 import '../../services/shelf_widget.dart';
-import '../../ui/widget_row_art.dart' show RowSource, shootWidgetRow;
+import '../../ui/widget_row_art.dart' show RowSource, iosWidgetShape, shootWidgetRow;
 import 'row_tween.dart';
 import '../../store/settings_store.dart' show SettingsStore;
 import '../../services/error_log.dart' show ErrorLog;
@@ -2132,7 +2132,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   Future<void> _sendWidget() async {
     final c = _case, grid = _gridSlots, bake = _bakeSlots;
     if (!mounted || _busy || _decorating || _liveYear != null || _drag != null || _shown != null || _head != null || c == null || grid == null || bake == null) return;
-    // 잠긴 칸 빼고 위에서 네 칸
+    // 잠긴 칸 빼고 위에서 네 칸(아이폰은 두 칸)
     final n = [widgetRowsMax, _rowSpots.length - _lockedCount, c.rows.length].reduce(math.min);
     final sent = await sendShelfWidget(
       [for (var i = 0; i < n; i++) _widgetKey(i, c.rows[i])],
@@ -2150,7 +2150,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
           // 빈 칸을 굽는 사이 책장이 바뀌었다: 새 그림이 굳으면 다시 부른다
           if (!mounted || !identical(c, _case) || _decorating || _liveYear != null || _rowSpots.length < n) return null;
           return {
-            for (final i in changed) i: shootWidgetRow(RowSource(c.rows[i], _atlases[i], _rowSpots[i], _keys[i], _bookKeys[i]), empties[i == 0]!, photos: _photos),
+            for (final i in changed) i: shootWidgetRow(RowSource(c.rows[i], _atlases[i], _rowSpots[i], _keys[i], _bookKeys[i]), empties[i == 0]!, photos: _photos, shape: Platform.isIOS ? iosWidgetShape : null),
           };
         } finally {
           for (final e in empties.values) {

@@ -1,4 +1,4 @@
-# 홈 화면 '읽는 책' 위젯 확장(ReadingWidgetExtension, iOS 17+)을 Runner 프로젝트에 붙인다. 여러 번 돌려도 같다(이미 있으면 그대로).
+# 홈 화면 책장 위젯 확장(ReadingWidgetExtension, iOS 17+: 기본형 · 벽 없이 · 투명형)을 Runner 프로젝트에 붙인다. 여러 번 돌려도 같다(이미 있으면 그대로).
 # 앱 그룹(group.app.covebook) 권한을 Runner에도 넣는다(위젯과 앱이 rw.data · 표지를 주고받는 곳).
 # 서명: 위젯 번들 app.covebook.ReadingWidget과 앱 그룹이 든 App Store 프로비저닝이 있어야 TestFlight 빌드가 된다.
 # 그 전에는 CI(ios-widget-check)가 복사본 프로젝트에서 시뮬레이터로 컴파일만 확인한다.
@@ -43,10 +43,16 @@ end
 group = project.main_group.find_subpath('ReadingWidget', true)
 group.set_source_tree('<group>')
 group.set_path('ReadingWidget')
-swift = group.new_reference('ReadingWidget.swift')
+swift = ['ReadingWidget.swift', 'ShelfWidget.swift'].map { |f| group.new_reference(f) }
 group.new_reference('Info.plist')
 group.new_reference('ReadingWidget.entitlements')
-target.add_file_references([swift])
+target.add_file_references(swift)
+# 갈피 문장 명조: 앱의 글꼴 파일을 그대로 가리킨다(저장소에 두 벌 두지 않는다). Info.plist의 UIAppFonts와 이름이 같아야 한다
+target.resources_build_phase.add_file_reference(group.new_reference('../../assets/fonts/NotoSerifKR-Regular.otf'))
+# 위젯을 고르는 화면의 그림: 안드로이드와 같은 파일을 가리킨다
+%w[frame niche cut].each do |k|
+  target.resources_build_phase.add_file_reference(group.new_reference("../../android/app/src/main/res/drawable-nodpi/shelf_widget_#{k}_preview.webp"))
+end
 
 team = app.build_configurations.map { |c| c.build_settings['DEVELOPMENT_TEAM'] }.compact.first
 target.build_configurations.each do |c|

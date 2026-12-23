@@ -57,37 +57,6 @@ void main() {
       },
     );
 
-    test('읽기 탭과 같은 책(최근에 읽은 책), 최근 남긴 문장부터', () {
-      final d = readingWidgetData(lib, active: null, listIds: const ['b1', 'b2'], cover: '/x/cover.jpg');
-      final b = d['book']! as Map;
-      expect((b['id'], b['title'], b['author'], b['page'], b['canStart']), ('b1', '아몬드', '손원평', 120, true));
-      expect(d['cover'], '/x/cover.jpg');
-      expect([for (final m in d['marks']! as List) (m as Map)['text']], ['젖은 나무 냄새가 방 안에 번졌다.', '비가 그치자 창문을 열었다.']);
-      expect(((d['marks']! as List).last as Map)['page'], 12);
-      expect(d['timer'], isNull);
-    });
-
-    test('재는 중이면 그 책과 시계(시작 시각 · 쌓인 시간)', () {
-      final a = Active(id: 'ss_9', myBookId: 'b2', startedAt: isoOf(5000), accumulatedMs: 30000, runningSince: 5000, lastBeat: 5000);
-      final d = readingWidgetData(lib, active: a, listIds: const ['b2', 'b1']);
-      expect((d['book']! as Map)['id'], 'b2');
-      expect(d['timer'], {'id': 'ss_9', 'book': 'b2', 'running': true, 'since': 5000, 'acc': 30000});
-    });
-
-    test('완독한 책은 위젯에서 바로 재지 않는다(앱에서 다시 읽기를 묻는다)', () {
-      final d = readingWidgetData(lib, active: null, listIds: const ['b3']);
-      expect((d['book']! as Map)['canStart'], false);
-    });
-
-    test('책 없이 재는 중이면 타이머만, 고를 책이 없으면 빈 안내', () {
-      final a = Active(id: 'ss_8', startedAt: isoOf(0), accumulatedMs: 0, runningSince: null, lastBeat: 0);
-      final noBook = readingWidgetData(lib, active: a, listIds: const ['b1']);
-      expect((noBook['book'], noBook['noBook'], (noBook['timer']! as Map)['running']), (null, true, false));
-      final empty = readingWidgetData(Library(), active: null, listIds: const []);
-      expect((empty['book'], empty['noBook'], empty['timer']), (null, false, null));
-    });
-
-    // Android: 책장 위젯에서 책을 누르면 그 책 읽기 화면(2026-12-03 사용자 '기존 위젯에서 책 클릭하면 그게 뜨는 거야')
     test('책장 위젯: 칸에 있는 책마다 제목 · 지은이 · 쪽 · 표지 · 갈피, 없는 책은 빼고 한 번씩', () {
       final d = shelfReadingData(lib, active: null, ids: const ['b2', 'b1', 'zz', 'b1'], covers: const {'b1': '/files/c1.jpg'});
       final books = d['books']! as Map<String, Object?>;
