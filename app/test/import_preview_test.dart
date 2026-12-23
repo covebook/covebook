@@ -1,6 +1,8 @@
 // 책 목록 가져오기 화면(2026-12-17 사용자 '폰에서 어떻게 가져왔는지 보여주고 수정 버튼 누르면 수정할 수 있게 하고 x하면 빠지게'):
 // 미리 보기 · 빼기와 다시 넣기 · 수정 시트 · AI로 읽기(알리고 눌렀을 때만 보낸다) · 큰 글씨
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
 import 'package:chaekjang/domain/book_list_import.dart';
@@ -14,6 +16,7 @@ import 'package:chaekjang/ui/draft_guard.dart';
 import 'package:chaekjang/ui/kit.dart';
 import 'package:chaekjang/ui/tap_settle.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sentence_pick_test.dart' show fakeDb;
@@ -67,6 +70,32 @@ void main() {
       ..writeChanges = (_) async {};
   });
   tearDown(() => LibraryModel.instance.writeChanges = applyLocalChanges);
+
+  for (final (size, text) in [(const Size(390, 844), 1.0), (const Size(320, 700), 2.0)]) {
+    testWidgets('감상 · 태그 · 지난 회차도 옮긴다고 먼저 보인다(폭 ${size.width} · 글자 $text배)', (t) async {
+      await _open(
+          t,
+          _deps(
+              'a.csv',
+              utf8.encode('제목,저자,상태,시작일,완독일,감상,태그,인상 깊은 구절\n'
+                  '소년이 온다,한강,완독,2025-03-01,2025-03-05,오래 남는다,"소설, 한국",첫 문장\n'
+                  '소년이 온다,한강,완독,,2024-01-02,,,둘째 문장\n')),
+          size: size,
+          text: text);
+      expect(t.takeException(), isNull);
+      expect(find.bySemanticsLabel(RegExp(r'^소년이 온다, 한강, .*한줄평, 태그\s2개, 갈피\s2개, 지난\s완독\s1번$')), findsOneWidget);
+      await _tap(t, find.bySemanticsLabel('‘소년이 온다’ 수정').first);
+      expect(find.bySemanticsLabel(RegExp('2025년 3월 1일 시작')), findsOneWidget);
+      expect(t.takeException(), isNull);
+      if (Platform.environment['IMPORT_SHOT'] case final dir?) {
+        final b = t.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+        await t.runAsync(() async {
+          final img = await b.toImage(pixelRatio: 2);
+          await File('$dir/import-$text.png').writeAsBytes((await img.toByteData(format: ImageByteFormat.png))!.buffer.asUint8List());
+        });
+      }
+    });
+  }
 
   testWidgets('가져온 것을 먼저 보인다: 상태 · 완독일 · 별점, 오늘 완독으로 들어갈 책 수, 빼기 · 다시 넣기', (t) async {
     await _open(t, _deps('a.csv', utf8.encode(_csv)));
@@ -212,7 +241,7 @@ void main() {
     });
 
     testWidgets('서버에 AI가 없으면 단추 없이 지금 안내', (t) async {
-      await _open(t, _deps('old.csv', const [0xC1, 0xA6, 0xB8, 0xF1, 0x0A]));
+      await _open(t, _deps('old.csv', const [0xFF, 0xFF, 0xB8, 0xF1, 0x0A]));
       expect(find.text('AI로 읽기'), findsNothing);
       expect(find.textContaining('파일의 글자를 읽지 못했어요.'), findsOneWidget);
     });
