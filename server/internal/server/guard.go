@@ -173,6 +173,9 @@ func secure(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		h.Set("Strict-Transport-Security", "max-age=31536000")
+		if devServer() { // 개발 서버의 홍보 페이지가 운영 대신 검색에 나오지 않게
+			h.Set("X-Robots-Tag", "noindex")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -197,6 +197,45 @@ paths:
           content:
             image/png:
               schema: { type: string, format: binary }
+  /robots.txt:
+    get:
+      tags: [공개 페이지]
+      operationId: getRobots
+      summary: 검색 로봇 안내
+      description: 실제 주소에서는 Cloudflare가 AI 학습 로봇을 막는 줄을 앞에 덧붙인다.
+      security: []
+      responses:
+        "200":
+          description: "`Cache-Control: public, max-age=600`"
+          content:
+            text/plain:
+              schema: { type: string }
+  /sitemap.xml:
+    get:
+      tags: [공개 페이지]
+      operationId: getSitemap
+      summary: 사이트맵
+      description: 검색엔진에 알리는 공개 페이지 목록.
+      security: []
+      responses:
+        "200":
+          description: "`Cache-Control: public, max-age=600`"
+          content:
+            application/xml:
+              schema: { type: string }
+  /llms.txt:
+    get:
+      tags: [공개 페이지]
+      operationId: getLlmsTxt
+      summary: AI 검색용 앱 소개
+      description: AI 검색이 읽는 앱 소개와 링크(마크다운).
+      security: []
+      responses:
+        "200":
+          description: "`Cache-Control: public, max-age=600`"
+          content:
+            text/plain:
+              schema: { type: string }
   /img/{name}:
     get:
       tags: [공개 페이지]

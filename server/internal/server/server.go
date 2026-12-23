@@ -288,6 +288,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /delete-account", page("delete-account.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /terms", terms)
 	m.HandleFunc("GET /icon.png", page("icon.png", "image/png"))
+	m.HandleFunc("GET /robots.txt", page("robots.txt", "text/plain; charset=utf-8"))
+	m.HandleFunc("GET /sitemap.xml", page("sitemap.xml", "application/xml; charset=utf-8"))
+	m.HandleFunc("GET /llms.txt", page("llms.txt", "text/plain; charset=utf-8"))
 	m.HandleFunc("GET /img/{name}", siteImage)
 	m.HandleFunc("GET /media/shelf-demo.mp4", siteMedia("shelf-demo.mp4"))
 	// 스크롤로 보여 주는 소개 페이지
