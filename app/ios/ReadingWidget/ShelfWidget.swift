@@ -100,6 +100,8 @@ enum SWRenderer {
   /// 투명형은 양옆과 아래를 이만큼 들여 판 끝이 아이폰의 둥근 모서리에 깎이지 않게 한다(2026-12-23 사용자 '밑에 선반이 곡선에 안 짤리게').
   /// 가상 아이폰 캡처에서 잰 최소가 8.3
   private static let cutInset: CGFloat = 10
+  /// 벽 없이는 폭을 다 쓰니 맨 아래 판을 곡선 위로 올리고 그 아래로 벽을 잇는다(2026-12-23 사용자 '투명 말고도 다른 것도 그런식으로')
+  private static let nicheLift: CGFloat = 18
   /// 판 앞면 높이(칸 그림 폭의 비율)
   private static let plankFront: CGFloat = 0.0295
 
@@ -129,10 +131,11 @@ enum SWRenderer {
         y += heights[i]
       }
     }
-    // 2. 자리: 위젯(기본형은 흰 테 안, 투명형은 둥근 모서리 안쪽)을 채운다. 그림이 더 길면 양옆 벽을 책이 잘리지 않는 데까지 자르고, 모자라면 책 위 빈 곳을 조금 자른다
+    // 2. 자리: 위젯(기본형은 흰 테 안, 투명형은 둥근 모서리 안쪽, 벽 없이는 곡선 위)을 채운다. 그림이 더 길면 양옆 벽을 책이 잘리지 않는 데까지 자르고, 모자라면 책 위 빈 곳을 조금 자른다
     var box = CGRect(origin: .zero, size: size)
     if kind == .frame { box = box.insetBy(dx: frame, dy: frame) }
     if kind == .cut { box = CGRect(x: cutInset, y: 0, width: size.width - cutInset * 2, height: size.height - cutInset) }
+    if kind == .niche { box.size.height -= nicheLift }
     var src = CGRect(x: 0, y: 0, width: width, height: total)
     var dst = box
     let want = box.width / box.height
@@ -140,8 +143,8 @@ enum SWRenderer {
       let w = max(total * want, rows.map { CGFloat($0.safe) }.max() ?? width)
       src = CGRect(x: (width - w) / 2, y: 0, width: w, height: total)
       let h = box.width * total / w
-      // 투명형은 맨 아래 판이 늘 아래에 닿는다
-      dst = CGRect(x: box.minX, y: kind == .cut ? box.maxY - h : box.minY + (box.height - h) / 2, width: box.width, height: h)
+      // 기본형 말고는 맨 아래 판이 늘 아래에 닿는다
+      dst = CGRect(x: box.minX, y: kind == .frame ? box.minY + (box.height - h) / 2 : box.maxY - h, width: box.width, height: h)
     } else {
       let keep = max(width / want, total - heights[0] * 0.08)
       src = CGRect(x: 0, y: total - keep, width: width, height: keep)
@@ -152,6 +155,9 @@ enum SWRenderer {
     let place = CGRect(x: dst.minX - src.minX * s, y: dst.minY - src.minY * s, width: width * s, height: total * s)
     let out = context(size, scale).image { c in
       c.cgContext.interpolationQuality = .high
+      if kind == .niche, let last = rows.last {
+        autoreleasepool { wall(c.cgContext, last, width: width, from: place.minX, s: s, to: CGRect(x: 0, y: dst.maxY - 1, width: size.width, height: size.height - dst.maxY + 1)) }
+      }
       if kind == .frame { UIBezierPath(roundedRect: dst, cornerRadius: innerCorner).addClip() } else { c.clip(to: dst) }
       tall.draw(in: place)
     }
@@ -171,6 +177,25 @@ enum SWRenderer {
       y += heights[i]
     }
     return SWArt(image: out, hits: hits, bands: bands, planks: planks)
+  }
+
+  /// 맨 아래 판 밑의 벽: 판 바로 밑에서 시작하는 칸 그림의 위쪽(그늘 → 벽)을 그대로 쓴다. 책이 없는 양옆은 제 크기로, 책이 있는 가운데는 그 안쪽 끝 색을 이어 채운다
+  private static func wall(_ g: CGContext, _ row: SWRow, width: CGFloat, from x0: CGFloat, s: CGFloat, to rect: CGRect) {
+    guard let art = SWStore.image(row.path)?.cgImage, rect.height > 0 else { return }
+    let side = max(2, ((width - CGFloat(row.safe)) / 2).rounded(.down)), tall = (rect.height / s).rounded(.up)
+    func part(_ x: CGFloat, _ w: CGFloat) -> UIImage? { art.cropping(to: CGRect(x: x, y: 0, width: w, height: tall)).map { UIImage(cgImage: $0) } }
+    let at = { (x: CGFloat, w: CGFloat) in CGRect(x: x0 + x * s, y: rect.minY, width: w * s, height: tall * s) }
+    g.saveGState()
+    g.clip(to: rect)
+    // 가운데: 왼쪽 끝 색과 오른쪽 끝 색을 두 점으로 이어 늘린다
+    let two = context(CGSize(width: 2, height: tall), 1).image { _ in
+      part(side - 1, 1)?.draw(in: CGRect(x: 0, y: 0, width: 1, height: tall))
+      part(width - side, 1)?.draw(in: CGRect(x: 1, y: 0, width: 1, height: tall))
+    }
+    two.draw(in: at(side - 2, width - side * 2 + 4))
+    part(0, side)?.draw(in: at(0, side))
+    part(width - side, side)?.draw(in: at(width - side, side))
+    g.restoreGState()
   }
 
   /// 흰 원 위 자물쇠(안드로이드 ShelfWidgetRenderer.lock · 앱 home/lock_icon과 같은 모양 · 색, 32×40 기준). 그림이라야 투명 · 색조 홈 화면에서도 색이 남는다

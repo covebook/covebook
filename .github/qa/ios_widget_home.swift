@@ -270,5 +270,7 @@ final class WidgetHome: XCTestCase {
     sleep(3)
     shot("m4-page2")
     openBook("m6-book")
+    add("g-niche-l", page: 3)
+    add("c-niche-m", page: 2)
   }
 }
