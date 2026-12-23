@@ -97,6 +97,9 @@ enum SWRenderer {
   /// 기본형 흰 테 폭과 안쪽 칸 모서리. 바깥 모서리는 아이폰이 정한 둥근 모양이다
   private static let frame: CGFloat = 10
   private static let innerCorner: CGFloat = 8
+  /// 투명형은 양옆과 아래를 이만큼 들여 판 끝이 아이폰의 둥근 모서리에 깎이지 않게 한다(2026-12-23 사용자 '밑에 선반이 곡선에 안 짤리게').
+  /// 가상 아이폰 캡처에서 잰 최소가 8.3
+  private static let cutInset: CGFloat = 10
   /// 판 앞면 높이(칸 그림 폭의 비율)
   private static let plankFront: CGFloat = 0.0295
 
@@ -126,8 +129,10 @@ enum SWRenderer {
         y += heights[i]
       }
     }
-    // 2. 자리: 위젯(기본형은 흰 테 안)을 채운다. 그림이 더 길면 양옆 벽을 책이 잘리지 않는 데까지 자르고, 모자라면 책 위 빈 곳을 조금 자른다
-    let box = CGRect(origin: .zero, size: size).insetBy(dx: kind == .frame ? frame : 0, dy: kind == .frame ? frame : 0)
+    // 2. 자리: 위젯(기본형은 흰 테 안, 투명형은 둥근 모서리 안쪽)을 채운다. 그림이 더 길면 양옆 벽을 책이 잘리지 않는 데까지 자르고, 모자라면 책 위 빈 곳을 조금 자른다
+    var box = CGRect(origin: .zero, size: size)
+    if kind == .frame { box = box.insetBy(dx: frame, dy: frame) }
+    if kind == .cut { box = CGRect(x: cutInset, y: 0, width: size.width - cutInset * 2, height: size.height - cutInset) }
     var src = CGRect(x: 0, y: 0, width: width, height: total)
     var dst = box
     let want = box.width / box.height
@@ -135,7 +140,8 @@ enum SWRenderer {
       let w = max(total * want, rows.map { CGFloat($0.safe) }.max() ?? width)
       src = CGRect(x: (width - w) / 2, y: 0, width: w, height: total)
       let h = box.width * total / w
-      dst = CGRect(x: box.minX, y: box.minY + (box.height - h) / 2, width: box.width, height: h)
+      // 투명형은 맨 아래 판이 늘 아래에 닿는다
+      dst = CGRect(x: box.minX, y: kind == .cut ? box.maxY - h : box.minY + (box.height - h) / 2, width: box.width, height: h)
     } else {
       let keep = max(width / want, total - heights[0] * 0.08)
       src = CGRect(x: 0, y: total - keep, width: width, height: keep)
