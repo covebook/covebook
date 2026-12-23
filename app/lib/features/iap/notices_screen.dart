@@ -104,10 +104,12 @@ class _NoticesScreenState extends State<NoticesScreen> {
   Widget build(BuildContext context) {
     // 결제 고지와 운영자 안내를 한 줄로 섞어 최근 것부터(같은 때면 결제 고지가 위). 날짜를 모르는 것은 맨 아래
     final rows = <(DateTime?, Widget)>[
-      if (_year case final n?) (n.from, _Row(title: n.title, body: n.body, at: n.from, unread: _yearUnread, onPress: n.action == null ? null : () => goYearShelf(context, n.year))),
+      if (_year case final n?)
+        (n.from, _Row(topic: NoticeTopic.bookcase, title: n.title, notes: n.body.split('\n\n'), at: n.from, unread: _yearUnread, onPress: n.action == null ? null : () => goYearShelf(context, n.year))),
       for (final n in _items ?? const <IapNotice>[])
-        if (n.text case (final title, final body)) (n.createdAt, _Row(title: title, body: body, at: n.createdAt, unread: n.unread)),
-      for (final p in _news ?? const <HomePopup>[]) (p.at, _Row(title: p.inbox.title, body: p.inbox.body, at: p.at, unread: p.unread && !_opened.contains(p.id), onPress: () => _open(p))),
+        if (n.card case final c?) (n.createdAt, _Row(topic: c.topic, title: c.title, facts: c.facts, notes: c.notes, at: n.createdAt, unread: n.unread)),
+      for (final p in _news ?? const <HomePopup>[])
+        (p.at, _Row(topic: NoticeTopic.news, title: p.inbox.title, notes: [if (p.inbox.body.isNotEmpty) p.inbox.body], clip: true, at: p.at, unread: p.unread && !_opened.contains(p.id), onPress: () => _open(p))),
     ];
     final order = [for (var i = 0; i < rows.length; i++) i]
       ..sort((a, b) {
@@ -120,7 +122,9 @@ class _NoticesScreenState extends State<NoticesScreen> {
         const Padding(padding: EdgeInsets.only(top: Space.section), child: Loading())
       else if (rows.isEmpty && !_failed)
         Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.item), child: WordText('받은 알림이 없어요.', style: AppType.body)),
-      for (final i in order) Padding(padding: const EdgeInsets.only(bottom: Space.s), child: rows[i].$2),
+      // 상자 대신 여백과 옅은 선으로 나눈다(DESIGN 1장)
+      for (final (k, i) in order.indexed) ...[if (k > 0) const Hairline(), rows[i].$2],
+      if (rows.isNotEmpty) const Hairline(),
       if (_failed) ...[
         Padding(padding: const EdgeInsets.only(top: Space.s, bottom: Space.item), child: WordText(rows.isEmpty ? '알림을 불러오지 못했어요.' : '알림 일부를 불러오지 못했어요.', style: AppType.body)),
         Btn(label: '다시 시도', kind: 'secondary', size: 'l', onPress: _load),
@@ -132,42 +136,88 @@ class _NoticesScreenState extends State<NoticesScreen> {
   }
 }
 
-/// 알림 한 줄. 누르면 열리는 것(운영자 안내)은 오른쪽 꺾쇠, 글은 두 줄까지(나머지는 페이지에서). 결제 고지는 다 보인다
+/// 알림 하나: 위 줄에 종류(아이콘 · 이름)와 날짜, 제목, 이름 · 값 줄, 나머지 안내.
+/// 누르면 열리는 것은 오른쪽 꺾쇠. clip이면 안내를 두 줄까지(나머지는 페이지에서), 결제 고지는 다 보인다
 class _Row extends StatelessWidget {
-  const _Row({required this.title, required this.body, required this.at, required this.unread, this.onPress});
-  final String title, body;
+  const _Row({required this.topic, required this.title, this.facts = const [], this.notes = const [], this.clip = false, required this.at, required this.unread, this.onPress});
+  final NoticeTopic topic;
+  final String title;
+  final List<(String, String)> facts;
+  final List<String> notes;
+  final bool clip;
   final DateTime? at;
   final bool unread;
   final VoidCallback? onPress;
 
   @override
   Widget build(BuildContext context) {
-    final box = OutlineBox(
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: WordText(title, style: AppType.rowStrong)),
-              // 안 읽은 것: 작은 점
-              if (unread) Padding(padding: const EdgeInsets.only(left: 8, top: 7), child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle))),
-            ]),
-            if (body.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              WordText(body, style: AppType.body.copyWith(color: AppColors.inkSoft), maxLines: onPress == null ? null : 2, overflow: onPress == null ? null : TextOverflow.ellipsis),
-            ],
-            if (at != null) Padding(padding: const EdgeInsets.only(top: 6), child: WordText(iapDate(at!), style: AppType.caption)),
+    final body = Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.rowL),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        // 큰 글씨에서 종류와 날짜가 한 줄에 안 들어가면 날짜가 아래로 내려간다
+        Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: Space.s, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            LucideIcon(topic.icon, size: IconSize.small, color: AppColors.icon),
+            const SizedBox(width: Space.xs),
+            Text(topic.label, style: AppType.caption),
+            // 안 읽은 것: 작은 점
+            if (unread) Padding(padding: const EdgeInsets.only(left: Space.s), child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle))),
           ]),
-        ),
-        if (onPress != null) const Padding(padding: EdgeInsets.only(left: Space.s), child: Chevron()),
+          if (at != null) Text(iapDate(at!), style: AppType.caption),
+        ]),
+        const SizedBox(height: Space.xs),
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              WordText(title, style: AppType.rowStrong),
+              if (facts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.s), child: _Facts(facts)),
+              for (final (i, note) in notes.indexed)
+                Padding(
+                  padding: EdgeInsets.only(top: i == 0 ? Space.s : Space.xs),
+                  child: WordText(note, style: AppType.sub, maxLines: clip ? 2 : null, overflow: clip ? TextOverflow.ellipsis : null),
+                ),
+            ]),
+          ),
+          if (onPress != null) const Padding(padding: EdgeInsets.only(left: Space.s), child: Chevron()),
+        ]),
       ]),
     );
     return Semantics(
       container: true,
       button: onPress != null,
       onTap: onPress,
-      label: [if (unread) '새 알림', title, if (body.isNotEmpty) body, if (at != null) iapDate(at!)].join(', '),
+      label: [if (unread) '새 알림', topic.label, title, for (final (name, value) in facts) '$name $value', ...notes, if (at != null) iapDate(at!)].join(', '),
       excludeSemantics: true,
-      child: onPress == null ? box : Pressable(onPress: onPress, radius: Shape.card, child: box),
+      child: onPress == null ? body : Pressable(onPress: onPress, dim: true, bleed: Space.page, child: body),
     );
   }
+}
+
+/// 이름 · 값 줄. 값은 가장 긴 이름에 맞춰 한 줄로 선다. 이름이 폭의 3분의 1을 넘는 큰 글씨면 값을 이름 아래에 둔다
+class _Facts extends StatelessWidget {
+  const _Facts(this.facts);
+  final List<(String, String)> facts;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        var names = 0.0;
+        for (final (name, _) in facts) {
+          final p = TextPainter(text: TextSpan(text: name, style: AppType.caption), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
+          if (p.width > names) names = p.width;
+          p.dispose();
+        }
+        final stacked = names > box.maxWidth * 0.35;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          for (final (i, (name, value)) in facts.indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : Space.xs),
+              child: stacked
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [WordText(name, style: AppType.caption), WordText(value, style: AppType.bodySmall)])
+                  : Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                      SizedBox(width: names.ceilToDouble() + Space.l, child: Text(name, style: AppType.caption)),
+                      Expanded(child: WordText(value, style: AppType.bodySmall)),
+                    ]),
+            ),
+        ]);
+      });
 }

@@ -107,6 +107,98 @@ extension CovebookNoticeText on IapNotice {
   }
 }
 
+/// 알림함에서 보이는 모양: 종류, 이름 · 값 줄(facts), 나머지 안내(notes). 글은 [CovebookNoticeText.text]와 같은 내용이고,
+/// 창은 문장으로, 알림함은 고지 문구 틀(T3 · T4)처럼 항목 줄로 보인다(2026-12-23 사용자 '텍스트 뭉치가 … 가독성도 안 좋고, 무슨 알림인지 구분도')
+typedef NoticeCard = ({NoticeTopic topic, String title, List<(String, String)> facts, List<String> notes});
+
+/// 알림 종류: 이름과 아이콘을 함께 보인다(색만으로 나누지 않는다)
+enum NoticeTopic {
+  payment('결제', 'CreditCard'),
+  refund('환불', 'RotateCcw'),
+  subscription('구독', 'Calendar'),
+  bookcase('책장', 'ShelvingUnit'),
+  news('소식', 'Megaphone');
+
+  const NoticeTopic(this.label, this.icon);
+  final String label, icon;
+}
+
+extension CovebookNoticeCard on IapNotice {
+  /// 모르는 종류는 null([CovebookNoticeText.text]와 같다)
+  NoticeCard? get card {
+    final title = text?.$1;
+    if (title == null) return null;
+    final store = route.isEmpty ? '결제한 스토어' : storeName(route);
+    final year = int.tryParse(target);
+    final expires = date('expiresAt'), grace = date('graceUntil'), revoked = date('revokedAt'), paid = createdAt;
+    final (NoticeTopic topic, List<(String, String)> facts, List<String> notes) = switch (kind) {
+      'payment_failed' => (
+          NoticeTopic.payment,
+          [if (grace != null) ('이용 가능 기한', iapDate(grace)), ('할 일', '$store 계정의 결제 수단 확인')],
+          [grace == null ? '결제되지 않으면 구독이 끝납니다.' : '이용 가능 기한까지 결제되지 않으면 구독이 끝납니다.'],
+        ),
+      'billing_retry' => (
+          NoticeTopic.payment,
+          [('할 일', '$store 계정의 결제 수단 확인')],
+          ['$store가 한동안 결제를 다시 시도하고, 결제되지 않으면 구독이 끝납니다.', '만든 책장과 기록은 그대로 있습니다.'],
+        ),
+      'expired' => (
+          NoticeTopic.subscription,
+          const [],
+          ['만든 책장과 기록은 그대로 있습니다.', '유료 벽지와 선반 색은 기본 모양으로 보이고, ${route == 'google' ? '투명한 책장 위젯은 잠깁니다. ' : ''}고른 설정은 저장돼 있습니다.'],
+        ),
+      'subscription_refunded' => (
+          NoticeTopic.refund,
+          [if (revoked != null) ('환불일', iapDate(revoked)), ('금액 · 시기', '$store에서 확인')],
+          ['구독이 종료됐습니다.'],
+        ),
+      'product_refunded' => (
+          NoticeTopic.refund,
+          [if (revoked != null) ('환불일', iapDate(revoked)), if (year != null) ('책장', '$year년'), ('금액 · 시기', '$store에서 확인')],
+          params['opened'] == false
+              ? ['어느 해 책장의 선반인지 확인하지 못해 선반을 열지 않고 환불했습니다.']
+              : ['${year == null ? '해당 ' : ''}선반이 잠겼습니다. 꽂혀 있던 책은 내 책에 보관했습니다.'],
+        ),
+      'renewal_upcoming' => (
+          NoticeTopic.subscription,
+          [
+            if (expires != null) ('결제 예정일', iapDate(expires)),
+            if (_price case final p?) ('결제 예정 금액', p),
+            ('결제 방법', '$store에 등록한 결제 수단'),
+            if (expires != null) ('해지 기한', iapDate(expires.subtract(const Duration(days: 1)))),
+          ],
+          ['계속 이용하려면 할 일이 없습니다. 갱신을 원하지 않으면 해지 기한까지 내 정보 › 구독 관리에서 해지할 수 있습니다.'],
+        ),
+      'cancel_scheduled' => (NoticeTopic.subscription, [if (expires != null) ('이용 종료일', iapDate(expires))], ['이후에는 결제되지 않습니다.']),
+      'product_over_cap' => (
+          NoticeTopic.refund,
+          [if (year != null) ('책장', '$year년'), if (units > 0) ('이번 결제', '선반 $units칸')],
+          [
+            '다른 기기에서 먼저 결제해 유료 선반 3칸이 모두 열려 있었습니다.',
+            route == 'apple'
+                ? 'Apple에 환불을 요청해 돌려받을 수 있습니다. Apple의 문제 신고 페이지에서 이 구매를 골라 환불을 요청해 주세요.'
+                : params['autoRefund'] == true
+                    ? '자동으로 환불했습니다. 환불 금액과 시기는 $store에서 확인할 수 있습니다.'
+                    : '환불해 드립니다. 처리되면 $store에서 확인할 수 있습니다.',
+          ],
+        ),
+      'purchase_done' when params['kind'] == 'product' => (
+          NoticeTopic.payment,
+          [if (paid != null) ('결제일', iapDate(paid)), if (year != null) ('책장', '$year년'), if (units > 0) ('더 열 수 있는 선반', '$units칸')],
+          [if (units <= 0) '선반을 더 열 수 있습니다.', kIapContractNote],
+        ),
+      'purchase_done' => (
+          NoticeTopic.payment,
+          [if (paid != null) ('결제일', iapDate(paid)), if (expires != null) ('다음 결제일', iapDate(expires)), ('해지', '내 정보 › 구독 관리')],
+          [kIapContractNote],
+        ),
+      // 글만 아는 종류: 글을 그대로 보인다
+      _ => (NoticeTopic.payment, const [], [text!.$2]),
+    };
+    return (topic: topic, title: title, facts: facts, notes: notes);
+  }
+}
+
 /// 서버에서 상태를 받은 뒤 부른다. 기준은 서버 알림함이다: 안 읽은 중요한 고지를 하나 띄우고 읽음으로 남긴다(띄운 것만. 나머지는 알림함에 안 읽음으로 남는다).
 /// 서버가 알림함을 주지 않으면 기기에 남긴 지난번 상태와 견주는 예전 방식으로 알린다
 Future<void> checkIapNotice(BuildContext context) async {
