@@ -41,16 +41,16 @@ class TransparentWidgetScreen extends StatefulWidget {
 class _TransparentWidgetScreenState extends State<TransparentWidgetScreen> with WidgetsBindingObserver {
   bool _done = false, _busy = false;
 
-  /// 투명 위젯은 플러스 혜택이다(2026-12-23 사용자 '유료로 바꾸고'). 구독하지 않았으면 순서만 보여 주고 색을 칠하지 않는다
-  late bool _locked = _lockedNow;
-  static bool get _lockedNow => iapOn && !EntitlementStore.instance.plus;
+  /// 투명 위젯은 플러스 혜택이다(2026-12-23 사용자 '유료로 바꾸고'). 배경은 구독하기 전에도 맞출 수 있고,
+  /// 그러면 잠긴 모양이 흰 바탕이 아니라 투명 위에 보인다(사용자 '투명위에 잠구는 게 맞지 않나?')
+  bool get _locked => iapOn && !EntitlementStore.instance.plus;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     EntitlementStore.instance.addListener(_entitlement);
-    if (!_locked) calibrateBackdrop(true);
+    calibrateBackdrop(true);
     _refresh();
   }
 
@@ -58,7 +58,7 @@ class _TransparentWidgetScreenState extends State<TransparentWidgetScreen> with 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     EntitlementStore.instance.removeListener(_entitlement);
-    if (!_locked) calibrateBackdrop(false);
+    calibrateBackdrop(false);
     super.dispose();
   }
 
@@ -68,9 +68,7 @@ class _TransparentWidgetScreenState extends State<TransparentWidgetScreen> with 
   }
 
   void _entitlement() {
-    if (!mounted || _locked == _lockedNow) return;
-    setState(() => _locked = _lockedNow);
-    calibrateBackdrop(!_locked);
+    if (mounted) setState(() {});
   }
 
   Future<void> _refresh() async {
@@ -88,7 +86,7 @@ class _TransparentWidgetScreenState extends State<TransparentWidgetScreen> with 
       final (_, problem) = await applyBackdrops(await two[0].readAsBytes(), await two[1].readAsBytes());
       if (!mounted) return;
       if (problem != null) return showToast(context, backdropProblemText(problem));
-      showToast(context, '투명 위젯을 맞췄어요. 홈 화면에서 확인해 보세요.');
+      showToast(context, '배경을 맞췄어요. 홈 화면에서 확인해 보세요.');
       Navigator.pop(context);
     } on PlatformException {
       if (mounted) showToast(context, '사진을 열지 못했어요. 기기 설정에서 사진 권한을 확인해 주세요.');
@@ -105,13 +103,14 @@ class _TransparentWidgetScreenState extends State<TransparentWidgetScreen> with 
   @override
   Widget build(BuildContext context) => Screen(
         title: '투명 위젯',
-        footer: _locked ? Btn(label: '스토어 보기', size: 'xlarge', onPress: () => openStore(context)) : Btn(label: _done ? '다시 맞추기' : '캡처 두 장 고르기', size: 'xlarge', busy: _busy, onPress: _pick),
+        footer: Btn(label: _done ? '다시 맞추기' : '캡처 두 장 고르기', size: 'xlarge', busy: _busy, onPress: _pick),
         children: [
           const SizedBox(height: Space.s),
           Text('아이폰은 위젯 뒤를 비울 수 없어요. 홈 화면 배경을 위젯 뒤에 깔아 투명하게 보이도록 맞춰요.', style: AppType.body),
           if (_locked) ...[
             const SizedBox(height: Space.s),
-            Text('투명 위젯은 플러스에서 쓸 수 있어요.', style: AppType.sub),
+            Text('배경은 먼저 맞춰 볼 수 있어요. 위젯의 잠금은 플러스를 구독하면 풀려요.', style: AppType.body),
+            TextLink(label: '스토어 보기', onPress: () => openStore(context)),
           ],
           const SizedBox(height: Space.xl),
           for (final (i, s) in backdropSteps.indexed)

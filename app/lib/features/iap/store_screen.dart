@@ -153,7 +153,7 @@ class _StoreScreenState extends State<StoreScreen> {
       // 사기 전에 알 것: 아이폰은 위젯 뒤가 저절로 비치지 않는다(442)
       if (defaultTargetPlatform == TargetPlatform.iOS) ...[
         const SizedBox(height: Space.m),
-        WordText('투명형은 홈 화면 캡처 두 장으로 배경을 맞춰 써요. iOS 17부터 놓을 수 있어요.', textAlign: TextAlign.center, style: AppType.secondary.copyWith(color: AppColors.inkSoft)),
+        WordText('투명형은 홈 화면 캡처 두 장으로 배경을 맞춰 써요. iOS\u00A017부터 놓을 수 있어요.', textAlign: TextAlign.center, style: AppType.secondary.copyWith(color: AppColors.inkSoft)),
       ],
     ];
   }

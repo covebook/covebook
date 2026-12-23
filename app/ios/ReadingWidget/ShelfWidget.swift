@@ -3,7 +3,8 @@
 // - 벽 없이: 책장 칸이 곧 위젯
 // - 투명형: 선반 판과 책만. 아이폰은 기본 홈 화면에서 위젯 배경을 비우지 못하고 흰 바탕이 된다(2026-12-23 가상 아이폰 확인). 홈 화면을 '투명'으로 꾸민 때만
 //   배경이 유리처럼 비친다. 앱의 '투명 위젯'에서 빈 홈 화면 캡처로 맞추면 그 자리의 배경 그림을 뒤에 깔아 투명해 보인다(sw.bg, 맞추는 동안은 한 가지 색 sw.calibrate)
-//   플러스 혜택이다(2026-12-23 사용자 '유료로 바꾸고'): 구독하지 않았으면 안드로이드와 같은 잠금 모양이고 누르면 앱의 스토어가 열린다(sw.cutLocked)
+//   플러스 혜택이다(2026-12-23 사용자 '유료로 바꾸고'): 구독하지 않았으면 안드로이드와 같은 잠금 모양이고 누르면 앱의 스토어가 열린다(sw.cutLocked).
+//   배경은 구독하기 전에도 맞출 수 있고, 맞췄으면 잠긴 모양도 그 배경 위에 놓인다(2026-12-23 사용자 '잠긴모양은 투명위에 잠구는 게 맞지 않나?')
 // 칸 그림은 앱이 그려 넘긴다(Dart ui/widget_row_art.dart → AppDelegate ShelfWidgetBridge). 여기서는 위 칸부터 이어 붙여 위젯을 채운다:
 // 가로로 긴 위젯은 한 칸, 네모난 큰 위젯은 두 칸. 책을 누르면 그 칸 자리에 읽기 화면(ReadingCard)이 뜨고 '‹ 책장'으로 돌아온다. 다른 곳은 앱을 연다
 import SwiftUI
@@ -241,8 +242,8 @@ struct SWProvider: TimelineProvider {
     return SWEntry(date: .now, kind: kind, slot: slot, size: context.displaySize,
                    art: SWRenderer.render(size: context.displaySize, count: large ? 2 : 1, kind: kind),
                    data: data, state: state,
-                   mark: cut && !locked && SWStore.calibrate ? (large ? Color(red: 0, green: 200 / 255, blue: 1) : Color(red: 1, green: 0, blue: 180 / 255)) : nil,
-                   backdrop: cut && !locked ? SWStore.backdrop(slot) : nil, locked: locked, preview: preview)
+                   mark: cut && SWStore.calibrate ? (large ? Color(red: 0, green: 200 / 255, blue: 1) : Color(red: 1, green: 0, blue: 180 / 255)) : nil,
+                   backdrop: cut ? SWStore.backdrop(slot) : nil, locked: locked, preview: preview)
   }
 }
 
@@ -277,7 +278,7 @@ struct ShelfWidgetView: View {
       }
     }
     .frame(width: entry.size.width, height: entry.size.height, alignment: .topLeading)
-    .widgetURL(entry.locked && entry.art != nil ? rwURL("store") : rwURL("open", card?.id))
+    .widgetURL(entry.locked && entry.mark == nil && entry.art != nil ? rwURL("store") : rwURL("open", card?.id))
     .containerBackground(for: .widget) {
       if let mark = entry.mark {
         mark
