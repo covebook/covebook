@@ -48,7 +48,7 @@ func (s *Server) usageExtra(ctx context.Context, start time.Time, days, gap, min
 	// 앞 기간: 바로 앞의 같은 길이. 화면 기록 보관(90일) 밖에 걸치면 prevPartial
 	prevStart := start.AddDate(0, 0, -days)
 	var pu, pv, ps int64
-	if err := s.DB.QueryRow(ctx, `SELECT (SELECT count(DISTINCT user_id) FROM events WHERE at >= $1 AND at < $2), (SELECT count(*) FROM events WHERE at >= $1 AND at < $2),
+	if err := s.DB.QueryRow(ctx, `SELECT (SELECT count(DISTINCT user_id) FROM events WHERE at >= $1 AND at < $2 AND user_id NOT IN `+reviewerIDs+`), (SELECT count(*) FROM events WHERE at >= $1 AND at < $2 AND user_id NOT IN `+reviewerIDs+`),
 			(SELECT count(*) FROM users u WHERE created_at >= $1 AND created_at < $2 AND `+isMember+`)`, prevStart, start).Scan(&pu, &pv, &ps); err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (s *Server) usageExtra(ctx context.Context, start time.Time, days, gap, min
 
 	// 세션
 	const marked = `WITH e AS (SELECT id, user_id, name, at, lag(at) OVER w AS pat, lag(name) OVER w AS pname, lead(at) OVER w AS nat
-			FROM events WHERE at >= $1 WINDOW w AS (PARTITION BY user_id ORDER BY at, id)),
+			FROM events WHERE at >= $1 AND user_id NOT IN ` + reviewerIDs + ` WINDOW w AS (PARTITION BY user_id ORDER BY at, id)),
 		m AS (SELECT *, (pat IS NULL OR at - pat > make_interval(mins => $2)) AS first, (nat IS NULL OR nat - at > make_interval(mins => $2)) AS last FROM e)`
 	var sessions, sessionUsers int64
 	var perSession, medianSec *float64
@@ -117,13 +117,13 @@ func (s *Server) usageExtra(ctx context.Context, start time.Time, days, gap, min
 	// 기능 쓰는 비율
 	feats := map[string]*usageFeature{}
 	var base, evUsers int64
-	rows, err = s.DB.Query(ctx, `WITH ev AS (SELECT DISTINCT user_id FROM events WHERE at >= $1),
-		f AS (SELECT 'book' AS k, user_id, count(*) AS n FROM my_books WHERE created_at >= $1 GROUP BY user_id
-			UNION ALL SELECT 'bookmark', user_id, count(*) FROM bookmarks WHERE created_at >= $1 GROUP BY user_id
-			UNION ALL SELECT 'essay', user_id, count(*) FROM essays WHERE created_at >= $1 GROUP BY user_id
-			UNION ALL SELECT 'session', user_id, count(*) FROM sessions WHERE started_at >= $1 GROUP BY user_id
-			UNION ALL SELECT 'post', user_id, count(*) FROM community_posts WHERE created_at >= $1 GROUP BY user_id
-			UNION ALL SELECT 'payscreen', user_id, count(*) FROM events WHERE at >= $1 AND name = ANY($2) GROUP BY user_id),
+	rows, err = s.DB.Query(ctx, `WITH ev AS (SELECT DISTINCT user_id FROM events WHERE at >= $1 AND user_id NOT IN `+reviewerIDs+`),
+		f AS (SELECT 'book' AS k, user_id, count(*) AS n FROM my_books WHERE created_at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY user_id
+			UNION ALL SELECT 'bookmark', user_id, count(*) FROM bookmarks WHERE created_at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY user_id
+			UNION ALL SELECT 'essay', user_id, count(*) FROM essays WHERE created_at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY user_id
+			UNION ALL SELECT 'session', user_id, count(*) FROM sessions WHERE started_at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY user_id
+			UNION ALL SELECT 'post', user_id, count(*) FROM community_posts WHERE created_at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY user_id
+			UNION ALL SELECT 'payscreen', user_id, count(*) FROM events WHERE at >= $1 AND name = ANY($2) AND user_id NOT IN `+reviewerIDs+` GROUP BY user_id),
 		b AS (SELECT user_id FROM ev UNION SELECT user_id FROM f)
 		SELECT (SELECT count(*) FROM b), (SELECT count(*) FROM ev), k, count(*), sum(n)::bigint,
 			count(*) FILTER (WHERE n = 1), count(*) FILTER (WHERE n BETWEEN 2 AND 4), count(*) FILTER (WHERE n >= 5)
@@ -174,7 +174,7 @@ func (s *Server) usageExtra(ctx context.Context, start time.Time, days, gap, min
 		Users int64 `json:"users"`
 	}
 	rows, err = s.DB.Query(ctx, `SELECT extract(isodow FROM at AT TIME ZONE 'Asia/Seoul')::int, extract(hour FROM at AT TIME ZONE 'Asia/Seoul')::int, count(*), count(DISTINCT user_id)
-		FROM events WHERE at >= $1 GROUP BY 1, 2 ORDER BY 1, 2`, start)
+		FROM events WHERE at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY 1, 2 ORDER BY 1, 2`, start)
 	if err != nil {
 		return nil, err
 	}

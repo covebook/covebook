@@ -9,6 +9,7 @@ library;
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:kakao_flutter_sdk_user/kakao_flutter_sdk_user.dart';
@@ -45,6 +46,20 @@ Future<Map<String, String>> nativeLogin(String provider) => switch (provider) {
 
 bool _kakaoReady = false;
 
+/// 닉네임과 이메일은 카카오 필수 동의다(2026-12-23 사용자, 콘솔 설정). 선택이던 때 동의하지 않고 가입한 사람에게만 카카오 동의 화면을 한 번 더 띄운다.
+/// 닫거나 실패해도 로그인은 그대로 이어 간다
+Future<OAuthToken> _askMissing(OAuthToken token) async {
+  const required = ['profile_nickname', 'account_email'];
+  try {
+    final info = await UserApi.instance.scopes(scopes: required).timeout(const Duration(seconds: 5));
+    final missing = [for (final s in info.scopes ?? const <Scope>[]) if (required.contains(s.id) && s.using && !s.agreed) s.id];
+    return missing.isEmpty ? token : await UserApi.instance.loginWithNewScopes(missing);
+  } catch (e) {
+    debugPrint('[login] 카카오 필수 동의를 받지 못함: $e');
+    return token;
+  }
+}
+
 Future<Map<String, String>> _kakao() async {
   if (!_kakaoReady) {
     final pkg = (await PackageInfo.fromPlatform()).packageName;
@@ -66,6 +81,7 @@ Future<Map<String, String>> _kakao() async {
     } else {
       token = await UserApi.instance.loginWithKakaoAccount();
     }
+    token = await _askMissing(token);
     return {'accessToken': token.accessToken};
   } catch (e) {
     if (cancelled(e)) throw NativeLoginCancelled();

@@ -3,7 +3,9 @@
 // 다른 날이면 그날 독서 기록 줄(통계 캘린더 그날 기록과 같은 줄). 줄을 누르면 그 책으로 타이머가 시작되고 분위기 장면으로 넘어간다.
 // 줄을 길게 누르면 메뉴(책 정보 · 독서 기록 · 목록에서 빼기). 장면에서 뒤로 나오면 이 목록이다(타이머는 계속 돈다).
 // 다른 책을 재는 중에 다른 책을 누르면 묻는다(앞 책 시간이 설명 없이 새 책으로 옮겨 가지 않게).
-// 아래 '+ 책 추가'는 여러 권을 골라 목록에 더하기만 한다(시작은 줄을 눌러서). 추가해 둔 책은 기기에 남고 메뉴에서 뺀다
+// 읽는 중인 책과 읽을 책은 저절로 목록에 오른다(2026-12-23 사용자 '추가한 책들 다 정리해놓을까 사용자가 추가 안 눌러도', 전에는 골라서 더했다).
+// 아직 읽은 기록이 없으면 방금 넣은 책이 큰 카드다(같은 말 '온보딩 때 책 추가하면 바로 맨 위에 크게'). 읽을 책은 다섯 권까지 보이고 '더 보기'로 편다.
+// 아래 '+ 책 추가'는 내 책에 새 책을 넣는다. '책 없이 읽기'는 뺐다(같은 날 '책없이 읽음 항목 없애고'): 재고 있던 것만 끝낼 때까지 큰 카드로 남는다
 library;
 
 import 'dart:math' as math;
@@ -23,14 +25,12 @@ import '../../ui/theme.dart';
 import '../../app/app_nav.dart';
 import '../book/add_book_screen.dart' show openAddBook;
 import '../book/book_screen.dart';
-import '../bookmark/book_picker.dart';
 import '../stats/chart_data.dart' show dayTitle;
 import '../stats/session_edit_screen.dart' show openSessionEdit;
 import '../stats/session_edit_screen.dart' show openSessionAdd;
 import '../stats/stats_screen.dart';
 import '../stats/stats_widgets.dart';
 import 'finish_screen.dart';
-import 'no_book_photo_edit.dart';
 import 'reading_screen.dart';
 import 'start_book.dart';
 
@@ -48,6 +48,9 @@ class _Today {
   num of(String? id) => id != null ? (saved.byBook[id] ?? 0) + (active?.myBookId == id ? activeMs : 0) : saved.noBook + (noBookActive ? activeMs : 0);
 }
 
+/// 접었을 때 보이는 읽을 책 수
+const _waitingShown = 5;
+
 class ReadList extends StatefulWidget {
   const ReadList({super.key});
 
@@ -60,6 +63,9 @@ class _ReadListState extends State<ReadList> {
   final _reading = ReadingStore.instance;
   final _settings = SettingsStore.instance;
   String? _focusId;
+
+  /// 읽을 책을 다 폈다('더 보기'). 다른 탭에 갔다 오면 다시 접는다
+  bool _allWaiting = false;
 
   /// 보고 있는 날(null은 오늘): 머리 ‹ › 로 전날 · 다음 날 기록을 본다(2026-11-26 사용자 '중앙에 좀 더 큰 글씨로 두고 <> 둬서 전날이나 후 기록 볼 수 있게')
   String? _day;
@@ -100,14 +106,20 @@ class _ReadListState extends State<ReadList> {
     _lastTab = tab;
     if (!mounted) return;
     // 돌아올 때는 그사이 날이 바뀌었을 수 있어 다시 그린다
-    if (tab == '/read' || _day != null) setState(() => _day = null);
+    if (tab == '/read' || _day != null || _allWaiting) {
+      setState(() {
+        _day = null;
+        _allWaiting = false;
+      });
+    }
   }
 
   void _changed() {
     if (mounted) setState(() {});
   }
 
-  // 다른 화면이 '읽기'로 넘겨준 책(책 정보의 읽기 시작·이어서 읽기): 목록 맨 앞에 두고 추가해 둔다(시작은 줄을 눌러서)
+  // 다른 화면이 '읽기'로 넘겨준 책(책 정보의 읽기 시작·이어서 읽기): 목록 맨 앞에 둔다(시작은 줄을 눌러서).
+  // 다 읽은 책 · 멈춘 책은 저절로 오르지 않아 추가해 둔다
   void _navHandoff() {
     final id = AppNav.instance.readBook;
     if (id == null || !_lib.loaded) return;
@@ -115,7 +127,7 @@ class _ReadListState extends State<ReadList> {
     final b = _lib.lib.books[id];
     if (b == null || !mounted) return;
     setState(() => _focusId = id);
-    if (b.status != ReadStatus.reading) _addToList([id]);
+    if (b.status == ReadStatus.read || b.status == ReadStatus.paused) _addToList(id);
     if (!AppNav.instance.readBegin) return;
     AppNav.instance.readBegin = false;
     _reading.load().catchError((_) {}).whenComplete(() {
@@ -123,10 +135,9 @@ class _ReadListState extends State<ReadList> {
     });
   }
 
-  void _addToList(List<String> more) {
+  void _addToList(String id) {
     final cur = _settings.readList;
-    final next = [...cur, ...more.where((id) => !cur.contains(id))];
-    if (next.length != cur.length) _settings.set({'readList': next});
+    if (!cur.contains(id)) _settings.set({'readList': [...cur, id]});
   }
 
   void _openScene() => openReadingScene(context);
@@ -142,17 +153,15 @@ class _ReadListState extends State<ReadList> {
         context,
         title: title,
         builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (id != noBook) ...[
-            ListItem(label: '책 정보', onPress: () {
-              Navigator.pop(ctx);
-              openBook(context, id);
-            }),
-            ListItem(label: '독서 기록', onPress: () {
-              Navigator.pop(ctx);
-              Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/stats/book'), builder: (_) => StatsScreen(tab: false, initialBook: id)));
-            }),
-          ],
-          // 줄이 목록에서 사라지는 일이라 토스트로 알린다(DESIGN 14장). 되돌리는 기능은 따로 없다(+로 다시 더한다)
+          ListItem(label: '책 정보', onPress: () {
+            Navigator.pop(ctx);
+            openBook(context, id);
+          }),
+          ListItem(label: '독서 기록', onPress: () {
+            Navigator.pop(ctx);
+            Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/stats/book'), builder: (_) => StatsScreen(tab: false, initialBook: id)));
+          }),
+          // 줄이 목록에서 사라지는 일이라 토스트로 알린다(DESIGN 14장). 되돌리는 기능은 따로 없다
           if (removable)
             ListItem(label: '목록에서 빼기', onPress: () {
               Navigator.pop(ctx);
@@ -163,26 +172,21 @@ class _ReadListState extends State<ReadList> {
         ]),
       );
 
-  /// 목록에서 빼기: 추가해 둔 줄만(읽는 중인 책·오늘 읽은 책·재는 책은 그 까닭으로 목록에 있어 빼도 남는다)
-  bool _removable(Library lib, _Today t, String id) =>
-      _settings.readList.contains(id) &&
-      (id == noBook ? !t.noBookActive && t.saved.noBook == 0 : lib.books[id]?.status != ReadStatus.reading && !t.saved.byBook.containsKey(id) && t.active?.myBookId != id);
+  /// 목록에서 빼기: 추가해 둔 다 읽은 책 · 멈춘 책만(읽는 중 · 읽을 책 · 오늘 읽은 책 · 재는 책은 그 까닭으로 목록에 있어 빼도 남는다)
+  bool _removable(Library lib, _Today t, String id) {
+    final st = lib.books[id]?.status;
+    return _settings.readList.contains(id) && (st == ReadStatus.read || st == ReadStatus.paused) && !t.saved.byBook.containsKey(id) && t.active?.myBookId != id;
+  }
 
   String _titleOf(Library lib, String? id) => id != null ? bookTitle(lib, id) ?? '' : NoBookCover.name;
 
-  /// 표지. 책 없이 읽기는 누르면 그림을 넣는다(줄의 나머지는 읽기 시작)
-  Widget _coverOf(Library lib, String? id, double w) => id != null ? LinkedCover(lib: lib, id: id, width: w) : NoBookPhotoTile(width: w);
-
-  void _moreOf(Library lib, _Today t, String? id) {
-    if (id == null && !_removable(lib, t, noBook)) return;
-    _menu(id ?? noBook, _titleOf(lib, id), _removable(lib, t, id ?? noBook));
-  }
+  void _moreOf(Library lib, _Today t, String id) => _menu(id, _titleOf(lib, id), _removable(lib, t, id));
 
   /// 재는 중이면 '00:45'(장면·작은 타이머와 같은 시계, 1분이 넘으면 'N분'), 아니면 오늘 읽은 시간
   String _timeText(num ms, bool live) => live && ms < 60000 ? clock(ms) : formatDuration(ms);
 
   /// 내 읽기 목록 한 줄: 앱 공통 책 줄(BookRow 작게 40, 2026-11-19 공통 규칙). 오른쪽은 오늘 읽었으면 그 시간, 아니면 ▶ 읽기
-  Widget _row(Library lib, _Today t, String? id) {
+  Widget _row(Library lib, _Today t, String id) {
     final active = t.active;
     final isActive = active != null && active.myBookId == id;
     final playing = isActive && _reading.running;
@@ -191,13 +195,12 @@ class _ReadListState extends State<ReadList> {
     final ms = isActive ? math.max(t.of(id), _reading.elapsed) : t.of(id);
     // 화면 읽기 이름과 '더 보기' 동작은 줄 하나에(BookRow 안 이름은 뺀다)
     return Semantics(
-      key: ValueKey(id ?? '~none'),
+      key: ValueKey(id),
       container: true,
       button: true,
       label: '$title${author.isNotEmpty ? ', $author' : ''}${ms > 0 ? ', 오늘 ${formatDuration(ms)}' : ''}${isActive ? (playing ? ', 읽는 중' : ', 일시정지') : ', 읽기'}',
       customSemanticsActions: {
         CustomSemanticsAction(label: '$title 더 보기'): () => _moreOf(lib, t, id),
-        if (id == null) CustomSemanticsAction(label: noBookPhotoLabel): () => editNoBookPhoto(context),
       },
       excludeSemantics: true,
       onTap: () => _tapRow(id),
@@ -206,7 +209,7 @@ class _ReadListState extends State<ReadList> {
         child: BookRow(
           // 위아래 4(2026-11-18 사용자 시안 '촘촘하게')
           dense: true,
-          cover: _coverOf(lib, id, BookRow.coverWidth(BookRowSize.small)),
+          cover: LinkedCover(lib: lib, id: id, width: BookRow.coverWidth(BookRowSize.small)),
           title: title,
           meta: author,
           onPress: () => _tapRow(id),
@@ -290,13 +293,13 @@ class _ReadListState extends State<ReadList> {
           Align(
             alignment: Alignment.topCenter,
             child: featured == null
-                ? _coverOf(lib, null, CoverSize.feature)
+                ? const NoBookCover(width: CoverSize.feature)
                 : Semantics(
                     button: true,
                     label: '$title 책 정보',
                     excludeSemantics: true,
                     onTap: open,
-                    child: Pressable(onPress: open, child: _coverOf(lib, featured, CoverSize.feature)),
+                    child: Pressable(onPress: open, child: LinkedCover(lib: lib, id: featured, width: CoverSize.feature)),
                   ),
           ),
           const SizedBox(width: Space.l),
@@ -317,14 +320,13 @@ class _ReadListState extends State<ReadList> {
   }
 
   /// 목록 아래 '+ 책 추가'(회색, 누르는 높이 48): + 그림 왼쪽 끝을 내용 왼쪽 끝(위 표지 줄)에 맞춘다(Lucide + 획은 24칸의 4.2부터).
-  /// 화면 읽기 이름은 하는 일대로 '읽기 목록에 책 추가'(보이는 글자를 품는다)
-  Widget _addRow(VoidCallback onPress) => Semantics(
+  Widget _addRow() => Semantics(
         button: true,
-        label: '읽기 목록에 책 추가',
+        label: '책 추가',
         excludeSemantics: true,
-        onTap: onPress,
+        onTap: () => openAddBook(context),
         child: Pressable(
-          onPress: onPress,
+          onPress: () => openAddBook(context),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: Space.hit),
             child: Transform.translate(
@@ -355,21 +357,14 @@ class _ReadListState extends State<ReadList> {
     final ids = readListIds(lib, day: day, activeId: active?.myBookId, focusId: _focusId, added: added);
     // 지금 재는 시간은 시작한 날의 몫으로 더한다(자정을 넘겨도 끝낼 때 시작 날짜로 저장되는 것과 같게)
     final t = _Today(saved, active, active != null && today(DateTime.parse(active.startedAt)) == day ? _reading.elapsed : 0);
-    // 오늘 책 없는 시간은 오늘 책 없이 읽어 저장했을 때만 줄로 띄운다(finish_reading noBookDay): 지운 책의 독서 시간도 책 연결이 비어
-    // 여기에 들어온다(2026-11-16 QA 현우 F4: 읽기 탭에 넣은 적 없는 '책 없이 읽기' 줄이 생겼다)
-    final showNoBook = t.noBookActive || (saved.noBook > 0 && _settings.noBookDay == day) || added.contains(noBook);
-    final hasRows = ids.isNotEmpty || showNoBook;
-    // 고를 책이 하나도 없으면(숨긴 책은 고르기에서 빠진다) 빈 안내 단추는 내 책에 책을 넣는 '책 추가'
-    final noBooks = !lib.books.values.any((b) => b.hiddenAt == null);
-    Future<void> openPicker() async {
-      final picked = await pickBooks(context, lib, MultiPick(fixed: showNoBook ? [...ids, noBook] : ids, none: noBook), allowNone: true);
-      if (picked.isNotEmpty) _addToList(picked);
-    }
+    // 읽을 책은 저절로 그 아래에(새로 넣은 책이 앞)
+    final waiting = waitingIds(lib, ids);
 
-    // 최근 읽던 책: 재는 책 → 오늘·최근에 읽은 책 → 목록 첫 책(홈 화면 위젯도 같은 책, domain featuredRead)
-    final (id: featured, has: hasFeatured) = featuredRead(lib, ids, active);
-    final rest = [for (final id in ids) if (!(hasFeatured && id == featured)) id];
-    final restNoBook = showNoBook && !(hasFeatured && featured == null);
+    // 최근 읽던 책: 재는 책 → 오늘·최근에 읽은 책 → 목록 첫 책(읽은 기록이 없으면 방금 넣은 책)
+    final (id: featured, has: hasFeatured) = featuredRead(lib, [...ids, ...waiting], active);
+    final rest = [for (final id in ids) if (id != featured) id];
+    final wait = [for (final id in waiting) if (id != featured) id];
+    final folded = !_allWaiting && wait.length > _waitingShown;
 
     // 머리: 왼쪽 위 제목 '읽기'는 없다(하단바에 이름, 2026-11-24 사용자 6단계. 화면 읽기 머리로만), 맨 위가 가운데 날 넘기기와 그날 총 시간.
     // 소리만 듣기 아이콘은 뺐다(2026-11-17 사용자 '위에 음악 아이콘 없애')
@@ -404,8 +399,7 @@ class _ReadListState extends State<ReadList> {
             ),
           ),
         if (hasFeatured) ..._featured(lib, t, featured),
-        // 내 읽기 목록. 더하기는 목록 아래 '+ 책 추가' 줄 하나(읽을 책·다 읽은 책이나 책 없이 읽기를 여러 개 골라 더한다).
-        // 제목 오른쪽 +는 2026-11-25 뺐다 되살렸다가 2026-11-26 사용자 '내 읽기 목록 옆에 있는 + 지워줘'로 다시 뺐다
+        // 내 읽기 목록. 책 넣기는 목록 아래 '+ 책 추가' 줄 하나(제목 오른쪽 +는 2026-11-26 사용자 '내 읽기 목록 옆에 있는 + 지워줘')
         Padding(
           padding: const EdgeInsets.only(top: Space.xl),
           // 구역 제목은 앱 공통 구역 제목. 줄 높이는 누르는 높이(+가 있던 때와 아래 목록 자리가 같게)
@@ -414,25 +408,28 @@ class _ReadListState extends State<ReadList> {
             child: Align(alignment: Alignment.centerLeft, child: Semantics(header: true, child: Text('내 읽기 목록', style: AppType.section))),
           ),
         ),
-        if (rest.isNotEmpty || restNoBook)
+        if (rest.isNotEmpty || wait.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: Space.xs),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final id in rest) _row(lib, t, id), if (restNoBook) _row(lib, t, null)]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final id in rest) _row(lib, t, id),
+              for (final id in folded ? wait.take(_waitingShown) : wait) _row(lib, t, id),
+              // 접기는 두지 않는다: 다른 탭에 갔다 오면 다시 다섯 권
+              if (folded) TextLink(label: '더 보기', soft: true, start: true, onPress: () => setState(() => _allWaiting = true)),
+            ]),
           ),
-        // 첫 사용(목록이 빔)에는 두지 않는다: 아래 안내 단추와 같은 일이라 헷갈렸다(2026-11-20 사용자 '+랑 책 추가랑 무슨 차이야')
-        if (hasRows)
-          _addRow(openPicker)
+        if (hasFeatured)
+          _addRow()
         else
-          // 첫 사용(2026-11-17 시안: 안내 한 줄 + 단추). 단추 이름은 하는 일대로: 읽기 목록에 고르기는 '읽기 목록에 추가'
-          // ('책 추가'는 내 책에 새 책을 넣는 일이라 이름이 같으면 헷갈린다), 고를 책이 없으면 내 책에 넣는 '책 추가'
+          // 첫 사용(2026-11-17 시안: 안내 한 줄 + 단추). 목록이 비었으니 아래 '+ 책 추가' 줄은 두지 않는다(2026-11-20 사용자 '+랑 책 추가랑 무슨 차이야')
           Padding(
             padding: const EdgeInsets.only(top: Space.l),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              WordText(noBooks ? '책을 추가하면 읽기 목록에 골라 두고 시간을 잴 수 있어요' : '읽을 책을 골라 두고 눌러서 시간을 재요', style: AppType.sub),
+              WordText('읽을 책을 추가하면 여기서 바로 시간을 잴 수 있어요', style: AppType.sub),
               const SizedBox(height: Space.m),
-              noBooks ? Btn(label: '책 추가', onPress: () => openAddBook(context)) : Btn(label: '읽기 목록에 추가', onPress: openPicker),
+              Btn(label: '책 추가', onPress: () => openAddBook(context)),
             ]),
-          )
+          ),
       ],
     );
   }

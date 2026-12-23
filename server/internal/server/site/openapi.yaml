@@ -104,8 +104,7 @@ paths:
     get:
       tags: [공개 페이지]
       operationId: getStory
-      summary: 스크롤로 보여 주는 소개 페이지(홈 시안)
-      description: 아직 개발 서버(`APP_ENV=dev`)에서만 열린다. 운영은 404.
+      summary: 스크롤로 보여 주는 소개 페이지
       security: []
       responses:
         "200":
@@ -246,7 +245,7 @@ paths:
       tags: [공개 페이지]
       operationId: getStoryShelf
       summary: 소개 페이지의 책장 꾸미기 영상
-      description: 소개 페이지(`/story`)가 스크롤에 맞춰 앞뒤로 돌리는 소리 없는 영상. Range 요청을 받는다. 개발 서버에서만 열린다.
+      description: 소개 페이지(`/story`)가 스크롤에 맞춰 앞뒤로 돌리는 소리 없는 영상. Range 요청을 받는다.
       security: []
       responses:
         "200":
@@ -264,7 +263,7 @@ paths:
       tags: [공개 페이지]
       operationId: getStoryRain
       summary: 소개 페이지의 비 오는 창 영상
-      description: 소개 페이지(`/story`)의 독서 타이머 장면 뒤에서 도는 소리 없는 영상. Range 요청을 받는다. 개발 서버에서만 열린다.
+      description: 소개 페이지(`/story`)의 독서 타이머 장면 뒤에서 도는 소리 없는 영상. Range 요청을 받는다.
       security: []
       responses:
         "200":
@@ -2047,7 +2046,7 @@ paths:
       summary: 회원 목록
       description: |
         `q`가 숫자면 사용자 번호, `@`가 있으면 이메일(주소 전체가 맞아야 한다), 그 밖에는 닉네임에 든 글자로 찾는다.
-        이메일은 가린 모양으로만 나간다. `sort=new`(가입 늦은 순)일 때만 `next`를 `before`로 주어 다음 쪽을 본다.
+        이메일은 전체가 나가고, 목록을 연 것이 조작 기록에 남는다. `sort=new`(가입 늦은 순)일 때만 `next`를 `before`로 주어 다음 쪽을 본다.
       security:
         - adminSession: []
       parameters:
@@ -2056,6 +2055,7 @@ paths:
         - { name: role, in: query, schema: { type: string, enum: [user, admin] } }
         - { name: login, in: query, schema: { type: string, enum: [google, kakao, apple, device] }, description: "device는 로그인을 마치지 않은 계정. 이 값으로 거르거나 사용자 번호로 찾을 때만 나온다(목록과 통계는 로그인을 마친 회원만 센다)" }
         - { name: platform, in: query, schema: { type: string, enum: [ios, android, unknown] }, description: "그 기기로 로그인한 적이 있는 회원. unknown은 기기를 아직 모르는 회원(2026-12-18 전에 로그인한 뒤 앱을 다시 열지 않음)" }
+        - { name: review, in: query, schema: { type: string, enum: [only, all] }, description: "없으면 스토어 심사 계정을 뺀다(`q`로 찾을 때는 빼지 않는다). only는 심사 계정만" }
         - { name: sort, in: query, schema: { type: string, enum: [new, seen], default: new } }
         - { name: before, in: query, schema: { type: integer, format: int64 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
@@ -2068,6 +2068,7 @@ paths:
                 type: object
                 properties:
                   total: { type: integer, format: int64, description: 조건 전체의 수 }
+                  reviewers: { type: integer, format: int64, description: 회원 수와 통계에서 빼는 스토어 심사 계정의 수 }
                   next: { type: integer, format: int64, nullable: true }
                   items:
                     type: array
@@ -2076,12 +2077,13 @@ paths:
                       properties:
                         id: { type: integer, format: int64 }
                         nickname: { type: string }
+                        reviewer: { type: boolean, description: "스토어 심사 계정. 구글 심사 주소의 모양이고 가입한 지 하루가 지나서는 쓰지 않았거나, 운영자가 정한 것" }
                         role: { type: string }
                         createdAt: { type: string, format: date-time }
                         lastSeenAt: { type: string, format: date-time }
                         logins: { type: array, items: { type: string } }
                         platforms: { type: array, items: { type: string, enum: [ios, android] }, description: "로그인한 기기의 종류. 앱이 홈을 열 때 알림을 물으며 보내는 platform으로 적는다. 비면 모름" }
-                        email: { type: string, description: 먼저 연결한 로그인의 이메일. `a***@example.com`처럼 가린다 }
+                        email: { type: string, description: 먼저 연결한 로그인의 이메일. 받지 못했으면 빈 글자 }
                         suspendedAt: { type: string, format: date-time, nullable: true }
                         plus: { type: boolean, description: 지금 유효한 구독이 있는지 }
                         books: { type: integer, format: int64 }
@@ -2097,7 +2099,7 @@ paths:
       operationId: adminUserDetail
       summary: 회원 한 사람
       description: |
-        가입 · 마지막 이용 · 기록 수 · 최근 30일 이용, 로그인 수단(이메일은 `a***@example.com`처럼 가린다), 기기 종류(`user.platforms`)와
+        가입 · 마지막 이용 · 기록 수 · 최근 30일 이용, 로그인 수단(이메일 전체), 기기 종류(`user.platforms`)와
         지금 로그인해 있는 기기 수(`user.devices`, 그중 `user.devicesIos` · `user.devicesAndroid`, 나머지는 모름),
         보낸 문의 30건, 결제 문의 기록 30건, 겪은 오류 20가지, 자주 연 화면 12개. 결제 기록은 `/admin/iap/users/{id}`에 있다.
       security:
@@ -2143,35 +2145,6 @@ paths:
         "400": { description: 번호 모양이 틀림 }
         "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
         "409": { description: 운영자 계정(`admin_is_operator`) }
-  /admin/users/{id}/email:
-    post:
-      tags: [관리자]
-      operationId: adminUserEmail
-      summary: 로그인 이메일 전체 보기
-      description: |
-        목록과 상세의 이메일은 가린 모양이다. 문의에 답하거나 본인인지 확인할 때만 한 사람씩 연다.
-        바꾸는 것은 없지만 조작 기록에 빠짐없이 남기려고 POST다. 주소 자체는 기록하지 않는다.
-      security:
-        - adminSession: []
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
-      responses:
-        "200":
-          description: 연결한 순서대로
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  userId: { type: integer, format: int64 }
-                  logins:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        provider: { type: string, enum: [google, kakao, apple] }
-                        email: { type: string, description: 받지 못했으면 빈 글자 }
-        "404": { description: 로그인하지 않음 · 연결한 로그인이 없음 }
   /admin/users/{id}/suspension:
     post:
       tags: [관리자]
@@ -2205,6 +2178,38 @@ paths:
                   userId: { type: integer, format: int64 }
                   suspended: { type: boolean }
         "400": { description: 정지인데 까닭이 없거나 300자를 넘음 }
+        "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
+        "409": { description: 운영자 계정(`admin_is_operator`) }
+  /admin/users/{id}/reviewer:
+    post:
+      tags: [관리자]
+      operationId: adminUserReviewer
+      summary: 스토어 심사 계정인지 정하기
+      description: 자동으로 가린 것보다 먼저다. 회원 수와 통계에서 빼는 데만 쓰고 앱을 쓰는 데는 영향이 없다. 바꾼 일은 조작 기록에 남는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewer]
+              properties:
+                reviewer: { type: boolean, description: true면 심사 계정, false면 진짜 회원 }
+      responses:
+        "200":
+          description: 바꾼 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  reviewer: { type: boolean }
+        "400": { description: reviewer가 없음 }
         "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
         "409": { description: 운영자 계정(`admin_is_operator`) }
   /admin/ai:
@@ -2781,6 +2786,56 @@ paths:
                   exitsSince: { type: string, format: date-time, nullable: true, description: 가장 오래된 탈퇴 기록 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/downloads:
+    get:
+      tags: [관리자]
+      operationId: adminDownloads
+      summary: 앱을 받은 수(App Store · Google Play, 날마다)
+      description: |
+        서버가 6시간마다 두 스토어의 보고서를 받아 쌓아 둔 수다. 스토어는 하루에서 며칠 늦게 준다. 아직 주지 않은 날은 값이 `null`이고, 받은 사람이 없는 날은 0이다.
+        애플(`apple`)은 앱을 처음 받은 계정 수이고 하루는 미국 태평양 시간이다. 구글(`google`)은 앱을 새로 깐 기기 수이고 비공개 테스트로 깐 기기도 들어간다.
+        `appleAgain` · `googleAgain`은 지웠다 다시 받은 수(보고서에 없으면 `null`)다. `signups`는 같은 기간에 가입한 회원 수(한국 시간)다.
+        스토어 값을 넣지 않은 서버(개발 서버)는 `connected`가 false이고 `missing`에 빠진 환경 변수 이름이 온다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, description: "7~365, 또는 all(가진 날 전부)", schema: { type: string, default: "30" } }
+      responses:
+        "200":
+          description: 다운로드 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date }
+                  signups: { type: integer }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        apple: { type: integer, nullable: true }
+                        appleAgain: { type: integer, nullable: true }
+                        google: { type: integer, nullable: true }
+                        googleAgain: { type: integer, nullable: true }
+                  stores:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        store: { type: string, enum: [apple, google] }
+                        connected: { type: boolean }
+                        missing: { type: array, items: { type: string } }
+                        problem: { type: string, enum: ["", key, permission, report, down], description: 마지막으로 받지 못한 까닭 }
+                        syncedAt: { type: string, format: date-time, nullable: true }
+                        since: { type: string, format: date, nullable: true }
+                        until: { type: string, format: date, nullable: true }
+                        total: { type: integer }
+                        again: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /admin/paymetrics:
     get:
       tags: [관리자]
@@ -3083,6 +3138,74 @@ paths:
           description: 옛 판본이거나 지금 상태에서 할 수 없는 결정
         "410":
           description: 그 초안이 없음
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/clips:
+    get:
+      tags: [관리자]
+      operationId: adminListMarketingClips
+      summary: 배경 영상을 AI 비서에게 맡긴 쇼츠의 상태
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 쇼츠 목록과 아직 할 일로 만들지 않은 요청 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requests: { type: integer, description: 기다리는 요청 수 }
+                  specs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        title: { type: string }
+                        status: { type: string, enum: [waiting, making, failed, done], description: "waiting 영상을 기다림 · making 만드는 중 · failed 실패 · done 검수에 올림" }
+                        error: { type: string }
+                        total: { type: integer, description: 맡긴 영상 수 }
+                        ready: { type: integer, description: 받은 영상 수 }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410":
+          description: 이 기능이 없는 옛 데몬
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/clips/requests:
+    post:
+      tags: [관리자]
+      operationId: adminRequestMarketingClip
+      summary: 쇼츠 만들기 요청
+      description: 데몬이 할 일로 만들고, 완성되면 검수 목록에 올라온다. 요청만으로는 게시되지 않는다. 본문 8KiB.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [about]
+              properties:
+                about: { type: string, maxLength: 500, description: 무엇을 만들지 }
+      responses:
+        "200":
+          description: 받음
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410":
+          description: 이 기능이 없는 옛 데몬
         "502":
           description: 데몬이 응답하지 않음
         "503":

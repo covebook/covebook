@@ -22,23 +22,26 @@ Widget brandLogo(String provider, {double size = 36}) => switch (provider) {
     };
 
 class BrandButton extends StatefulWidget {
-  const BrandButton({super.key, required this.label, required this.bg, required this.fg, required this.logo, required this.onPress, required this.border});
+  const BrandButton({super.key, required this.label, required this.bg, required this.fg, required this.logo, required this.onPress, required this.border, this.hint});
 
-  BrandButton.kakao({Key? key, required VoidCallback? onPress})
-      : this(key: key, label: '카카오로 계속하기', bg: const Color(0xFFFEE500), fg: const Color(0xD9000000), logo: SvgPicture.string(_kakaoSvg, width: 20, height: 20), border: null, onPress: onPress);
+  BrandButton.kakao({Key? key, required VoidCallback? onPress, String? hint})
+      : this(key: key, hint: hint, label: '카카오로 계속하기', bg: const Color(0xFFFEE500), fg: const Color(0xD9000000), logo: SvgPicture.string(_kakaoSvg, width: 20, height: 20), border: null, onPress: onPress);
 
-  const BrandButton.apple({Key? key, required VoidCallback? onPress})
-      : this(key: key, label: 'Apple로 계속하기', bg: const Color(0xFF000000), fg: const Color(0xFFFFFFFF), logo: const Icon(Icons.apple, size: 22, color: Color(0xFFFFFFFF)), border: null, onPress: onPress);
+  const BrandButton.apple({Key? key, required VoidCallback? onPress, String? hint})
+      : this(key: key, hint: hint, label: 'Apple로 계속하기', bg: const Color(0xFF000000), fg: const Color(0xFFFFFFFF), logo: const Icon(Icons.apple, size: 22, color: Color(0xFFFFFFFF)), border: null, onPress: onPress);
 
-  BrandButton.google({Key? key, required VoidCallback? onPress})
+  BrandButton.google({Key? key, required VoidCallback? onPress, String? hint})
       // 흰 단추(2026-11-18 사용자: 로그인 아래쪽은 회색 기운 바탕, Google은 흰색 유지, 테두리는 없앤다)
-      : this(key: key, label: 'Google로 계속하기', bg: const Color(0xFFFFFFFF), fg: const Color(0xFF1F1F1F), border: null, logo: SvgPicture.string(_googleSvg, width: 20, height: 20), onPress: onPress);
+      : this(key: key, hint: hint, label: 'Google로 계속하기', bg: const Color(0xFFFFFFFF), fg: const Color(0xFF1F1F1F), border: null, logo: SvgPicture.string(_googleSvg, width: 20, height: 20), onPress: onPress);
 
   final String label;
   final Color bg, fg;
   final Color? border;
   final Widget logo;
   final VoidCallback? onPress;
+
+  /// 화면 읽기에 덧붙이는 말(단추 위 말풍선과 같은 글)
+  final String? hint;
 
   static const _kakaoSvg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M12 3.2C6.7 3.2 2.4 6.6 2.4 10.8c0 2.7 1.8 5.1 4.5 6.4l-.9 3.4c-.1.3.3.5.5.4l4-2.7c.5.1 1 .1 1.5.1 5.3 0 9.6-3.4 9.6-7.6S17.3 3.2 12 3.2z"/></svg>';
@@ -61,6 +64,7 @@ class _BrandButtonState extends State<BrandButton> {
       container: true,
       button: true,
       label: widget.label,
+      hint: widget.hint,
       enabled: !off,
       onTap: widget.onPress,
       excludeSemantics: true,

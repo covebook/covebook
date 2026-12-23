@@ -3,6 +3,7 @@
 // 같은 자리 · 같은 크기의 일반 아이콘을 둔다(유료 상품 화면에 남의 상표를 쓰지 않는다).
 library;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../scene_config/skin.dart';
@@ -87,6 +88,15 @@ class _Phone extends StatelessWidget {
                           child: art,
                         ),
                 ),
+                // 아이폰에서는 앞 카메라 자리를 아이폰 모양으로
+                if (defaultTargetPlatform == TargetPlatform.iOS)
+                  Positioned(
+                    left: size.width / 2 - 17,
+                    top: 7.6,
+                    width: 34,
+                    height: 10,
+                    child: const DecoratedBox(decoration: BoxDecoration(color: Color(0xFF000000), borderRadius: BorderRadius.all(Radius.circular(5)))),
+                  ),
                 for (final (x, y, r, fill, ink, icon) in _apps)
                   Positioned(
                     left: x - r,

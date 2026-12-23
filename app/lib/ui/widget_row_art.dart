@@ -41,8 +41,11 @@ class RowSource {
 
 /// 위젯 한 칸 그림: 화소(RGBA, 알파를 곱한 값)와 책마다 누르는 자리 [왼, 위, 오른, 아래](px)
 class WidgetRowArt {
-  const WidgetRowArt(this.width, this.height, this.wide, this.cut, this.hits);
+  const WidgetRowArt(this.width, this.height, this.wide, this.cut, this.hits, {int? safe}) : safe = safe ?? width;
   final int width, height;
+
+  /// 가운데에서 꼭 남겨야 하는 폭(px): 네모난 위젯에서 양옆 벽을 잘라도 책이 잘리지 않는 한계
+  final int safe;
   final Uint8List wide, cut;
   final List<({String id, double l, double t, double r, double b})> hits;
 
@@ -62,13 +65,20 @@ const widgetEdge = 0.045;
 /// 넓힌 그림의 폭(px). 위젯 그림 상한(ShelfWidgetRenderer.MAX_W)과 같다
 const widgetArtWidth = 1000;
 
+/// 아이폰 위젯의 칸 하나(폭 ÷ 높이): 가로로 긴 위젯이 안드로이드보다 납작하다(중간 크기 338×158 · 364×170, 흰 테 안은 약 2.3).
+/// 책은 같은 크기로 두고 양옆 벽과 판만 더 넓힌다. 네모난 큰 위젯(두 칸)은 위젯이 양옆을 잘라 쓴다. 폭은 3배 화면에 맞춘다
+const iosWidgetShape = (ratio: 2.34, width: 1290);
+
 const _size = Size(390, 400);
 
 /// 한 칸의 재료(그리기 명령만 적어 둔 것). 화소로 만드는 일은 나중에 해도 구운 그림이 버려지는 것과 상관없다
 class WidgetRowShots {
-  WidgetRowShots._(this._full, this._empty, this._books, this._board, this._at, this.hits);
+  WidgetRowShots._(this._full, this._empty, this._books, this._board, this._at, this.safe, this.hits);
   final ui.Picture _full, _empty, _books, _board;
   final _Places _at;
+
+  /// 가운데에서 꼭 남겨야 하는 폭(px)
+  final int safe;
   final List<({String id, double l, double t, double r, double b})> hits;
 
   /// 쓰지 않게 됐을 때
@@ -79,8 +89,9 @@ class WidgetRowShots {
   }
 }
 
-/// 한 칸을 그려 둔다. empty: 같은 자리(맨 윗줄인지 아닌지)의 빈 칸
-WidgetRowShots shootWidgetRow(RowSource full, RowSource empty, {Map<String, CoverPhoto> photos = const {}}) {
+/// 한 칸을 그려 둔다. empty: 같은 자리(맨 윗줄인지 아닌지)의 빈 칸.
+/// shape: 칸의 폭 ÷ 높이와 그림 폭(px). 없으면 책 줄 양옆에 [widgetEdge]만 둔다(안드로이드 · 스토어 미리보기)
+WidgetRowShots shootWidgetRow(RowSource full, RowSource empty, {Map<String, CoverPhoto> photos = const {}, ({double ratio, int width})? shape}) {
   final m = metrics.makeMetrics(_size.width);
   final g = metrics.computeRows(1, m.scale).single;
   final cam = Cam(viewPitchMin);
@@ -95,8 +106,10 @@ WidgetRowShots shootWidgetRow(RowSource full, RowSource empty, {Map<String, Cove
   final bottom = pathOf(plank).getBounds().bottom;
 
   final holeW = hole1.dx - hole0.dx;
-  final edge = holeW * widgetEdge;
-  final k = widgetArtWidth / (holeW + edge * 2); // dp → px
+  final outW = shape?.width ?? widgetArtWidth;
+  // 맨 윗줄은 천장까지라 조금 더 높다: 줄마다 책 크기가 달라지지 않게 늘 보통 칸 높이로 폭을 정한다
+  final edge = math.max(holeW * widgetEdge, shape == null ? 0.0 : ((bottom - g.top) * shape.ratio - holeW) / 2);
+  final k = outW / (holeW + edge * 2); // dp → px
 
   ui.Picture shot(RowSource s, {bool bare = false, bool plank = true}) {
     final rec = ui.PictureRecorder();
@@ -132,7 +145,7 @@ WidgetRowShots shootWidgetRow(RowSource full, RowSource empty, {Map<String, Cove
     w: (_size.width * k).ceil(),
     // 아래 끝 화소 줄은 판 모서리가 반쯤 비친 줄이라 뺀다(위젯 아래에 어두운 선이 남았다)
     h: ((bottom - top) * k).floor() - 1,
-    outW: widgetArtWidth,
+    outW: outW,
     ox: ((hole0.dx - edge) * k).round(),
     edge: edge * k,
     backL: back0.dx * k,
@@ -140,11 +153,13 @@ WidgetRowShots shootWidgetRow(RowSource full, RowSource empty, {Map<String, Cove
     backT: full.row.top ? (back0.dy - top) * k : 0,
     frontT: (at(0, 0, -shelfFront).dy - top) * k,
   );
-  return WidgetRowShots._(shot(full), shot(empty), shot(full, bare: true, plank: false), board(), places, [
+  // 양옆을 자를 수 있는 한계: 책이 꽂히는 폭(앱의 칸 폭). 이만큼은 남아야 끝에 꽂은 책도 잘리지 않는다
+  final safe = (holeW * k).ceil();
+  return WidgetRowShots._(shot(full), shot(empty), shot(full, bare: true, plank: false), board(), places, safe, [
     for (final b in full.row.books)
       () {
         final r = pathOf(bookOutlinePoints(cam, px, b)).getBounds();
-        double x(double v) => ((v - hole0.dx + edge) * k).clamp(0, widgetArtWidth).toDouble();
+        double x(double v) => ((v - hole0.dx + edge) * k).clamp(0, outW).toDouble();
         double y(double v) => ((v - top) * k).clamp(0, places.h).toDouble();
         return (id: b.id, l: x(r.left), t: y(r.top), r: x(r.right), b: y(r.bottom));
       }(),
@@ -157,7 +172,7 @@ Future<WidgetRowArt> finishWidgetRow(WidgetRowShots shots) async {
   try {
     final input = _Input(p, await _pixels(shots._full, p.w, p.h), await _pixels(shots._empty, p.w, p.h), await _pixels(shots._books, p.w, p.h), await _pixels(shots._board, p.outW, p.h));
     final (wide, cut) = await compute(_compose, input);
-    return WidgetRowArt(p.outW, p.h, wide, cut, shots.hits);
+    return WidgetRowArt(p.outW, p.h, wide, cut, shots.hits, safe: shots.safe);
   } finally {
     shots.dispose();
   }

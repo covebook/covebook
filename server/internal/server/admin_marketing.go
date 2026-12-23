@@ -207,3 +207,43 @@ func (s *Server) adminMarketingDecide(w http.ResponseWriter, r *http.Request) er
 	}
 	return marketingJSON(w, res)
 }
+
+// adminMarketingClips는 배경 영상을 바깥 AI 비서에게 맡긴 쇼츠의 상태를 준다. GET /admin/marketing/clips
+func (s *Server) adminMarketingClips(w http.ResponseWriter, r *http.Request) error {
+	if !adminOK(r) {
+		return notFound
+	}
+	res, err := marketingDo(r, marketingClient, "GET", "/api/clips", nil)
+	if err != nil {
+		return err
+	}
+	return marketingJSON(w, res)
+}
+
+// adminMarketingClipRequest는 쇼츠 하나를 만들어 달라고 한다. POST /admin/marketing/clips/requests {"about":"..."}
+// 만든 것은 검수 목록에 올라온다. 이 요청만으로는 게시되지 않는다
+func (s *Server) adminMarketingClipRequest(w http.ResponseWriter, r *http.Request) error {
+	who, ok := adminWho(r)
+	if !ok {
+		return notFound
+	}
+	var in struct {
+		About string `json:"about"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	in.About = strings.TrimSpace(in.About)
+	if in.About == "" {
+		return apiError{400, "about_required", "무엇을 만들지 적어 주세요"}
+	}
+	if len([]rune(in.About)) > 500 {
+		return apiError{400, "about_too_long", "500자까지 적을 수 있어요"}
+	}
+	res, err := marketingDo(r, marketingClient, "POST", "/api/clips/requests", map[string]string{"about": in.About, "by": clip(who, 40)})
+	if err != nil {
+		return err
+	}
+	return marketingJSON(w, res)
+}

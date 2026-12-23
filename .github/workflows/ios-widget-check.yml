@@ -12,10 +12,14 @@ on:
         description: '가상 아이폰 홈 화면에 위젯을 올려 단추까지 눌러 보고 사진을 남긴다(결과물 ios-widget-home)'
         type: boolean
         default: false
+      only:
+        description: '비우면 전부, clear면 투명형과 투명 홈 화면만, backdrop이면 투명형의 잠금(결제를 켠 빌드)과 배경 맞추기만'
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
-  group: ios-widget-check
+  group: ios-widget-check-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   compile:
@@ -42,7 +46,7 @@ jobs:
       - name: Attach widget target (CI copy only)
         run: bundle exec ruby ios/tool/add_reading_widget.rb
       - name: Build app with widget for simulator
-        run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.home && 'true' || 'false' }}
+        run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.home && 'true' || 'false' }} --dart-define=IAP=${{ inputs.only == 'backdrop' && 'true' || 'false' }}
       - name: Widget is embedded
         run: |
           ls build/ios/iphonesimulator/Runner.app/PlugIns
@@ -65,19 +69,39 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch "$UDID" app.covebook
-          sleep 100
+          # 앱이 책장을 굽고 위젯 그림을 넘길 때까지(가상 기기는 느리다)
+          for i in $(seq 1 40); do
+            sleep 8
+            G=$(xcrun simctl get_app_container "$UDID" app.covebook groups 2>/dev/null | awk '/group.app.covebook/ {print $2}' | head -1)
+            if [ -n "$G" ] && [ "$(ls "$G/shelf-widget" 2>/dev/null | wc -l)" -ge 4 ]; then echo "위젯 그림 도착 $((i * 8))초"; break; fi
+          done
+          sleep 12
           xcrun simctl io "$UDID" screenshot "$OUT/00-app.png" || true
           # 앱과 위젯이 같은 저장소를 보는지(앱 그룹), 앱이 넘긴 값의 모양
           xcrun simctl get_app_container "$UDID" app.covebook groups | tee "$OUT/groups.txt" || true
           G=$(awk '/group.app.covebook/ {print $2}' "$OUT/groups.txt" | head -1)
-          if [ -n "$G" ]; then ls -R "$G" | head -40; plutil -p "$G/Library/Preferences/group.app.covebook.plist" | cut -c1-600 | tee "$OUT/data-before.txt" || true; fi
+          if [ -n "$G" ]; then ls -R "$G" | head -40; plutil -p "$G/Library/Preferences/group.app.covebook.plist" | cut -c1-900 | tee "$OUT/data-before.txt" || true; cp -R "$G/shelf-widget" "$OUT/rows" || true; fi
           echo "GROUP=$G" >> "$GITHUB_ENV"
       - name: Put the widget on the home screen and press its buttons
         if: inputs.home
         run: |
           bundle exec ruby ../.github/qa/ios_widget_home.rb "$RUNNER_TEMP/wui"
-          TEST_RUNNER_OUT="$OUT" xcodebuild test -project "$RUNNER_TEMP/wui/WidgetHome.xcodeproj" -scheme WidgetHome -destination "id=$UDID" \
-            -derivedDataPath "$RUNNER_TEMP/wui/dd" -resultBundlePath "$OUT/result.xcresult" 2>&1 | tail -60
+          # 위젯 첫 두 칸에 꽂힌 책 제목(앱이 넘긴 값에서)
+          BOOKS=$(python3 - "$GROUP/Library/Preferences/group.app.covebook.plist" <<'PY'
+          import json, plistlib, sys
+          try:
+              d = plistlib.load(open(sys.argv[1], 'rb'))
+              books = json.loads(d['rw.data'])['books']
+              ids = [h[0] for r in json.loads(d['sw.rows']) for h in json.loads(r['hits'])]
+              print('|'.join(books[i]['title'] for i in ids if i in books))
+          except Exception as e:
+              print('', end='')
+              print('BOOKS', repr(e), file=sys.stderr)
+          PY
+          )
+          echo "books: $BOOKS"
+          TEST_RUNNER_ONLY="${{ inputs.only }}" TEST_RUNNER_APPDATA="$(xcrun simctl get_app_container "$UDID" app.covebook data)" TEST_RUNNER_BOOKS="$BOOKS" TEST_RUNNER_OUT="$OUT" xcodebuild test -project "$RUNNER_TEMP/wui/WidgetHome.xcodeproj" -scheme WidgetHome -destination "id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/wui/dd" -resultBundlePath "$RUNNER_TEMP/wui/result.xcresult" 2>&1 | tail -60
           if [ -n "$GROUP" ]; then plutil -p "$GROUP/Library/Preferences/group.app.covebook.plist" | cut -c1-600 > "$OUT/data-after.txt" || true; fi
           xcrun simctl spawn "$UDID" log show --last 8m --style compact --predicate 'process CONTAINS "ReadingWidget"' > "$OUT/widget.log" 2>&1 || true
           cat "$OUT/steps.txt" || true

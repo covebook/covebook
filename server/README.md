@@ -52,7 +52,8 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
   - 회원 관리(V35 `users.suspended_at` · `suspended_reason`, `admin_moderation.go`): `회원` 탭에서 한 사람을 열어 이용을 정지하거나 풀고 계정을 지운다. 운영자 등급인 계정은 등급을 먼저 빼야 한다
     - 정지: `POST /admin/users/{id}/suspension {"suspended":true,"reason":"까닭"}`, 풀기는 `{"suspended":false}`. 정지한 계정의 앱 요청은 `403 account_suspended`이고 앱은 그 문구를 그대로 보여 준다(앱 새 판이 필요 없다). 내 정보 · 문의 · 회원탈퇴 · 결제 경로는 정지 중에도 된다(`userAny`). 기록은 지우지 않는다. 까닭은 운영자만 보고 조작 기록에는 적지 않는다
     - 삭제: `DELETE /admin/users/{id}`. 앱의 회원탈퇴와 같은 길로 지운다(되돌릴 수 없음). 이탈 통계에는 넣지 않는다
-    - 보이는 것: 가입 · 마지막 이용 · 로그인 수단(이메일은 가림) · 구독 · 기록의 수와 사진 크기. 남긴 글 · 사진 · 읽은 책 제목은 보이지 않는다
+    - 보이는 것: 가입 · 마지막 이용 · 로그인 수단(이메일. 화면에서는 가려 두고 눈 표시를 누르면 그 열이 모두 보인다. 목록과 상세를 연 사람은 조작 기록에 남고, CSV에서는 가린다) · 구독 · 기록의 수와 사진 크기. 남긴 글 · 사진 · 읽은 책 제목은 보이지 않는다
+    - 스토어 심사 계정(V48): 구글이 앱을 낼 때마다 새 계정으로 들어온다. 주소가 `영문이름.숫자다섯자리@gmail.com`이거나 구글 시험실 주소이고 가입한 지 하루가 지나서는 쓰지 않은 계정을 심사 계정으로 보고, 회원 수와 통계(이용 현황 · 활성 · 이탈 · 재방문 · 화면 기록)에서 뺀다. 자동으로 못 가린 것(애플 심사)은 `POST /admin/users/{id}/reviewer`로 정한다. 오류와 결제 기록에서는 빼지 않는다
   - 결제 현황과 한 사용자의 결제 기록, 주문 번호로 사용자 찾기(`lookup`), 거래를 스토어에 다시 묻기: `/admin/iap/...`(결제가 켜져 있을 때)
 - 페이지를 고칠 때: `<script>`와 `<style>`은 하나씩만 둔다(서버가 그 둘의 해시만 허용한다). `style="..."` 속성, `onclick` 같은 속성, 밖에서 불러오는 스크립트는 브라우저가 막는다. 서버에서 받은 값은 `textContent`로만 넣는다
 
@@ -67,7 +68,11 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
 - 스위치: `IAP_ENABLED=1`이고 스토어 키(`IAP_APPLE_*`, `IAP_GOOGLE_*`)가 있을 때만 결제 경로가 붙는다. 꺼져 있으면 `/healthz`의 `iap`가 false다
 - 스토어 설정은 스토어마다 따로 본다. 한쪽이 틀리면 그쪽만 꺼지고 나머지는 켜진다. 틀린 설정과 구글 알림 인증 누락은 `iap alert:` 로그와 `/admin/iap/stats`의 `configProblems`로 나온다
 - 경보를 디스코드로 받기(#39): `ALERT_DISCORD_WEBHOOK`에 디스코드 채널의 웹훅 주소(`https://discord.com/api/webhooks/<id>/<token>`)를 넣으면 `iap alert:` 로그와 같은 글이 그 채널로도 간다(`internal/server/alert.go`). 주소는 비밀이라 로그에 남기지 않고, 디스코드 주소 모양이 아니면 켜지지 않는다(`alert webhook off` 로그). 같은 글은 6시간에 한 번만 보낸다. 실패하면 `alert webhook failed` 로그만 남고 다시 보내지 않는다. 연결 시험은 관리자 화면 `결제 현황` 탭의 '경보 시험 보내기'(`POST /admin/alert/test`, 설정이 없으면 409)
-- 마케팅 콘텐츠 검수(관리자 화면 `마케팅 > 콘텐츠 검수`): 인스타그램 게시물 · 스레드 글 · 쇼츠 초안을 보고 승인 · 수정요청 · 반려한다. 초안과 결정 기록은 이 서버에 없고 따로 도는 검수 데몬(contentdesk)에 있다. 서버는 운영자 세션을 확인한 뒤 `GET /admin/marketing/drafts`, `GET /admin/marketing/drafts/{id}/files/{n}`, `POST /admin/marketing/drafts/{id}/decision`을 데몬으로 넘겨 주기만 한다(`internal/server/admin_marketing.go`). `MARKETING_URL`(데몬 주소)과 `MARKETING_TOKEN`(데몬의 검수 토큰)을 둘 다 넣은 서버에서만 켜지고, 비어 있으면 화면에 '이어져 있지 않아요'가 보인다(`503 marketing_off`). 토큰은 서버만 알고 브라우저로 가지 않는다. 결정한 사람은 로그인한 운영자로 남는다. 승인은 공개 게시로 이어지므로 조작 기록에 남는다. 초안의 그림과 영상을 보이려고 관리자 페이지의 CSP에 `img-src blob:`과 `media-src blob:`을 더했다(주소에는 세션을 실을 수 없어 헤더로 받아 와 넣는다)
+- 마케팅 콘텐츠 검수(관리자 화면 `마케팅 > 콘텐츠 검수`): 인스타그램 게시물 · 스레드 글 · 쇼츠 초안을 보고 승인 · 수정요청 · 반려한다. 초안과 결정 기록은 이 서버에 없고 따로 도는 검수 데몬(contentdesk)에 있다. 서버는 운영자 세션을 확인한 뒤 `GET /admin/marketing/drafts`, `GET /admin/marketing/drafts/{id}/files/{n}`, `POST /admin/marketing/drafts/{id}/decision`을 데몬으로 넘겨 주기만 한다(`internal/server/admin_marketing.go`). `MARKETING_URL`(데몬 주소)과 `MARKETING_TOKEN`(데몬의 검수 토큰)을 둘 다 넣은 서버에서만 켜지고, 비어 있으면 화면에 '이어져 있지 않아요'가 보인다(`503 marketing_off`). 토큰은 서버만 알고 브라우저로 가지 않는다. 결정한 사람은 로그인한 운영자로 남는다. 승인은 공개 게시로 이어지므로 조작 기록에 남는다. `쇼츠 요청` 단추는 `POST /admin/marketing/clips/requests`로 만들 소재를 데몬에 넘기고, 진행 상태는 `GET /admin/marketing/clips`로 본다. 배경 영상은 AI 비서가 데몬에 직접 올린다(이 서버를 거치지 않는다). 초안의 그림과 영상을 보이려고 관리자 페이지의 CSP에 `img-src blob:`과 `media-src blob:`을 더했다(주소에는 세션을 실을 수 없어 헤더로 받아 와 넣는다)
+- 다운로드 수(관리자 화면 `살펴보기 > 다운로드`): 두 스토어의 보고서를 6시간마다 받아 `store_downloads`(V47)에 날마다의 수로 쌓는다(`internal/server/store_downloads.go`, `GET /admin/downloads`). 값을 넣은 스토어만 켜지고, 아니면 화면에 '연결 전'과 빠진 이름이 보인다. 운영 서버에만 넣는다
+  - App Store: `STORE_APPLE_KEY_P8`(App Store Connect API **팀 키**의 `.p8` 내용이나 그 base64, 역할은 판매), `STORE_APPLE_KEY_ID`(그 키의 ID), `STORE_APPLE_VENDOR`(판매자 번호, App Store Connect의 지불 및 재무 보고서 화면에 있다). 발급자 ID는 결제의 `IAP_APPLE_ISSUER_ID`를 같이 쓴다. 결제에 쓰는 인앱 구입 키로는 받을 수 없다
+  - Google Play: `STORE_GOOGLE_BUCKET`(Play Console '보고서 다운로드 > 통계'의 Cloud Storage 주소). 키는 결제의 `IAP_GOOGLE_KEY_JSON`을 같이 쓰고, Play Console에서 그 서비스 계정에 계정 권한 '앱 정보 보기'를 줘야 한다
+  - 애플은 앱을 처음 받은 계정(태평양 시간의 하루, 다음 날 나옴), 구글은 새로 깐 기기(비공개 테스트 포함, 며칠 늦음)를 센다. 받지 못하면 화면에 까닭이 보이고 `store_downloads … failed` 로그가 한 번 남는다
 - 규칙(`covebookIAPRules`): 대상은 연도 책장(`"2026"`), 대상마다 돈을 내고 여는 칸은 최대 3칸이다(ADR-0002 D1)
 - 샌드박스(TestFlight, 심사) 구매는 `IAP_ALLOW_SANDBOX=1`일 때만 지급한다(ADR-0002 D15)
 - 사업자 정보는 `IAP_SELLER_JSON`으로 넣고 `/iap/me`의 `seller`로 나간다. 값은 저장소에 적지 않는다

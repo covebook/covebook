@@ -106,12 +106,12 @@ void main() {
   });
 }
 
-// 결제 화면 첫 줄은 실제로 잠겨 있는 혜택만 적는다: 투명 위젯은 안드로이드에만 있다. 소리(ASMR)는 구독 전용이 없어 적지 않는다
+// 결제 화면 첫 줄은 실제로 잠겨 있는 혜택만 적는다: 투명 위젯은 아이폰에서 iOS 17부터 놓을 수 있다. 소리(ASMR)는 구독 전용이 없어 적지 않는다
 void planCopyTests() {
-  test('플러스 혜택: 안드로이드만 투명 위젯을 적고, 없는 혜택은 적지 않는다', () {
+  test('플러스 혜택: 투명 위젯까지 적고, 없는 혜택은 적지 않는다', () {
     List<String> texts(bool android) => [for (final b in plusBenefits(android: android)) b.$2];
     expect(texts(true), ['호두나무, 흰색 선반', '크림, 세이지 벽지', '투명 책장 위젯']);
-    expect(texts(false), ['호두나무, 흰색 선반', '크림, 세이지 벽지']);
+    expect(texts(false), ['호두나무, 흰색 선반', '크림, 세이지 벽지', '투명 책장 위젯(iOS 17부터)']);
     expect(kPlusFreeNote, contains('구독하지 않아도 그대로 쓸 수 있어요'));
   });
 }

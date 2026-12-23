@@ -160,6 +160,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	var o struct {
 		Users      int64 `json:"users"`
+		Reviewers  int64 `json:"reviewers"` // 회원 수에서 뺀 스토어 심사 계정
 		New1       int64 `json:"newToday"`
 		New7       int64 `json:"new7d"`
 		New30      int64 `json:"new30d"`
@@ -178,21 +179,22 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	const today = "date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'"
 	err := s.DB.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM users u WHERE `+isMember+`),
+		(SELECT count(*) FROM users u WHERE `+isSignedUp+` AND `+isReviewer+`),
 		(SELECT count(*) FROM users u WHERE created_at >= `+today+` AND `+isMember+`),
 		(SELECT count(*) FROM users u WHERE created_at >= now()-interval '7 days' AND `+isMember+`),
 		(SELECT count(*) FROM users u WHERE created_at >= now()-interval '30 days' AND `+isMember+`),
 		(SELECT count(DISTINCT t.user_id) FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.last_used_at >= now()-interval '1 day' AND `+isMember+`),
 		(SELECT count(DISTINCT t.user_id) FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.last_used_at >= now()-interval '7 days' AND `+isMember+`),
 		(SELECT count(DISTINCT t.user_id) FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.last_used_at >= now()-interval '30 days' AND `+isMember+`),
-		(SELECT count(*) FROM my_books WHERE deleted_at IS NULL),
-		(SELECT count(*) FROM sessions WHERE deleted_at IS NULL),
-		(SELECT count(*) FROM bookmarks WHERE deleted_at IS NULL),
-		(SELECT count(*) FROM essays WHERE deleted_at IS NULL),
-		(SELECT floor(COALESCE(sum(duration_ms),0)/60000)::bigint FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days'),
+		(SELECT count(*) FROM my_books WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+`),
+		(SELECT count(*) FROM sessions WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+`),
+		(SELECT count(*) FROM bookmarks WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+`),
+		(SELECT count(*) FROM essays WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+`),
+		(SELECT floor(COALESCE(sum(duration_ms),0)/60000)::bigint FROM sessions WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+` AND started_at >= now()-interval '7 days'),
 		(SELECT count(*) FROM inquiries WHERE status='open'),
-		(SELECT count(DISTINCT user_id) FROM my_books WHERE deleted_at IS NULL),
-		(SELECT count(DISTINCT user_id) FROM sessions WHERE deleted_at IS NULL AND started_at >= now()-interval '7 days')`).
-		Scan(&o.Users, &o.New1, &o.New7, &o.New30, &o.Active1, &o.Active7, &o.Active30, &o.Books, &o.Sessions, &o.Bookmarks, &o.Essays, &o.ReadMin7, &o.OpenAsks, &o.WithBooks, &o.WithReads7)
+		(SELECT count(DISTINCT user_id) FROM my_books WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+`),
+		(SELECT count(DISTINCT user_id) FROM sessions WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+` AND started_at >= now()-interval '7 days')`).
+		Scan(&o.Users, &o.Reviewers, &o.New1, &o.New7, &o.New30, &o.Active1, &o.Active7, &o.Active30, &o.Books, &o.Sessions, &o.Bookmarks, &o.Essays, &o.ReadMin7, &o.OpenAsks, &o.WithBooks, &o.WithReads7)
 	if err != nil {
 		return err
 	}
@@ -215,10 +217,10 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.DB.Query(ctx, `WITH days AS (
 			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS d),
 		u AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM users u WHERE `+isMember+` GROUP BY 1),
-		b AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM my_books WHERE deleted_at IS NULL GROUP BY 1),
-		x AS (SELECT (started_at `+kst+` AS d, count(*) AS n, count(DISTINCT user_id) AS readers FROM sessions WHERE deleted_at IS NULL GROUP BY 1),
-		m AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM bookmarks WHERE deleted_at IS NULL GROUP BY 1),
-		e AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM essays WHERE deleted_at IS NULL GROUP BY 1)
+		b AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM my_books WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+` GROUP BY 1),
+		x AS (SELECT (started_at `+kst+` AS d, count(*) AS n, count(DISTINCT user_id) AS readers FROM sessions WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+` GROUP BY 1),
+		m AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM bookmarks WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+` GROUP BY 1),
+		e AS (SELECT (created_at `+kst+` AS d, count(*) AS n FROM essays WHERE deleted_at IS NULL AND user_id NOT IN `+reviewerIDs+` GROUP BY 1)
 		SELECT to_char(days.d, 'YYYY-MM-DD'), COALESCE(u.n,0), COALESCE(b.n,0), COALESCE(x.n,0), COALESCE(x.readers,0), COALESCE(m.n,0), COALESCE(e.n,0)
 		FROM days LEFT JOIN u ON u.d=days.d LEFT JOIN b ON b.d=days.d LEFT JOIN x ON x.d=days.d LEFT JOIN m ON m.d=days.d LEFT JOIN e ON e.d=days.d
 		ORDER BY days.d DESC`, span)

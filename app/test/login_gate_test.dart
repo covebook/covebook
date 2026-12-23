@@ -2,6 +2,8 @@
 import 'package:chaekjang/features/auth/login_screen.dart';
 import 'package:chaekjang/services/sync.dart';
 import 'package:chaekjang/store/local_reset.dart';
+import 'package:chaekjang/ui/brand_button.dart';
+import 'package:chaekjang/ui/speech_hint.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,6 +11,7 @@ void main() {
   final s = SyncService.instance;
   tearDown(() {
     s.relink = null;
+    s.lastLogin = null;
     s.account = (kakao: false, google: false, apple: false, nickname: '');
     s.providers = (kakao: false, google: false, apple: false, accountDeletion: false);
   });
@@ -24,6 +27,34 @@ void main() {
     expect(find.bySemanticsLabel('카카오로 계속하기'), findsOneWidget);
     expect(find.bySemanticsLabel('Apple로 계속하기'), findsOneWidget);
     expect(find.bySemanticsLabel('Google로 계속하기'), findsOneWidget);
+  });
+
+  testWidgets('마지막에 쓴 로그인 단추 위에만 말풍선 · 처음이거나 다시 연결할 때는 없다(2026-12-23)', (t) async {
+    s.providers = (kakao: true, google: true, apple: true, accountDeletion: true);
+    await t.pumpWidget(app(true));
+    await t.pumpAndSettle();
+    expect(find.byType(SpeechHint), findsNothing);
+    for (final (provider, label, before) in [('kakao', '카카오로 계속하기', null), ('apple', 'Apple로 계속하기', '카카오로 계속하기'), ('google', 'Google로 계속하기', 'Apple로 계속하기')]) {
+      s.lastLogin = provider;
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(app(true));
+      await t.pumpAndSettle();
+      final bubble = t.getRect(find.byType(SpeechHint));
+      expect(find.text(lastLoginHint), findsOneWidget);
+      expect(bubble.bottom, lessThanOrEqualTo(t.getRect(find.text(label)).top));
+      // 위 단추를 가리지 않는다
+      if (before != null) expect(bubble.top, greaterThan(t.getRect(find.widgetWithText(BrandButton, before)).bottom));
+      expect(t.getSemantics(find.bySemanticsLabel(label)).hint, lastLoginHint);
+    }
+    s.relink = 'google';
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(home: const LoginScreen(relink: 'google')));
+    await t.pumpAndSettle();
+    expect(find.byType(SpeechHint), findsNothing);
+  });
+
+  test('마지막에 쓴 로그인은 로그아웃해도 남는다', () {
+    expect(wipesKey(lastLoginKey), isFalse);
   });
 
   testWidgets('로그인 수단을 못 받으면 다시 시도', (t) async {

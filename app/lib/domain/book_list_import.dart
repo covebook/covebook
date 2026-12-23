@@ -2,6 +2,8 @@
 // CSV·TSV·엑셀(.xlsx) 파일을 읽어 머리줄에서 ISBN·제목·저자·출판사·읽기 상태·완독일·별점 열을 찾고, 줄마다 찾을 검색어를 만든다.
 // 완독일·별점은 2026-12-17 사용자('파일의 완독일·별점을 읽게 할지' → '하자'): 전에는 읽은 책이 모두 오늘 완독으로 들어갔다.
 // 북적북적·엑셀 독서 기록처럼 머리 이름이 제각각이라 이름을 넓게 맞춘다(한국어·영어). 머리줄이 없으면 내용으로 ISBN·제목 열을 짐작한다.
+// 감상 · 메모 · 태그 · 시작일 · 다시 읽은 날 · 읽던 쪽 · 적어 둔 문장은 2026-12-23 사용자 '독서기록들 다 가져올 수 있게'([ImportExtras]).
+// 앱마다 따로 읽지 않고 열 이름의 뜻으로 맞춘다. 실제 열 이름을 보고 맞춘 것: 굿리즈 · 스토리그래프 · 라이브러리싱 · Openreads · BookWyrm · calibre(test/import_apps_test.dart)
 // 화면·검색과 떨어진 순수 계산(시험용). ISBN 검사는 바코드 스캔도 같이 쓴다
 library;
 
@@ -10,7 +12,8 @@ import 'dart:convert';
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
 
-import 'library.dart' show ReadStatus;
+import '../gen/cp949.g.dart';
+import 'library.dart' show ReadStatus, tidyTag;
 
 /// ISBN 정규화: 13자리(978·979, 검사 숫자 맞음)는 그대로, 10자리(검사 숫자 맞음)는 978을 붙여 13자리로. 아니면 null
 String? isbn13Of(String raw) {
@@ -41,9 +44,63 @@ String? isbn13Of(String raw) {
   return null;
 }
 
+/// 읽은 날 한 번(둘 중 하나는 있다, 'YYYY-MM-DD')
+typedef ReadSpan = ({String? start, String? finish});
+
+/// 완독일 · 별점 말고 파일에서 함께 옮기는 기록
+class ImportExtras {
+  const ImportExtras({this.startedAt, this.note, this.essay, this.memo, this.tags = const [], this.quotes = const [], this.currentPage, this.past = const []});
+
+  /// 시작일
+  final String? startedAt;
+
+  /// 한줄평([importNoteMax]자까지 한 줄) · 감상(긴 글) · 책 메모
+  final String? note, essay, memo;
+  final List<String> tags;
+
+  /// 적어 둔 문장(갈피가 된다)
+  final List<String> quotes;
+
+  /// 읽던 쪽(읽는 중 · 보류인 책만)
+  final int? currentPage;
+
+  /// 이번 말고 완독한 때(다시 읽은 책). 끝난 날이 모두 있다
+  final List<ReadSpan> past;
+
+  bool get isEmpty => startedAt == null && note == null && essay == null && memo == null && tags.isEmpty && quotes.isEmpty && currentPage == null && past.isEmpty;
+
+  /// 같은 책의 다른 줄을 합친다(문장마다 한 줄이거나 다시 읽을 때마다 한 줄인 파일). [finishedAt]은 그 줄의 완독일, [main]은 앞줄의 완독일
+  ImportExtras merge(ImportExtras o, {String? finishedAt, String? main}) {
+    final finishes = {?main, for (final p in past) p.finish};
+    return ImportExtras(
+      startedAt: startedAt ?? (finishedAt == null || finishedAt == main ? o.startedAt : null),
+      note: note ?? o.note,
+      essay: _joined([essay, o.essay, if (note != null && o.note != note) o.note]),
+      memo: _joined([memo, o.memo]),
+      tags: {...tags, ...o.tags}.toList(),
+      quotes: {...quotes, ...o.quotes}.toList(),
+      currentPage: currentPage ?? o.currentPage,
+      past: [
+        ...past,
+        for (final p in [...o.past, if (finishedAt != null) (start: o.startedAt, finish: finishedAt)])
+          if (finishes.add(p.finish)) p,
+      ],
+    );
+  }
+}
+
+/// 한줄평 글자 한도(책 정보의 한줄평 칸과 같다). 넘거나 여러 줄이면 감상으로 간다
+const importNoteMax = 140;
+
+/// 글들을 빈 줄로 이어 붙인다(같은 글은 한 번). 없으면 null
+String? _joined(Iterable<String?> parts) {
+  final out = {for (final p in parts) if (p != null && p.isNotEmpty) p};
+  return out.isEmpty ? null : out.join('\n\n');
+}
+
 /// 파일 한 줄(가져올 책 하나)
 class ImportRow {
-  const ImportRow({required this.line, this.isbn, this.title = '', this.author = '', this.publisher = '', this.status, this.finishedAt, this.rating});
+  const ImportRow({required this.line, this.isbn, this.title = '', this.author = '', this.publisher = '', this.status, this.finishedAt, this.rating, this.extras = const ImportExtras()});
 
   /// 파일에서 몇째 줄인지(사람이 보는 1부터)
   final int line;
@@ -56,9 +113,10 @@ class ImportRow {
 
   /// 별점(앱 값 0.5 ~ 5, 반 개 단위. 없으면 null)
   final num? rating;
+  final ImportExtras extras;
 
-  /// 검색어: ISBN이 있으면 그것만(판이 정확하다), 없으면 제목 + 저자
-  String get query => isbn ?? [title, author].where((s) => s.isNotEmpty).join(' ');
+  /// 검색어: ISBN이 있으면 그것만(판이 정확하다), 없으면 제목 + 첫 저자(스토리그래프는 옮긴이까지 한 칸에 쉼표로 잇는다)
+  String get query => isbn ?? [title, author.split(RegExp(r'[,;]')).first.trim()].where((s) => s.isNotEmpty).join(' ');
 
   /// 목록에 보일 이름
   String get label => title.isNotEmpty ? (author.isNotEmpty ? '$title | $author' : title) : (isbn ?? '');
@@ -92,7 +150,18 @@ const _publisherNames = ['출판사', '펴낸곳', '발행처', 'publisher'];
 const _statusNames = ['읽기상태', '독서상태', '상태', 'status', 'shelf', 'exclusiveshelf'];
 // 'Date Added'(담은 날)는 어느 이름에도 들지 않는다
 const _finishedNames = ['완독일', '완독날짜', '다읽은날', '독서종료일', '종료일', '완료일', '끝낸날', '읽은날', 'dateread', 'datefinished', 'finisheddate', 'finishdate', 'finishedat', 'enddate'];
+const _startedNames = ['시작일', '시작날짜', '시작한날', '읽기시작', 'datestarted', 'startdate', 'starteddate', 'startedat'];
+// 시작과 끝이 한 칸에 있는 열. '독서 기간'이 '3일'처럼 날짜가 아니면 읽을 것이 없다
+const _periodNames = ['datesread', '독서기간', '읽은기간', '독서일자', 'readings'];
 final _notFinished = RegExp('예정|목표|반납|대여|대출|구독|goal|target|due');
+// 아래는 이름이 똑같을 때만 잡는다. 굿리즈 'Average Rating'처럼 이름은 비슷해도 내 기록이 아닌 열이 많다:
+// calibre 'comments'와 Openreads 'description'은 책 소개글, BookWyrm 'review_published'는 올린 날
+const _noteCols = {'한줄평', '한줄감상', '한줄리뷰', '한줄기록'};
+const _reviewCols = {'감상', '감상평', '감상문', '리뷰', '내리뷰', '나의리뷰', '서평', '독후감', '후기', '소감', '느낀점', '평가내용', '리뷰내용', 'myreview', 'review', 'reviewname', 'reviewcontent'};
+const _memoCols = {'메모', '책메모', '독서메모', '내메모', '노트', '독서노트', '기록', '비고', 'memo', 'note', 'notes', 'mynotes', 'privatenotes', 'comment', 'privatecomment'};
+const _tagCols = {'태그', '내태그', '책꽂이', '책장', 'tag', 'tags', 'bookshelves', 'shelves'};
+const _quoteCols = {'인상깊은구절', '인상깊은문장', '인상적인구절', '기억에남는구절', '기억에남는문장', '밑줄', '밑줄긋기', '구절', '문장', '인용', '인용구', '발췌', '필사', '하이라이트', 'quote', 'quotes', 'highlight', 'highlights'};
+const _pageCols = {'현재쪽', '현재페이지', '읽은쪽', '읽은쪽수', '읽은페이지', '진행페이지', '마지막페이지', 'currentpage'};
 final _ratingName = RegExp(r'별점|평점|rating|^점수|^평가$|평가점수|^score$');
 // 남들이 준 점수(굿리즈 'Average Rating' · '평균 평점')와 개수는 내 별점이 아니다
 final _notRating = RegExp('average|avg|mean|평균|전체|독자|네티즌|count|votes|개수|인원|참여');
@@ -117,8 +186,10 @@ ReadStatus? statusOf(String s) {
   // 'reading'·'to-read'가 'read'에 걸리지 않게 읽는 중·읽고 싶은을 먼저.
   // '안 읽은 책'·'아직 안 읽음'·'unread'가 '읽은'·'읽음'에 걸리지 않게 아직 안 읽은 것도 먼저
   // '미완독' · '완독 예정' · 'unfinished'가 '완독' · 'finished'에 걸리지 않게(2026-12-17 QA: 오늘 완독한 책으로 들어갔다)
-  if (RegExp('읽는중|독서중|읽기중|읽고있|reading|current').hasMatch(t)) return ReadStatus.reading;
-  if (RegExp('읽고싶|찜|want|toread|wish|안읽|못읽|못다읽|읽지못|읽지않|아직|읽을|unread|미완|unfinished|notfinished|incomplete|(완독|읽기|독서|구매|구입)예정|^예정').hasMatch(t)) return ReadStatus.want;
+  // 스토리그래프 'did-not-finish' · BookWyrm 'stopped-reading'이 '읽는 중'에 걸리지 않게 먼저
+  if (RegExp('didnotfinish|stoppedreading|stopped').hasMatch(t)) return ReadStatus.paused;
+  if (RegExp('읽는중|독서중|읽기중|읽고있|reading|current|inprogress').hasMatch(t)) return ReadStatus.reading;
+  if (RegExp('읽고싶|찜|want|toread|wish|planned|안읽|못읽|못다읽|읽지못|읽지않|아직|읽을|unread|미완|unfinished|notfinished|incomplete|(완독|읽기|독서|구매|구입)예정|^예정').hasMatch(t)) return ReadStatus.want;
   if (RegExp('멈춤|중단|쉬는|보류|포기|하차|paused|abandon|dnf').hasMatch(t)) return ReadStatus.paused;
   // '읽은 책'(가져오기 안내 · 예시 파일에 쓰는 말): 2026-11-19 '읽은'이 없어 예시 파일 첫 줄이 '읽기 전'으로 들어갔다
   if (RegExp(r'다읽|읽었|읽음|읽은|완독|완료|^read$|finished|done|complete').hasMatch(t)) return ReadStatus.read;
@@ -149,6 +220,50 @@ String? finishedOf(String raw, {DateTime? now}) {
   String two(int n) => '$n'.padLeft(2, '0');
   return '${d.year}-${two(d.month)}-${two(d.day)}';
 }
+
+final _day = RegExp(r'(?<!\d)\d{4}\s*[-/.년]\s*\d{1,2}\s*[-/.월]\s*\d{1,2}(?!\d)');
+
+/// 읽은 날들 한 칸 → 한 번씩. '2021/05/01-2021/05/10, 2023/01/02-2023/01/09'(스토리그래프) · '2024-01-01|2024-02-01|;…'(Openreads) · '2026.3.1 ~ 2026.3.5'.
+/// 한 번에 날짜가 하나뿐이면 끝난 날. 뒤에 이음표만 남았으면('2021/05/01-') 시작한 날
+List<ReadSpan> spansOf(String raw, {DateTime? now}) {
+  final out = <ReadSpan>[];
+  for (final part in raw.split(RegExp(r'[,;\n]'))) {
+    final s = part.trim();
+    final days = [for (final m in _day.allMatches(s)) ?finishedOf(m[0]!, now: now)];
+    if (days.isEmpty) continue;
+    if (days.length > 1) {
+      final a = days.first, b = days.last;
+      out.add((start: a.compareTo(b) <= 0 ? a : null, finish: b));
+    } else {
+      final open = RegExp(r'[-~–|]\s*$').hasMatch(s) && !RegExp(r'^[-~–|]').hasMatch(s);
+      out.add(open ? (start: days.single, finish: null) : (start: null, finish: days.single));
+    }
+  }
+  return out;
+}
+
+/// 감상 · 메모 한 칸 → 글. 굿리즈는 줄바꿈과 굵은 글씨를 HTML로 내보낸다
+String plainOf(String raw) {
+  if (!RegExp(r'<(br|p|div|b|i|em|strong|a|span|blockquote|spoiler|u|s)\b|&(amp|lt|gt|quot|#39|nbsp);', caseSensitive: false).hasMatch(raw)) return raw.trim();
+  return raw
+      .replaceAll(RegExp(r'<br\s*/?>|</(p|div|blockquote)>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</?(p|div|b|i|em|strong|a|span|blockquote|spoiler|u|s)\b[^>]*>', caseSensitive: false), '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&amp;', '&')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
+/// 태그 한 칸 → 태그들. 쉼표 · 세미콜론 · '|||||'(Openreads) · '#'으로 나눈다. 'read' · 'to-read' 같은 읽기 상태 서재는 태그가 아니다
+List<String> tagsOf(String raw) => {
+      for (final t in raw.split(RegExp(r'[,;|\n]+|\s+(?=#)')))
+        if (tidyTag(t) case final x? when !_shelfStates.contains(_norm(x))) x,
+    }.toList();
+const _shelfStates = {'read', 'toread', 'currentlyreading', 'reading', 'didnotfinish', 'dnf', 'wanttoread', 'yourlibrary', '읽은책', '읽는중', '읽고싶은책', '읽고싶은'};
 
 /// 별점 한 칸: 값과 만점(칸에 적혀 있을 때만: '★★★★☆' · '4/5' · '10점 만점에 8점'). 숫자만 있으면 만점은 null
 ({double value, double? max})? _ratingCell(String raw) {
@@ -212,7 +327,26 @@ String _cell(Data? d) {
       .trim();
 }
 
-/// 파일 내용(바이트)과 이름으로 표를 읽는다. CSV는 UTF-8(엑셀 'CSV UTF-8')·UTF-16만 읽는다(EUC-KR이면 encoding 오류)
+/// CP949(EUC-KR) → 글자. 한국어 엑셀의 'CSV(쉼표로 분리)'가 이것으로 저장된다. 이 인코딩에 없는 바이트가 있으면 null
+String? decodeCp949(List<int> bytes) {
+  final out = StringBuffer();
+  for (var i = 0; i < bytes.length; i++) {
+    final a = bytes[i];
+    if (a < 0x80) {
+      out.writeCharCode(a);
+      continue;
+    }
+    if (a < 0x81 || a > 0xFE || i + 1 >= bytes.length) return null;
+    final row = cp949Rows[a - 0x81], b = bytes[++i] - 0x41;
+    if (b < 0 || b >= row.length) return null;
+    final c = row.codeUnitAt(b);
+    if (c == 0xFFFD) return null;
+    out.writeCharCode(c);
+  }
+  return out.toString();
+}
+
+/// 파일 내용(바이트)과 이름으로 표를 읽는다. CSV는 UTF-8 · UTF-16, 아니면 CP949. 읽지 못하면 null(encoding 오류)
 List<List<String>>? readTable(List<int> bytes, String fileName) {
   final ext = fileName.toLowerCase().split('.').last;
   if (ext == 'xlsx' || ext == 'xlsm') {
@@ -232,13 +366,20 @@ List<List<String>>? readTable(List<int> bytes, String fileName) {
     try {
       text = utf8.decode(bytes);
     } on FormatException {
-      return null;
+      // 다른 나라 인코딩도 CP949로 '읽히는' 일이 있다: 열 이름을 알아볼 때만 믿는다
+      final old = decodeCp949(bytes);
+      if (old == null) return null;
+      final table = _split(old, ext);
+      return table.take(5).any((r) => _find(r, _isbnNames, const {}) != null || _find(r, _titleNames, const {}) != null) ? table : null;
     }
   }
   if (text.startsWith('﻿')) text = text.substring(1);
-  final table = Csv(fieldDelimiter: ext == 'tsv' ? '\t' : ',', autoDetect: ext != 'tsv').decode(text);
-  return [for (final r in table) r.map((c) => '${c ?? ''}'.trim()).toList()];
+  return _split(text, ext);
 }
+
+List<List<String>> _split(String text, String ext) => [
+      for (final r in Csv(fieldDelimiter: ext == 'tsv' ? '\t' : ',', autoDetect: ext != 'tsv').decode(text)) r.map((c) => '${c ?? ''}'.trim()).toList(),
+    ];
 
 /// 표 → 가져올 줄들. [now]는 미래 날짜를 가리는 기준(시험용).
 /// [text]는 글자 파일(.txt): 첫 줄 '읽은 책 제목 모음'이 머리줄로 잡힐 수 있어, 저자 열이 없으면 짐작한 것으로 본다
@@ -247,7 +388,7 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
   if (rows.isEmpty) return const ImportParse(error: 'empty');
   // 머리줄: 앞 다섯 줄 중 제목·ISBN 머리 이름이 처음 나오는 줄
   var headAt = -1;
-  int? ci, ct, ca, cp, cs, cf, cr;
+  int? ci, ct, ca, cp, cs, cf, cr, cd, cw;
   for (var r = 0; r < rows.length && r < 5; r++) {
     final taken = <int>{};
     final i = _find(rows[r], _isbnNames, taken);
@@ -263,6 +404,11 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     if (s != null) taken.add(s);
     final f = _findFinished(rows[r], taken);
     if (f != null) taken.add(f);
+    final d = _find(rows[r], _startedNames, {...taken, for (final (i, h) in rows[r].indexed) if (_notFinished.hasMatch(_norm(h))) i});
+    if (d != null) taken.add(d);
+    final w = _find(rows[r], _periodNames, taken);
+    if (w != null) taken.add(w);
+    (cd, cw) = (d, w);
     headAt = r;
     (ci, ct, ca, cp, cs, cf, cr) = (i, t, a, p, s, f, _findRating(rows[r], taken));
     break;
@@ -295,10 +441,22 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     if (cf != null) columns['finished'] = h[cf];
     if (cr != null) columns['rating'] = h[cr];
   }
+  // 이름이 똑같은 열만(여럿이면 다)
+  final names = headAt < 0 ? const <String>[] : [for (final h in rows[headAt]) _norm(h)];
+  final known = {ci, ct, ca, cp, cs, cf, cr, cd, cw};
+  List<int> cols(Set<String> of) => [for (final (i, h) in names.indexed) if (!known.contains(i) && of.contains(h)) i];
+  final notes = cols(_noteCols), reviews = cols(_reviewCols), memos = cols(_memoCols), quotes = cols(_quoteCols), pages = cols(_pageCols), deleted = cols(const {'deleted'});
+  // calibre의 태그는 책 분류라 옮기지 않는다
+  final tags = names.contains('libraryname') ? const <int>[] : cols(_tagCols);
+  if (cd != null) columns['started'] = rows[headAt][cd];
+  if (cw != null) columns['period'] = rows[headAt][cw];
+  for (final (key, list) in [('note', [...notes, ...reviews]), ('memo', memos), ('tags', tags), ('quotes', quotes), ('page', pages)]) {
+    if (list.isNotEmpty) columns[key] = list.map((i) => rows[headAt][i]).join(', ');
+  }
   String at(List<String> r, int? c) => c != null && c < r.length ? r[c] : '';
   final ratings = cr == null ? const <num?>[] : ratingsOf([for (final r in rows.skip(headAt + 1)) at(r, cr)], header: rows[headAt][cr]);
   final out = <ImportRow>[];
-  final seen = <String>{};
+  final seen = <String, int>{};
   var dup = 0, skipped = 0;
   for (var r = headAt + 1; r < rows.length; r++) {
     final row = rows[r];
@@ -308,25 +466,79 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
       if (at(row, ci).isNotEmpty) skipped++;
       continue;
     }
-    if (isbn != null && !seen.add(isbn)) {
-      dup++;
-      continue;
-    }
+    // Openreads는 지운 책도 내보낸다
+    if (deleted.any((c) => at(row, c).toLowerCase() == 'true')) continue;
     // 완독일이 있고 상태가 비었으면 완독. 다 읽지 않은 책(읽는 중 · 읽기 전 · 보류)에 적힌 날짜는 쓰지 않는다
-    final finished = finishedOf(at(row, cf), now: now);
+    final period = spansOf(at(row, cw), now: now);
+    final spans = [...period, ...spansOf(at(row, cf), now: now)];
+    final last = [for (final s in spans) ?s.finish].fold<String?>(null, (m, d) => m == null || d.compareTo(m) > 0 ? d : m);
+    final finished = finishedOf(at(row, cf), now: now) ?? last;
     final status = statusOf(at(row, cs)) ?? (finished == null ? null : ReadStatus.read);
-    out.add(ImportRow(
+    final read = status == ReadStatus.read;
+    // 시작일: 시작 열, 없으면 이번 회차 칸의 앞 날짜. 완독일보다 늦으면 잘못 적힌 것이라 쓰지 않는다
+    final started = finishedOf(at(row, cd), now: now) ??
+        (read ? spans.where((s) => s.finish == finished && s.start != null).firstOrNull : spans.where((s) => s.finish == null).lastOrNull)?.start;
+    final short = [for (final c in notes) plainOf(at(row, c))], long = [for (final c in reviews) plainOf(at(row, c))], kept = [for (final c in memos) plainOf(at(row, c))];
+    final note = [...short, ...long].where((t) => t.isNotEmpty && t.runes.length <= importNoteMax && !t.contains('\n')).firstOrNull;
+    final page = int.tryParse(at(row, pages.firstOrNull).replaceAll(RegExp(r'[^0-9]'), ''));
+    final dates = <String?>{if (read) finished};
+    final extras = ImportExtras(
+      startedAt: status == null || status == ReadStatus.want || (read && finished != null && started != null && started.compareTo(finished) > 0) ? null : started,
+      note: note,
+      essay: _joined([...short, ...long].where((t) => t != note)),
+      memo: _joined(kept),
+      tags: {for (final c in tags) ...tagsOf(at(row, c))}.toList(),
+      quotes: [for (final c in quotes) if (plainOf(at(row, c)) case final t when t.isNotEmpty) t],
+      currentPage: page != null && page > 0 && (status == ReadStatus.reading || status == ReadStatus.paused) ? page : null,
+      // 읽는 중인 책의 기간 칸에 적힌 끝난 날은 지난 회차다. 읽기 전인 책의 날짜는 쓰지 않는다
+      past: status == null || status == ReadStatus.want
+          ? const []
+          : [for (final s in read ? spans : period) if (s.finish != null && (!read || s.finish != finished) && dates.add(s.finish)) s],
+    );
+    final next = ImportRow(
       line: table.indexOf(row) + 1,
       isbn: isbn,
       title: title,
       author: at(row, ca),
       publisher: at(row, cp),
       status: status,
-      finishedAt: status == ReadStatus.read ? finished : null,
+      finishedAt: read ? finished : null,
       rating: cr == null ? null : ratings[r - headAt - 1],
-    ));
+      extras: extras,
+    );
+    // 같은 ISBN이 또 나오면(다시 읽을 때마다 · 문장마다 한 줄) 첫 줄에 기록을 합친다
+    final first = isbn == null ? null : seen[isbn];
+    if (first != null) {
+      dup++;
+      out[first] = mergeRow(out[first], next);
+      continue;
+    }
+    if (isbn != null) seen[isbn] = out.length;
+    out.add(next);
   }
   return ImportParse(rows: out, columns: columns, duplicates: dup, skipped: skipped, guessed: out.isNotEmpty && ci == null && (headAt < 0 || (text && ca == null)), error: out.isEmpty ? 'empty' : null);
+}
+
+/// 같은 책의 두 줄 → 한 줄. 상태는 앞줄 것, 비어 있던 완독일 · 별점은 뒷줄 것
+ImportRow mergeRow(ImportRow a, ImportRow b) {
+  final finished = a.finishedAt ?? (a.status == ReadStatus.read ? b.finishedAt : null);
+  return ImportRow(
+    line: a.line,
+    isbn: a.isbn,
+    title: a.title,
+    author: a.author,
+    publisher: a.publisher,
+    status: a.status,
+    finishedAt: finished,
+    rating: a.rating ?? b.rating,
+    extras: a.extras.merge(b.extras, finishedAt: a.status == ReadStatus.want || a.status == null ? null : b.finishedAt, main: finished),
+  );
+}
+
+/// 글자 한도에 맞춰 나눈 글(버리지 않는다)
+List<String> chunksOf(String s, int max) {
+  final r = s.runes.toList();
+  return [for (var i = 0; i < r.length; i += max) String.fromCharCodes(r.skip(i).take(max))];
 }
 
 /// 파일 바이트 → 가져올 줄들(읽지 못하면 error: encoding · empty · format)

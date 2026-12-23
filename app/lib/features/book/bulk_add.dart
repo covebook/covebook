@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../app/app_nav.dart' show AppNav, AppTab;
+import '../../domain/book_list_import.dart' show ImportExtras;
 import '../../domain/library.dart';
 import '../../domain/rebinding.dart';
 import '../../services/book_search.dart';
@@ -107,14 +108,15 @@ Future<String> _addReady(_Ready r, ReadStatus status, [BulkMark? mark]) {
     status: status,
     finishedAt: mark?.finishedAt,
     rating: mark?.rating,
+    extras: mark?.extras ?? const ImportExtras(),
   );
 }
 
 /// 한 권 추가할 것
 typedef BulkPick = ({BookCandidate book, ReadStatus status});
 
-/// 목록 파일에서 함께 가져온 것: 완독일(완독한 책만 쓴다, 없으면 오늘) · 별점
-typedef BulkMark = ({String? finishedAt, num? rating});
+/// 목록 파일에서 함께 가져온 것: 완독일(완독한 책만 쓴다, 없으면 오늘) · 별점 · 나머지 기록
+typedef BulkMark = ({String? finishedAt, num? rating, ImportExtras extras});
 
 /// 여러 권 추가 결과: 새 책 id, 책장에 놓은 수, 내 책에만 보관한 수, 실패한 책 제목, 실패 까닭(사람 문장, 처음 실패한 것).
 /// added는 실제로 더한 것이 고른 목록의 몇 번째인지(제목으로 견주면 '그만하기'로 안 한 책까지 추가한 책이 됐다, 2026-12-17 QA),

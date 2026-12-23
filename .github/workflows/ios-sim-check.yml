@@ -12,9 +12,9 @@ on:
         options: [qa, none]
         default: qa
       open:
-        description: '화면: home = 책장, store = 결제 화면을 차례로(가짜 상품, 2026-12-16), timer = 타이머 세 배경과 갈피 시트(2026-12-16)'
+        description: '화면: home = 책장, store = 결제 화면을 차례로(가짜 상품, 2026-12-16), timer = 타이머 세 배경과 갈피 시트(2026-12-16), read = 읽기 탭(2026-12-23)'
         type: choice
-        options: [home, store, timer]
+        options: [home, store, timer, read]
         default: home
 permissions:
   contents: read
@@ -45,6 +45,9 @@ jobs:
       - name: Open timer screens in turn
         if: inputs.open == 'timer'
         run: python3 ../.github/qa/ios_timer_harness.py .
+      - name: Open the reading tab in turn
+        if: inputs.open == 'read'
+        run: python3 ../.github/qa/ios_read_harness.py .
       - name: Build for simulator
         run: flutter build ios --simulator --debug --dart-define=QA_SEED_LIB=${{ inputs.seed == 'none' && 'false' || 'true' }} --dart-define=QA_FRAMES=true --dart-define=IAP=${{ inputs.open == 'store' && 'true' || 'false' }}
       - name: Boot simulator

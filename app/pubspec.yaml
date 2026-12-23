@@ -1,7 +1,7 @@
 name: chaekjang
 description: "책장한켠 (Flutter 이식)"
 publish_to: 'none'
-version: 0.2.2+1
+version: 0.2.3+1
 
 environment:
   sdk: ^3.13.5

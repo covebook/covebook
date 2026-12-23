@@ -1,5 +1,5 @@
-// '책 없이 읽기'의 그림(2026-12-16 사용자 '책 없이 읽기에서 왼쪽 이미지 누르면 사용자가 이미지 넣을 수 있게 해줘'): 사진 한 장을 앱 안에 두고
-// 앱 어디서나 책 없이 읽은 기록의 표지 자리에 보인다(읽기 탭 · 타이머 · 통계 · 무음 알림). 이 기기에만 있고 로그아웃하면 지운다.
+// '책 없이 읽기'의 그림: 2026-12-16 ~ 12-23에 사용자가 넣어 둔 사진 한 장. 앱 어디서나 책 없이 읽은 기록의 표지 자리에 보인다(타이머 · 통계 · 무음 알림).
+// 읽기 탭에서 '책 없이 읽기'를 빼면서(2026-12-23 사용자) 새로 넣는 곳은 없앴다. 이 기기에만 있고 로그아웃하면 지운다.
 // 설정에는 파일 이름만 둔다: 아이폰은 앱을 올릴 때마다 앱 폴더 주소가 바뀌어 전체 주소로 두면 사라진다
 library;
 
@@ -38,16 +38,6 @@ class NoBookPhoto extends ChangeNotifier {
     } catch (e) {
       debugPrint('[no-book-photo] $e');
     }
-  }
-
-  /// 고른 사진으로 바꾼다(앱 안에 복사하고, 전에 넣은 것은 지운다)
-  Future<void> put(String src) async {
-    final next = File.fromUri(Uri.parse(await keepImage(src, 'nobook')));
-    final old = _file;
-    _file = next;
-    SettingsStore.instance.set({_key: next.uri.pathSegments.last});
-    notifyListeners();
-    await _delete(old);
   }
 
   Future<void> remove() async {

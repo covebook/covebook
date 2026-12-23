@@ -185,7 +185,7 @@ func (s *Server) adminChurn(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.DB.Query(ctx, `SELECT u.id, false, date_trunc('week', u.created_at AT TIME ZONE 'Asia/Seoul')::date, u.created_at, u.seen,
 			COALESCE(u.last_screen, ''), `+churnStageSQL(hasIAP)+`, '',
 			COALESCE((SELECT array_agg(((a.week - date_trunc('week', u.created_at AT TIME ZONE 'Asia/Seoul')::date) / 7)::int) FROM active_weeks a WHERE a.user_id = u.id), '{}')
-		FROM (SELECT id, created_at, role, suspended_at, relink, last_screen, GREATEST(last_seen_at, (SELECT max(last_used_at) FROM api_tokens WHERE user_id = users.id)) AS seen FROM users) u
+		FROM (SELECT id, created_at, last_seen_at, role, store_reviewer, suspended_at, relink, last_screen, GREATEST(last_seen_at, (SELECT max(last_used_at) FROM api_tokens WHERE user_id = users.id)) AS seen FROM users) u
 		WHERE (u.created_at >= $1 OR u.seen >= $1) AND `+isMember+`
 		UNION ALL
 		SELECT 0, true, signup_week, left_at - make_interval(days => days), left_at, COALESCE(last_screen, ''), stage,

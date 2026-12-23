@@ -75,8 +75,8 @@ void main() {
       expect(p.rows.map((r) => r.title), ['채식주의자, 개정판', '아몬드']);
       final tsv = utf8.encode('title\tauthor\nIntermezzo\tSally Rooney\n');
       expect(parseBookList(tsv, 'list.tsv').rows.single.author, 'Sally Rooney');
-      // EUC-KR 같은 UTF-8이 아닌 파일
-      expect(parseBookList([0xC1, 0xA6, 0xB8, 0xF1, 0x0A], 'old.csv').error, 'encoding');
+      // UTF-8도 CP949도 아닌 파일(CP949는 import_apps_test.dart)
+      expect(parseBookList([0xFF, 0xFF, 0xB8, 0xF1, 0x0A], 'old.csv').error, 'encoding');
       expect(parseBookList(utf8.encode('x'), 'list.pdf').error, 'format');
       expect(parseBookList(utf8.encode('제목\n\n'), 'empty.csv').error, 'empty');
     });

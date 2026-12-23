@@ -61,7 +61,7 @@ KoDeploy에서 앱을 하나 더 만든다.
 | `DATABASE_URL`, `S3_*` | 운영 값을 옮기지 않는다. KoDeploy가 넣어 준 것을 쓴다 |
 | `ALERT_DISCORD_WEBHOOK` | 비우거나 다른 채널 |
 | `KAKAO_ADMIN_KEY` | 비운다 |
-| `IAP_*` | 결제를 시험할 때만 |
+| `IAP_*` | 애플 것만 넣는다. 아래 '개발 서버에서 결제 시험하기' |
 
 운영 앱에서 그대로 옮길 것은 로그인과 책 검색 값이다: `KAKAO_APP_ID` · `KAKAO_REST_KEY` · `KAKAO_LOGIN_REST_KEY` · `KAKAO_CLIENT_SECRET` · `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` · `APPLE_CLIENT_ID` · `APPLE_TEAM_ID` · `APPLE_KEY_ID` · `APPLE_PRIVATE_KEY` · `APPLE_TOKEN_ENCRYPTION_KEY` · `YES24_API_KEY`. 로그인 값이 없으면 개발용 앱을 쓸 수 없으니(로그인해야 들어간다) `DEV_SERVER_URL`은 이 값들을 넣은 뒤에 켠다.
 
@@ -75,6 +75,24 @@ KoDeploy에서 앱을 하나 더 만든다.
 브라우저를 거치는 로그인(아이폰의 Google, 안드로이드의 Apple, 관리자 페이지)은 Google · Apple · 카카오 콘솔에 개발 서버의 콜백 주소(`/auth/google/callback`, `/auth/apple/callback`, `/auth/kakao/callback`)를 더 등록해야 된다. 카카오, 안드로이드의 Google, 아이폰의 Apple은 등록 없이 된다.
 
 첫 운영자는 개발용 앱에서 로그인한 뒤 개발 DB에서 한 명을 올린다([`server/README.md`](../../server/README.md) 관리자 페이지).
+
+## 개발 서버에서 결제 시험하기
+
+개발 서버에 결제 값이 없으면 개발용 앱의 스토어 화면은 "지금은 구독할 수 없어요"로 막힌다. TestFlight에서 구매까지 시험하려면 KoDeploy `covebook-dev`에 아래를 넣는다.
+
+| 이름 | 값 |
+|---|---|
+| `IAP_ENABLED`, `IAP_ALLOW_SANDBOX` | `1` |
+| `IAP_APPLE_KEY_P8`, `IAP_APPLE_KEY_ID`, `IAP_APPLE_ISSUER_ID`, `IAP_APPLE_BUNDLE_ID` | 운영 앱의 값 그대로. 넷을 모두 넣는다 |
+| `IAP_GOOGLE_*` | **넣지 않는다.** 비공개 테스트에서 라이선스 테스터가 아닌 사람이 사면 실제로 결제된다. 비워 두면 안드로이드에서는 구매가 막힌다 |
+
+- 켜졌는지: `https://covebook-dev.kodeploy.com/healthz`의 `iap`가 `true`
+- TestFlight의 결제는 샌드박스라 돈이 나가지 않는다
+- 운영과 개발은 서로의 구매를 지급하거나 환불하지 않는다. 계정 연결 값을 서버마다 따로 만들어, 모르는 값의 구매는 넘어간다
+- 애플의 지난 알림을 받아 오므로 운영 앱에서 온 알림의 원문도 개발 DB에 남는다. 개발 DB를 밖에 내보내지 않는다
+- 안드로이드 결제는 `main`에서 만든 내부 테스트 앱(운영 서버)에서 라이선스 테스터로 시험한다
+
+운영과 같은 구성으로 시험하려면 TestFlight에서 '테스트할 내용'이 `운영 서버용`인 빌드를 고른다.
 
 ## 섞이지 않게 막아 둔 것
 

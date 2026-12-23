@@ -34,7 +34,9 @@ import 'year_notice.dart' show YearNotices;
 
 /// 로그아웃해도 남기는 기기 설정: 진동·움직임 줄이기·글씨체, 표지에서 잰 색·책등 비율(공개 책 정보), 지금 앱 보기 설정.
 /// 고른 선반·벽지와 책 옆면은 계정에 저장하는 값이라 지운다(2026-12-17 사용자 '전부 계정 단위야', store/account_prefs. 전에는 폰에 남아 다음 계정이 이어받았다)
-const keepKeys = {'app-settings:v1', 'cover-accents-v2', 'yes24-spine-ratios-v1', 'view-settings:v3'};
+/// 마지막에 쓴 로그인(카카오 · Google · Apple 가운데 어느 것인지만, 계정 정보 없음)도 남겨 로그인 화면이 알려 준다. 회원탈퇴하면 지운다(sync.dart)
+const lastLoginKey = 'last-login:v1';
+const keepKeys = {'app-settings:v1', 'cover-accents-v2', 'yes24-spine-ratios-v1', 'view-settings:v3', lastLoginKey};
 
 /// 키·값 저장에서 지울 키인지(시험용으로 따로 둔다)
 bool wipesKey(String key) => !keepKeys.contains(key);
@@ -95,9 +97,9 @@ Future<void> wipeLocalData() async {
   Onboarding.instance.forget();
   await cancelRenewalReminder().catchError((_) {});
   await YearNotices.instance.forget().catchError((_) {});
-  // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 책 없이 읽은 날 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
+  // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
   await SettingsStore.instance.load();
-  SettingsStore.instance.set({'readList': <String>[], 'noBookDay': null, 'timerScene': null}, fromAccount: true);
+  SettingsStore.instance.set({'readList': <String>[], 'timerScene': null}, fromAccount: true);
   AccountPrefs.instance.forget();
   resetSkin();
   await loadSpineLook();

@@ -1,6 +1,6 @@
 // 스토어(2026-12-15 사용자 시안): 위에는 지금 책장, 아래 흰 판에는 '책장 꾸미기 | 칸 추가'.
 // - 책장 꾸미기: 선반 · 벽지를 누르면 위 책장에 바로 보인다. 무료 모양은 그대로 저장하고, 구독(플러스) 모양은 보여 주기만 한다(저장하지 않는다.
-//   보는 동안 구독하면 그때 저장). 그 아래 '책장 위젯'에서 기본 위젯과 투명 위젯을 나란히 견준다(안드로이드만: 아이폰에는 책장 위젯이 없다).
+//   보는 동안 구독하면 그때 저장). 그 아래 '책장 위젯'에서 기본 위젯과 투명 위젯을 나란히 견준다(아이폰은 배경을 맞춰 쓴다는 안내를 덧붙인다).
 //   접지 않고 늘 펼쳐 두고 흰 판을 내려 본다. 아래 단추는 고정(2026-12-16 사용자).
 // - 칸 추가: 올해 책장에 선반을 더한다. 상품을 미리 골라 두지 않고, 고르기 전에는 단추가 눌리지 않는다(다크패턴 규제). 짧은 조건은 확인 시트에, 전문은 '구매 안내'에 있다.
 // - 가격은 스토어가 준 현지 가격 문자열 그대로(앱에 가격을 적지 않는다, ADR-0002 D22).
@@ -146,11 +146,14 @@ class _StoreScreenState extends State<StoreScreen> {
       SkinChips(title: title('선반'), table: plankSkins, locked: locked ? paidPlanks : const {}, value: _shown.plank, onPick: (k) => _pick(_shown.copyWith(plank: k))),
       const SizedBox(height: Space.section),
       SkinChips(title: title('벽지'), table: wallSkins, locked: locked ? paidWalls : const {}, value: _shown.wall, onPick: (k) => _pick(_shown.copyWith(wall: k))),
-      if (defaultTargetPlatform == TargetPlatform.android) ...[
-        const SizedBox(height: Space.section),
-        title('책장 위젯'),
+      const SizedBox(height: Space.section),
+      title('책장 위젯'),
+      const SizedBox(height: Space.m),
+      WidgetCompare(skin: _shown, locked: locked),
+      // 사기 전에 알 것: 아이폰은 위젯 뒤가 저절로 비치지 않는다(442)
+      if (defaultTargetPlatform == TargetPlatform.iOS) ...[
         const SizedBox(height: Space.m),
-        WidgetCompare(skin: _shown, locked: locked),
+        WordText('투명형은 홈 화면 캡처 두 장으로 배경을 맞춰 써요. iOS\u00A017부터 놓을 수 있어요.', textAlign: TextAlign.center, style: AppType.secondary.copyWith(color: AppColors.inkSoft)),
       ],
     ];
   }

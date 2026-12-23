@@ -131,12 +131,11 @@ void main() {
   setUpAll(_fonts);
   setUp(_reset);
 
-  test('구독 만료 고지: 실제로 잠기는 것만 적는다(투명 위젯은 구글에서 결제한 구독에만)', () {
+  test('구독 만료 고지: 실제로 잠기는 것을 적고 다시 구독하라고 권하지 않는다', () {
     String body(String route) => IapNotice.from({'id': 1, 'kind': 'expired', 'createdAt': '2027-01-01T00:00:00Z', 'params': {'route': route}})!.text!.$2;
-    expect(body('google'), contains('투명한 책장 위젯'));
-    expect(body('apple'), isNot(contains('위젯')));
     for (final r in ['google', 'apple']) {
       expect(body(r), contains('유료 벽지와 선반 색'));
+      expect(body(r), contains('투명한 책장 위젯은 잠깁니다'));
       expect(body(r), contains('고른 설정은 저장돼 있습니다'));
       expect(body(r), isNot(contains('다시 구독'))); // 권유 문장을 넣지 않는다
     }
@@ -726,6 +725,16 @@ void main() {
       expect(_says('2027년 1월 18일'), findsWidgets);
       expect(_says('다시 구독'), findsNothing);
       await _shot(t, '21-notices');
+    });
+
+    test('결제일은 고지를 쓴 날이 아니라 결제한 날이다. 결제 시각이 없는 옛 고지는 쓴 날을 보인다', () {
+      for (final kind in ['subscription', 'product']) {
+        final late = n(1, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': kind, 'units': 1, 'purchasedAt': '2026-12-22T03:00:00Z'});
+        expect(late.card!.facts, contains(('결제일', '2026년 12월 22일')), reason: kind);
+        final old = n(2, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': kind, 'units': 1});
+        expect(old.card!.facts, contains(('결제일', '2026년 12월 23일')), reason: kind);
+      }
+      expect(n(3, 'purchase_done', '2026-12-23T03:00:00Z', params: {'kind': 'subscription', 'purchasedAt': '2026-12-22T03:00:00Z'}).text!.$2, contains('결제일은 2026년 12월 22일입니다'));
     });
 
     test('알림함 모양: 종류를 나누고, 글에 있는 날짜와 꼭 알릴 문장이 항목 줄에도 다 있다', () {

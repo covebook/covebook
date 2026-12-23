@@ -281,6 +281,12 @@ th button:hover::after{opacity:.5}
 th[aria-sort=ascending] button::after{content:"↑";opacity:1;color:var(--accent)}
 th[aria-sort=descending] button::after{content:"↓";opacity:1;color:var(--accent)}
 th[aria-sort] button{color:var(--ink)}
+.eye{position:relative;border:0;background:none;height:20px;padding:0 6px;color:var(--sub);cursor:pointer;display:inline-flex;align-items:center;vertical-align:top;border-radius:6px}
+.eye::before{content:"";position:absolute;inset:-6px 0}
+.eye:hover{color:var(--ink)}
+.eye .ic{width:17px;height:17px}
+th .eye{padding:0 6px;margin-left:-6px}
+th button.eye::after{content:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.wrap{white-space:normal;min-width:260px;max-width:520px;padding-top:9px;padding-bottom:9px}
 td.wrap .sub{display:block;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
@@ -1000,7 +1006,7 @@ function csvCell(v) {
   return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
 // 표: 머리글을 눌러 정렬(숫자는 큰 것부터), 50줄씩 나눠 보기, CSV로 받기. 줄을 누르면 상세가 열린다
-// cols: { k 값 이름, name 머리글, num 숫자 칸, text(row) 보일 글, node(row) 보일 조각, wrap 줄바꿈 칸, sort false면 정렬 안 함 }
+// cols: { k 값 이름, name 머리글, tool(다시 그리기) 머리글 옆 단추, num 숫자 칸, text(row) 보일 글, node(row) 보일 조각, wrap 줄바꿈 칸, sort false면 정렬 안 함 }
 function grid(o) {
   var rows = (o.rows || []).slice(), cols = o.cols, sort = o.sort || null, page = 0, size = o.size || 50;
   var box = el('div', { cls: 'gridbox' });
@@ -1027,6 +1033,7 @@ function grid(o) {
       if (c.sort === false) { th.textContent = c.name; return th; }
       if (sort && sort.k === c.k) th.setAttribute('aria-sort', sort.asc ? 'ascending' : 'descending');
       th.appendChild(el('button', { type: 'button', text: c.name, click: function () { sort = sort && sort.k === c.k ? { k: c.k, asc: !sort.asc } : { k: c.k, asc: !c.num && !c.desc }; draw(); } }));
+      if (c.tool) th.appendChild(c.tool(function () { draw(); var b = box.querySelector('th .eye'); if (b) b.focus(); }));
       return th;
     }));
     var body = rows.slice(page * size, page * size + size).map(function (r) {
@@ -1422,7 +1429,7 @@ function overview(span) {
     function series(k) { return days.map(function (r) { return r[k] || 0; }); }
     v.appendChild(panel('지금 볼 것', '', [todoList(s.openInquiries)]));
     v.appendChild(el('div', { cls: 'tiles' }, [
-      tile({ label: '가입자', value: num(s.users), note: '오늘 ' + num(s.newToday) + '명, 최근 30일 ' + num(s.new30d) + '명' }),
+      tile({ label: '가입자', value: num(s.users), note: '오늘 ' + num(s.newToday) + '명, 최근 30일 ' + num(s.new30d) + '명' + (s.reviewers ? ', 심사 계정 ' + num(s.reviewers) + '개 제외' : '') }),
       tile({ label: '최근 7일 가입', value: num(sum(late, 'signups')), delta: [sum(late, 'signups'), sum(early, 'signups')], spark: series('signups') }),
       tile({ label: '최근 7일 활성 사용자', value: num(s.active7d), note: '24시간 ' + num(s.active1d) + '명, 30일 ' + num(s.active30d) + '명' }),
       tile({ label: '최근 7일 독서 기록', value: num(sum(late, 'sessions')), delta: [sum(late, 'sessions'), sum(early, 'sessions')], spark: series('sessions') }),
@@ -1445,6 +1452,63 @@ function overview(span) {
       ['책', num(s.books)], ['독서 기록', num(s.sessions)], ['갈피', num(s.bookmarks)], ['감상', num(s.essays)],
       ['책을 넣은 사용자', num(s.usersWithBooks), share(s.usersWithBooks, s.users)]
     ])]));
+  }).catch(function (e) { v.replaceChildren(); failed(e); });
+}
+
+// ───── 다운로드: 두 스토어의 보고서를 서버가 6시간마다 받아 둔 수(store_downloads.go) ─────
+var storeNames = { apple: 'App Store', google: 'Google Play' };
+// 받지 못한 까닭과 할 일. 서버는 짧은 글자만 준다
+var storeProblems = {
+  key: { apple: 'App Store가 키를 받지 않아요. 키 내용과 키 ID가 서로 맞는지, App Store Connect에서 그 키가 살아 있는지 봐 주세요.', google: 'Google이 서비스 계정 키를 받지 않아요. 키가 지워졌는지 봐 주세요.' },
+  permission: { apple: '이 키로는 판매 보고서를 볼 수 없어요. App Store Connect에서 역할이 판매인 팀 키를 만들어 주세요.', google: 'Play Console에서 서버 계정에 계정 권한 앱 정보 보기를 줘야 해요. 준 뒤 하루쯤 걸릴 수 있어요.' },
+  report: { apple: '보고서를 찾지 못했어요. 판매자(공급업체) 번호를 봐 주세요.', google: '설치 보고서를 찾지 못했어요. 보관함 이름이 맞는지 봐 주세요. 앱을 막 냈으면 첫 보고서까지 며칠 걸려요.' },
+  down: { apple: 'App Store가 답하지 않았어요. 6시간 안에 다시 받아요.', google: 'Google Play가 답하지 않았어요. 6시간 안에 다시 받아요.' }
+};
+// 스토어가 늦게 주므로 최근 7일은 오늘이 아니라 숫자가 있는 마지막 날에서 센다. 두 스토어의 마지막 날이 다르면 늦은 쪽에 맞춘다
+function storeWeek(d) {
+  var rows = (d.days || []).map(function (r) { return { date: r.date, apple: r.apple, google: r.google, sum: (r.apple || 0) + (r.google || 0) }; });
+  var ends = (d.stores || []).filter(function (s) { return s.connected && s.until; }).map(function (s) { return s.until; }).sort();
+  var end = ends[0] || '';
+  var full = rows.filter(function (r) { return r.date <= end; });
+  function sum(list) { return list.reduce(function (a, r) { return a + r.sum; }, 0); }
+  return { end: end, rows: full, late: sum(full.slice(-7)), early: sum(full.slice(-14, -7)) };
+}
+function downloads(span) {
+  clear();
+  var v = $('view');
+  v.appendChild(loading());
+  api('GET', '/admin/downloads?days=' + (span || 'all')).then(function (d) {
+    v.replaceChildren();
+    var st = d.stores || [], by = {}, w = storeWeek(d);
+    st.forEach(function (s) { by[s.store] = s; });
+    var a = by.apple || {}, g = by.google || {}, got = st.filter(function (s) { return s.until; });
+    var off = st.filter(function (s) { return !s.connected || s.problem; });
+    if (off.length) v.appendChild(panel('이어야 할 스토어', '', [el('div', { cls: 'todo' }, off.map(function (s) {
+      return el('div', {}, [tag(s.connected ? 'bad' : 'warn', s.connected ? '못 받음' : '연결 전'), el('div', {}, [el('b', { text: storeNames[s.store] }),
+        el('small', { text: s.connected ? (storeProblems[s.problem] || {})[s.store] || '받지 못했어요.' : '서버 환경 변수에 넣을 것: ' + (s.missing || []).join(', ') })])]);
+    }))]));
+    if (!got.length) { v.appendChild(el('section', { cls: 'panel' }, [empty('아직 받은 숫자가 없어요', '스토어를 이으면 서버가 곧 한 번, 그 뒤 6시간마다 받아 와요.')])); return; }
+    function until(s) { return s.until ? s.until + '까지' + (s.again ? ', 다시 받은 것 ' + num(s.again) + '건 따로' : '') : '아직 받은 숫자가 없어요'; }
+    v.appendChild(el('div', { cls: 'tiles' }, [
+      tile({ label: '모두', value: num((a.total || 0) + (g.total || 0)), note: '두 스토어를 더한 수예요', help: 'App Store는 앱을 처음 받은 계정 수, Google Play는 앱을 새로 깐 기기 수예요. 한 사람이 기기 두 대에 깔면 Google Play에서는 둘이에요.' }),
+      tile({ label: 'App Store', value: a.until ? num(a.total) : '-', note: until(a), help: 'TestFlight로 깐 것은 들어가지 않아요. 하루는 미국 태평양 시간이라 한국 시간으로는 오후 5시쯤(여름에는 4시) 날이 바뀌어요.' }),
+      tile({ label: 'Google Play', value: g.until ? num(g.total) : '-', note: until(g), help: '비공개 테스트로 깐 기기도 들어가요. 며칠 뒤 숫자가 고쳐질 수 있어요.' }),
+      tile({ label: '최근 7일', value: num(w.late), delta: [w.late, w.early], note: '', spark: w.rows.map(function (r) { return r.sum; }), help: '숫자가 있는 마지막 날(' + (w.end || '-') + ')까지 7일이에요.' }),
+      tile({ label: '같은 기간 가입', value: num(d.signups), note: d.from + '부터 오늘까지', help: '앱만 받고 로그인하지 않은 사람은 가입에 없어요. 스토어는 누가 받았는지 알려 주지 않아서 받은 사람과 회원을 한 사람씩 이을 수는 없어요.' })
+    ]));
+    var b = bucket((d.days || []).map(function (r) { return { date: r.date, apple: r.apple || 0, google: r.google || 0 }; }), ['apple', 'google']);
+    var unit = b.unit === '날' ? '날마다' : b.unit + '마다';
+    v.appendChild(panel(unit + ' 받은 수', '마지막 며칠은 스토어가 아직 숫자를 주지 않아 비어 보일 수 있어요.', [
+      el('div', { cls: 'bar' }, [seg({ label: '기간', value: span, change: downloads, options: [[7, '7일'], [30, '30일'], [90, '90일'], [365, '1년'], [0, '전체']] })]),
+      stack(b.rows, [{ k: 'apple', name: 'App Store' }, { k: 'google', name: 'Google Play', c: 3 }], []),
+      fold('날짜별 숫자 표', grid({ csv: '다운로드-날짜별', sort: { k: 'date', asc: false }, rows: d.days || [], cols: [
+        { k: 'date', name: '날짜', desc: true }, { k: 'apple', name: 'App Store', num: true }, { k: 'google', name: 'Google Play', num: true },
+        { k: 'appleAgain', name: 'App Store 다시 받은 수', num: true }, { k: 'googleAgain', name: 'Google Play 다시 깐 수', num: true }] })),
+      el('p', { cls: 'note', text: '표의 -는 스토어가 아직 주지 않은 날이에요. 받은 사람이 없는 날은 0이에요.' })
+    ]));
+    // 휴대폰에서는 그림이 옆으로 밀린다. 최근 날이 먼저 보이게 오른쪽 끝에서 시작한다
+    var scroll = v.querySelector('.chart.big').parentNode;
+    scroll.scrollLeft = scroll.scrollWidth;
   }).catch(function (e) { v.replaceChildren(); failed(e); });
 }
 
@@ -2046,11 +2110,18 @@ function stats() {
 
 // ───── 결제 사용자 조회: 사용자 번호나 주문 번호로 찾아 거래 · 구독 · 알림 · 고지를 본다 ─────
 var payStates = { paid: ['good', '유효'], revoked: ['bad', '환불 · 회수'], inactive: ['mute', '끝남'] };
+// 결제 키트는 잘 처리한 알림에도 같은 칸에 메모('연결 확인용 알림' · '상태 갱신')를 적는다. 처리함 · 넘어감이면 오류가 아니다
+function noticeError(x, noted) { return !!noted && x.result !== 'processed' && x.result !== 'ignored'; }
 var noticeResults = { received: ['info', '받음'], processed: ['good', '처리함'], ignored: ['mute', '넘어감'], failed: ['bad', '실패'] };
 function stateTag(map, k) { var s = map[k]; return s ? tag(s[0], s[1]) : tag('mute', k || '-'); }
 
 // ───── 운영자 지급(결제 키트 v0.12.0 iap_grants): 스토어 결제 없이 플러스를 준다(운영진 · 시험 계정 · 보상) ─────
 // 구독 테이블에 가짜 구독을 넣지 않는다: 매출 · 장부 · 스토어 대조에 섞이지 않는다. 같은 사람에게 다시 주면 앞의 것은 닫히고 새 기한이 된다
+// 시험 결제(TestFlight · 심사 · 샌드박스 계정)는 돈이 나가지 않는다. 실제 결제와 헷갈리지 않게 구독을 보이는 곳마다 붙인다
+function liveSub(subs) { var on = (subs || []).filter(function (s) { return s.state === 'paid'; }); return on.filter(function (s) { return s.env !== 'sandbox'; })[0] || on[0]; }
+function liveName(s) { return s.env === 'sandbox' ? '이용 중(샌드박스)' : '이용 중'; }
+function sandboxNote(buys) { var n = buys.filter(function (p) { return p.env === 'sandbox'; }).length; return n ? '샌드박스(돈이 나가지 않는 시험 결제) ' + n + '건' : ''; }
+function plusName(u, none) { return u.plus ? (u.plusSandbox ? '구독 중(샌드박스)' : '구독 중') : u.plusGrant ? '운영자 지급' : none; }
 function grantUntil(g) { return g.expires_at ? when(g.expires_at) + '까지' : '기한 없음'; }
 function dayAfter(n) { var d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 function giveGrant(id, cur, done) {
@@ -2112,12 +2183,12 @@ function user(id) {
     out.replaceChildren(loading());
     api('GET', '/admin/iap/users/' + n).then(function (d) {
       var buys = d.purchases || [], subs = d.subscriptions || [], notes = d.notifications || [], notices = d.notices || [], grants = d.grants || [];
-      var live = subs.filter(function (s) { return s.state === 'paid'; })[0], given = grants.filter(function (g) { return g.active; })[0];
+      var live = liveSub(subs), given = grants.filter(function (g) { return g.active; })[0];
       var refunded = buys.filter(function (p) { return p.state === 'revoked'; }).length;
       out.replaceChildren();
       out.appendChild(el('div', { cls: 'tiles' }, [
-        tile({ label: '사용자 ' + n + '번의 구독', value: live ? '이용 중' : given ? '운영자 지급' : (subs.length ? '없음(끝남)' : '없음'), note: live ? label(routes, live.route) + ', ' + when(live.expires_at) + '까지' + (live.auto_renew === false ? ', 자동 갱신 꺼짐' : '') : given ? grantUntil(given) : '' }),
-        tile({ label: '거래', value: num(buys.length) + '건', note: refunded ? '그중 환불 · 회수 ' + refunded + '건' : '환불 없음', bad: false }),
+        tile({ label: '사용자 ' + n + '번의 구독', value: live ? liveName(live) : given ? '운영자 지급' : (subs.length ? '없음(끝남)' : '없음'), note: live ? label(routes, live.route) + ', ' + when(live.expires_at) + '까지' + (live.auto_renew === false ? ', 자동 갱신 꺼짐' : '') : given ? grantUntil(given) : '' }),
+        tile({ label: '거래', value: num(buys.length) + '건', note: [sandboxNote(buys), refunded ? '환불 · 회수 ' + refunded + '건' : '환불 없음'].filter(Boolean).join(', '), bad: false }),
         tile({ label: '받은 스토어 알림', value: num(notes.length) + '건', note: '최근 50건까지', bad: notes.some(function (x) { return x.result === 'failed' || x.has_error; }) }),
         tile({ label: '보낸 고지', value: num(notices.length) + '건', note: notices.length ? '읽지 않은 것 ' + notices.filter(function (x) { return !x.read_at; }).length + '건' : '' })
       ]));
@@ -2165,7 +2236,7 @@ function user(id) {
         { k: 'updated_at', name: '바뀐 때', desc: true, text: function (s) { return when(s.updated_at); } }
       ] }));
       out.appendChild(grid({ title: '받은 스토어 알림', rows: notes, sort: { k: 'received_at', asc: false }, empty: empty('받은 알림이 없어요'), cols: [
-        { k: 'id', name: '번호', num: true }, { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), x.has_error ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); } },
+        { k: 'id', name: '번호', num: true }, { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), noticeError(x, x.has_error) ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); } },
         { k: 'route', name: '스토어', text: function (x) { return label(routes, x.route); } }, { k: 'kind', name: '종류' }, { k: 'attempts', name: '시도', num: true },
         { k: 'received_at', name: '받은 때', desc: true, text: function (x) { return when(x.received_at); } }, { k: 'processed_at', name: '처리한 때', desc: true, text: function (x) { return when(x.processed_at); } }
       ] }));
@@ -2709,9 +2780,32 @@ function marketing(status) {
   var states = [['reviewing', '검수 중'], ['changes_requested', '수정요청'], ['approved', '승인'], ['rejected', '반려']];
   var bar = el('div', { cls: 'bar' }, [seg({ label: '상태', value: status, change: marketing, options: states })]);
   v.appendChild(bar);
-  var list = el('div');
+  var work = el('div'), list = el('div');
+  v.appendChild(work);
   v.appendChild(list);
   list.appendChild(loading());
+  // 배경 영상을 AI 비서에게 맡긴 쇼츠. 이 기능이 없는 데몬이면 단추도 보이지 않는다
+  api('GET', '/admin/marketing/clips').then(function (d) {
+    bar.appendChild(btn('쇼츠 요청', function () {
+      var about = area({ label: '무엇을 만들까요', placeholder: '예: 비 오는 밤에 빗소리를 틀고 읽는 장면', max: 500 });
+      ask({ title: '쇼츠를 요청할까요?', body: '배경 영상을 만들고 자막과 목소리를 붙여 검수 목록에 올려요. 승인하기 전에는 게시되지 않아요.', ok: '요청',
+        need: { label: '무엇을 만들까요', node: about, ok: function (t) { return t.length > 0; } } }).then(function (text) {
+        if (!text) return;
+        api('POST', '/admin/marketing/clips/requests', { about: text }).then(function (r) { toast(r.result || '요청했어요.'); marketing(status); })
+          .catch(function (e) { toast(e.message || '요청하지 못했어요.', true); });
+      });
+    }));
+    if (status !== 'reviewing') return;
+    var items = (d.specs || []).filter(function (x) { return x.status !== 'done'; });
+    if (!items.length && !d.requests) return;
+    work.appendChild(el('div', { cls: 'card' }, [
+      el('div', { cls: 'top' }, [el('b', { text: '만드는 중인 쇼츠' }), d.requests ? el('span', { cls: 'meta', text: '새 요청 ' + d.requests + '건' }) : null])
+    ].concat(items.map(function (x) {
+      return el('div', {}, [
+        el('div', { cls: 'rowend' }, [el('span', { text: x.title }), tag(x.status === 'failed' ? 'bad' : 'plain mute', label({ waiting: '영상 기다리는 중 ' + x.ready + '/' + x.total, making: '만드는 중', failed: '실패' }, x.status))]),
+        x.error ? el('p', { cls: 'meta', text: x.error }) : null]);
+    }))));
+  }).catch(function () { });
   function decide(d, action, name, o) {
     var reason = o.reason ? area({ label: '사유', placeholder: '무엇을 어떻게 고치면 좋을지 적어 주세요.', max: 500 }) : null;
     ask({ title: name + ' 할까요?', body: o.body, facts: [['초안', d.title], ['종류', label(kinds, d.kind) + ', 판본 ' + d.version]], ok: name, danger: o.danger,
@@ -2801,7 +2895,7 @@ var auditRules = [
   [/^POST \/admin\/users\/(\d+)\/role$/, '사용자 $1번의 등급 바꿈'],
   [/^POST \/admin\/users\/(\d+)\/totp\/reset$/, '사용자 $1번의 2단계 인증 초기화'],
   [/^POST \/admin\/users\/(\d+)\/email$/, '사용자 $1번의 이메일 전체 봄'], [/^POST \/admin\/ai$/, 'AI로 책 목록 읽기를 켜고 끔'],
-  [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
+  [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^POST \/admin\/users\/(\d+)\/reviewer$/, '사용자 $1번의 심사 계정 표시 바꿈'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
   [/^POST \/admin\/iap\/purchases\/(\d+)\/resync$/, '거래 $1번을 스토어에 다시 물음'],
   [/^POST \/admin\/iap\/users\/(\d+)\/grants$/, '사용자 $1번에게 플러스를 줌(운영자 지급)'], [/^POST \/admin\/iap\/grants\/(\d+)\/revoke$/, '운영자 지급 $1번을 회수'],
   [/^GET \/admin\/iap\/users\/(\d+)$/, '사용자 $1번의 결제 조회'],
@@ -2812,7 +2906,7 @@ var auditRules = [
   [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
   [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^POST \/admin\/errors\/([0-9a-f]+)\/status$/, '앱 오류 묶음의 상태 · 메모 바꿈'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
-  [/^GET \/admin\/active$/, '활성 사용자 봄'], [/^GET \/admin\/retention$/, '재방문표 봄'], [/^GET \/admin\/churn$/, '이탈 봄'], [/^GET \/admin\/funnel$/, '깔때기 봄'], [/^GET \/admin\/paymetrics$/, '구독 지표 봄'],
+  [/^GET \/admin\/active$/, '활성 사용자 봄'], [/^GET \/admin\/retention$/, '재방문표 봄'], [/^GET \/admin\/churn$/, '이탈 봄'], [/^GET \/admin\/downloads$/, '다운로드 봄'], [/^GET \/admin\/funnel$/, '깔때기 봄'], [/^GET \/admin\/paymetrics$/, '구독 지표 봄'],
   [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'],
   [/^GET \/admin\/iap\/purchases$/, '거래 장부 봄'], [/^GET \/admin\/iap\/daily$/, '날짜별 매출 봄'], [/^GET \/admin\/iap\/subscriptions$/, '구독 현황 봄'], [/^GET \/admin\/iap\/notifications$/, '스토어 알림 봄'], [/^POST \/admin\/iap\/extend$/, '구독 기간 연장'],
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
@@ -2926,7 +3020,7 @@ function paged(o) {
   function draw() {
     var more = next ? btn('더 불러오기', load, 'small') : null;
     box.replaceChildren(grid({ title: o.title, csv: o.csv, rows: rows, sort: o.sort, cols: o.cols, open: o.open, empty: o.empty,
-      tools: el('span', { cls: 'rowend' }, [o.total !== undefined && rows.length < o.total() ? el('span', { cls: 'meta', text: '전체 ' + num(o.total()) + '건 중 불러온 것' }) : null, more]) }));
+      tools: el('span', { cls: 'rowend' }, [o.total !== undefined && rows.length < o.total() ? el('span', { cls: 'meta', text: '전체 ' + num(o.total()) + '건 중 불러온 것' }) : null, more, o.extra ? o.extra() : null]) }));
   }
   function load() {
     return o.fetch(next).then(function (d) { rows = rows.concat(d.items || []); next = d.next || null; if (o.got) o.got(d); draw(); });
@@ -3105,7 +3199,7 @@ function notifs(f) {
     empty: empty('조건에 맞는 알림이 없어요', '출시 전이라면 스토어 알림이 아직 오지 않는 것이 정상이에요.'), sort: null,
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'receivedAt', name: '받은 때', desc: true, text: function (x) { return when(x.receivedAt); } },
-      { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), x.hasError ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); }, csv: function (x) { return x.result; } },
+      { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), noticeError(x, x.hasError) ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); }, csv: function (x) { return x.result; } },
       { k: 'route', name: '스토어', text: function (x) { return label(routes, x.route); } }, { k: 'kind', name: '종류' },
       { k: 'targetKind', name: '대상', text: function (x) { return x.targetKind === 'subscription' ? '구독' : x.targetKind === 'product' ? '한 번 구매' : '-'; } },
       { k: 'attempts', name: '시도', num: true }, { k: 'processedAt', name: '처리한 때', desc: true, text: function (x) { return when(x.processedAt); } }
@@ -3126,10 +3220,28 @@ function deviceCount(u) {
   if (u.devices > known) parts.push('모름 ' + num(u.devices - known));
   return num(u.devices) + '대' + (parts.length && u.devices ? ' (' + parts.join(', ') + ')' : '');
 }
-function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : tag('good', '정상'); }
+// 이메일은 옆에 있는 사람이 볼 수 있어 가려 두고, 머리글이나 주소 옆의 눈을 누르면 모두 보인다(2026-12-23 사용자).
+// 회원 목록과 회원 정보가 같이 쓰고, 새로 고치거나 나가면 다시 가린다
+var mailOpen = false;
+function maskMail(e) { return e ? e.charAt(0) + '***' + (e.indexOf('@') > 0 ? e.slice(e.lastIndexOf('@')) : '') : ''; }
+function mailText(e) { return mailOpen ? e || '' : maskMail(e); }
+function mailEye(redraw) {
+  var name = mailOpen ? '이메일 가리기' : '이메일 모두 보기';
+  var b = el('button', { type: 'button', cls: 'eye', 'aria-label': name, title: name, click: function () { mailOpen = !mailOpen; live(mailOpen ? '이메일을 모두 보여요' : '이메일을 가렸어요'); redraw(); } });
+  b.appendChild(icon(mailOpen ? 'eyeoff' : 'eye'));
+  return b;
+}
+function memberState(u) { return u.suspendedAt ? tag('bad', '정지') : u.role === 'admin' ? tag('info', '운영자') : u.reviewer ? tag('warn', '심사') : tag('good', '정상'); }
+// 스토어 심사 계정: 서버가 주소와 쓴 기간으로 가려 회원 수와 통계에서 뺀다. 자동으로 못 가린 것(애플 심사)과 잘못 가린 것은 여기서 정한다
+function setReviewer(u, on, done) {
+  ask({ title: on ? '심사 계정으로 표시할까요?' : '진짜 회원으로 표시할까요?', body: on ? '회원 목록과 회원 수, 통계에서 빠져요. 그 사람이 앱을 쓰는 데는 영향이 없고, 언제든 되돌릴 수 있어요.' : '회원 목록과 회원 수, 통계에 다시 들어가요.', facts: [['대상', '사용자 ' + u.id + '번 ' + (u.nickname || '')]], ok: on ? '심사 계정으로' : '진짜 회원으로' }).then(function (yes) {
+    if (!yes) return;
+    api('POST', '/admin/users/' + u.id + '/reviewer', { reviewer: on }).then(function () { toast(u.id + '번을 ' + (on ? '심사 계정' : '진짜 회원') + '으로 표시했어요.'); done(); }).catch(function (e) { failed(e); });
+  });
+}
 function members(f) {
   clear();
-  f = f || { q: '', status: '', role: '', login: '', platform: '', sort: 'new' };
+  f = f || { q: '', status: '', role: '', login: '', platform: '', review: '', sort: 'new' };
   var v = $('view');
   function again(k) { return function (x) { f[k] = x; members(f); }; }
   var q = input({ label: '찾기', placeholder: '사용자 번호, 닉네임, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
@@ -3141,26 +3253,29 @@ function members(f) {
     field('기기', choose({ label: '기기', value: f.platform, change: again('platform'), options: [['', '모두'], ['ios', '아이폰'], ['android', '안드로이드'], ['unknown', '모름']] })),
     field('순서', seg({ label: '순서', value: f.sort, change: again('sort'), options: [['new', '가입 늦은 순'], ['seen', '최근에 쓴 순']] }))
   ]));
-  var total = 0;
+  var total = 0, hidden = 0;
   v.appendChild(paged({ title: '회원', csv: '회원', total: function () { return total; },
-    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.status ? '&status=' + f.status : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (f.platform ? '&platform=' + f.platform : '') + (next ? '&before=' + next : '')); },
-    got: function (d) { total = d.total || 0; },
+    fetch: function (next) { return api('GET', '/admin/users?sort=' + f.sort + (f.q ? '&q=' + encodeURIComponent(f.q) : '') + (f.status ? '&status=' + f.status : '') + (f.role ? '&role=' + f.role : '') + (f.login ? '&login=' + f.login : '') + (f.platform ? '&platform=' + f.platform : '') + (f.review ? '&review=' + f.review : '') + (next ? '&before=' + next : '')); },
+    got: function (d) { total = d.total || 0; hidden = d.reviewers || 0; },
+    // 스토어 심사 계정은 평소에 숨기고, 단추를 누르면 목록에 같이 보인다(2026-12-23 사용자). 찾을 때는 서버가 숨기지 않는다
+    extra: function () { return hidden && !f.q ? btn(f.review ? '심사 계정 숨기기' : '심사 계정 ' + num(hidden) + '개 보기', function () { again('review')(f.review ? '' : 'all'); }, 'quiet small') : null; },
     open: function (u) { go('member', u.id); }, sort: null,
     empty: empty('조건에 맞는 회원이 없어요', '로그인을 마친 회원만 보여요. 닉네임은 일부만 적어도 되고, 이메일은 주소 전체를 적어야 해요.'),
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
-      { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : '정상'; } },
+      { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : u.reviewer ? '심사' : '정상'; } },
       { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
       { k: 'platforms', name: '기기', sort: false, text: function (u) { return platformList(u.platforms); } },
-      { k: 'email', name: '이메일' },
-      { k: 'plus', name: '구독', desc: true, text: function (u) { return u.plus ? '구독 중' : u.plusGrant ? '운영자 지급' : '-'; } },
+      // 파일은 밖으로 옮겨지기 쉬워 CSV에서는 가린다
+      { k: 'email', name: '이메일', tool: mailEye, text: function (u) { return mailText(u.email); }, csv: function (u) { return maskMail(u.email); } },
+      { k: 'plus', name: '구독', desc: true, text: function (u) { return plusName(u, '-'); } },
       { k: 'books', name: '책', num: true }, { k: 'sessions', name: '독서 기록', num: true },
       { k: 'readMinutes', name: '독서 시간', num: true, text: function (u) { return minutes(u.readMinutes); }, csv: function (u) { return u.readMinutes; } },
       { k: 'bookmarks', name: '갈피', num: true }, { k: 'essays', name: '감상', num: true },
       { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt).slice(0, 10); } },
       { k: 'lastSeenAt', name: '마지막 이용', desc: true, node: function (u) { return agoEl(u.lastSeenAt); }, csv: function (u) { return when(u.lastSeenAt); } }
     ] }));
-  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 이메일은 가려서 보여요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
+  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 스토어 심사 계정은 회원 수와 통계에서 빼요. 이메일은 가려 두었고, 제목 옆의 눈을 누르면 모두 보여요. 문의에 답하거나 본인인지 확인할 때만 써 주세요. 이 목록을 연 사람은 조작 기록에 남고, CSV로 받으면 이메일은 가려져요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
 }
 // 이용 정지 · 풀기. 정지하면 앱 요청이 막히고, 문의 · 회원탈퇴 · 결제 확인은 그대로 된다
 function suspend(u, done) {
@@ -3181,27 +3296,21 @@ function unsuspend(u, done) {
 function removeMember(u) {
   var no = input({ label: '사용자 번호 확인', placeholder: String(u.id), inputmode: 'numeric' });
   ask({ title: '계정을 지울까요?', body: '책, 독서 기록, 갈피, 감상, 사진이 모두 지워지고 되돌릴 수 없어요.' + (u.plus ? ' 이용 중인 구독이 있어요. 스토어 구독은 계정을 지워도 해지되지 않고 본인이 스토어에서 해지해야 해요.' : ''),
-    facts: [['대상', '사용자 ' + u.id + '번 ' + (u.nickname || '')], ['책', num(u.books) + '권'], ['독서 기록', num(u.sessions) + '개'], ['구독', u.plus ? '구독 중' : '없음']], ok: '계정 삭제', danger: true,
+    facts: [['대상', '사용자 ' + u.id + '번 ' + (u.nickname || '')], ['책', num(u.books) + '권'], ['독서 기록', num(u.sessions) + '개'], ['구독', plusName(u, '없음')]], ok: '계정 삭제', danger: true,
     need: { label: '지우려면 사용자 번호(' + u.id + ')를 그대로 적어 주세요', node: no, ok: function (t) { return t === String(u.id); } } }).then(function (typed) {
     if (!typed) return;
     api('DELETE', '/admin/users/' + u.id).then(function () { toast(u.id + '번 계정을 지우기 시작했어요.'); go('members'); }).catch(function (e) { failed(e); });
   });
 }
-// 로그인 수단. 이메일은 가린 채로 보이고, '이메일 전체 보기'를 누를 때만 서버에 물어 온다(누가 봤는지 조작 기록에 남는다)
+// 로그인 수단. 이메일은 목록과 같이 눈을 눌러야 보인다. 이 화면을 연 사람은 서버가 조작 기록에 남긴다
 function loginPanel(u, logins) {
   if (!logins.length) return panel('로그인 수단', '', [el('p', { cls: 'meta', text: '연결한 로그인이 없는 기기 계정이에요.' })]);
-  var box = el('div'), row = el('div', { cls: 'replyrow' });
-  function paint(full) {
-    box.replaceChildren(kv(logins.reduce(function (o, l, i) { var n = label(loginNames, l.provider); return o.concat([[n, (full ? full[i] && full[i].email : l.email) || '이메일 없음'], [n + ' 연결', when(l.createdAt)]]); }, [])));
-    if (!logins.some(function (l) { return l.email; })) return;
-    var b = full ? btn('다시 가리기', function () { paint(); }, 'small') : btn('이메일 전체 보기', function () {
-      b.disabled = true;
-      api('POST', '/admin/users/' + u.id + '/email').then(function (r) { paint(r.logins || []); }).catch(function (e) { b.disabled = false; failed(e); });
-    }, 'small');
-    row.replaceChildren(el('span', { cls: 'meta', text: '문의에 답하거나 본인인지 확인할 때만 봐 주세요. 누가 봤는지 조작 기록에 남아요.' }), b);
-  }
-  paint();
-  return panel('로그인 수단', '', [box, row]);
+  var box = panel('로그인 수단', '', [kv(logins.reduce(function (o, l) {
+    var n = label(loginNames, l.provider);
+    var mail = l.email ? el('span', {}, [mailText(l.email), mailEye(function () { var fresh = loginPanel(u, logins); box.replaceWith(fresh); fresh.querySelector('.eye').focus(); })]) : '이메일 없음';
+    return o.concat([[n, mail], [n + ' 연결', when(l.createdAt)]]);
+  }, []))]);
+  return box;
 }
 function member(id) {
   clear();
@@ -3216,16 +3325,16 @@ function member(id) {
     var u = d.user, again = function () { member(id); }, admin = u.role === 'admin';
     $('title').textContent = '사용자 ' + u.id + '번' + (u.nickname ? ' ' + u.nickname : '');
     if (admin) acts.appendChild(btn('운영자 등급 관리', function () { go('roles'); }));
-    else fill(acts, [u.suspendedAt ? btn('정지 풀기', function () { unsuspend(u, again); }) : btn('이용 정지', function () { suspend(u, again); }), btn('계정 삭제', function () { removeMember(u); }, 'danger')]);
+    else fill(acts, [u.suspendedAt ? btn('정지 풀기', function () { unsuspend(u, again); }) : btn('이용 정지', function () { suspend(u, again); }), btn(u.reviewer ? '진짜 회원으로 표시' : '심사 계정으로 표시', function () { setReviewer(u, !u.reviewer, again); }), btn('계정 삭제', function () { removeMember(u); }, 'danger')]);
     v.appendChild(el('div', { cls: 'tiles' }, [
-      tile({ label: '상태', value: u.suspendedAt ? '정지' : admin ? '운영자' : '정상', note: u.suspendedAt ? when(u.suspendedAt) + '부터' : '가입 ' + when(u.createdAt).slice(0, 10), bad: !!u.suspendedAt }),
+      tile({ label: '상태', value: u.suspendedAt ? '정지' : admin ? '운영자' : u.reviewer ? '심사 계정' : '정상', note: u.suspendedAt ? when(u.suspendedAt) + '부터' : '가입 ' + when(u.createdAt).slice(0, 10), bad: !!u.suspendedAt }),
       tile({ label: '마지막 이용', value: ago(u.lastSeenAt), note: when(u.lastSeenAt) }),
       tile({ label: '최근 30일', value: num(u.activeDays30d) + '일 씀', note: '화면 열람 ' + num(u.screenViews30d) + '번' }),
       tile({ label: '독서 시간', value: minutes(u.readMinutes), note: u.lastReadAt ? '마지막 독서 ' + ago(u.lastReadAt) : '독서 기록 없음' })
     ]));
     v.appendChild(el('div', { cls: 'cols two' }, [
       panel('기본 정보', '', [kv([['사용자 번호', String(u.id)], ['닉네임', u.nickname || '(없음)'], ['상태', memberState(u)], ['정지한 때', u.suspendedAt ? when(u.suspendedAt) : ''], ['정지한 까닭', u.suspendedReason],
-        ['등급', admin ? '운영자' : '일반'], ['구독', u.plus ? '구독 중' : u.plusGrant ? '운영자 지급' : '없음'], ['가입', when(u.createdAt)]])]),
+        ['등급', admin ? '운영자' : '일반'], ['구독', plusName(u, '없음')], ['가입', when(u.createdAt)]])]),
       loginPanel(u, d.logins || []),
       panel('이용', '', [kv([['마지막 이용', when(u.lastSeenAt)], ['마지막 화면', u.lastScreen ? (screenNames[u.lastScreen] || u.lastScreen) : '-'], ['마지막 독서', when(u.lastReadAt)],
         ['기기 종류', platformList(u.platforms)], ['로그인한 기기', deviceCount(u)], ['최근 30일', num(u.activeDays30d) + '일, 화면 ' + num(u.screenViews30d) + '번'], ['보낸 문의', num(u.inquiryCount) + '건']])]),
@@ -3236,10 +3345,10 @@ function member(id) {
     var pay = panel('결제', '', [el('div', { cls: 'skel w60' })]);
     v.appendChild(pay);
     api('GET', '/admin/iap/users/' + id).then(function (p) {
-      var live = (p.subscriptions || []).filter(function (s) { return s.state === 'paid'; })[0], buys = p.purchases || [];
+      var live = liveSub(p.subscriptions), buys = p.purchases || [];
       var given = (p.grants || []).filter(function (g) { return g.active; })[0];
       pay.replaceChildren(el('h3', { text: '결제' }), facts([
-        ['구독', live ? '이용 중' : '없음', live ? when(live.expires_at) + '까지' : ''], ['운영자 지급', given ? '플러스' : '없음', given ? grantUntil(given) : ''], ['거래', num(buys.length) + '건'],
+        ['구독', live ? liveName(live) : '없음', live ? when(live.expires_at) + '까지' : ''], ['운영자 지급', given ? '플러스' : '없음', given ? grantUntil(given) : ''], ['거래', num(buys.length) + '건', sandboxNote(buys)],
         ['환불 · 회수', num(buys.filter(function (x) { return x.state === 'revoked'; }).length) + '건'], ['보낸 고지', num((p.notices || []).length) + '건']
       ]), el('div', { cls: 'replyrow' }, [el('span'), el('div', { cls: 'rowend' }, [btn(given ? '준 플러스 기한 바꾸기' : '플러스 주기', function () { giveGrant(id, given, again); }, 'small'), btn('결제 기록 자세히', function () { go('user', id); }, 'small')])]));
     }).catch(function () { pay.replaceChildren(el('h3', { text: '결제' }), el('p', { cls: 'meta', text: '결제 기록을 불러오지 못했어요. 결제가 꺼져 있을 수 있어요.' })); });
@@ -4219,6 +4328,7 @@ var ICONS = {
   chev: ['M6 9l6 6 6-6'],
   right: ['M9 6l6 6-6 6'],
   grip: ['M9 6h.01', 'M15 6h.01', 'M9 12h.01', 'M15 12h.01', 'M9 18h.01', 'M15 18h.01'],
+  eye: ['M3 12s3.4-6 9-6 9 6 9 6-3.4 6-9 6-9-6-9-6z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
   eyeoff: ['M3 3l18 18', 'M10.6 6.1A10 10 0 0 1 12 6c5.6 0 9 6 9 6a15.6 15.6 0 0 1-2.4 3.2', 'M6.5 6.6C4.1 8.1 3 12 3 12s3.4 6 9 6a9.3 9.3 0 0 0 4.3-1.1', 'M9.9 9.9a3 3 0 0 0 4.2 4.2'],
   plus: ['M12 5v14', 'M5 12h14'],
   pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
@@ -4232,6 +4342,7 @@ var ICONS = {
   trend: ['M3 17l6-6 4 4 8-8', 'M15 7h6v6'],
   book: ['M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z', 'M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3'],
   bolt: ['M13 2 4 14h7l-1 8 9-12h-7z'],
+  down: ['M12 4v11', 'M7 11l5 5 5-5', 'M5 20h14'],
   clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
   wallet: ['M18 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2', 'M4 6v12a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H6a2 2 0 0 1-2-2z', 'M16 14h.01'],
   receipt: ['M6 3h12v18l-3-2-3 2-3-2-3 2z', 'M9 8h6', 'M9 12h6'],
@@ -4309,7 +4420,7 @@ function popItem(ic, text, sub, click, o) {
 // ───── 왼쪽 메뉴: 넓은 화면은 아이콘 레일이 기본이고 누르면 펼친다. 중간 폭은 펼치면 위에 겹치고, 휴대폰은 서랍으로 연다 ─────
 var NAVW = 'covebook-admin-nav', GROUPS = 'covebook-admin-groups';
 var NAV = [
-  { id: 'look', name: '살펴보기', icon: 'chart', tabs: ['overview', 'events', 'churn', 'errors', 'members'] },
+  { id: 'look', name: '살펴보기', icon: 'chart', tabs: ['overview', 'downloads', 'events', 'churn', 'errors', 'members'] },
   { id: 'pay', name: '결제', icon: 'card', tabs: ['stats', 'sales', 'subs', 'notifs', 'user', 'support'] },
   { id: 'fin', name: '재무', icon: 'calc', tabs: ['journal', 'accounts', 'general', 'trial', 'ledger', 'deferred', 'closing', 'recon', 'adjust'] },
   { id: 'care', name: '응대', icon: 'chat', tabs: ['inquiries', 'popups', 'reports'] },
@@ -4536,7 +4647,8 @@ var homeParts = [
   { id: 'pay', name: '결제 처리', icon: 'card', size: 'one', tab: 'stats' },
   { id: 'system', name: '서버 상태', icon: 'server', size: 'wide', tab: 'system' },
   { id: 'mrr', name: '구독 매출', icon: 'wallet', size: 'one', tab: 'stats' },
-  { id: 'links', name: '바로 가기', icon: 'bolt', size: 'one' }
+  { id: 'links', name: '바로 가기', icon: 'bolt', size: 'one' },
+  { id: 'downloads', name: '다운로드', icon: 'down', size: 'one', tab: 'downloads' }
 ];
 var homeSizes = ['one', 'wide', 'full'], sizeNames = { one: '한 칸', wide: '두 칸', full: '한 줄 전체' };
 var homeEditing = false;
@@ -4601,13 +4713,22 @@ function tlTime(v) {
 }
 var inquiryIcons = { bug: 'alert', idea: 'bolt', account: 'users', other: 'chat' };
 var homeDraw = {
+  downloads: function (b, get) {
+    get('/admin/downloads?days=30').then(function (d) {
+      var st = d.stores || [], got = st.filter(function (s) { return s.until; });
+      if (!got.length) { b.replaceChildren(empty('아직 받은 숫자가 없어요', st.some(function (s) { return s.connected; }) ? '스토어가 보고서를 주면 여기에 보여요.' : '스토어를 이으면 여기에 보여요.')); return; }
+      var w = storeWeek(d);
+      b.replaceChildren(mstat(st.map(function (s) { return [storeNames[s.store], s.until ? num(s.total) + '건' : '아직 없음']; }).concat([['최근 7일', num(w.late) + '건']])),
+        mini(w.rows.map(function (r) { return { label: r.date.slice(5), v: r.sum }; }), function (v) { return num(v) + '건'; }));
+    }).catch(function (e) { wFail(b, e); });
+  },
   kpi: function (b, get) {
     get('/admin/overview?days=14').then(function (d) {
       var s = d.totals || {}, days = (d.days || []).slice().sort(byDate), late = days.slice(-7), early = days.slice(-14, -7);
       function sum(rows, k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); }
       function series(k) { return days.map(function (r) { return r[k] || 0; }); }
       b.replaceChildren(el('div', { cls: 'tiles kpis' }, [
-        tile({ label: '가입자', value: num(s.users), note: '오늘 ' + num(s.newToday) + '명, 최근 30일 ' + num(s.new30d) + '명', go: function () { go('members'); } }),
+        tile({ label: '가입자', value: num(s.users), note: '오늘 ' + num(s.newToday) + '명, 최근 30일 ' + num(s.new30d) + '명' + (s.reviewers ? ', 심사 계정 ' + num(s.reviewers) + '개 제외' : ''), go: function () { go('members'); } }),
         tile({ label: '최근 7일 활성 사용자', value: num(s.active7d), note: '24시간 ' + num(s.active1d) + '명, 30일 ' + num(s.active30d) + '명', go: function () { go('overview'); } }),
         tile({ label: '최근 7일 가입', value: num(sum(late, 'signups')), delta: [sum(late, 'signups'), sum(early, 'signups')], spark: series('signups') }),
         tile({ label: '최근 7일 독서 기록', value: num(sum(late, 'sessions')), delta: [sum(late, 'sessions'), sum(early, 'sessions')], spark: series('sessions') }),
@@ -4947,6 +5068,7 @@ function home() {
 var tabs = {
   home: ['홈', '오늘 볼 것과 핵심 숫자를 한 화면에 모았어요. 편집을 누르면 카드를 끌어 옮기고, 크기를 바꾸고, 숨길 수 있어요.', home],
   overview: ['이용 현황', '지금 처리할 일, 활성 사용자와 끈끈함, 가입 주차별 재방문이에요. 앞 기간과 견줘요.', function () { overview(); }],
+  downloads: ['다운로드', 'App Store와 Google Play에서 앱을 받은 수예요. 스토어가 하루에서 며칠 늦게 알려 줘요.', function () { downloads(30); }],
   events: ['사용자 행동', '가입에서 결제까지, 화면 흐름, 기능을 쓰는 사람, 세션, 요일과 시간대를 봐요.', function () { events(14); }],
   churn: ['이탈', '가입 주차별 재방문에 떠난 사람이 왜, 어디서 떠났는지를 이어 봐요.', function () { churn(); }],
   errors: ['앱 오류', '같은 오류끼리 묶었어요. 상태와 메모를 남기고, 해결한 뒤 새 판에서 다시 나면 알려요.', function () { errors(7); }],
@@ -5038,7 +5160,7 @@ function leave() {
   try { sessionStorage.removeItem(KEY); } catch (e) {}
   meSave('');
   popClose();
-  homeEditing = false;
+  homeEditing = mailOpen = false;
   $('view').replaceChildren();
   $('app').classList.add('hide');
   $('app').classList.remove('drawer', 'peek');

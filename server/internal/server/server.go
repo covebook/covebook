@@ -30,6 +30,7 @@ type Server struct {
 	askAI             askModel      // AI로 책 목록 읽기(book_import.go). Google 키가 없으면 nil
 	aiSwitch          aiSwitch      // 관리자가 켜고 끈 값(ai_switch.go)
 	IAP               *iapkit.Kit   // 결제(github.com/dj258255/iapkit). 결제가 꺼져 있으면 경로가 없다
+	reports           *storeReports // 두 스토어의 다운로드 보고서(store_downloads.go)
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
 	searchLimit       deviceLimiter // 책 검색의 속도 제한
@@ -289,12 +290,10 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /icon.png", page("icon.png", "image/png"))
 	m.HandleFunc("GET /img/{name}", siteImage)
 	m.HandleFunc("GET /media/shelf-demo.mp4", siteMedia("shelf-demo.mp4"))
-	// 스크롤로 보여 주는 소개 페이지(홈 시안)는 아직 개발 서버에서만 연다(2026-12-23 사용자 '/story 빼고'). 운영에도 열 때 이 if만 걷는다
-	if devServer() {
-		m.HandleFunc("GET /story", page("story.html", "text/html; charset=utf-8"))
-		m.HandleFunc("GET /media/story-shelf.mp4", siteMedia("story-shelf.mp4"))
-		m.HandleFunc("GET /media/story-rain.mp4", siteMedia("story-rain.mp4"))
-	}
+	// 스크롤로 보여 주는 소개 페이지
+	m.HandleFunc("GET /story", page("story.html", "text/html; charset=utf-8"))
+	m.HandleFunc("GET /media/story-shelf.mp4", siteMedia("story-shelf.mp4"))
+	m.HandleFunc("GET /media/story-rain.mp4", siteMedia("story-rain.mp4"))
 	// API 문서(docs.go): Swagger UI와 OpenAPI 명세
 	m.HandleFunc("GET /docs", docsPage("docs.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /docs.js", docsPage("docs.js", "text/javascript; charset=utf-8"))
@@ -320,6 +319,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/retention", wrap(s.adminRetention))
 	m.HandleFunc("GET /admin/funnel", wrap(s.adminFunnel))
 	m.HandleFunc("GET /admin/churn", wrap(s.adminChurn))
+	m.HandleFunc("GET /admin/downloads", wrap(s.adminDownloads))
 	m.HandleFunc("GET /admin/paymetrics", wrap(s.adminPayMetrics))
 	m.HandleFunc("POST /admin/login/totp", wrap(s.adminTOTPLogin))
 	m.HandleFunc("POST /admin/login/totp/setup", wrap(s.adminTOTPSetup))
@@ -329,7 +329,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/users/{id}", wrap(s.adminUserDetail))
 	m.HandleFunc("DELETE /admin/users/{id}", wrap(s.adminDeleteUser))
 	m.HandleFunc("POST /admin/users/{id}/suspension", wrap(s.adminSuspension))
-	m.HandleFunc("POST /admin/users/{id}/email", wrap(s.adminUserEmail))
+	m.HandleFunc("POST /admin/users/{id}/reviewer", wrap(s.adminReviewer))
 	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
 	m.HandleFunc("POST /admin/ai", wrap(s.adminAI))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
@@ -345,6 +345,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/marketing/drafts", wrap(s.adminMarketingDrafts))
 	m.HandleFunc("GET /admin/marketing/drafts/{id}/files/{n}", wrap(s.adminMarketingFile))
 	m.HandleFunc("POST /admin/marketing/drafts/{id}/decision", wrap(s.adminMarketingDecide))
+	m.HandleFunc("GET /admin/marketing/clips", wrap(s.adminMarketingClips))
+	m.HandleFunc("POST /admin/marketing/clips/requests", wrap(s.adminMarketingClipRequest))
 	m.HandleFunc("GET /admin/popups", wrap(s.adminPopups))
 	m.HandleFunc("POST /admin/popups", wrap(s.adminPopupCreate))
 	m.HandleFunc("POST /admin/popups/images", wrap(s.adminPopupImage))
@@ -396,6 +398,7 @@ func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}, eraseLimit: deviceLimiter{rule: eraseRule}, userLimit: deviceLimiter{rule: userRule}, syncSlots: slots{max: syncSlots}, fileSlots: slots{max: fileSlots}}
 	s.alerts = newAlerterFromEnv()
+	s.reports = newStoreReports()
 	s.askAI = geminiFromEnv()
 	kit, accErr := s.newIAPKit()
 	s.IAP = kit

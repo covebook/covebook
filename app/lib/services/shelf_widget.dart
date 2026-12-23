@@ -1,5 +1,6 @@
-// 홈 화면 위젯(Android): 책장 첫 네 칸의 그림을 위젯에 넘긴다. 그림은 ui/widget_row_art.dart가 만들고(벽까지 · 판과 책만),
-// 네이티브(ShelfWidgetChannel)는 받아 둔 칸을 위젯 크기에 맞춰 이어 붙이고 모서리를 다듬기만 한다.
+// 홈 화면 책장 위젯(Android · iOS 17+, 2026-12-23 사용자 'ios랑 안드로이드 둘 다 통일해야지'): 책장 위 칸들의 그림을 위젯에 넘긴다.
+// 그림은 ui/widget_row_art.dart가 만들고(벽까지 · 판과 책만), 네이티브(Android ShelfWidgetChannel, iOS AppDelegate ShelfWidgetBridge)는
+// 받아 둔 칸을 위젯 크기에 맞춰 이어 붙이고 모서리를 다듬기만 한다.
 // 칸 열쇠: 그림이 같은지 가린다(같은 칸은 다시 그리지도 넘기지도 않는다). 칸 수가 줄면 네이티브가 그 아래 칸을 버린다
 library;
 
@@ -16,8 +17,10 @@ import '../ui/widget_row_art.dart';
 /// 마지막으로 위젯에 넘긴 칸들의 책 id(위에서부터). 읽는 책 위젯(services/reading_widget.dart)이 이 책들의 제목 · 표지 · 갈피를 넘긴다
 final shelfWidgetBookIds = ValueNotifier<List<String>>(const []);
 
-/// 위젯 칸 수 상한(4단)
-const widgetRowsMax = 4;
+/// 위젯 칸 수 상한(안드로이드 4단, 아이폰은 가장 큰 위젯이 두 단)
+int get widgetRowsMax => Platform.isIOS ? 2 : 4;
+
+bool get _hasWidget => Platform.isAndroid || Platform.isIOS;
 
 const _channel = MethodChannel('app.covebook/shelf_widget');
 
@@ -40,7 +43,7 @@ int _cleared = 0;
 /// 위젯에 보일 칸들(keys: 위에서부터 열쇠, bookIds: 그 칸들의 책)을 넘긴다. 바뀐 칸만 shoot(칸 번호들)으로 그린다.
 /// shoot: 그 칸들을 그려 둔 것(책장이 그사이 바뀌어 그릴 수 없으면 null). 놓인 위젯 수(넘길 것이 없거나 못 했으면 null)
 Future<int?> sendShelfWidget(List<String> keys, List<String> bookIds, Future<Map<int, WidgetRowShots>?> Function(List<int> changed) shoot) async {
-  if (!Platform.isAndroid || keys.isEmpty || _busy) return null;
+  if (!_hasWidget || keys.isEmpty || _busy) return null;
   _busy = true;
   final gen = _cleared;
   try {
@@ -70,6 +73,7 @@ Future<int?> sendShelfWidget(List<String> keys, List<String> bookIds, Future<Map
         'cut': cut.path,
         'key': keys[i],
         'height': art.height,
+        'safe': art.safe,
         'hits': jsonEncode([for (final h in art.hits) [h.id, h.l.round(), h.t.round(), h.r.round(), h.b.round()]]),
       });
     }
@@ -95,9 +99,9 @@ Future<Uint8List> _png(ui.Image img) async {
   return data!.buffer.asUint8List();
 }
 
-/// 위젯에 남은 책장 그림을 지운다(로그아웃 · 탈퇴: 앞 계정 책 표지가 홈 화면에 남았다, 2026-12-17 QA). 안드로이드만
+/// 위젯에 남은 책장 그림을 지운다(로그아웃 · 탈퇴: 앞 계정 책 표지가 홈 화면에 남았다, 2026-12-17 QA)
 Future<void> clearShelfWidget() async {
-  if (!Platform.isAndroid) return;
+  if (!_hasWidget) return;
   _cleared++;
   _sent = const [];
   shelfWidgetBookIds.value = const [];
@@ -108,10 +112,15 @@ Future<void> clearShelfWidget() async {
   }
 }
 
+/// 가상 아이폰 점검(services/widget_backdrop.dart watchQaBackdrop)이 잠긴 모양을 찍은 뒤 푼다. 시험 서재 빌드에서만 켜진다
+bool qaUnlockWidget = false;
+
 /// 투명 위젯은 구독(플러스) 혜택이다. 구독하지 않은 사람의 투명 위젯은 잠금 모양(흐린 책과 자물쇠)이고 누르면 스토어가 열린다(위젯 쪽이 그린다, 2026-12-16).
-/// locked: 결제를 켠 빌드에서 구독하지 않았는지. 같은 값을 다시 보내도 위젯은 다시 그리지 않는다. 안드로이드만
+/// 아이폰도 같다(2026-12-23 사용자 '유료로 바꾸고', ios/ReadingWidget/ShelfWidget.swift).
+/// locked: 결제를 켠 빌드에서 구독하지 않았는지. 같은 값을 다시 보내도 위젯은 다시 그리지 않는다
 Future<void> setShelfWidgetLocked(bool locked) async {
-  if (!Platform.isAndroid) return;
+  if (!_hasWidget) return;
+  if (qaUnlockWidget) locked = false;
   try {
     await _channel.invokeMethod<bool>('setCutLocked', {'locked': locked});
   } catch (_) {

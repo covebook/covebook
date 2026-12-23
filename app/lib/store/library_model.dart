@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../db/library_write.dart';
 import '../domain/binding_draft.dart';
+import '../domain/book_list_import.dart' show ImportExtras, chunksOf;
 import '../domain/color.dart';
 import '../domain/cover_url.dart';
 import '../domain/library.dart';
@@ -242,7 +243,8 @@ class LibraryModel extends ChangeNotifier with LateNotify {
   }
 
   /// 책 추가(지금 앱 addBook): 판본 + 내 책 + 장정(고른 장정, 없으면 추천 장정 그대로) + 읽기 상태에 맞는 회차. 새 책 id를 돌려준다(저장까지 기다린다).
-  /// finishedAt('YYYY-MM-DD') · rating(0.5 ~ 5)은 목록 파일에서 가져온 완독일 · 별점(2026-12-17). 완독일은 완독한 책에만 쓰고, 없으면 오늘
+  /// finishedAt('YYYY-MM-DD') · rating(0.5 ~ 5)은 목록 파일에서 가져온 완독일 · 별점(2026-12-17). 완독일은 완독한 책에만 쓰고, 없으면 오늘.
+  /// extras는 같은 파일의 나머지 기록(감상 · 태그 · 시작일 · 지난 회차 · 문장, 2026-12-23): 책과 한 번에 저장해 반만 들어가는 일이 없다
   Future<String> addBook({
     required String title,
     required List<String> authors,
@@ -265,6 +267,7 @@ class LibraryModel extends ChangeNotifier with LateNotify {
     BindingDraft? binding,
     String? finishedAt,
     num? rating,
+    ImportExtras extras = const ImportExtras(),
   }) async {
     await load();
     _room(lib.books.length, bookMax, '책은 ${countText(bookMax, '권')}까지 담을 수 있어요. 지운 책은 세지 않아요.');
@@ -301,9 +304,66 @@ class LibraryModel extends ChangeNotifier with LateNotify {
     final b = MyBook(id: id, editionId: e.id, status: ReadStatus.want, rating: rating, bindingId: bd.id, createdAt: t, updatedAt: t);
     var next = lib.copy(editions: {...lib.editions, e.id: e}, books: {...lib.books, id: b}, bindings: {...lib.bindings, bd.id: bd});
     if (status != ReadStatus.want) next = applyStatus(next, id, status, t, day: status == ReadStatus.read ? finishedAt : null);
+    if (!extras.isEmpty) next = _withExtras(next, id, extras, t);
     await commitLib(next);
     return id;
   }
+
+  /// 목록 파일에서 찾지 못해 직접 넣은 책에 파일의 기록을 더한다. 그 사이 적은 별점은 그대로
+  Future<void> addExtras(String id, ImportExtras extras, {num? rating}) {
+    final b = lib.books[id];
+    if (b == null) return Future.value();
+    final t = nowIso();
+    var next = lib;
+    if (rating != null && b.rating == null) next = lib.copy(books: {...lib.books, id: b.patch(rating: rating, updatedAt: t)});
+    if (!extras.isEmpty) next = _withExtras(next, id, extras, t);
+    return commitLib(next);
+  }
+
+  /// 책에 파일의 나머지 기록을 넣는다
+  Library _withExtras(Library lib, String id, ImportExtras x, String t) {
+    var b = lib.books[id]!;
+    final rounds = {...lib.rounds};
+    final now = currentRound(lib, id);
+    // 읽기 전인 책은 회차가 없다: 날짜를 쓰지 않는다
+    if (now != null) {
+      final end = now.finishedAt;
+      final start = x.startedAt != null && (end == null || x.startedAt!.compareTo(end) <= 0) ? x.startedAt : now.startedAt;
+      final past = [
+        for (final p in x.past)
+          if (p.finish != null && p.finish != end) Round(id: newId('rd'), myBookId: id, index: 0, startedAt: p.start ?? p.finish, finishedAt: p.finish, createdAt: t, updatedAt: t),
+      ];
+      // 회차 번호는 끝난 차례대로, 아직 읽는 중인 회차가 맨 뒤
+      final all = [...past, now.copyWith(startedAt: start, updatedAt: t)]..sort((a, b) => (a.finishedAt ?? '9999').compareTo(b.finishedAt ?? '9999'));
+      for (final (i, r) in all.indexed) {
+        rounds[r.id] = Round(id: r.id, myBookId: id, index: i + 1, startedAt: r.startedAt, finishedAt: r.finishedAt, paused: r.paused, createdAt: t, updatedAt: t);
+      }
+    }
+    final memos = chunksOf(x.memo ?? '', bookMemoMax);
+    final tags = <String>{for (final raw in x.tags) ?tidyTag(raw)}.take(tagMaxPerBook).toList();
+    final pages = lib.editions[b.editionId]?.pageCount;
+    // 읽던 쪽이 마지막 쪽을 넘으면 다른 판의 쪽수다: 쓰지 않는다(쪽만 보고 완독으로 바꾸지도 않는다)
+    final page = x.currentPage != null && (b.status == ReadStatus.reading || b.status == ReadStatus.paused) && (pages == null || x.currentPage! < pages) ? x.currentPage : b.currentPage;
+    b = b.patch(note: b.note ?? x.note, memo: b.memo ?? memos.firstOrNull, tags: tags.isEmpty ? b.tags : tags, currentPage: page, updatedAt: t);
+    // 한도를 넘는 글은 버리지 않고 나눠 담는다
+    final essays = [...chunksOf(x.essay ?? '', essayBodyMax), ...memos.skip(1)];
+    final quotes = [for (final q in x.quotes) ...chunksOf(q, markTextMax)];
+    _room(lib.essays.length + essays.length - 1, essayMax, '감상은 ${countText(essayMax, '편')}까지 남길 수 있어요. 지운 감상은 세지 않아요.');
+    _room(lib.bookmarks.length + quotes.length - 1, bookmarkMax, '갈피는 ${countText(bookmarkMax, '개')}까지 남길 수 있어요. 지운 갈피는 세지 않아요.');
+    return lib.copy(
+      books: {...lib.books, id: b},
+      rounds: rounds,
+      essays: {...lib.essays, for (final body in essays) ...() {
+        final e = Essay(id: newId('es'), myBookId: id, body: body, createdAt: t, updatedAt: t);
+        return {e.id: e};
+      }()},
+      bookmarks: {...lib.bookmarks, for (final q in quotes) ...() {
+        final m = Bookmark(id: newId('bm'), myBookId: id, text: q, createdAt: t, updatedAt: t);
+        return {m.id: m};
+      }()},
+    );
+  }
+
   /// 책 꾸미기 저장(지금 앱 setBinding + 갈피 색): 장정(binding, 고쳤을 때만. 그 책의 장정을 고른 값으로, 없으면 새로. 재질·표지 그림이 비면 예전 값도 지운다)과
   /// 갈피 색(ribbonColor, 바꿨을 때만, null = 표지에서 고른 색)을 한 번에(한 트랜잭션)
   Future<void> setBookLook(String myBookId, {BindingDraft? binding, Object? ribbonColor = _keep}) {

@@ -1,0 +1,172 @@
+// 다른 독서 앱에서 내보낸 파일 가져오기(2026-12-23 사용자 '다른어플들 … 독서기록들 다 가져올 수 있게').
+// 머리줄은 앱이 실제로 내보내는 것 그대로다(BookWyrm 저장소의 가져오기 시험 파일에서 확인). 내용은 지어낸 것
+import 'dart:convert';
+
+import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
+import 'package:chaekjang/domain/book_list_import.dart';
+import 'package:chaekjang/domain/library.dart';
+import 'package:chaekjang/store/library_model.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'sentence_pick_test.dart' show fakeDb;
+
+final _now = DateTime(2026, 12, 23, 9);
+
+/// 머리줄 + {열 이름: 값} 줄들 → CSV 글
+String _file(String head, List<Map<String, String>> rows, {String by = ','}) {
+  final names = head.split(by);
+  String q(String s) => '"${s.replaceAll('"', '""')}"';
+  for (final r in rows) {
+    expect(names, containsAll(r.keys));
+  }
+  return [head, for (final r in rows) names.map((n) => q(r[n] ?? '')).join(by)].join('\n');
+}
+
+ImportParse _read(String text, {String name = 'a.csv'}) => parseTable(readTable(utf8.encode(text), name)!, now: _now);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('굿리즈: 감상(HTML) · 비공개 메모 · 서재 이름은 태그로, 읽기 상태 서재와 평균 별점은 빼고', () {
+    final p = _read(_file(
+        'Book Id,Title,Author,Author l-f,Additional Authors,ISBN,ISBN13,My Rating,Average Rating,Publisher,Binding,Number of Pages,Year Published,Original Publication Year,Date Read,Date Added,Bookshelves,Bookshelves with positions,Exclusive Shelf,My Review,Spoiler,Private Notes,Read Count,Recommended For,Recommended By,Owned Copies,Original Purchase Date,Original Purchase Location,Condition,Condition Description,BCID',
+        [
+          {'Title': 'Normal People', 'Author': 'Sally Rooney', 'ISBN13': '="9781984822178"', 'My Rating': '4', 'Average Rating': '3.81', 'Date Read': '2026/03/05', 'Date Added': '2025/01/01', 'Bookshelves': 'favorites, book-club', 'Bookshelves with positions': 'favorites (#1)', 'Exclusive Shelf': 'read', 'My Review': '첫 줄<br/><br/><b>둘째</b> &amp; 셋째', 'Private Notes': '빌려줌'},
+          {'Title': 'Klara and the Sun', 'Author': 'Kazuo Ishiguro', 'My Rating': '0', 'Bookshelves': 'to-read', 'Exclusive Shelf': 'to-read'},
+          {'Title': 'Dune', 'Author': 'Frank Herbert', 'Exclusive Shelf': 'did-not-finish'},
+        ]));
+    final a = p.rows[0];
+    expect((a.isbn, a.status, a.finishedAt, a.rating), ('9781984822178', ReadStatus.read, '2026-03-05', 4));
+    expect((a.extras.note, a.extras.essay, a.extras.memo, a.extras.tags.join('/')), (null, '첫 줄\n\n둘째 & 셋째', '빌려줌', 'favorites/book-club'));
+    expect((p.rows[1].status, p.rows[1].rating, p.rows[1].extras.isEmpty), (ReadStatus.want, null, true));
+    expect(p.rows[2].status, ReadStatus.paused);
+  });
+
+  test('스토리그래프: 다시 읽은 날짜마다 회차, 반의 반 별점, 짧은 감상은 한줄평, 여러 저자면 첫 저자로 찾기', () {
+    final p = _read(_file(
+        'Title,Authors,Contributors,ISBN/UID,Format,Read Status,Date Added,Last Date Read,Dates Read,Read Count,Moods,Pace,Character- or Plot-Driven?,Strong Character Development?,Loveable Characters?,Diverse Characters?,Flawed Characters?,Star Rating,Review,Content Warnings,Content Warning Description,Tags,Owned?',
+        [
+          {'Title': 'Always Coming Home', 'Authors': 'Ursula K. Le Guin, Todd Barton', 'Read Status': 'read', 'Date Added': '2021/05/10', 'Last Date Read': '2023/01/09', 'Dates Read': '2021/05/01-2021/05/10, 2023/01/02-2023/01/09', 'Read Count': '2', 'Moods': 'calm', 'Star Rating': '4.25', 'Review': '<div>좋았다</div>', 'Tags': 'sf, 다시 읽기'},
+          {'Title': 'Subprime', 'Authors': 'Tim Hwang', 'ISBN/UID': '9780374538651', 'Read Status': 'did-not-finish', 'Star Rating': ''},
+          {'Title': 'Now', 'Authors': 'Someone', 'Read Status': 'currently-reading', 'Dates Read': '2020/01/01-2020/01/05, 2026/12/01-'},
+        ]));
+    final a = p.rows[0];
+    expect(a.query, 'Always Coming Home Ursula K. Le Guin');
+    expect((a.status, a.finishedAt, a.rating, a.extras.startedAt), (ReadStatus.read, '2023-01-09', 4.5, '2023-01-02'));
+    expect(a.extras.past, [(start: '2021-05-01', finish: '2021-05-10')]);
+    expect((a.extras.note, a.extras.essay, a.extras.tags.join('/')), ('좋았다', null, 'sf/다시 읽기'));
+    expect(p.rows[1].status, ReadStatus.paused);
+    expect((p.rows[2].status, p.rows[2].finishedAt, p.rows[2].extras.startedAt), (ReadStatus.reading, null, '2026-12-01'));
+    expect(p.rows[2].extras.past, [(start: '2020-01-01', finish: '2020-01-05')]);
+  });
+
+  test('라이브러리싱(탭으로 나눈 파일): 대괄호 날짜 · ISBN', () {
+    final p = _read(
+        _file('Book Id\tTitle\tSort Character\tPrimary Author\tPrimary Author Role\tSecondary Author\tSecondary Author Roles\tPublication\tDate\tReview\tRating\tComment\tPrivate Comment\tSummary\tMedia\tPage Count\tAcquired\tDate Started\tDate Read\tBarcode\tBCID\tTags\tCollections\tISBN\tISBNs\tEntry Date', [
+          {'Title': 'Marelle', 'Primary Author': 'Cortazar, Julio', 'Date': '1979', 'Review': "chef d'oeuvre", 'Rating': '4.5', 'Private Comment': '파리에서 삼', 'Date Started': '[2007-04-16]', 'Date Read': '[2007-05-08]', 'Tags': 'roman, espagnol', 'Collections': 'Your library', 'ISBN': '[2070291340]', 'ISBNs': '2070291340, 9782070291342', 'Entry Date': '[2006-08-09]'},
+        ], by: '\t'),
+        name: 'librarything.tsv');
+    final a = p.rows.single;
+    expect((a.isbn, a.author, a.status, a.finishedAt, a.rating), ('9782070291342', 'Cortazar, Julio', ReadStatus.read, '2007-05-08', 4.5));
+    expect((a.extras.startedAt, a.extras.note, a.extras.memo, a.extras.tags.join('/')), ('2007-04-16', "chef d'oeuvre", '파리에서 삼', 'roman/espagnol'));
+  });
+
+  test('Openreads: 책 소개는 옮기지 않고, 지운 책은 빼고, 여러 번 읽은 날', () {
+    final p = _read(_file('title,subtitle,author,description,status,favourite,deleted,rating,pages,publication_year,isbn,olid,tags,my_review,notes,book_format,readings,date_added,date_modified', [
+      {'title': 'Wild', 'author': 'Alina', 'description': '책 소개글', 'status': 'finished', 'deleted': 'false', 'rating': '4.0', 'tags': 'a|||||Solarpunk', 'my_review': '재밌다', 'notes': '메모', 'readings': '2024-01-01|2024-02-01|;2025-01-01|2025-02-01|', 'date_added': '2023-03-01T13:01:12.937'},
+      {'title': 'Gone', 'status': 'finished', 'deleted': 'true'},
+      {'title': 'Later', 'status': 'planned', 'deleted': 'false'},
+      {'title': 'Now', 'status': 'in_progress', 'deleted': 'false'},
+    ]));
+    expect([for (final r in p.rows) (r.title, r.status)], [('Wild', ReadStatus.read), ('Later', ReadStatus.want), ('Now', ReadStatus.reading)]);
+    final a = p.rows[0];
+    expect((a.finishedAt, a.extras.startedAt, a.extras.note, a.extras.essay, a.extras.memo, a.extras.tags.join('/')), ('2025-02-01', '2025-01-01', '재밌다', null, '메모', 'a/Solarpunk'));
+    expect(a.extras.past, [(start: '2024-01-01', finish: '2024-02-01')]);
+  });
+
+  test('BookWyrm: 감상 제목과 글, 멈춘 책', () {
+    final p = _read(_file('title,author_text,remote_id,isbn_10,isbn_13,oclc_number,start_date,finish_date,stopped_date,rating,review_name,review_cw,review_content,review_published,shelf,shelf_name,shelf_date', [
+      {'title': 'Simple', 'author_text': 'Yotam', 'isbn_13': '9780449017036', 'start_date': '2022-08-10', 'finish_date': '2022-10-10', 'rating': '4', 'review_name': '제목', 'review_content': '글\n둘째 줄', 'review_published': '2022-11-10', 'shelf': 'read', 'shelf_date': '2024-08-10'},
+      {'title': 'Stop', 'author_text': 'B', 'shelf': 'stopped-reading'},
+    ]));
+    final a = p.rows[0];
+    expect((a.status, a.finishedAt, a.extras.startedAt, a.extras.note, a.extras.essay), (ReadStatus.read, '2022-10-10', '2022-08-10', '제목', '글\n둘째 줄'));
+    expect(p.rows[1].status, ReadStatus.paused);
+  });
+
+  test('calibre: 책 소개(comments)와 분류(tags)는 내 기록이 아니다', () {
+    final p = _read(_file('authors,author_sort,rating,library_name,timestamp,formats,size,isbn,identifiers,comments,tags,series,series_index,languages,title,cover,title_sort,publisher,pubdate,id,uuid', [
+      {'authors': 'Seanan McGuire', 'rating': '5', 'library_name': 'B', 'isbn': '9780756411800', 'comments': '소개글', 'tags': 'Fantasy', 'title': "That Ain't Witchcraft", 'publisher': 'Daw'},
+    ]));
+    expect((p.rows.single.title, p.rows.single.rating, p.rows.single.extras.isEmpty), ("That Ain't Witchcraft", 5, true));
+  });
+
+  test('한국어 열: 기간 한 칸 · 읽던 쪽 · 구절, 같은 ISBN의 줄은 기록을 합친다', () {
+    final p = _read(_file('제목,저자,ISBN,독서 상태,독서 기간,현재 페이지,한줄평,감상,메모,태그,인상 깊은 구절', [
+      {'제목': '소년이 온다', '저자': '한강', 'ISBN': '9788936434120', '독서 상태': '완독', '독서 기간': '2026.3.1 ~ 2026.3.5', '한줄평': '오래 남는다', '감상': '긴 글', '메모': '도서관', '태그': '#소설 #한국문학', '인상 깊은 구절': '첫 문장'},
+      {'제목': '소년이 온다', '저자': '한강', 'ISBN': '9788936434120', '독서 상태': '완독', '독서 기간': '2024.5.1 ~ 2024.5.9', '인상 깊은 구절': '둘째 문장'},
+      {'제목': '데미안', '독서 상태': '읽는 중', '독서 기간': '3일', '현재 페이지': '120쪽'},
+    ]));
+    expect((p.rows.length, p.duplicates), (2, 1));
+    final a = p.rows[0];
+    expect((a.finishedAt, a.extras.startedAt, a.extras.note, a.extras.essay, a.extras.memo), ('2026-03-05', '2026-03-01', '오래 남는다', '긴 글', '도서관'));
+    expect(a.extras.tags, ['소설', '한국문학']);
+    expect(a.extras.quotes, ['첫 문장', '둘째 문장']);
+    expect(a.extras.past, [(start: '2024-05-01', finish: '2024-05-09')]);
+    expect((p.rows[1].extras.currentPage, p.rows[1].extras.startedAt), (120, null));
+  });
+
+  test('CP949: 한국어 엑셀의 CSV를 읽고, 열 이름을 알아보지 못하거나 깨진 바이트면 읽지 않는다', () {
+    // '제목,저자\n뷁,한강\n' (뷁은 EUC-KR에 없고 CP949에만 있다)
+    final p = parseBookList([0xC1, 0xA6, 0xB8, 0xF1, 0x2C, 0xC0, 0xFA, 0xC0, 0xDA, 0x0A, 0x94, 0xEE, 0x2C, 0xC7, 0xD1, 0xB0, 0xAD, 0x0A], 'old.csv');
+    expect((p.error, p.rows.single.title, p.rows.single.author), (null, '뷁', '한강'));
+    // 열 이름이 없는 다른 인코딩(일본어 Shift-JIS '本,著者')
+    expect(parseBookList([0x96, 0x7B, 0x2C, 0x92, 0x98, 0x8E, 0xD2, 0x0A, 0x41, 0x0A], 'jp.csv').error, 'encoding');
+    expect(decodeCp949([0xC1]), isNull);
+    expect(decodeCp949([0xFF, 0x41]), isNull);
+  });
+
+  group('서재에 넣기', () {
+    final m = LibraryModel.instance;
+    setUp(() {
+      fakeDb();
+      m
+        ..useForTest(Library())
+        ..writeChanges = (_) async {};
+    });
+    tearDown(() => m.writeChanges = applyLocalChanges);
+    Future<String> add(ReadStatus s, ImportExtras x, {String? day, num? pages}) =>
+        m.addBook(title: '책', authors: const [], source: 'search', status: s, finishedAt: day, pageCount: pages, extras: x);
+
+    test('감상 · 태그 · 갈피 · 회차가 한 번에 들어간다', () async {
+      var writes = 0;
+      m.writeChanges = (_) async => writes++;
+      final id = await add(
+          ReadStatus.read,
+          const ImportExtras(startedAt: '2026-03-01', note: '한줄', essay: '긴 감상', memo: '메모', tags: ['a', 'b'], quotes: ['문장 1', '문장 2'], past: [(start: null, finish: '2025-01-01'), (start: '2024-01-01', finish: '2024-02-01')]),
+          day: '2026-03-05');
+      expect(writes, 1);
+      final b = m.lib.books[id]!;
+      expect((b.note, b.memo, b.tags.join(',')), ('한줄', '메모', 'a,b'));
+      expect(m.lib.essays.values.single.body, '긴 감상');
+      expect({for (final q in m.lib.bookmarks.values) q.text}, {'문장 1', '문장 2'});
+      expect([for (final r in roundsOf(m.lib, id)) (r.index, r.startedAt, r.finishedAt)], [(1, '2024-01-01', '2024-02-01'), (2, '2025-01-01', '2025-01-01'), (3, '2026-03-01', '2026-03-05')]);
+      expect(currentRound(m.lib, id)!.finishedAt, '2026-03-05');
+    });
+
+    test('읽는 중: 시작일과 읽던 쪽, 마지막 쪽을 넘는 쪽은 쓰지 않는다', () async {
+      final a = await add(ReadStatus.reading, const ImportExtras(startedAt: '2026-12-01', currentPage: 120, past: [(start: null, finish: '2020-01-05')]), pages: 300);
+      expect((m.lib.books[a]!.status, m.lib.books[a]!.currentPage), (ReadStatus.reading, 120));
+      expect((currentRound(m.lib, a)!.startedAt, currentRound(m.lib, a)!.finishedAt, currentRound(m.lib, a)!.index), ('2026-12-01', null, 2));
+      final b = await add(ReadStatus.reading, const ImportExtras(currentPage: 500), pages: 300);
+      expect((m.lib.books[b]!.status, m.lib.books[b]!.currentPage), (ReadStatus.reading, null));
+    });
+
+    test('한도를 넘는 글은 버리지 않고 나눠 담는다', () async {
+      final id = await add(ReadStatus.want, ImportExtras(essay: '가' * (essayBodyMax + 1), memo: '나' * (bookMemoMax + 2), quotes: ['다' * (markTextMax + 3)]));
+      expect(m.lib.books[id]!.memo!.length, bookMemoMax);
+      expect([for (final e in m.lib.essays.values) e.body.length]..sort(), [1, 2, essayBodyMax]);
+      expect([for (final q in m.lib.bookmarks.values) q.text.length]..sort(), [3, markTextMax]);
+      expect(roundsOf(m.lib, id), isEmpty);
+    });
+  });
+}
