@@ -63,4 +63,34 @@ void main() {
     expect(sameAround(wall(1), wall(0.98), w, h, r), isTrue); // 캡처마다 조금 다른 값
     expect(sameAround(wall(1), wall(0.7), w, h, r), isFalse);
   });
+
+  test('아이폰이 위젯에 얹는 흰빛을 미리 빼서, 얹힌 뒤에는 빈 화면과 같다', () {
+    const w = 400, h = 860;
+    int lit(num v, double k) => (v + (255 - v) * k).round();
+    double sheen(PxRect r, int y) => 0.12 - 0.07 * (y - r.y) / r.h; // 위 12% → 아래 5%
+    for (final (slot, r, color) in [('cut-l', (x: 26, y: 90, w: 348, h: 363), [0, 200, 255]), ('cut-m', (x: 26, y: 90, w: 348, h: 163), [255, 0, 180])]) {
+      final empty = Uint8List(w * h * 4), marked = Uint8List(w * h * 4);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final i = (y * w + x) * 4, inside = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+          empty.setAll(i, [60 + (x ~/ 3), 80 + (y ~/ 8), 200, 255]);
+          // 안내 글(흰 글자) 자리가 있어도 잰 값이 흔들리지 않는다
+          final text = inside && (y - r.y - r.h ~/ 2).abs() < 10 && (x - w ~/ 2).abs() < 70;
+          final c = text ? const [255, 255, 255] : color;
+          marked.setAll(i, inside ? [for (final v in c) lit(v, sheen(r, y)), 255] : empty.sublist(i, i + 4));
+        }
+      }
+      final cut = cutBackdrop(marked, empty, w, r, slot);
+      var worst = 0;
+      for (var y = 0; y < r.h; y++) {
+        for (var x = 0; x < r.w; x++) {
+          for (var c = 0; c < 3; c++) {
+            final d = (lit(cut[(y * r.w + x) * 4 + c], sheen(r, r.y + y)) - empty[((r.y + y) * w + r.x + x) * 4 + c]).abs();
+            if (d > worst) worst = d;
+          }
+        }
+      }
+      expect(worst, lessThanOrEqualTo(2), reason: slot);
+    }
+  });
 }

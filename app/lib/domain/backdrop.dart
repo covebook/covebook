@@ -78,3 +78,29 @@ bool sameAround(Uint8List a, Uint8List b, int w, int h, PxRect r) {
   }
   return n == 0 || sum / n < 4;
 }
+
+/// 빈 화면에서 위젯 자리를 잘라 낸 화소(RGBA). 아이폰은 모든 위젯 위에 흰빛을 옅게 얹어(가상 아이폰 iOS 27에서 위 12% → 아래 5%) 그대로 깔면
+/// 위젯 자리만 밝게 뜬다. 칠한 색에는 0인 채널이 있어 색칠 캡처의 그 채널이 곧 얹힌 흰빛의 양이다. 줄마다 안내 글이 없는 양옆에서 재서
+/// 미리 그만큼 뺀다. 아주 어두운 배경은 0 아래로 뺄 수 없어 조금 밝게 남는다
+Uint8List cutBackdrop(Uint8List marked, Uint8List empty, int w, PxRect r, String slot) {
+  final color = backdropMarks[slot]!.color;
+  final zero = const [16, 8, 0].indexWhere((s) => (color >> s) & 0xFF == 0);
+  final from = r.w ~/ 7, side = r.w ~/ 9; // 둥근 모서리와 가운데 글을 피한 양옆 두 토막
+  final out = Uint8List(r.w * r.h * 4), row = Uint8List(side * 2);
+  for (var y = 0, o = 0; y < r.h; y++) {
+    final base = ((r.y + y) * w + r.x) * 4;
+    for (var x = 0; x < side; x++) {
+      row[x] = marked[base + (from + x) * 4 + zero];
+      row[side + x] = marked[base + (r.w - 1 - from - x) * 4 + zero];
+    }
+    row.sort();
+    final add = row[row.length ~/ 2].clamp(0, 51); // 20%를 넘으면 흰빛이 아니라 다른 것
+    for (var x = 0; x < r.w; x++, o += 4) {
+      for (var c = 0; c < 3; c++) {
+        out[o + c] = ((empty[base + x * 4 + c] - add) * 255 / (255 - add)).round().clamp(0, 255);
+      }
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}

@@ -62,7 +62,7 @@ Future<(Set<String>, BackdropProblem?)> applyBackdrops(Uint8List a, Uint8List b)
     final done = <String>{};
     for (final MapEntry(key: slot, value: r) in found.entries) {
       final f = File('${dir.path}/backdrop-$slot-${DateTime.now().millisecondsSinceEpoch}.png');
-      await f.writeAsBytes(await _crop(empty, r), flush: true);
+      await f.writeAsBytes(await _crop(marked, empty, r, slot), flush: true);
       await _channel.invokeMethod<void>('setBackdrop', {'slot': slot, 'path': f.path});
       done.add(slot);
     }
@@ -90,16 +90,20 @@ Map<String, PxRect> _findAll((Uint8List, int, int) i) => {
         if (findMark(i.$1, i.$2, i.$3, slot) case final PxRect r) slot: r,
     };
 
-Future<Uint8List> _crop(ui.Image img, PxRect r) async {
-  final rec = ui.PictureRecorder();
-  ui.Canvas(rec).drawImageRect(img, ui.Rect.fromLTWH(r.x.toDouble(), r.y.toDouble(), r.w.toDouble(), r.h.toDouble()), ui.Rect.fromLTWH(0, 0, r.w.toDouble(), r.h.toDouble()), ui.Paint());
-  final pic = rec.endRecording();
-  final out = await pic.toImage(r.w, r.h);
-  pic.dispose();
+Future<Uint8List> _crop(ui.Image marked, ui.Image empty, PxRect r, String slot) async {
+  final m = await marked.toByteData(format: ui.ImageByteFormat.rawRgba), e = await empty.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final px = await compute(_cut, (m!.buffer.asUint8List(), e!.buffer.asUint8List(), empty.width, r, slot));
+  final buffer = await ui.ImmutableBuffer.fromUint8List(px);
+  final desc = ui.ImageDescriptor.raw(buffer, width: r.w, height: r.h, pixelFormat: ui.PixelFormat.rgba8888);
+  final out = (await (await desc.instantiateCodec()).getNextFrame()).image;
   final png = await out.toByteData(format: ui.ImageByteFormat.png);
   out.dispose();
+  desc.dispose();
+  buffer.dispose();
   return png!.buffer.asUint8List();
 }
+
+Uint8List _cut((Uint8List, Uint8List, int, PxRect, String) i) => cutBackdrop(i.$1, i.$2, i.$3, i.$4, i.$5);
 
 /// 가상 아이폰 점검(시험 서재 빌드만): 문서 폴더의 qa-backdrop에 'on'이 생기면 색으로 칠하고, 캡처 두 장(a.png · b.png)이 오면 맞춘다
 Future<void> watchQaBackdrop() async {
