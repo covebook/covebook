@@ -359,7 +359,9 @@ object ReadingCard {
         BitmapFactory.decodeFile(path, o)
         var sample = 1
         while (o.outHeight / (sample * 2) >= maxH) sample *= 2
-        src = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        val read = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        // 표지에 딸려 온 가는 테두리(YES24 작은 표지의 1px, 앱 ui/cover_photo.dart frameLine)를 사방 2px 잘라 없앤다
+        src = if (read != null && read.width > 40 && read.height > 40) Bitmap.createBitmap(read, 2, 2, read.width - 4, read.height - 4) else read
       } catch (e: Exception) {
         Log.w(TAG, "cover failed", e)
       }
