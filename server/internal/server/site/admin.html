@@ -2110,6 +2110,8 @@ function stats() {
 
 // ───── 결제 사용자 조회: 사용자 번호나 주문 번호로 찾아 거래 · 구독 · 알림 · 고지를 본다 ─────
 var payStates = { paid: ['good', '유효'], revoked: ['bad', '환불 · 회수'], inactive: ['mute', '끝남'] };
+// 결제 키트는 잘 처리한 알림에도 같은 칸에 메모('연결 확인용 알림' · '상태 갱신')를 적는다. 처리함 · 넘어감이면 오류가 아니다
+function noticeError(x, noted) { return !!noted && x.result !== 'processed' && x.result !== 'ignored'; }
 var noticeResults = { received: ['info', '받음'], processed: ['good', '처리함'], ignored: ['mute', '넘어감'], failed: ['bad', '실패'] };
 function stateTag(map, k) { var s = map[k]; return s ? tag(s[0], s[1]) : tag('mute', k || '-'); }
 
@@ -2229,7 +2231,7 @@ function user(id) {
         { k: 'updated_at', name: '바뀐 때', desc: true, text: function (s) { return when(s.updated_at); } }
       ] }));
       out.appendChild(grid({ title: '받은 스토어 알림', rows: notes, sort: { k: 'received_at', asc: false }, empty: empty('받은 알림이 없어요'), cols: [
-        { k: 'id', name: '번호', num: true }, { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), x.has_error ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); } },
+        { k: 'id', name: '번호', num: true }, { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), noticeError(x, x.has_error) ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); } },
         { k: 'route', name: '스토어', text: function (x) { return label(routes, x.route); } }, { k: 'kind', name: '종류' }, { k: 'attempts', name: '시도', num: true },
         { k: 'received_at', name: '받은 때', desc: true, text: function (x) { return when(x.received_at); } }, { k: 'processed_at', name: '처리한 때', desc: true, text: function (x) { return when(x.processed_at); } }
       ] }));
@@ -3169,7 +3171,7 @@ function notifs(f) {
     empty: empty('조건에 맞는 알림이 없어요', '출시 전이라면 스토어 알림이 아직 오지 않는 것이 정상이에요.'), sort: null,
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'receivedAt', name: '받은 때', desc: true, text: function (x) { return when(x.receivedAt); } },
-      { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), x.hasError ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); }, csv: function (x) { return x.result; } },
+      { k: 'result', name: '결과', node: function (x) { return el('span', {}, [stateTag(noticeResults, x.result), noticeError(x, x.hasError) ? el('span', {}, [' ', tag('bad', '오류 남음')]) : null]); }, csv: function (x) { return x.result; } },
       { k: 'route', name: '스토어', text: function (x) { return label(routes, x.route); } }, { k: 'kind', name: '종류' },
       { k: 'targetKind', name: '대상', text: function (x) { return x.targetKind === 'subscription' ? '구독' : x.targetKind === 'product' ? '한 번 구매' : '-'; } },
       { k: 'attempts', name: '시도', num: true }, { k: 'processedAt', name: '처리한 때', desc: true, text: function (x) { return when(x.processedAt); } }
