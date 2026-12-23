@@ -52,12 +52,12 @@ IconBtn nextBtn(WidgetTester t) => t.widget<IconBtn>(find.byWidgetPredicate((w) 
 Finder featureTitle(String s) => find.byWidgetPredicate((w) => w is Text && w.data == s && w.style?.fontSize == AppType.bookFeatureTitle.fontSize);
 
 void main() {
-  Future<void> pump(WidgetTester t, {double scale = 1}) async {
+  Future<void> pump(WidgetTester t, {double scale = 1, Library? of}) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3; // 360dp
     addTearDown(t.view.reset);
     final m = LibraryModel.instance;
-    m.lib = lib();
+    m.lib = of ?? lib();
     m.loaded = true;
     await t.pumpWidget(MediaQuery(
       data: MediaQueryData(size: const Size(360, 800), textScaler: TextScaler.linear(scale)),
@@ -151,7 +151,7 @@ void main() {
   testWidgets('목록 제목 오른쪽 +는 없고(2026-11-26 사용자 \'+ 지워줘\') 목록 아래 + 책 추가(+ 획 왼쪽 끝 = 표지 줄 왼쪽 끝)', (t) async {
     await pump(t);
     expect(find.bySemanticsLabel('읽기 목록에 추가'), findsNothing);
-    final add = find.bySemanticsLabel('읽기 목록에 책 추가');
+    final add = find.bySemanticsLabel('책 추가');
     expect(add, findsOneWidget);
     expect(find.text('책 추가'), findsOneWidget);
     final row = find.bySemanticsLabel(RegExp('^데미안'));
@@ -172,6 +172,71 @@ void main() {
     expect(b.bottom, greaterThanOrEqualTo(c.bottom - 0.5));
     final line = find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('오늘 '));
     expect(t.getRect(find.text('시간 추가')).center.dy, closeTo(t.getRect(line).center.dy, 2));
+  });
+
+  group('저절로 오르는 읽을 책(2026-12-23 사용자)', () {
+    MyBook book(int i, ReadStatus s, {String? hiddenAt}) =>
+        MyBook(id: 'w$i', editionId: 'w$i', status: s, createdAt: '2026-12-${(i + 1).toString().padLeft(2, '0')}T01:00:00.000Z', updatedAt: t1, hiddenAt: hiddenAt);
+    Library shelf(List<MyBook> books) => Library(
+          editions: {for (final b in books) b.id: Edition(id: b.id, title: '책 ${b.id}', authors: const ['저자'], source: 'photo', createdAt: t1, updatedAt: t1)},
+          books: {for (final b in books) b.id: b},
+        );
+    Future<void> show(WidgetTester t, Library l) => pump(t, of: l);
+
+    Finder row(String id) => find.bySemanticsLabel(RegExp('^책 $id, 저자'));
+
+    testWidgets('읽은 기록이 없으면 방금 넣은 책이 큰 카드, 단추는 읽기 시작', (t) async {
+      await show(t, shelf([book(0, ReadStatus.want), book(1, ReadStatus.want)]));
+      expect(featureTitle('책 w1'), findsOneWidget);
+      expect(find.widgetWithText(Btn, '읽기 시작'), findsOneWidget);
+      expect(row('w0'), findsOneWidget, reason: '나머지는 추가를 누르지 않아도 목록에');
+      expect(find.text('읽기 목록에 추가'), findsNothing);
+      expect(find.text('책 없이 읽기'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('읽는 중인 책이 먼저, 읽을 책은 다섯 권까지 보이고 더 보기로 편다. 다 읽은 책 · 멈춘 책 · 숨긴 책은 없다', (t) async {
+      await show(
+        t,
+        shelf([
+          for (var i = 0; i < 8; i++) book(i, ReadStatus.want),
+          book(20, ReadStatus.reading),
+          book(21, ReadStatus.reading),
+          book(22, ReadStatus.read),
+          book(23, ReadStatus.paused),
+          book(24, ReadStatus.want, hiddenAt: t1),
+        ]),
+      );
+      final shown = [for (final i in [20, 21]) if (row('w$i').evaluate().isNotEmpty) i];
+      expect(shown.length, 1, reason: '읽는 중인 책 하나는 큰 카드');
+      for (final i in [7, 6, 5, 4, 3]) {
+        expect(row('w$i'), findsOneWidget);
+      }
+      expect(t.getRect(row('w7')).top, greaterThan(t.getRect(row('w${shown.single}')).top));
+      expect(t.getRect(row('w6')).top, greaterThan(t.getRect(row('w7')).top), reason: '새로 넣은 책이 앞');
+      for (final i in [2, 22, 23, 24]) {
+        expect(row('w$i'), findsNothing);
+      }
+      await t.ensureVisible(find.text('더 보기'));
+      await t.tap(find.text('더 보기'));
+      await t.pump(const Duration(milliseconds: 300));
+      for (final i in [2, 1, 0]) {
+        expect(row('w$i'), findsOneWidget);
+      }
+      expect(find.text('더 보기'), findsNothing);
+      // 다른 탭에 갔다 오면 다시 접는다
+      MiniTimerPlace.instance.setTab('/stats');
+      MiniTimerPlace.instance.setTab('/read');
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('더 보기'), findsOneWidget);
+    });
+
+    testWidgets('책이 없으면 안내 한 줄과 책 추가 단추만', (t) async {
+      await show(t, Library());
+      expect(find.text('읽을 책을 추가하면 여기서 바로 시간을 잴 수 있어요'), findsOneWidget);
+      expect(find.widgetWithText(Btn, '책 추가'), findsOneWidget);
+      expect(find.text('책 추가'), findsOneWidget, reason: '같은 일을 하는 + 책 추가 줄은 함께 두지 않는다');
+    });
   });
 
   test('작은 타이머: 읽기 탭은 재는 동안만, 장면 · 독서 끝에서는 숨김(2026-11-27)', () {

@@ -95,9 +95,9 @@ Future<void> wipeLocalData() async {
   Onboarding.instance.forget();
   await cancelRenewalReminder().catchError((_) {});
   await YearNotices.instance.forget().catchError((_) {});
-  // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 책 없이 읽은 날 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
+  // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
   await SettingsStore.instance.load();
-  SettingsStore.instance.set({'readList': <String>[], 'noBookDay': null, 'timerScene': null}, fromAccount: true);
+  SettingsStore.instance.set({'readList': <String>[], 'timerScene': null}, fromAccount: true);
   AccountPrefs.instance.forget();
   resetSkin();
   await loadSpineLook();

@@ -280,8 +280,8 @@ class _FinishScreenState extends State<FinishScreen> {
           sub: author.isEmpty ? null : author,
           placeholder: '책 연결하기 (선택)',
           onPress: () async {
-            // 지금 연결된 책(없으면 책 없이 읽기)은 고르는 원으로 보인다(DESIGN 13장 current)
-            final r = await pickBook(context, lib, allowNone: true, addNew: true, current: (id: b?.id));
+            // 지금 연결된 책은 고르는 원으로 보인다(DESIGN 13장 current)
+            final r = await pickBook(context, lib, addNew: true, current: (id: b?.id));
             if (r.picked) _reading.setPendingBook(r.id, r.id == null ? null : lib.books[r.id]?.currentPage);
           },
         ),
