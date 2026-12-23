@@ -18,7 +18,7 @@ import (
 //
 // 관리자 페이지(/admin)는 admin.go가 따로 낸다(보안 헤더가 다르다)
 //
-//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/img site/font site/media
+//go:embed site/index.html site/story.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/img site/font site/media
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {
@@ -73,30 +73,32 @@ func siteImage(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// 홈페이지 '책장 꾸미기' 시연 영상(site/media/shelf-demo.mp4, 소리 없는 H.264 · faststart). 아이폰 Safari는 Range 요청(206)을 받아야 영상을 튼다.
+// 홈페이지 영상(site/media/, 소리 없는 H.264 · faststart). shelf-demo는 홈의 '책장 꾸미기' 시연, story-*는 /story가 쓴다
+// (story-shelf는 스크롤로 앞뒤로 돌려 보여 주느라 키프레임이 6장마다 있다). 아이폰 Safari는 Range 요청(206)을 받아야 영상을 튼다.
 // 주소가 고정이라 하루만 저장하게 하고, 바뀌었는지는 ETag로 확인한다
-func shelfDemo(w http.ResponseWriter, r *http.Request) {
-	v := shelfDemoFile()
-	if len(v.body) == 0 {
-		http.NotFound(w, r)
-		return
+func siteMedia(name string) http.HandlerFunc {
+	// 한 번만 읽어 둔다(Safari는 영상 하나에 Range 요청을 여러 번 보낸다)
+	file := sync.OnceValue(func() mediaFile {
+		b, err := site.ReadFile("site/media/" + name)
+		if err != nil {
+			return mediaFile{}
+		}
+		return mediaFile{body: b, tag: `"` + hash(string(b))[:16] + `"`}
+	})
+	return func(w http.ResponseWriter, r *http.Request) {
+		v := file()
+		if len(v.body) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("ETag", v.tag)
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(v.body))
 	}
-	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("ETag", v.tag)
-	http.ServeContent(w, r, "shelf-demo.mp4", time.Time{}, bytes.NewReader(v.body))
 }
 
 type mediaFile struct {
 	body []byte
 	tag  string
 }
-
-// 한 번만 읽어 둔다(Safari는 영상 하나에 Range 요청을 여러 번 보낸다)
-var shelfDemoFile = sync.OnceValue(func() mediaFile {
-	b, err := site.ReadFile("site/media/shelf-demo.mp4")
-	if err != nil {
-		return mediaFile{}
-	}
-	return mediaFile{body: b, tag: `"` + hash(string(b))[:16] + `"`}
-})

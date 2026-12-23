@@ -283,12 +283,15 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", wrap(s.health))
 	m.HandleFunc("GET /{$}", page("index.html", "text/html; charset=utf-8"))
+	m.HandleFunc("GET /story", page("story.html", "text/html; charset=utf-8")) // 스크롤로 보여 주는 소개 페이지(홈 시안)
 	m.HandleFunc("GET /privacy", page("privacy.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /delete-account", page("delete-account.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /terms", terms)
 	m.HandleFunc("GET /icon.png", page("icon.png", "image/png"))
 	m.HandleFunc("GET /img/{name}", siteImage)
-	m.HandleFunc("GET /media/shelf-demo.mp4", shelfDemo)
+	for _, name := range []string{"shelf-demo.mp4", "story-shelf.mp4", "story-rain.mp4"} {
+		m.HandleFunc("GET /media/"+name, siteMedia(name))
+	}
 	// API 문서(docs.go): Swagger UI와 OpenAPI 명세
 	m.HandleFunc("GET /docs", docsPage("docs.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /docs.js", docsPage("docs.js", "text/javascript; charset=utf-8"))

@@ -209,7 +209,7 @@ func TestNativeLogin(t *testing.T) {
 // 소개 홈페이지·개인정보 처리방침(Google 브랜딩 인증용)·계정 삭제 안내(Google Play 계정 삭제 링크)·이용약관(애플 3.1.2)은 DB 없이 열린다
 func TestSitePages(t *testing.T) {
 	h := New(nil).Handler()
-	for path, want := range map[string]string{"/": "책장한켠", "/privacy": "개인정보 처리방침", "/delete-account": "앱에서 삭제하기", "/terms": "제1조 (목적)", "/icon.png": "\x89PNG"} {
+	for path, want := range map[string]string{"/": "책장한켠", "/story": "나만의 책장", "/privacy": "개인정보 처리방침", "/delete-account": "앱에서 삭제하기", "/terms": "제1조 (목적)", "/icon.png": "\x89PNG"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
@@ -228,6 +228,20 @@ func TestSitePages(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
 			t.Fatalf("%s %d %s", path, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+	// 스크롤 소개 페이지(/story)가 부르는 그림·영상·글꼴도 모두 있어야 한다
+	story := httptest.NewRecorder()
+	h.ServeHTTP(story, httptest.NewRequest("GET", "/story", nil))
+	files := regexp.MustCompile(`/(?:img|media|admin/font)/[a-z0-9.-]+`).FindAllString(story.Body.String(), -1)
+	if len(files) < 20 {
+		t.Fatalf("story uses %d files", len(files))
+	}
+	for _, path := range files {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 {
+			t.Fatalf("story %s %d", path, w.Code)
 		}
 	}
 	for _, path := range []string{"/img/nope.png", "/img/index.html", "/img/..%2Findex.html"} {
