@@ -25,8 +25,10 @@ import (
 //
 // 키트 마이그레이션은 서버를 켤 때 늘 돌아(migrate.go) 결제 표가 있으면 iap_grants도 있다
 const (
-	plusSubSQL   = "EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now())"
-	plusGrantSQL = "EXISTS(SELECT 1 FROM iap_grants g WHERE g.user_id=u.id AND g.entitlement='plus' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now()))"
+	plusSubSQL = "EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now())"
+	// 유효한 스토어 구독이 시험 결제(TestFlight · 심사 · 샌드박스 계정)뿐이다. 돈이 나가지 않은 구독이라 관리자 화면에서 가른다
+	plusSandboxSQL = "(" + plusSubSQL + " AND NOT EXISTS(SELECT 1 FROM iap_subscriptions p WHERE p.user_id=u.id AND p.env='production' AND p.state='paid' AND GREATEST(p.expires_at, p.grace_until) > now()))"
+	plusGrantSQL   = "EXISTS(SELECT 1 FROM iap_grants g WHERE g.user_id=u.id AND g.entitlement='plus' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now()))"
 )
 
 // covebookIAPRules는 책장 한켠의 규칙이다: 연도 책장마다 추가 선반 3칸까지(책장 6칸 중 3칸 무료, D1).

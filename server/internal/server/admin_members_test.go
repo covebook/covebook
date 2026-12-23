@@ -101,6 +101,18 @@ func TestAdminMembers(t *testing.T) {
 	if row := out["items"].([]any)[0].(map[string]any); row["plusGrant"] != false {
 		t.Fatalf("회수 뒤 플러스: %v", row)
 	}
+	// 시험 결제(TestFlight · 샌드박스)로 얻은 구독은 plusSandbox로 가른다. 실제 결제 구독이 하나라도 있으면 꺼진다
+	t.Cleanup(func() { _, _ = db.Exec(ctx, "DELETE FROM iap_subscriptions WHERE user_id=$1", id) })
+	for _, env := range []string{"sandbox", "production"} {
+		if _, err = db.Exec(ctx, `INSERT INTO iap_subscriptions(route,original_id,user_id,product_id,env,state,expires_at,auto_renew,billing_retry)
+			VALUES('apple',$1,$2,'test.m',$3,'paid',now() + interval '1 day',true,false)`, fmt.Sprintf("member-%s-%d", env, id), id, env); err != nil {
+			t.Fatal(err)
+		}
+		_, out, _ = call("GET", "/admin/users?q="+fmt.Sprint(id), "", true, nil)
+		if row := out["items"].([]any)[0].(map[string]any); row["plus"] != true || row["plusSandbox"] != (env == "sandbox") {
+			t.Fatalf("%s 구독: %v", env, row)
+		}
+	}
 	if _, out, _ = call("GET", "/admin/users?login=device&q="+fmt.Sprint(id), "", true, nil); out["total"] != 0.0 {
 		t.Fatalf("로그인을 연결한 계정은 기기 계정이 아님: %v", out)
 	}
