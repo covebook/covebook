@@ -17,7 +17,7 @@ import 'package:chaekjang/store/mini_timer_store.dart' show MiniTimerPlace;
 import 'package:chaekjang/store/onboarding_store.dart';
 import 'package:chaekjang/store/reading_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
-import 'package:chaekjang/ui/kit.dart' show Space;
+import 'package:chaekjang/ui/kit.dart' show Btn, Space;
 import 'package:chaekjang/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -415,7 +415,7 @@ void main() {
     });
   });
 
-  testWidgets('읽기 탭에는 따로 첫 안내가 없다(첫 책을 꽂았어도 보통 빈 화면)', (t) async {
+  testWidgets('읽기 탭에는 따로 첫 안내가 없고, 첫 책이 바로 큰 카드로 있다(2026-12-23 사용자 \'온보딩 때 책 추가하면 바로 맨 위에 크게\')', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
@@ -432,7 +432,9 @@ void main() {
     await t.pumpWidget(const MediaQuery(data: MediaQueryData(size: Size(360, 800)), child: MaterialApp(home: Scaffold(body: ReadList()))));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('방금 꽂은 책으로 읽기를 시작해 보세요'), findsNothing);
-    expect(find.text('읽기 목록에 추가'), findsOneWidget);
+    expect(find.widgetWithText(Btn, '읽기 시작'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('책 정보\$')), findsOneWidget, reason: '큰 카드 표지');
+    expect(find.text('책 없이 읽기'), findsNothing);
   });
 
   group('독서를 끝낸 알림', () {

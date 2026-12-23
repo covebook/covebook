@@ -64,7 +64,7 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows, err := s.DB.Query(ctx, `WITH d AS (
 			SELECT generate_series((now() AT TIME ZONE 'Asia/Seoul')::date - ($2::int - 1), (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day')::date AS day),
-		ev AS (SELECT (at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS views, count(DISTINCT user_id) AS users FROM events WHERE at >= $1 GROUP BY 1),
+		ev AS (SELECT (at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS views, count(DISTINCT user_id) AS users FROM events WHERE at >= $1 AND user_id NOT IN `+reviewerIDs+` GROUP BY 1),
 		su AS (SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS day, count(*) AS n FROM users u WHERE created_at >= $1 AND `+isMember+` GROUP BY 1)
 		SELECT to_char(d.day, 'YYYY-MM-DD'), COALESCE(ev.users,0), COALESCE(ev.views,0), COALESCE(su.n,0)
 		FROM d LEFT JOIN ev USING (day) LEFT JOIN su USING (day) ORDER BY d.day`, start, days)
@@ -82,12 +82,12 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 
 	// 기간 전체: 기록을 남긴 사람 수, 열람 수
 	var users, views int64
-	if err = s.DB.QueryRow(ctx, "SELECT count(DISTINCT user_id), count(*) FROM events WHERE at >= $1", start).Scan(&users, &views); err != nil {
+	if err = s.DB.QueryRow(ctx, "SELECT count(DISTINCT user_id), count(*) FROM events WHERE at >= $1 AND user_id NOT IN "+reviewerIDs, start).Scan(&users, &views); err != nil {
 		return err
 	}
 
 	// 화면별: 열람 수, 사람 수, 사람당 평균
-	rows, err = s.DB.Query(ctx, `SELECT name, count(*), count(DISTINCT user_id) FROM events WHERE at >= $1
+	rows, err = s.DB.Query(ctx, `SELECT name, count(*), count(DISTINCT user_id) FROM events WHERE at >= $1 AND user_id NOT IN `+reviewerIDs+`
 		GROUP BY name ORDER BY count(*) DESC, name LIMIT 200`, start)
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	// 결제 화면까지 간 사람과 같은 기간의 실제 구매자(결제 테이블은 읽기만)
-	rows, err = s.DB.Query(ctx, `SELECT name, count(*), count(DISTINCT user_id) FROM events WHERE at >= $1 AND name = ANY($2)
+	rows, err = s.DB.Query(ctx, `SELECT name, count(*), count(DISTINCT user_id) FROM events WHERE at >= $1 AND name = ANY($2) AND user_id NOT IN `+reviewerIDs+`
 		GROUP BY name ORDER BY name`, start, payScreens)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func (s *Server) adminUsage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var payUsers int64
-	if err = s.DB.QueryRow(ctx, "SELECT count(DISTINCT user_id) FROM events WHERE at >= $1 AND name = ANY($2)", start, payScreens).Scan(&payUsers); err != nil {
+	if err = s.DB.QueryRow(ctx, "SELECT count(DISTINCT user_id) FROM events WHERE at >= $1 AND name = ANY($2) AND user_id NOT IN "+reviewerIDs, start, payScreens).Scan(&payUsers); err != nil {
 		return err
 	}
 	var buyers, buyersViewed int64

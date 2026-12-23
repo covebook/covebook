@@ -48,9 +48,6 @@ class SettingsStore extends ChangeNotifier {
   String? get fontPath => _s['fontPath'] as String?;
   String? get fontName => _s['fontName'] as String?;
 
-  /// 마지막으로 책 없이 읽어 저장한 날(YYYY-MM-DD, 읽기 탭 '책 없이 읽기' 줄, store/finish_reading)
-  String? get noBookDay => _s['noBookDay'] as String?;
-
   /// '책 없이 읽기' 그림의 파일 이름(store/no_book_photo.dart)
   String? get noBookPhoto => _s['noBookPhoto'] as String?;
 

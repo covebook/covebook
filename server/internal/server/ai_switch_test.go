@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 관리자가 AI로 책 목록 읽기를 켜고 끄기, 한 사람의 이메일 전체 보기. 둘 다 조작 기록에 남는다
+// 관리자가 AI로 책 목록 읽기를 켜고 끄기. 조작 기록에 남는다
 func TestAdminAISwitchAndEmail(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -89,29 +88,9 @@ func TestAdminAISwitchAndEmail(t *testing.T) {
 		t.Fatalf("키 없음: %v", a.raw)
 	}
 
-	// 이메일 전체 보기
-	var id int64
-	if err = db.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id").Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	path := fmt.Sprintf("/admin/users/%d/email", id)
-	if a := call(on, "POST", path, "", true); a.code != 404 {
-		t.Fatalf("연결한 로그인이 없음: %d", a.code)
-	}
-	if _, err = db.Exec(ctx, "INSERT INTO auth_identities(provider,subject,user_id,email) VALUES('google',$1,$2,'Reader.Kim@example.com'),('kakao',$1,$2,NULL)", fmt.Sprintf("email-%d", id), id); err != nil {
-		t.Fatal(err)
-	}
-	if a := call(on, "POST", path, "", false); a.code != 404 || strings.Contains(a.raw, "Reader") {
-		t.Fatalf("로그인 없이 이메일: %d %s", a.code, a.raw)
-	}
-	a := call(on, "POST", path, "", true)
-	if a.code != 200 || !strings.Contains(a.raw, "Reader.Kim@example.com") || len(a.out["logins"].([]any)) != 2 {
-		t.Fatalf("이메일 전체: %d %s", a.code, a.raw)
-	}
-	// 조작 기록: 누가 봤는지만 남고 주소는 남지 않는다
-	var seen, leaked, turned int
-	if err = db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE path=$1 AND actor='ops' AND status=200), count(*) FILTER (WHERE detail ILIKE '%reader%' OR path ILIKE '%reader%'),
-		count(*) FILTER (WHERE path='/admin/ai' AND detail IN ('ai=on','ai=off')) FROM admin_audit`, path).Scan(&seen, &leaked, &turned); err != nil || seen != 1 || leaked != 0 || turned < 3 {
-		t.Fatalf("조작 기록: 봄 %d, 주소 %d, 켜고 끔 %d, %v", seen, leaked, turned, err)
+	// 조작 기록에 켜고 끈 것이 남는다
+	var turned int
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM admin_audit WHERE path='/admin/ai' AND detail IN ('ai=on','ai=off')").Scan(&turned); err != nil || turned < 3 {
+		t.Fatalf("조작 기록: 켜고 끔 %d, %v", turned, err)
 	}
 }

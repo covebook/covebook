@@ -290,9 +290,9 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   }
 
   Future<void> _changeBook() async {
-    // 지금 책(없으면 책 없이 읽기)은 고르는 원으로 보인다(DESIGN 13장 current).
+    // 지금 책은 고르는 원으로 보인다(DESIGN 13장 current).
     // 책을 기록에 잇는 고르기는 모두 '+ 새 책 등록'(2026-11-21 사용자 '여기는 왜 책 추가 없어')
-    final r = await pickBook(context, lib, allowNone: true, addNew: true, current: (id: _bookId));
+    final r = await pickBook(context, lib, addNew: true, current: (id: _bookId));
     if (!r.picked || !mounted) return;
     final id = r.id;
     // 고르는 사이에 전화로 독서가 끝났으면 고른 책으로 새로 읽는다(2026-12-17 QA: 골라도 화면만 닫혔다)

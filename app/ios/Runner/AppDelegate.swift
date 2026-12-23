@@ -325,12 +325,12 @@ enum ReadingWidgetBridge {
 
   private static func ring() { channel?.invokeMethod("action", arguments: ["action": "pending"]) }
 
-  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks · /play · /sound?book=… → '이름:책 id'
+  /// chaekjang://widget/open?book=… → 책 id(없으면 빈 글자), /marks · /play · /sound?book=… → '이름:책 id', /store(잠긴 투명 위젯) → 'store:'
   static func opened(_ urls: [URL]) -> Bool {
     for url in urls where url.scheme == "chaekjang" && url.host == "widget" {
       let book = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "book" }?.value ?? ""
       let what = url.path.replacingOccurrences(of: "/", with: "")
-      pendingOpen = ["marks", "play", "sound"].contains(what) ? "\(what):\(book)" : book
+      pendingOpen = ["marks", "play", "sound", "store"].contains(what) ? "\(what):\(book)" : book
       return true
     }
     return false
@@ -353,12 +353,13 @@ enum ReadingWidgetBridge {
     reload()
   }
 
-  /// 표지는 위젯이 읽을 수 있는 앱 그룹 폴더로(긴 변 400으로 줄여). 같은 파일이면 다시 쓰지 않는다. 앱 그룹 폴더 기준 이름
+  /// 표지는 위젯이 읽을 수 있는 앱 그룹 폴더로(긴 변 400으로 줄여). 딸려 온 가는 테두리(YES24 작은 표지의 1px)는 사방 2px 잘라 없앤다(안드로이드와 같다).
+  /// 같은 파일이면 다시 쓰지 않는다. 앱 그룹 폴더 기준 이름
   private static func cover(_ path: String) -> String? {
     guard let folder = dir?.appendingPathComponent("rw-covers") else { return nil }
     let stamp = ((try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date)?.timeIntervalSince1970 ?? 0
     var h: UInt64 = 5381
-    for c in "\(path)|\(stamp)".utf8 { h = (h &* 33) ^ UInt64(c) }
+    for c in "2|\(path)|\(stamp)".utf8 { h = (h &* 33) ^ UInt64(c) }
     let name = String(h, radix: 36) + ".jpg"
     let dest = folder.appendingPathComponent(name)
     if FileManager.default.fileExists(atPath: dest.path) { return "rw-covers/" + name }
@@ -368,7 +369,7 @@ enum ReadingWidgetBridge {
     let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+    let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in img.draw(in: CGRect(origin: .zero, size: size).insetBy(dx: -2 * scale, dy: -2 * scale)) }
     return (try? data.write(to: dest)) == nil ? nil : "rw-covers/" + name
   }
 }
@@ -402,10 +403,51 @@ enum ShelfWidgetBridge {
       case "updateRows":
         update(call.arguments as? [String: Any] ?? [:])
         ReadingWidgetBridge.count { result($0) }
+      case "calibrate":
+        ReadingWidgetBridge.defaults?.set((call.arguments as? [String: Any])?["on"] as? Bool ?? false, forKey: "sw.calibrate")
+        WidgetCenter.shared.reloadTimelines(ofKind: cutKind)
+        result(nil)
+      case "setCutLocked":
+        // 투명형은 플러스 혜택이다. 같은 값이면 위젯을 다시 그리지 않는다
+        let locked = (call.arguments as? [String: Any])?["locked"] as? Bool ?? false
+        if let d = ReadingWidgetBridge.defaults, d.bool(forKey: "sw.cutLocked") != locked {
+          d.set(locked, forKey: "sw.cutLocked")
+          WidgetCenter.shared.reloadTimelines(ofKind: cutKind)
+        }
+        result(nil)
+      case "backdropState":
+        backdropState { result($0) }
+      case "setBackdrop":
+        setBackdrop(call.arguments as? [String: Any] ?? [:])
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  // 투명 위젯의 배경(Dart services/widget_backdrop.dart): 빈 홈 화면에서 위젯 자리만큼 자른 그림을 shelf-backdrop/에 두고 sw.bg.<크기>에 이름을 적는다
+  private static let cutKind = "ShelfCutWidget"
+  private static let slots = ["cut-m", "cut-l"]
+  private static func bgKey(_ slot: String) -> String { "sw.bg.\(slot)" }
+
+  private static func backdropState(_ done: @escaping ([String: [String]]) -> Void) {
+    let set = slots.filter { ReadingWidgetBridge.defaults?.string(forKey: bgKey($0)) != nil }
+    WidgetCenter.shared.getCurrentConfigurations { r in
+      let mine = ((try? r.get()) ?? []).filter { $0.kind == cutKind }
+      let placed = slots.filter { slot in mine.contains { ($0.family == .systemLarge ? "cut-l" : "cut-m") == slot } }
+      DispatchQueue.main.async { done(["placed": placed, "done": set]) }
+    }
+  }
+
+  private static func setBackdrop(_ args: [String: Any]) {
+    guard let slot = args["slot"] as? String, slots.contains(slot), let dir = ReadingWidgetBridge.dir?.appendingPathComponent("shelf-backdrop") else { return }
+    let d = ReadingWidgetBridge.defaults
+    if let old = d?.string(forKey: bgKey(slot)) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(old)) }
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let name = (args["path"] as? String).flatMap { move($0, dir) }
+    d?.set(name, forKey: bgKey(slot))
+    WidgetCenter.shared.reloadTimelines(ofKind: cutKind)
   }
 
   private static func update(_ args: [String: Any]) {

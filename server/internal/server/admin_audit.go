@@ -90,15 +90,15 @@ func clip(v string, n int) string {
 	return v[:n]
 }
 
-// auditedRead는 조회여도 기록을 남기는 경로다: 한 사람의 기록을 여는 조회(회원 상세, 한 사용자의 결제, 주문 번호로 찾기).
-// 누가 누구의 개인정보를 열어 봤는지 남긴다. 목록과 집계는 남기지 않는다(줄이 너무 많아진다)
+// auditedRead는 조회여도 기록을 남기는 경로다: 한 사람의 기록을 여는 조회(회원 상세, 한 사용자의 결제, 주문 번호로 찾기)와
+// 이메일이 보이는 회원 목록(2026-12-23부터 가리지 않는다). 누가 개인정보를 열어 봤는지 남긴다. 다른 목록과 집계는 남기지 않는다(줄이 너무 많아진다)
 func auditedRead(path string) bool {
 	for _, prefix := range []string{"/admin/users/", "/admin/iap/users/"} {
 		if rest, ok := strings.CutPrefix(path, prefix); ok && rest != "" && !strings.Contains(rest, "/") {
 			return true
 		}
 	}
-	return path == "/admin/iap/lookup"
+	return path == "/admin/users" || path == "/admin/iap/lookup"
 }
 
 // adminAudit는 운영자가 무언가를 바꾸는 요청(/admin/ 아래의 GET이 아닌 요청)을 한곳에서 기록한다: 누가, 무엇을, 결과.

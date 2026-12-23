@@ -112,11 +112,15 @@ Future<void> clearShelfWidget() async {
   }
 }
 
-/// 투명 위젯은 안드로이드에서 구독(플러스) 혜택이다. 구독하지 않은 사람의 투명 위젯은 잠금 모양(흐린 책과 자물쇠)이고 누르면 스토어가 열린다(위젯 쪽이 그린다, 2026-12-16).
-/// 아이폰은 기본 홈 화면에서 위젯 배경이 비치지 않아 잠그지 않는다(2026-12-23, ios/ReadingWidget/ShelfWidget.swift).
+/// 가상 아이폰 점검(services/widget_backdrop.dart watchQaBackdrop)이 잠긴 모양을 찍은 뒤 푼다. 시험 서재 빌드에서만 켜진다
+bool qaUnlockWidget = false;
+
+/// 투명 위젯은 구독(플러스) 혜택이다. 구독하지 않은 사람의 투명 위젯은 잠금 모양(흐린 책과 자물쇠)이고 누르면 스토어가 열린다(위젯 쪽이 그린다, 2026-12-16).
+/// 아이폰도 같다(2026-12-23 사용자 '유료로 바꾸고', ios/ReadingWidget/ShelfWidget.swift).
 /// locked: 결제를 켠 빌드에서 구독하지 않았는지. 같은 값을 다시 보내도 위젯은 다시 그리지 않는다
 Future<void> setShelfWidgetLocked(bool locked) async {
-  if (!Platform.isAndroid) return;
+  if (!_hasWidget) return;
+  if (qaUnlockWidget) locked = false;
   try {
     await _channel.invokeMethod<bool>('setCutLocked', {'locked': locked});
   } catch (_) {

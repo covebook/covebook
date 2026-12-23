@@ -101,6 +101,8 @@ final class WidgetHome: XCTestCase {
   func testWidget() {
     continueAfterFailure = true
     let any = home.descendants(matching: .any)
+    // 투명형 배경 맞추기: 색으로 칠한 화면과 빈 화면을 찍어 앱에 넘기고(시험 빌드만 문서 폴더로 받는다), 맞춘 홈 화면과 앱의 맞추기 화면을 찍는다
+    if ProcessInfo.processInfo.environment["ONLY"] == "backdrop" { return backdrop() }
     // 투명형만: 큰 위젯에서 책 누르기, 홈 화면을 '투명'으로 꾸몄을 때 배경이 비치는지
     if ProcessInfo.processInfo.environment["ONLY"] == "clear" {
       add("d-cut-m", page: 4)
@@ -173,5 +175,107 @@ final class WidgetHome: XCTestCase {
     openBook("g2-niche-l-book", from: 8)
     add("h-cut-l", page: 5)
     openBook("h2-cut-l-book", from: 8)
+  }
+
+  func waitFile(_ path: String, _ seconds: Int) -> Bool {
+    for _ in 0..<seconds {
+      if FileManager.default.fileExists(atPath: path) { return true }
+      sleep(1)
+    }
+    return false
+  }
+
+  func backdrop() {
+    let dir = (ProcessInfo.processInfo.environment["APPDATA"] ?? "") + "/Documents/qa-backdrop"
+    let fm = FileManager.default
+    func signal(_ name: String) { say("신호 \(name) " + (fm.createFile(atPath: dir + "/\(name)", contents: Data()) ? "보냄" : "못 보냄")) }
+    func firstPage() {
+      for _ in 0..<3 {
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+      }
+      sleep(6)
+    }
+    func capture(_ name: String, _ file: String) {
+      let png = XCUIScreen.main.screenshot().pngRepresentation
+      try? png.write(to: URL(fileURLWithPath: out + "/\(name).png"))
+      try? png.write(to: URL(fileURLWithPath: dir + "/\(file).png"))
+    }
+    func match(_ name: String, _ file: String) {
+      try? fm.removeItem(atPath: dir + "/result.txt")
+      try? fm.removeItem(atPath: dir + "/a.png")
+      try? fm.copyItem(atPath: dir + "/\(file).png", toPath: dir + "/a.png")
+      fm.createFile(atPath: dir + "/ready", contents: Data())
+      app.activate()
+      say("\(name) " + (waitFile(dir + "/result.txt", 90) ? "맞춤: " + ((try? String(contentsOfFile: dir + "/result.txt", encoding: .utf8)) ?? "") : "맞춤 결과 없음"))
+    }
+    add("h-cut-l", page: 5)
+    add("d-cut-m", page: 4)
+    // 구독하지 않은 사람: 잠긴 모양이고, 누르면 앱의 스토어가 열린다
+    firstPage()
+    shot("l1-locked-page1")
+    home.swipeLeft()
+    sleep(3)
+    shot("l2-locked-page2")
+    home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)).tap()
+    sleep(10)
+    shot("l3-store")
+    app.swipeUp()
+    sleep(3)
+    shot("l4-store-widget")
+    app.terminate()
+    sleep(2)
+    // 앱이 떠 있는 동안만 문서 폴더를 본다
+    app.activate()
+    sleep(25)
+    press("내 정보", app.descendants(matching: .any), ["내 정보"])
+    sleep(4)
+    press("투명 위젯", app.descendants(matching: .any), ["투명 위젯"])
+    sleep(4)
+    shot("l5-screen")
+    say("신호 폴더 " + (fm.fileExists(atPath: dir) ? "있음" : "없음 " + dir))
+    signal("on")
+    say(waitFile(dir + "/on-done", 90) ? "색으로 칠함" : "색으로 못 칠함")
+    firstPage()
+    capture("m1-mark-page1", "p1")
+    home.swipeLeft()
+    sleep(3)
+    capture("m1-mark-page2", "p2")
+    // 빈 화면: 셋째 쪽 빈자리를 길게 눌러 편집으로 들어가 맨 끝 쪽으로 넘긴다. 위젯이 있는 쪽에서 끌면 위젯이 잡힌다
+    home.swipeLeft()
+    sleep(3)
+    home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 2.5)
+    sleep(2)
+    // 맨 끝 빈 화면 다음은 앱 보관함이다: 앱 보관함이 보이면 한 화면 되돌아간다
+    let library = home.searchFields["dewey-search-field"]
+    for _ in 0..<5 {
+      home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)))
+      sleep(2)
+      if library.exists && library.frame.minX >= 0 && library.frame.maxX <= home.frame.width {
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)))
+        sleep(2)
+        say("앱 보관함에서 되돌아옴")
+        break
+      }
+    }
+    capture("m2-empty", "b")
+    press("완료", home.buttons, ["Done", "완료"])
+    match("첫 쪽", "p1")
+    match("둘째 쪽", "p2")
+    // 구독하지 않은 채 배경만 맞췄으면 잠긴 모양이 투명 위에 놓인다
+    firstPage()
+    shot("n1-locked-clear-page1")
+    home.swipeLeft()
+    sleep(3)
+    shot("n2-locked-clear-page2")
+    app.activate()
+    signal("unlock")
+    say(waitFile(dir + "/unlock-done", 90) ? "잠금 풂" : "잠금 못 풂")
+    firstPage()
+    shot("m3-page1")
+    home.swipeLeft()
+    sleep(3)
+    shot("m4-page2")
+    openBook("m6-book")
   }
 }

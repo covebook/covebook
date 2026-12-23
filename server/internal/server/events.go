@@ -118,7 +118,7 @@ func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) error {
 		days = n
 	}
 	rows, err := s.DB.Query(r.Context(), `SELECT name, count(*), count(DISTINCT user_id) FROM events
-		WHERE at > now() - make_interval(days => $1) GROUP BY name ORDER BY count(*) DESC, name LIMIT 200`, days)
+		WHERE at > now() - make_interval(days => $1) AND user_id NOT IN `+reviewerIDs+` GROUP BY name ORDER BY count(*) DESC, name LIMIT 200`, days)
 	if err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) error {
 		items = []item{}
 	}
 	var users int64
-	if err = s.DB.QueryRow(r.Context(), "SELECT count(DISTINCT user_id) FROM events WHERE at > now() - make_interval(days => $1)", days).Scan(&users); err != nil {
+	if err = s.DB.QueryRow(r.Context(), "SELECT count(DISTINCT user_id) FROM events WHERE at > now() - make_interval(days => $1) AND user_id NOT IN "+reviewerIDs, days).Scan(&users); err != nil {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{"days": days, "users": users, "items": items})

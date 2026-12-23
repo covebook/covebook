@@ -33,9 +33,6 @@ TodayRead todayRead(Library lib, String day) {
   return TodayRead(total, byBook, noBook);
 }
 
-/// 책 없이 읽기 줄을 추가해 둔 표시(설정 readList)
-const noBook = '~none';
-
 int _cmp(String a, String b) => a.compareTo(b);
 
 /// 줄에 오르는 책: 넘겨받은 책 → 지금 재는 책 → 마지막으로 읽은 때가 가까운 책 → 읽기 시작한(바뀐) 때가 가까운 책 → 추가해 둔 책(추가한 순서)
@@ -59,6 +56,17 @@ List<String> readListIds(Library lib, {required String day, String? activeId, St
   out.addAll(rest.map((x) => x.$2.id));
   out.addAll(added.where(shown));
   return out.toList();
+}
+
+/// 읽기 목록에 저절로 오르는 읽을 책: 읽기 전인 책을 새로 넣은 차례로(2026-12-23 사용자 '추가한 책들 다 정리해놓을까 사용자가 추가 안 눌러도').
+/// shown: 이미 줄에 오른 책([readListIds])은 뺀다. 다 읽은 책 · 멈춘 책은 책 정보에서 다시 시작한다
+List<String> waitingIds(Library lib, List<String> shown) {
+  final books = [for (final (i, b) in lib.books.values.indexed) if (b.status == ReadStatus.want && b.hiddenAt == null && !shown.contains(b.id)) (i, b)]
+    ..sort((x, y) {
+      final c = _cmp(y.$2.createdAt, x.$2.createdAt);
+      return c != 0 ? c : y.$1.compareTo(x.$1);
+    });
+  return [for (final x in books) x.$2.id];
 }
 
 String _p2(int n) => n.toString().padLeft(2, '0');
