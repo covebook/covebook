@@ -236,6 +236,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         emails = _emailsOf(a['emails']);
       }
       relink = await KvStore.get(_relinkKey);
+      lastLogin = await KvStore.get(lastLoginKey);
+      // 이 값이 생기기 전에 로그인한 폰: 연결된 로그인이 하나뿐이면 그것이다
+      final linked = [if (account.kakao) 'kakao', if (account.google) 'google', if (account.apple) 'apple'];
+      if (lastLogin == null && linked.length == 1) await _rememberLogin(linked.single);
       await _loadPause();
       // 로그아웃 · 탈퇴로 폰을 비우다 앱이 꺼졌으면 마저 비운다. 탈퇴는 서버가 받아들인 뒤라 토큰이 없고 중지 표시만 남아 있었다
       // (2026-12-17 QA: 그 상태로는 '동기화가 중지되어 있어요'만 나와 다시 로그인할 수 없었고 앞 계정 기록도 폰에 남았다)
@@ -247,6 +251,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       // 읽지 못하면 로그인 화면이 뜬다(다시 로그인하면 계정 사본이 새로 생긴다)
     }
+  }
+
+  /// 이 폰에서 마지막에 쓴 로그인(로그인 화면의 '최근에 로그인했어요'). 로그아웃해도 남고 회원탈퇴하면 지운다
+  String? lastLogin;
+
+  Future<void> _rememberLogin(String? provider) async {
+    lastLogin = provider;
+    await (provider == null ? KvStore.remove(lastLoginKey) : KvStore.set(lastLoginKey, provider));
   }
 
   /// 이 폰에 남은 계정 · 중지 상태를 처음으로(폰을 비운 뒤)
@@ -848,6 +860,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await KvStore.remove(_filesKey);
       _verifiedToken = null;
       _accountChecked = false;
+      await _rememberLogin(null);
       _setAccount((kakao: false, google: false, apple: false, nickname: ''));
       if (loginRequired) {
         // 로그인 없이는 앱을 쓰지 않으므로 이 폰의 기록도 지우고 로그인 화면으로 돌아간다
@@ -999,6 +1012,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       final newToken = c['token']! as String;
       await KvStore.set(_tokenKey, newToken);
       await _setRelink(null);
+      await _rememberLogin(provider);
       _verifiedToken = null;
       _pulled = false;
       _refilled = false;

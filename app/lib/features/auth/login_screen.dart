@@ -11,6 +11,7 @@ import '../../store/reading_store.dart';
 import '../../ui/alert.dart';
 import '../../ui/brand_button.dart';
 import '../../ui/kit.dart';
+import '../../ui/speech_hint.dart';
 import '../../ui/theme.dart';
 import '../settings/backup_screen.dart' show startAccountRemoval, startLogout;
 import '../settings/settings_screen.dart' show openPrivacyPage;
@@ -18,6 +19,9 @@ import '../settings/terms.dart' show openTermsPage;
 
 /// 로그인 화면 맨 위 책장 그림(우리 앱이 그린 책장 사진, tool/make_login_shelf.py). 이 파일만 바꾸면 그림이 바뀐다
 const loginShelfAsset = 'assets/login/shelf.webp';
+
+/// 이 폰에서 마지막에 쓴 로그인 단추 위 말풍선(SCREENS 443)
+const lastLoginHint = '최근에 로그인했어요';
 
 /// 로그인했을 때만 child(앱)를 보여 준다. required를 주지 않으면 서버가 있는 빌드에서만 막는다.
 /// 카카오 · Apple 설정에서 연결을 끊은 계정이면 '다시 연결해 주세요'로 막고, 확인을 누르면 로그인 화면으로 간다(2026-12-17 사용자
@@ -170,14 +174,16 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _bottom(bool off) {
     final p = _sync.providers;
     bool show(String provider) => widget.relink == null || widget.relink == 'any' || widget.relink == provider;
-    final buttons = <Widget>[
+    // 고를 단추가 하나뿐이면(다시 연결하기) 알릴 것이 없다
+    String? hint(String provider) => widget.relink == null && _sync.lastLogin == provider ? lastLoginHint : null;
+    final buttons = <(String, Widget)>[
       // 카카오 · Apple · Google 순(2026-11-18 사용자 시안)
       if (p.kakao && show('kakao'))
-        BrandButton.kakao(onPress: off ? null : () => _login('kakao')),
+        ('kakao', BrandButton.kakao(hint: hint('kakao'), onPress: off ? null : () => _login('kakao'))),
       if (p.apple && show('apple'))
-        BrandButton.apple(onPress: off ? null : () => _login('apple')),
+        ('apple', BrandButton.apple(hint: hint('apple'), onPress: off ? null : () => _login('apple'))),
       if (p.google && show('google'))
-        BrandButton.google(onPress: off ? null : () => _login('google')),
+        ('google', BrandButton.google(hint: hint('google'), onPress: off ? null : () => _login('google'))),
     ];
     if (_ready == null) {
       // 앱 공통 작은 원(화면 읽기 이름 '로그인 방법을 불러오는 중', 2026-11-19 규칙)
@@ -207,11 +213,15 @@ class _LoginScreenState extends State<LoginScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (i, b) in buttons.indexed)
-          Padding(
-            padding: EdgeInsets.only(top: i == 0 ? 0 : Space.s),
-            child: b,
-          ),
+        for (final (i, (provider, button)) in buttons.indexed) ...[
+          if (i > 0) const SizedBox(height: Space.s),
+          // 글은 단추의 화면 읽기 말에 들어 있다
+          if (hint(provider) != null)
+            const ExcludeSemantics(
+              child: Padding(padding: EdgeInsets.only(bottom: Space.xs), child: Center(child: SpeechHint(lastLoginHint))),
+            ),
+          button,
+        ],
       ],
     );
   }
