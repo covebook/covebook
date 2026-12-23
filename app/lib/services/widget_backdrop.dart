@@ -45,7 +45,7 @@ Future<void> clearBackdrops() async {
   }
 }
 
-enum BackdropProblem { size, noWidget, sameTwo }
+enum BackdropProblem { size, noWidget, sameTwo, notEmpty }
 
 /// 캡처 두 장(순서는 상관없다)으로 맞춘다. 맞춘 크기들, 또는 못 맞춘 까닭
 Future<(Set<String>, BackdropProblem?)> applyBackdrops(Uint8List a, Uint8List b) async {
@@ -55,10 +55,12 @@ Future<(Set<String>, BackdropProblem?)> applyBackdrops(Uint8List a, Uint8List b)
     final inOne = await _marks(one), inTwo = await _marks(two);
     if (inOne.isEmpty && inTwo.isEmpty) return (const <String>{}, BackdropProblem.noWidget);
     if (inOne.isNotEmpty && inTwo.isNotEmpty) return (const <String>{}, BackdropProblem.sameTwo);
-    final empty = inOne.isEmpty ? one : two;
+    final (empty, marked) = inOne.isEmpty ? (one, two) : (two, one);
+    final found = {...inOne, ...inTwo};
+    if (!await _sameAround(marked, empty, [...found.values])) return (const <String>{}, BackdropProblem.notEmpty);
     final dir = await getTemporaryDirectory(); // 넘기면 앱 그룹 폴더로 옮긴다
     final done = <String>{};
-    for (final MapEntry(key: slot, value: r) in {...inOne, ...inTwo}.entries) {
+    for (final MapEntry(key: slot, value: r) in found.entries) {
       final f = File('${dir.path}/backdrop-$slot-${DateTime.now().millisecondsSinceEpoch}.png');
       await f.writeAsBytes(await _crop(empty, r), flush: true);
       await _channel.invokeMethod<void>('setBackdrop', {'slot': slot, 'path': f.path});
@@ -76,6 +78,11 @@ Future<ui.Image> _decode(Uint8List bytes) async => (await (await ui.instantiateI
 Future<Map<String, PxRect>> _marks(ui.Image img) async {
   final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
   return compute(_findAll, (data!.buffer.asUint8List(), img.width, img.height));
+}
+
+Future<bool> _sameAround(ui.Image a, ui.Image b, List<PxRect> rects) async {
+  final x = await a.toByteData(format: ui.ImageByteFormat.rawRgba), y = await b.toByteData(format: ui.ImageByteFormat.rawRgba);
+  return rects.every((r) => sameAround(x!.buffer.asUint8List(), y!.buffer.asUint8List(), a.width, a.height, r));
 }
 
 Map<String, PxRect> _findAll((Uint8List, int, int) i) => {

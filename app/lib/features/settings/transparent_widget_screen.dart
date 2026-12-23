@@ -26,6 +26,7 @@ String backdropProblemText(BackdropProblem p) => switch (p) {
       BackdropProblem.size => '같은 아이폰에서 찍은 캡처 두 장을 골라 주세요.',
       BackdropProblem.noWidget => '색이 바뀐 위젯을 찾지 못했어요. 위젯이 보이는 화면을 다시 캡처해 주세요.',
       BackdropProblem.sameTwo => '두 장 모두 위젯이 보여요. 한 장은 빈 홈 화면으로 골라 주세요.',
+      BackdropProblem.notEmpty => '빈 홈 화면 캡처가 아니에요. 앱 보관함이 보이면 한 화면 되돌아가 캡처해 주세요.',
     };
 
 class TransparentWidgetScreen extends StatefulWidget {

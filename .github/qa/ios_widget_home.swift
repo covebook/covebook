@@ -189,7 +189,6 @@ final class WidgetHome: XCTestCase {
     let any = home.descendants(matching: .any)
     let dir = (ProcessInfo.processInfo.environment["APPDATA"] ?? "") + "/Documents/qa-backdrop"
     let fm = FileManager.default
-    add("d-cut-m", page: 4)
     add("h-cut-l", page: 5)
     // 앱이 떠 있는 동안만 문서 폴더를 본다
     app.activate()
@@ -207,9 +206,18 @@ final class WidgetHome: XCTestCase {
     sleep(3)
     home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 2.5)
     sleep(2)
-    for _ in 0..<3 {
+    // 맨 끝 빈 화면 다음은 앱 보관함이다: 앱 보관함이 보이면 한 화면 되돌아간다
+    let library = home.searchFields["dewey-search-field"]
+    for _ in 0..<5 {
       home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)))
       sleep(2)
+      if library.exists && library.frame.minX >= 0 && library.frame.maxX <= home.frame.width {
+        shot("m2-library")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)))
+        sleep(2)
+        say("앱 보관함에서 되돌아옴")
+        break
+      }
     }
     shot("m2-empty", tree: true)
     try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/b.png"))
@@ -217,9 +225,10 @@ final class WidgetHome: XCTestCase {
     fm.createFile(atPath: dir + "/ready", contents: Data())
     app.activate()
     say(waitFile(dir + "/result.txt", 90) ? "맞춤: " + ((try? String(contentsOfFile: dir + "/result.txt", encoding: .utf8)) ?? "") : "맞춤 결과 없음")
-    XCUIDevice.shared.press(.home)
-    sleep(2)
-    XCUIDevice.shared.press(.home)
+    for _ in 0..<3 {
+      XCUIDevice.shared.press(.home)
+      sleep(2)
+    }
     sleep(8)
     shot("m3-page1")
     home.swipeLeft()

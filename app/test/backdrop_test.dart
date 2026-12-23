@@ -45,4 +45,22 @@ void main() {
     expect(findMark(screen(), w, h, 'cut-m'), isNull);
     expect(findMark(screen(color: backdropMarks['cut-m']!.color, bh: 60, corner: 10), w, h, 'cut-m'), isNull);
   });
+
+  test('둘레의 배경이 같으면 빈 화면, 앱 보관함처럼 흐려진 화면이면 아니다', () {
+    const w = 400, h = 860, r = (x: 26, y: 90, w: 348, h: 363);
+    Uint8List wall(double contrast) {
+      final px = Uint8List(w * h * 4);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final i = (y * w + x) * 4, v = (128 + contrast * (((x + y) ~/ 40).isEven ? 60 : -60)).round();
+          px.setAll(i, [v, v, v, 255]);
+        }
+      }
+      return px;
+    }
+
+    expect(sameAround(wall(1), wall(1), w, h, r), isTrue);
+    expect(sameAround(wall(1), wall(0.98), w, h, r), isTrue); // 캡처마다 조금 다른 값
+    expect(sameAround(wall(1), wall(0.7), w, h, r), isFalse);
+  });
 }

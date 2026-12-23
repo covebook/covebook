@@ -52,3 +52,29 @@ PxRect? findMark(Uint8List px, int w, int h, String slot) {
   final ratio = rect.w / rect.h;
   return ratio >= m.minRatio && ratio <= m.maxRatio ? rect : null;
 }
+
+/// 두 캡처에서 위젯 바로 바깥 둘레가 같은 배경인지. 빈 홈 화면이면 거의 같고(가상 아이폰에서 평균 0.1), 앱 보관함은 배경이 흐려져 다르다(11).
+/// 다르면 빈 화면이 아니라 다른 화면을 고른 것이다. 둥근 모서리와 위젯 아래 이름은 보지 않는다
+bool sameAround(Uint8List a, Uint8List b, int w, int h, PxRect r) {
+  final inset = r.w ~/ 7, near = r.w ~/ 170, far = r.w ~/ 70;
+  var sum = 0, n = 0;
+  void at(int x, int y) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    final i = (y * w + x) * 4;
+    for (var c = 0; c < 3; c++) {
+      sum += (a[i + c] - b[i + c]).abs();
+      n++;
+    }
+  }
+
+  for (var d = near; d <= far; d += 2) {
+    for (var y = r.y + inset; y < r.y + r.h - inset; y += 4) {
+      at(r.x - d, y);
+      at(r.x + r.w - 1 + d, y);
+    }
+    for (var x = r.x + inset; x < r.x + r.w - inset; x += 4) {
+      at(x, r.y - d);
+    }
+  }
+  return n == 0 || sum / n < 4;
+}
