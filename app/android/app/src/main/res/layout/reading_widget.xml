@@ -24,7 +24,7 @@
       android:layout_height="match_parent"
       android:adjustViewBounds="true"
       android:importantForAccessibility="no"
-      android:maxWidth="96dp"
+      android:maxWidth="140dp"
       android:scaleType="fitStart" />
 
     <RelativeLayout
