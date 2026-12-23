@@ -1,4 +1,5 @@
-// 가상 아이폰 홈 화면에 '읽는 책' 위젯을 올리고 단추를 차례로 눌러 본다. 단계마다 사진(OUT/이름.png)과 화면 구조(OUT/이름.txt)를 남긴다.
+// 가상 아이폰 홈 화면에 책장 위젯(기본형 · 벽 없이 · 투명형)을 올리고 단추를 차례로 눌러 본다.
+// 단계마다 사진(OUT/이름.png)과 화면 구조(OUT/이름.txt)를 남긴다.
 // 홈 화면(SpringBoard)의 단추 이름은 iOS 판마다 달라 영어 · 한국어를 함께 찾고, 못 찾으면 그 단계를 적고 다음으로 넘어간다
 import XCTest
 
@@ -6,6 +7,8 @@ final class WidgetHome: XCTestCase {
   let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
   let app = XCUIApplication(bundleIdentifier: "app.covebook")
   let out = ProcessInfo.processInfo.environment["OUT"] ?? NSTemporaryDirectory()
+  /// 시험 서재에서 위젯 첫 두 칸에 꽂힌 책(쉼표로)
+  let books = (ProcessInfo.processInfo.environment["BOOKS"] ?? "").split(separator: "|").map(String.init)
   var log: [String] = []
 
   func say(_ s: String) {
@@ -14,20 +17,16 @@ final class WidgetHome: XCTestCase {
     try? log.joined(separator: "\n").write(toFile: out + "/steps.txt", atomically: true, encoding: .utf8)
   }
 
-  func shot(_ name: String, tree: Bool = true) {
+  func shot(_ name: String, tree: Bool = false) {
     let s = XCUIScreen.main.screenshot()
     try? s.pngRepresentation.write(to: URL(fileURLWithPath: out + "/\(name).png"))
-    let a = XCTAttachment(screenshot: s)
-    a.name = name
-    a.lifetime = .keepAlways
-    add(a)
     if tree { try? home.debugDescription.write(toFile: out + "/\(name).txt", atomically: true, encoding: .utf8) }
   }
 
-  func find(_ query: XCUIElementQuery, _ words: [String]) -> XCUIElement? {
+  func find(_ query: XCUIElementQuery, _ words: [String], wait: Double = 3) -> XCUIElement? {
     for w in words {
       let e = query.matching(NSPredicate(format: "label CONTAINS[c] %@", w)).firstMatch
-      if e.waitForExistence(timeout: 4) { return e }
+      if e.waitForExistence(timeout: wait) { return e }
     }
     return nil
   }
@@ -40,65 +39,102 @@ final class WidgetHome: XCTestCase {
     return true
   }
 
-  func testWidget() {
-    continueAfterFailure = true
+  /// 위젯 고르기에서 page번째(기본형 중간 · 큰, 벽 없이 중간 · 큰, 투명형 중간 · 큰)를 홈 화면에 올린다
+  func add(_ name: String, page: Int) {
     XCUIDevice.shared.press(.home)
-    sleep(3)
-    shot("01-home")
+    sleep(2)
     home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 2.5)
     sleep(2)
-    shot("02-edit")
-    let any = home.descendants(matching: .any)
     if !press("위젯 추가(바로)", home.buttons, ["Add Widget", "위젯 추가"]) {
       press("편집", home.buttons, ["Edit", "편집"])
-      sleep(2)
-      press("위젯 추가", any, ["Add Widget", "위젯 추가"])
+      sleep(1)
+      press("위젯 추가", home.descendants(matching: .any), ["Add Widget", "위젯 추가"])
     }
-    sleep(4)
-    shot("03-gallery")
+    sleep(3)
     let search = home.searchFields.firstMatch
-    if search.waitForExistence(timeout: 10) {
+    if search.waitForExistence(timeout: 8) {
       search.tap()
       sleep(1)
       search.typeText("책장한켠")
-      sleep(4)
+      sleep(3)
     } else {
       say("못 찾음: 위젯 찾기 칸")
     }
-    shot("04-search")
+    shot("\(name)-1-search", tree: page == 0)
     if !press("책장한켠 고르기", home.cells, ["책장한켠"]) { press("책장한켠 고르기(글)", home.staticTexts, ["책장한켠"]) }
-    sleep(4)
-    shot("05-preview")
+    sleep(3)
+    for _ in 0..<page {
+      home.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)))
+      sleep(1)
+    }
+    sleep(2)
+    shot("\(name)-2-preview", tree: page == 0)
     press("이 위젯 추가", home.buttons, ["Add Widget", "위젯 추가"])
-    sleep(4)
+    sleep(3)
     if !press("완료", home.buttons, ["Done", "완료"]) { XCUIDevice.shared.press(.home) }
     sleep(4)
-    shot("06-placed")
+    shot("\(name)-3-home", tree: true)
+    say("\(name): 올림 시도 끝")
+  }
 
-    // 여기부터 위젯의 단추(위젯 접근성 이름)
-    press("읽기 시작", any, ["읽기 시작", "이어 읽기"])
-    sleep(6)
-    shot("07-running")
-    sleep(5)
-    shot("08-running-5s", tree: false)
-    press("멈추기", any, ["멈추기"])
-    sleep(4)
-    shot("09-paused")
-    press("갈피 보기", any, ["갈피 보기"])
-    sleep(4)
-    shot("10-marks")
-    press("다음 갈피", any, ["다음 갈피"])
-    sleep(4)
-    shot("11-marks-next")
-    press("책으로 돌아가기", any, ["책으로 돌아가기"])
-    sleep(4)
-    shot("12-back")
-    press("앱으로 이동", any, ["앱으로 이동"])
-    say(app.wait(for: .runningForeground, timeout: 20) ? "앱이 열림" : "앱이 안 열림")
-    sleep(45)
-    shot("13-app", tree: false)
-    XCUIDevice.shared.press(.home)
-    sleep(4)
-    shot("14-home-after-app")
+  /// 위젯에서 책을 눌러 읽기 화면을 띄운다
+  func openBook(_ name: String, from: Int = 0) -> Bool {
+    for b in books.dropFirst(from) {
+      if let e = find(home.buttons, [b], wait: 1) {
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        say("누름: 책 \(b)")
+        sleep(3)
+        shot(name)
+        return true
+      }
+    }
+    say("못 찾음: 위젯의 책")
+    return false
+  }
+
+  func testWidget() {
+    continueAfterFailure = true
+    let any = home.descendants(matching: .any)
+    add("a-frame-m", page: 0)
+    if openBook("b1-book") {
+      press("읽기 시작", any, ["읽기 시작"])
+      sleep(5)
+      shot("b2-running")
+      press("멈추기", any, ["멈추기"])
+      sleep(3)
+      shot("b3-paused")
+      press("이어 읽기", any, ["이어 읽기"])
+      sleep(3)
+      press("갈피 보기", any, ["갈피 보기"])
+      sleep(3)
+      shot("b4-marks")
+      press("다음 갈피", any, ["다음 갈피"])
+      sleep(2)
+      shot("b5-marks-next")
+      press("책으로 돌아가기", any, ["책으로 돌아가기"])
+      sleep(2)
+      press("소리 켜기", any, ["소리 꺼짐"])
+      say(app.wait(for: .runningForeground, timeout: 20) ? "소리: 앱이 열림" : "소리: 앱이 안 열림")
+      sleep(25)
+      shot("b6-app-sound")
+      XCUIDevice.shared.press(.home)
+      sleep(4)
+      shot("b7-sound-on", tree: true)
+      press("소리 바꾸기", any, ["켜짐, 눌러서"])
+      sleep(4)
+      shot("b8-sound-next")
+      press("멈추기", any, ["멈추기"])
+      sleep(4)
+      shot("b9-paused-with-app")
+      press("책장으로 돌아가기", any, ["책장으로 돌아가기"])
+      sleep(3)
+      shot("b10-shelf")
+    }
+    add("c-niche-m", page: 2)
+    add("d-cut-m", page: 4)
+    add("e-frame-l", page: 1)
+    if openBook("f1-large-book", from: 0) {}
+    add("g-niche-l", page: 3)
+    add("h-cut-l", page: 5)
   }
 }
