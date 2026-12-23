@@ -13,12 +13,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"encoding/xml"
 	"fmt"
+	"html"
 	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -203,6 +206,87 @@ func TestNativeLogin(t *testing.T) {
 	}
 	if revokeClient != "app.covebook" {
 		t.Fatalf("apple revoke client %q", revokeClient)
+	}
+}
+
+// 검색 설정: 사이트맵의 페이지는 모두 열리고, 두 소개 페이지는 운영 주소를 대표 주소로 가리키며, 공유 그림이 있다.
+// 구조화 데이터의 질문과 답은 화면의 '자주 묻는 질문'과 같아야 한다. 개발 서버만 검색을 막는다
+func TestSearchSettings(t *testing.T) {
+	const base = "https://covebook.kodeploy.com"
+	h := New(nil).Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 {
+			t.Fatalf("%s %d", path, w.Code)
+		}
+		return w
+	}
+	t.Setenv("APP_ENV", "")
+	if !strings.Contains(get("/robots.txt").Body.String(), "Sitemap: "+base+"/sitemap.xml") {
+		t.Fatal("robots.txt has no sitemap")
+	}
+	var urls struct {
+		Loc []string `xml:"url>loc"`
+	}
+	if err := xml.Unmarshal(get("/sitemap.xml").Body.Bytes(), &urls); err != nil || len(urls.Loc) < 2 {
+		t.Fatalf("sitemap %v %v", urls.Loc, err)
+	}
+	links := append([]string{}, urls.Loc...)
+	for _, m := range regexp.MustCompile(`\]\((`+regexp.QuoteMeta(base)+`[^)]*)\)`).FindAllStringSubmatch(get("/llms.txt").Body.String(), -1) {
+		links = append(links, m[1])
+	}
+	for _, u := range links {
+		if get(strings.TrimPrefix(u, base)).Header().Get("X-Robots-Tag") != "" {
+			t.Fatalf("%s is hidden from search", u)
+		}
+	}
+	for _, path := range []string{"/", "/story"} {
+		body := get(path).Body.String()
+		if !strings.Contains(body, `<link rel="canonical" href="`+base+path+`">`) || !strings.Contains(body, `<meta property="og:url" content="`+base+path+`">`) {
+			t.Fatalf("%s has no canonical address", path)
+		}
+		img := regexp.MustCompile(`property="og:image" content="` + base + `([^"]+)"`).FindStringSubmatch(body)
+		if img == nil || !strings.HasPrefix(get(img[1]).Header().Get("Content-Type"), "image/") {
+			t.Fatalf("%s share image %v", path, img)
+		}
+	}
+
+	home := get("/").Body.String()
+	ld := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).FindStringSubmatch(home)
+	if ld == nil {
+		t.Fatal("no structured data")
+	}
+	var data struct {
+		Graph []struct {
+			Type       string `json:"@type"`
+			MainEntity []struct {
+				Name           string
+				AcceptedAnswer struct{ Text string }
+			}
+		} `json:"@graph"`
+	}
+	if err := json.Unmarshal([]byte(ld[1]), &data); err != nil {
+		t.Fatal(err)
+	}
+	var said, shown [][2]string
+	for _, g := range data.Graph {
+		for _, q := range g.MainEntity {
+			said = append(said, [2]string{q.Name, q.AcceptedAnswer.Text})
+		}
+	}
+	tags := regexp.MustCompile(`<[^>]+>`)
+	for _, m := range regexp.MustCompile(`(?s)<details><summary>(.*?)</summary><p>(.*?)</p></details>`).FindAllStringSubmatch(home, -1) {
+		shown = append(shown, [2]string{m[1], html.UnescapeString(tags.ReplaceAllString(m[2], ""))})
+	}
+	if len(shown) == 0 || !reflect.DeepEqual(said, shown) {
+		t.Fatalf("structured FAQ differs from the page:\n%v\n%v", said, shown)
+	}
+
+	t.Setenv("APP_ENV", "dev")
+	if get("/").Header().Get("X-Robots-Tag") != "noindex" {
+		t.Fatal("dev server can be indexed")
 	}
 }
 
