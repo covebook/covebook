@@ -2781,6 +2781,56 @@ paths:
                   exitsSince: { type: string, format: date-time, nullable: true, description: 가장 오래된 탈퇴 기록 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/downloads:
+    get:
+      tags: [관리자]
+      operationId: adminDownloads
+      summary: 앱을 받은 수(App Store · Google Play, 날마다)
+      description: |
+        서버가 6시간마다 두 스토어의 보고서를 받아 쌓아 둔 수다. 스토어는 하루에서 며칠 늦게 준다. 아직 주지 않은 날은 값이 `null`이고, 받은 사람이 없는 날은 0이다.
+        애플(`apple`)은 앱을 처음 받은 계정 수이고 하루는 미국 태평양 시간이다. 구글(`google`)은 앱을 새로 깐 기기 수이고 비공개 테스트로 깐 기기도 들어간다.
+        `appleAgain` · `googleAgain`은 지웠다 다시 받은 수(보고서에 없으면 `null`)다. `signups`는 같은 기간에 가입한 회원 수(한국 시간)다.
+        스토어 값을 넣지 않은 서버(개발 서버)는 `connected`가 false이고 `missing`에 빠진 환경 변수 이름이 온다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: days, in: query, description: "7~365, 또는 all(가진 날 전부)", schema: { type: string, default: "30" } }
+      responses:
+        "200":
+          description: 다운로드 수
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date }
+                  signups: { type: integer }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        apple: { type: integer, nullable: true }
+                        appleAgain: { type: integer, nullable: true }
+                        google: { type: integer, nullable: true }
+                        googleAgain: { type: integer, nullable: true }
+                  stores:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        store: { type: string, enum: [apple, google] }
+                        connected: { type: boolean }
+                        missing: { type: array, items: { type: string } }
+                        problem: { type: string, enum: ["", key, permission, report, down], description: 마지막으로 받지 못한 까닭 }
+                        syncedAt: { type: string, format: date-time, nullable: true }
+                        since: { type: string, format: date, nullable: true }
+                        until: { type: string, format: date, nullable: true }
+                        total: { type: integer }
+                        again: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /admin/paymetrics:
     get:
       tags: [관리자]
