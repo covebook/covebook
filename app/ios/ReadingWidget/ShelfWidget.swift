@@ -2,7 +2,7 @@
 // - 기본형: 흰 카드 안에 책장. 전에 놓은 '읽는 책' 위젯이 이것으로 바뀐다(kind 'ReadingWidget'을 그대로 쓴다)
 // - 벽 없이: 책장 칸이 곧 위젯
 // - 투명형: 선반 판과 책만. 아이폰은 기본 홈 화면에서 위젯 배경을 비우지 못하고 흰 바탕이 된다(2026-12-23 가상 아이폰 확인). 홈 화면을 '투명'으로 꾸민 때만
-//   배경이 유리처럼 비친다. 그래서 안드로이드와 달리 구독으로 잠그지 않는다(비치지 않는 것을 팔지 않는다)
+//   배경이 유리처럼 비친다. 앱의 '투명 위젯'에서 빈 홈 화면 캡처로 맞추면 그 자리의 배경 그림을 뒤에 깔아 투명해 보인다(sw.bg, 맞추는 동안은 한 가지 색 sw.calibrate)
 // 칸 그림은 앱이 그려 넘긴다(Dart ui/widget_row_art.dart → AppDelegate ShelfWidgetBridge). 여기서는 위 칸부터 이어 붙여 위젯을 채운다:
 // 가로로 긴 위젯은 한 칸, 네모난 큰 위젯은 두 칸. 책을 누르면 그 칸 자리에 읽기 화면(ReadingCard)이 뜨고 '‹ 책장'으로 돌아온다. 다른 곳은 앱을 연다
 import SwiftUI
@@ -24,7 +24,7 @@ enum SWKind: String {
     switch self {
     case .frame: return "흰 테를 두른 책장을 홈 화면에 둬요"
     case .niche: return "테 없이 책장 칸만 홈 화면에 둬요"
-    case .cut: return "선반과 책만 둬요. 홈 화면을 투명으로 꾸미면 배경이 비쳐요"
+    case .cut: return "선반과 책만 둬요. 앱의 내 정보 › 투명 위젯에서 배경을 맞춰요"
     }
   }
 
@@ -55,6 +55,14 @@ enum SWStore {
   static func rows() -> [SWRow] {
     guard let s = RWStore.defaults?.string(forKey: "sw.rows") else { return [] }
     return (try? JSONDecoder().decode([SWRow].self, from: Data(s.utf8))) ?? []
+  }
+
+  static var calibrate: Bool { RWStore.defaults?.bool(forKey: "sw.calibrate") ?? false }
+
+  /// 맞춰 둔 배경(그 크기의 투명 위젯)
+  static func backdrop(_ slot: String) -> UIImage? {
+    guard let dir = RWStore.dir, let name = RWStore.defaults?.string(forKey: "sw.bg.\(slot)") else { return nil }
+    return UIImage(contentsOfFile: dir.appendingPathComponent("shelf-backdrop").appendingPathComponent(name).path)
   }
 
   static func image(_ name: String) -> UIImage? {
@@ -160,6 +168,9 @@ struct SWEntry: TimelineEntry {
   let art: SWArt?
   let data: RWData?
   let state: RWState
+  /// 투명형: 배경을 맞추는 중이면 칠할 색, 맞춰 둔 배경 그림
+  let mark: Color?
+  let backdrop: UIImage?
   /// 위젯을 고르는 화면(아직 책장을 받지 않았으면 시안 그림)
   let preview: Bool
 }
@@ -186,7 +197,9 @@ struct SWProvider: TimelineProvider {
     if state.book == nil { state.mode = .shelf }
     return SWEntry(date: .now, kind: kind, slot: slot, size: context.displaySize,
                    art: SWRenderer.render(size: context.displaySize, count: large ? 2 : 1, kind: kind),
-                   data: data, state: state, preview: preview)
+                   data: data, state: state,
+                   mark: kind == .cut && !preview && SWStore.calibrate ? (large ? Color(red: 0, green: 200 / 255, blue: 1) : Color(red: 1, green: 0, blue: 180 / 255)) : nil,
+                   backdrop: kind == .cut && !preview ? SWStore.backdrop(slot) : nil, preview: preview)
   }
 }
 
@@ -209,7 +222,10 @@ struct ShelfWidgetView: View {
 
   var body: some View {
     ZStack(alignment: .topLeading) {
-      if let c = card, row == nil {
+      if entry.mark != nil {
+        Text("이 화면을 캡처해 주세요").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if let c = card, row == nil {
         reading(c)
       } else if let art = entry.art {
         shelf(art)
@@ -220,7 +236,13 @@ struct ShelfWidgetView: View {
     .frame(width: entry.size.width, height: entry.size.height, alignment: .topLeading)
     .widgetURL(rwURL("open", card?.id))
     .containerBackground(for: .widget) {
-      if entry.kind == .cut, card == nil || row != nil, entry.art != nil { Color.clear } else { Color.white }
+      if let mark = entry.mark {
+        mark
+      } else if entry.kind == .cut, card == nil || row != nil, entry.art != nil {
+        if let b = entry.backdrop { Image(uiImage: b).resizable() } else { Color.clear }
+      } else {
+        Color.white
+      }
     }
   }
 

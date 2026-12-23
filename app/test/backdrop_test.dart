@@ -1,0 +1,48 @@
+// 아이폰 투명 위젯의 배경 맞추기: 홈 화면 캡처에서 색으로 칠한 위젯 자리를 찾는다
+import 'dart:typed_data';
+
+import 'package:chaekjang/domain/backdrop.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const w = 402, h = 874;
+
+/// 배경(여러 색이 섞인 벽지) 위에 모서리가 둥근 네모를 칠한 화면. color null이면 벽지만
+Uint8List screen({int? color, int x = 27, int y = 78, int bw = 349, int bh = 164, int corner = 28, bool text = false}) {
+  final px = Uint8List(w * h * 4);
+  for (var yy = 0; yy < h; yy++) {
+    for (var xx = 0; xx < w; xx++) {
+      final i = (yy * w + xx) * 4;
+      px[i] = (xx * 255) ~/ w;
+      px[i + 1] = (yy * 255) ~/ h;
+      px[i + 2] = 90;
+      px[i + 3] = 255;
+      if (color == null || xx < x || yy < y || xx >= x + bw || yy >= y + bh) continue;
+      final dx = xx < x + corner ? x + corner - xx : (xx >= x + bw - corner ? xx - (x + bw - corner - 1) : 0);
+      final dy = yy < y + corner ? y + corner - yy : (yy >= y + bh - corner ? yy - (y + bh - corner - 1) : 0);
+      if (dx * dx + dy * dy > corner * corner) continue;
+      final white = text && (yy - y - bh ~/ 2).abs() < 8 && (xx - x - bw ~/ 2).abs() < 70 && xx.isEven;
+      // 캡처의 색 공간을 옮기며 색이 조금 달라진다
+      px[i] = white ? 255 : (((color >> 16) & 0xFF) - 14).clamp(0, 255);
+      px[i + 1] = white ? 255 : (((color >> 8) & 0xFF) + 18).clamp(0, 255);
+      px[i + 2] = white ? 255 : ((color & 0xFF) - 9).clamp(0, 255);
+    }
+  }
+  return px;
+}
+
+void main() {
+  test('중간 위젯: 둥근 모서리와 안내 글이 있어도 네모 자리를 화소까지 찾는다', () {
+    final px = screen(color: backdropMarks['cut-m']!.color, text: true);
+    expect(findMark(px, w, h, 'cut-m'), (x: 27, y: 78, w: 349, h: 164));
+    expect(findMark(px, w, h, 'cut-l'), isNull);
+  });
+  test('큰 위젯을 화면 아래에 놓아도 찾는다', () {
+    final px = screen(color: backdropMarks['cut-l']!.color, y: 400, bh: 365);
+    expect(findMark(px, w, h, 'cut-l'), (x: 27, y: 400, w: 349, h: 365));
+    expect(findMark(px, w, h, 'cut-m'), isNull);
+  });
+  test('위젯이 없는 화면 · 모양이 다른 같은 색 네모는 찾지 않는다', () {
+    expect(findMark(screen(), w, h, 'cut-m'), isNull);
+    expect(findMark(screen(color: backdropMarks['cut-m']!.color, bh: 60, corner: 10), w, h, 'cut-m'), isNull);
+  });
+}

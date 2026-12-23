@@ -3,6 +3,7 @@
 // 다른 화면이나 시트로 넘어가는 줄에만 꺾쇠(2026-11-19 공통 규칙). 서버 주소가 없는 빌드는 '이 기기에만 저장' 쪽 문구를 쓴다(지금 앱도 서버를 못 쓰면 같은 문구)
 library;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -16,6 +17,7 @@ import '../community/community_screens.dart' show communityOpen, openCommunityPr
 import 'backup_screen.dart' show openBackup;
 import 'font_sheet.dart' show fontRowValue, showFontSheet;
 import 'inquiry_screen.dart' show mailToUs, openInquiry;
+import 'transparent_widget_screen.dart' show openTransparentWidget;
 import '../../services/inquiry.dart' show fetchMyInquiries;
 import '../../store/entitlement_store.dart' show iapOn;
 import '../iap/notices_screen.dart' show openNotices, unreadAlerts, unreadAlertsChanged;
@@ -119,6 +121,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListItem(label: '움직임 줄이기', value: _motion.where((m) => m.id == _s.reduceMotion).firstOrNull?.short, chevron: true, onPress: _motionSheet),
           // 글씨체(2026-11-30): 책장한켠 · 휴대폰 기본 · 휴대폰에 있는 한글 글꼴 · 넣은 글꼴 파일(font_sheet.dart)
           ListItem(label: '글씨체', value: fontRowValue(_s), chevron: true, onPress: () => showFontSheet(context)),
+          // 투명형 책장 위젯의 배경 맞추기(2026-12-23). 안드로이드 위젯은 원래 비친다
+          if (defaultTargetPlatform == TargetPlatform.iOS) ListItem(label: '투명 위젯', chevron: true, onPress: () => openTransparentWidget(context)),
         ]),
         // 줄 아래 설명 없이 이름만, 묶음 사이는 내용 폭 안 옅은 선, 바닥은 가운데 '책장한켠'(2026-11-17 사용자 시안)
         const SectionBand(inset: true),

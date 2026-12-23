@@ -16,6 +16,7 @@ import '../features/iap/subscription_screen.dart' show iapPriceOf;
 import '../services/usage_log.dart';
 import '../services/cover_cache.dart' show forgetDecodedCovers;
 import '../services/reading_widget.dart';
+import '../services/widget_backdrop.dart' show calibrateBackdrop, watchQaBackdrop;
 import '../services/renewal_reminder.dart' show syncRenewalReminder;
 import '../store/draft_store.dart' show DraftStore;
 import '../store/entitlement_store.dart' show EntitlementStore;
@@ -175,6 +176,9 @@ class _AppShellState extends State<AppShell> {
     AppNav.instance.addListener(_nav);
     // 위젯에 책 · 갈피 · 타이머를 넘기고, 위젯의 '앱으로 이동'으로 켜졌으면 읽기 탭으로(탭 바꾸기를 듣기 시작한 뒤에)
     ReadingWidget.instance.start();
+    // 배경을 맞추다 앱이 꺼졌으면 위젯이 색으로 남는다: 켤 때 되돌린다
+    calibrateBackdrop(false);
+    watchQaBackdrop();
     final reading = ReadingStore.instance;
     // 서재는 첫 화면이 뜬 뒤 미리 읽어 둔다(복구 창·다른 탭이 책을 바로 찾게)
     // 책장이 뜬 뒤 쉬는 동안 나중에 처음 쓰는 큰 글꼴을 미리 읽는다(기록 탭 첫 진입 멈춤, services/warmup.dart)

@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       only:
-        description: '비우면 전부, clear면 투명형과 투명 홈 화면만'
+        description: '비우면 전부, clear면 투명형과 투명 홈 화면만, backdrop이면 투명형 배경 맞추기만'
         type: string
         default: ''
 permissions:
@@ -100,7 +100,7 @@ jobs:
           PY
           )
           echo "books: $BOOKS"
-          TEST_RUNNER_ONLY="${{ inputs.only }}" TEST_RUNNER_BOOKS="$BOOKS" TEST_RUNNER_OUT="$OUT" xcodebuild test -project "$RUNNER_TEMP/wui/WidgetHome.xcodeproj" -scheme WidgetHome -destination "id=$UDID" \
+          TEST_RUNNER_ONLY="${{ inputs.only }}" TEST_RUNNER_APPDATA="$(xcrun simctl get_app_container "$UDID" app.covebook data)" TEST_RUNNER_BOOKS="$BOOKS" TEST_RUNNER_OUT="$OUT" xcodebuild test -project "$RUNNER_TEMP/wui/WidgetHome.xcodeproj" -scheme WidgetHome -destination "id=$UDID" \
             -derivedDataPath "$RUNNER_TEMP/wui/dd" -resultBundlePath "$RUNNER_TEMP/wui/result.xcresult" 2>&1 | tail -60
           if [ -n "$GROUP" ]; then plutil -p "$GROUP/Library/Preferences/group.app.covebook.plist" | cut -c1-600 > "$OUT/data-after.txt" || true; fi
           xcrun simctl spawn "$UDID" log show --last 8m --style compact --predicate 'process CONTAINS "ReadingWidget"' > "$OUT/widget.log" 2>&1 || true

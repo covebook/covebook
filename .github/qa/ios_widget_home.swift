@@ -101,6 +101,8 @@ final class WidgetHome: XCTestCase {
   func testWidget() {
     continueAfterFailure = true
     let any = home.descendants(matching: .any)
+    // 투명형 배경 맞추기: 색으로 칠한 화면과 빈 화면을 찍어 앱에 넘기고(시험 빌드만 문서 폴더로 받는다), 맞춘 홈 화면과 앱의 맞추기 화면을 찍는다
+    if ProcessInfo.processInfo.environment["ONLY"] == "backdrop" { return backdrop() }
     // 투명형만: 큰 위젯에서 책 누르기, 홈 화면을 '투명'으로 꾸몄을 때 배경이 비치는지
     if ProcessInfo.processInfo.environment["ONLY"] == "clear" {
       add("d-cut-m", page: 4)
@@ -173,5 +175,62 @@ final class WidgetHome: XCTestCase {
     openBook("g2-niche-l-book", from: 8)
     add("h-cut-l", page: 5)
     openBook("h2-cut-l-book", from: 8)
+  }
+
+  func waitFile(_ path: String, _ seconds: Int) -> Bool {
+    for _ in 0..<seconds {
+      if FileManager.default.fileExists(atPath: path) { return true }
+      sleep(1)
+    }
+    return false
+  }
+
+  func backdrop() {
+    let any = home.descendants(matching: .any)
+    let dir = (ProcessInfo.processInfo.environment["APPDATA"] ?? "") + "/Documents/qa-backdrop"
+    let fm = FileManager.default
+    add("d-cut-m", page: 4)
+    add("h-cut-l", page: 5)
+    // 앱이 떠 있는 동안만 문서 폴더를 본다
+    fm.createFile(atPath: dir + "/on", contents: Data())
+    app.activate()
+    say(waitFile(dir + "/on-done", 90) ? "색으로 칠함" : "색으로 못 칠함")
+    XCUIDevice.shared.press(.home)
+    sleep(8)
+    shot("m1-mark")
+    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/a.png"))
+    // 빈 화면: 홈 화면 편집에서 맨 끝 쪽
+    home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 2.5)
+    sleep(2)
+    for _ in 0..<5 {
+      home.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.72)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.72)))
+      sleep(2)
+    }
+    shot("m2-empty", tree: true)
+    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir + "/b.png"))
+    press("완료", home.buttons, ["Done", "완료"])
+    fm.createFile(atPath: dir + "/ready", contents: Data())
+    app.activate()
+    say(waitFile(dir + "/result.txt", 90) ? "맞춤: " + ((try? String(contentsOfFile: dir + "/result.txt", encoding: .utf8)) ?? "") : "맞춤 결과 없음")
+    XCUIDevice.shared.press(.home)
+    sleep(2)
+    XCUIDevice.shared.press(.home)
+    sleep(8)
+    shot("m3-page1")
+    home.swipeLeft()
+    sleep(3)
+    shot("m4-page2")
+    home.swipeRight()
+    sleep(3)
+    shot("m5-page0")
+    openBook("m6-book", from: 8)
+    app.activate()
+    sleep(4)
+    press("내 정보", app.descendants(matching: .any), ["내 정보"])
+    sleep(4)
+    shot("m7-me")
+    press("투명 위젯", app.descendants(matching: .any), ["투명 위젯"])
+    sleep(4)
+    shot("m8-screen")
   }
 }
