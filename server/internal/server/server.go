@@ -283,15 +283,18 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", wrap(s.health))
 	m.HandleFunc("GET /{$}", page("index.html", "text/html; charset=utf-8"))
-	m.HandleFunc("GET /story", page("story.html", "text/html; charset=utf-8")) // 스크롤로 보여 주는 소개 페이지(홈 시안)
 	m.HandleFunc("GET /privacy", page("privacy.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /delete-account", page("delete-account.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /terms", terms)
 	m.HandleFunc("GET /icon.png", page("icon.png", "image/png"))
 	m.HandleFunc("GET /img/{name}", siteImage)
 	m.HandleFunc("GET /media/shelf-demo.mp4", siteMedia("shelf-demo.mp4"))
-	m.HandleFunc("GET /media/story-shelf.mp4", siteMedia("story-shelf.mp4"))
-	m.HandleFunc("GET /media/story-rain.mp4", siteMedia("story-rain.mp4"))
+	// 스크롤로 보여 주는 소개 페이지(홈 시안)는 아직 개발 서버에서만 연다(2026-12-23 사용자 '/story 빼고'). 운영에도 열 때 이 if만 걷는다
+	if devServer() {
+		m.HandleFunc("GET /story", page("story.html", "text/html; charset=utf-8"))
+		m.HandleFunc("GET /media/story-shelf.mp4", siteMedia("story-shelf.mp4"))
+		m.HandleFunc("GET /media/story-rain.mp4", siteMedia("story-rain.mp4"))
+	}
 	// API 문서(docs.go): Swagger UI와 OpenAPI 명세
 	m.HandleFunc("GET /docs", docsPage("docs.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /docs.js", docsPage("docs.js", "text/javascript; charset=utf-8"))
