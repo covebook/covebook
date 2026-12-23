@@ -527,6 +527,10 @@ void main() {
     final b = IapHistoryItem.from({'route': 'google', 'productId': 'plus', 'kind': 'subscription', 'state': 'revoked', 'purchasedAt': '2026-11-19T03:00:00Z', 'revokedAt': '2026-11-20T03:00:00Z'})!;
     expect((b.name, b.stateLabel, b.price), ('책장한켠 플러스', '환불됨', null));
     expect(b.line, contains('환불일'));
+    // 스토어가 일부만 돌려준 환불(애플): 비율과 남은 칸
+    final c = IapHistoryItem.from({'route': 'apple', 'productId': 'shelf', 'kind': 'product', 'state': 'revoked', 'purchasedAt': '2026-11-19T03:00:00Z', 'revokedAt': '2026-11-20T03:00:00Z', 'units': 3, 'unitsKept': 1, 'refundMilliPercent': 40000})!;
+    expect((c.stateLabel, c.refundLine), ('일부 환불됨', '환불일 2026년 11월 20일, 결제 금액의 40% 환불, 남은 선반 1칸'));
+    expect([for (final p in [1, 33333, 50500, 99999]) refundRate(p)], ['0.1%', '33.3%', '50.5%', '99.9%']);
     expect(IapHistoryItem.from({'purchasedAt': '날짜가 아님'}), isNull);
   });
 
@@ -703,6 +707,12 @@ void main() {
       final unopened = n(7, 'product_refunded', '2027-01-06T03:00:00Z', params: {'route': iapRoute, 'opened': false}).text!.$2;
       expect(unopened, contains('선반을 열지 않고 환불했습니다'));
       expect(unopened, isNot(contains('잠겼습니다')));
+      // 일부만 환불: 비율과 잠긴 칸 수. 남은 칸이 있는데 모두 잠겼다고 하지 않는다
+      final part = n(7, 'product_refunded', '2027-01-06T03:00:00Z', params: {'route': iapRoute, 'target': '2026', 'units': 2, 'refundMilliPercent': 40000});
+      expect(part.text!.$1, '추가 선반 결제 금액의 40%가 환불 처리됐습니다');
+      expect(part.text!.$2, contains('2026년 책장의 선반 2칸이 잠겼습니다'));
+      expect(part.card!.notes.single, startsWith('선반 2칸이 잠겼습니다'));
+      expect(n(7, 'subscription_refunded', '2027-01-06T03:00:00Z', params: {'route': iapRoute, 'refundMilliPercent': 25000}).text!.$1, '책장한켠 플러스 결제 금액의 25%가 환불 처리됐습니다');
       // 고지에 금액은 넣지 않는다(서버가 주지 않고, 금액은 결제한 스토어가 정한다)
       for (final x in list) {
         expect(x.text!.$2.contains(RegExp(r'\d\s*원')), isFalse, reason: x.kind);

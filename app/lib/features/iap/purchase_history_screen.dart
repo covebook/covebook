@@ -17,6 +17,9 @@ import 'subscription_screen.dart' show iapDate, storeName, storeRefundUrl;
 Future<void> openPurchaseHistory(BuildContext context) => Navigator.of(context, rootNavigator: true)
     .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/purchases'), builder: (_) => const PurchaseHistoryScreen()));
 
+/// 일부 환불의 비율(1000분의 1퍼센트, 40% = 40000)을 '40%'로. 소수는 한 자리까지(일부 환불이라 0%나 100%로는 적지 않는다)
+String refundRate(int milliPercent) => '${((milliPercent / 100).round().clamp(1, 999) / 10).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}%';
+
 /// 구매 내역 한 줄의 책장한켠 말. 데이터와 서버 읽기는 결제 키트(IapHistoryItem, fetchIapPurchases)에 있다
 extension CovebookHistory on IapHistoryItem {
   /// 서버 키트의 수량(units)이 칸 수, 대상(target)이 연도 책장이다
@@ -26,10 +29,17 @@ extension CovebookHistory on IapHistoryItem {
   int? get year => int.tryParse(target);
 
   String get name => kind == 'subscription' ? '책장한켠 플러스' : year == null ? '추가 선반 $shelves칸' : '$year년 책장 추가 선반 $shelves칸';
-  String get stateLabel => refunded ? '환불됨' : '결제 완료';
+  String get stateLabel => partiallyRefunded ? '일부 환불됨' : refunded ? '환불됨' : '결제 완료';
+
+  /// 환불일 줄. 일부만 환불됐으면 비율과, 선반이면 남은 칸 수
+  String get refundLine => [
+        '환불일 ${iapDate(revokedAt!)}',
+        if (partiallyRefunded) '결제 금액의 ${refundRate(refundMilliPercent!)} 환불',
+        if (partiallyRefunded && kind == 'product') '남은 선반 ${unitsKept ?? 0}칸',
+      ].join(', ');
 
   /// 따로 남길 때의 한 줄
-  String get line => [iapDate(purchasedAt), name, ?price, storeName(route), stateLabel, if (revokedAt != null) '환불일 ${iapDate(revokedAt!)}'].join(', ');
+  String get line => [iapDate(purchasedAt), name, ?price, storeName(route), stateLabel, if (revokedAt != null) refundLine].join(', ');
 }
 
 class PurchaseHistoryScreen extends StatefulWidget {
@@ -96,7 +106,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
                 ]),
                 const SizedBox(height: 4),
                 MetaText([iapDate(i.purchasedAt), storeName(i.route), ?i.price].join(metaSep), style: AppType.sub),
-                if (i.revokedAt != null) WordText('환불일 ${iapDate(i.revokedAt!)}', style: AppType.sub),
+                if (i.revokedAt != null) WordText(i.refundLine, style: AppType.sub),
               ]),
             ),
           ),

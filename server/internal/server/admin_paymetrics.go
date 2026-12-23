@@ -560,14 +560,16 @@ func (s *Server) adminPayMetrics(w http.ResponseWriter, r *http.Request) error {
 	for i, m := range list {
 		idx[m.Month] = i
 	}
+	// 애플이 일부만 돌려준 환불은 그 비율(refund_milli_percent, 40% = 40000)만 뺀다. 비율이 없으면 전액이다
 	// 달마다 매출(구독, 한 번 사는 상품, 환불)과 돈을 낸 사람, 화면 기록이 있는 사람
 	rows, err := s.DB.Query(ctx, `WITH a AS (
-			SELECT route, original_id, user_id, kind, state, currency, price_milli, offer_kind, purchased_at, revoked_at FROM iap_purchases WHERE env = 'production'
-			UNION ALL SELECT route, original_id, NULL, kind, state, currency, price_milli, offer_kind, purchased_at, revoked_at FROM iap_withdrawn_purchases WHERE env = 'production')
+			SELECT route, original_id, user_id, kind, state, currency, price_milli, offer_kind, purchased_at, revoked_at, refund_milli_percent FROM iap_purchases WHERE env = 'production'
+			UNION ALL SELECT route, original_id, NULL, kind, state, currency, price_milli, offer_kind, purchased_at, revoked_at, refund_milli_percent FROM iap_withdrawn_purchases WHERE env = 'production')
 		SELECT to_char(purchased_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), COALESCE(currency, ''),
 			COALESCE(sum(price_milli) FILTER (WHERE kind = 'subscription'), 0)::bigint, COALESCE(sum(price_milli) FILTER (WHERE kind = 'product'), 0)::bigint, 0::bigint
 		FROM a WHERE purchased_at >= $1 GROUP BY 1, 2
-		UNION ALL SELECT to_char(revoked_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), COALESCE(currency, ''), 0, 0, COALESCE(sum(price_milli), 0)::bigint
+		UNION ALL SELECT to_char(revoked_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), COALESCE(currency, ''), 0, 0,
+			COALESCE(sum(round(price_milli::numeric * COALESCE(refund_milli_percent, 100000) / 100000)), 0)::bigint
 		FROM a WHERE revoked_at >= $1 GROUP BY 1, 2`, from)
 	if err != nil {
 		return err
