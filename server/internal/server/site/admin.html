@@ -290,6 +290,7 @@ th .eye{padding:0 6px;margin-left:-6px}
 th button.eye::after{content:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.wrap{white-space:normal;min-width:260px;max-width:520px;padding-top:9px;padding-bottom:9px}
+.memo1{display:block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 td.wrap .sub{display:block;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
 tbody tr:last-child td{border-bottom:0}
 tbody tr{transition:background-color .12s}
@@ -2941,7 +2942,7 @@ var auditRules = [
   [/^POST \/admin\/users\/(\d+)\/role$/, '사용자 $1번의 등급 바꿈'],
   [/^POST \/admin\/users\/(\d+)\/totp\/reset$/, '사용자 $1번의 2단계 인증 초기화'],
   [/^POST \/admin\/users\/(\d+)\/email$/, '사용자 $1번의 이메일 전체 봄'], [/^POST \/admin\/ai$/, 'AI로 책 목록 읽기를 켜고 끔'],
-  [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^POST \/admin\/users\/(\d+)\/reviewer$/, '사용자 $1번의 심사 계정 표시 바꿈'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
+  [/^POST \/admin\/users\/(\d+)\/suspension$/, '사용자 $1번의 이용 정지 바꿈'], [/^POST \/admin\/users\/(\d+)\/reviewer$/, '사용자 $1번의 심사 계정 표시 바꿈'], [/^POST \/admin\/users\/(\d+)\/memo$/, '사용자 $1번의 메모 고침'], [/^DELETE \/admin\/users\/(\d+)$/, '사용자 $1번의 계정 삭제'],
   [/^POST \/admin\/iap\/purchases\/(\d+)\/resync$/, '거래 $1번을 스토어에 다시 물음'],
   [/^POST \/admin\/iap\/users\/(\d+)\/grants$/, '사용자 $1번에게 플러스를 줌(운영자 지급)'], [/^POST \/admin\/iap\/grants\/(\d+)\/revoke$/, '운영자 지급 $1번을 회수'],
   [/^GET \/admin\/iap\/users\/(\d+)$/, '사용자 $1번의 결제 조회'],
@@ -2965,7 +2966,7 @@ var auditRules = [
   [/^POST \/admin\/iap\/recon\/reconcile$/, '정산 대사 다시 맞춤'], [/^POST \/admin\/iap\/recon\/items\/(\d+)\/resolve$/, '대사 결과 $1번 처리'], [/^GET \/admin\/iap\/recon\/confirm$/, '수수료 차액 봄'], [/^POST \/admin\/iap\/recon\/confirm$/, '수수료 차액 확정'],
   [/^LOGIN \/admin\/login\/totp$/, '로그인(인증 코드)'], [/^LOGIN \/admin\/login\/google.*$/, '구글 로그인'], [/^LOGIN \/admin\/login\/kakao.*$/, '카카오 로그인'], [/^LOGIN \/admin\/login$/, '이름과 비밀번호로 로그인']
 ];
-var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^suspended=true$/, '정지함'], [/^suspended=false$/, '정지를 풂'], [/^ai=on$/, '켬'], [/^ai=off$/, '끔'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
+var auditDetails = [[/^role=admin$/, '운영자로 올림'], [/^role=user$/, '운영자 등급 뺌'], [/^suspended=true$/, '정지함'], [/^suspended=false$/, '정지를 풂'], [/^memo=saved$/, '저장함'], [/^memo=cleared$/, '메모를 지움'], [/^ai=on$/, '켬'], [/^ai=off$/, '끔'], [/^reset=true$/, '등록을 지움'], [/^reset=false$/, '등록한 것이 없었음'],
   [/^password$/, '비밀번호'], [/^google\+totp$/, '인증 코드 맞음'], [/^totp: wrong code$/, '인증 코드 틀림'], [/ok, waiting for code$/, '인증 코드를 기다림'], [/: not admin$/, '운영자 등급이 아님'], [/: no app account$/, '앱 계정이 없음'],
 ];
 var auditWords = { action: '한 일 적음', acked: '회신 표시', closed: '끝냄', reopened: '다시 엶' };
@@ -3290,7 +3291,7 @@ function members(f) {
   f = f || { q: '', status: '', role: '', login: '', platform: '', review: '', sort: 'new' };
   var v = $('view');
   function again(k) { return function (x) { f[k] = x; members(f); }; }
-  var q = input({ label: '찾기', placeholder: '사용자 번호, 닉네임, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
+  var q = input({ label: '찾기', placeholder: '번호, 닉네임, 메모, 이메일 전체', size: 30, value: f.q, enter: function () { f.q = q.value.trim(); members(f); } });
   v.appendChild(el('div', { cls: 'bar' }, [
     field('찾기', q),
     field('상태', choose({ label: '상태', value: f.status, change: again('status'), options: [['', '모두'], ['active', '정상'], ['suspended', '정지']] })),
@@ -3310,6 +3311,8 @@ function members(f) {
     cols: [
       { k: 'id', name: '번호', num: true }, { k: 'nickname', name: '닉네임', text: function (u) { return u.nickname || '(없음)'; } },
       { k: 'suspendedAt', name: '상태', sort: false, node: memberState, csv: function (u) { return u.suspendedAt ? '정지' : u.role === 'admin' ? '운영자' : u.reviewer ? '심사' : '정상'; } },
+      // 메모가 있는 사람이 머리글을 누르면 위로 모인다. 글은 파일로 내보내지 않는다
+      { k: 'memo', name: '메모', desc: true, node: function (u) { return u.memo ? el('span', { cls: 'memo1', title: u.memo, text: u.memo }) : '-'; }, csv: function (u) { return u.memo ? '있음' : ''; } },
       { k: 'logins', name: '로그인 수단', sort: false, text: function (u) { return loginList(u.logins); } },
       { k: 'platforms', name: '기기', sort: false, text: function (u) { return platformList(u.platforms); } },
       // 파일은 밖으로 옮겨지기 쉬워 CSV에서는 가린다
@@ -3321,7 +3324,7 @@ function members(f) {
       { k: 'createdAt', name: '가입', desc: true, text: function (u) { return when(u.createdAt).slice(0, 10); } },
       { k: 'lastSeenAt', name: '마지막 이용', desc: true, node: function (u) { return agoEl(u.lastSeenAt); }, csv: function (u) { return when(u.lastSeenAt); } }
     ] }));
-  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 이용을 정지하거나 계정을 지울 수 있어요. 스토어 심사 계정은 회원 수와 통계에서 빼요. 이메일은 가려 두었고, 제목 옆의 눈을 누르면 모두 보여요. 문의에 답하거나 본인인지 확인할 때만 써 주세요. 이 목록을 연 사람은 조작 기록에 남고, CSV로 받으면 이메일은 가려져요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
+  v.appendChild(el('p', { cls: 'note', text: (f.sort === 'seen' ? '최근에 쓴 순은 처음 100명까지만 보여요. 더 보려면 가입 늦은 순으로 바꾸거나 찾기를 써 주세요. ' : '') + '줄을 누르면 그 사람의 정보와 문의, 오류, 결제를 보고 메모를 남기거나 이용을 정지하거나 계정을 지울 수 있어요. 스토어 심사 계정은 회원 수와 통계에서 빼요. 이메일은 가려 두었고, 제목 옆의 눈을 누르면 모두 보여요. 문의에 답하거나 본인인지 확인할 때만 써 주세요. 이 목록을 연 사람은 조작 기록에 남고, CSV로 받으면 이메일은 가려지고 메모는 있는지만 나와요. 기기는 12월 18일부터 앱을 연 사람만 보이고, 그 전에 로그인한 뒤 앱을 다시 열지 않았으면 모름이에요.' }));
 }
 // 이용 정지 · 풀기. 정지하면 앱 요청이 막히고, 문의 · 회원탈퇴 · 결제 확인은 그대로 된다
 function suspend(u, done) {
@@ -3358,6 +3361,26 @@ function loginPanel(u, logins) {
   }, []))]);
   return box;
 }
+// 운영자 메모: 한 사람에 하나. 그사이 다른 운영자가 고쳤으면 서버가 덮어쓰지 않고 알려 준다(before)
+function memoPanel(u) {
+  var note = area({ label: '메모', placeholder: '예: 12월 20일에 환불을 물어봐서 답함', value: u.memo, max: 1000 });
+  var by = el('p', { cls: 'meta' });
+  var save = btn('저장', function () {
+    save.disabled = true;
+    api('POST', '/admin/users/' + u.id + '/memo', { memo: note.value, before: u.memo || '' }).then(function (r) {
+      u.memo = r.memo; u.memoAt = r.memoAt; u.memoBy = r.memoBy; note.value = r.memo;
+      toast(r.memo ? '메모를 저장했어요.' : '메모를 지웠어요.');
+      paint();
+    }).catch(function (e) { paint(); if (e.status === 404) failed(e, '그 번호의 사용자가 없어요. 탈퇴했을 수 있어요.'); else toast(e.message || '저장하지 못했어요.', true); });
+  }, 'main');
+  function paint() {
+    save.disabled = note.value.trim() === (u.memo || '');
+    by.textContent = u.memo ? when(u.memoAt) + '에 ' + u.memoBy + '이(가) 적었어요.' : '';
+  }
+  note.addEventListener('input', paint);
+  paint();
+  return panel('메모', '운영자만 볼 수 있어요. 앱에는 보이지 않고, 계정을 지우면 같이 지워져요.', [note, el('div', { cls: 'replyrow' }, [by, save])]);
+}
 function member(id) {
   clear();
   var v = $('view');
@@ -3378,6 +3401,7 @@ function member(id) {
       tile({ label: '최근 30일', value: num(u.activeDays30d) + '일 씀', note: '화면 열람 ' + num(u.screenViews30d) + '번' }),
       tile({ label: '독서 시간', value: minutes(u.readMinutes), note: u.lastReadAt ? '마지막 독서 ' + ago(u.lastReadAt) : '독서 기록 없음' })
     ]));
+    v.appendChild(memoPanel(u));
     v.appendChild(el('div', { cls: 'cols two' }, [
       panel('기본 정보', '', [kv([['사용자 번호', String(u.id)], ['닉네임', u.nickname || '(없음)'], ['상태', memberState(u)], ['정지한 때', u.suspendedAt ? when(u.suspendedAt) : ''], ['정지한 까닭', u.suspendedReason],
         ['등급', admin ? '운영자' : '일반'], ['구독', plusName(u, '없음')], ['가입', when(u.createdAt)]])]),

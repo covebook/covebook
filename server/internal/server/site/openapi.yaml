@@ -2251,6 +2251,44 @@ paths:
         "400": { description: reviewer가 없음 }
         "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
         "409": { description: 운영자 계정(`admin_is_operator`) }
+  /admin/users/{id}/memo:
+    post:
+      tags: [관리자]
+      operationId: adminUserMemo
+      summary: 회원 메모 적기 · 지우기
+      description: |
+        한 사람에 하나이고 운영자만 본다. 앱에는 내보내지 않으며 계정을 지우면 같이 지워진다. 빈 글을 보내면 메모를 지운다.
+        `before`는 화면에 떠 있던 메모다. 그사이 다른 운영자가 고쳤으면 덮어쓰지 않고 409다.
+        조작 기록에는 적었는지 지웠는지만 남고 메모 글은 남지 않는다.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memo]
+              properties:
+                memo: { type: string, maxLength: 1000 }
+                before: { type: string, description: 고치기 전 메모. 없으면 메모가 없던 것으로 본다 }
+      responses:
+        "200":
+          description: 저장한 메모
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: integer, format: int64 }
+                  memo: { type: string }
+                  memoAt: { type: string, format: date-time }
+                  memoBy: { type: string, description: 적은 운영자 }
+        "400": { description: memo가 없거나 1000자를 넘음 }
+        "404": { description: 로그인하지 않았거나 그 번호의 사용자가 없음 }
+        "409": { description: 그사이 다른 운영자가 고침(`memo_changed`) }
   /admin/ai:
     post:
       tags: [관리자]
