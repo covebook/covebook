@@ -20,20 +20,6 @@
 
 급한 고침도 같은 길로 간다(`dev`에서 고치고 PR).
 
-## 결제 키트 v0.15.1 되돌리는 법 (2026-12-24 운영에 냄, 다음 운영 배포 때 이 절을 지운다)
-
-- 결제 DB에 017(테이블 하나)과 023(칸 둘)이 더해졌다. 운영 확인: `iap probe ok: route=apple`, 실패한 알림 0
-- 배포 뒤에는 옛 서버가 새로 켜지지 않는다. 문제가 생기면 고쳐서 다시 내는 것이 먼저다. 꼭 되돌려야 하면 운영 DB에서 아래를 돌리고 옛 버전을 배포한다. 일부 환불의 비율은 사라지고, 다시 올린 뒤 관리자 '스토어에 다시 묻기'로 채운다
-
-```sql
-BEGIN;
-ALTER TABLE iap_purchases DROP COLUMN refund_milli_percent;
-ALTER TABLE iap_withdrawn_purchases DROP COLUMN refund_milli_percent;
-DROP TABLE iap_rate;
-DELETE FROM iapkit_schema_history WHERE version IN (17, 23);
-COMMIT;
-```
-
 ## 스토어에 앱 내기
 
 1. `dev` → `main` PR을 머지하고 운영 서버 배포가 끝났는지 본다.
