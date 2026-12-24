@@ -344,9 +344,9 @@ class _YearShelfState extends State<YearShelf> {
   }
 }
 
-/// 지난 책장의 머리줄: 왼쪽에 벽에 새긴 그해 숫자, 오른쪽에 아이콘(그림 · 간격 · 자리는 지금 책장과 같다).
-/// 고칠 수 있는 동안은 공유 앞에 꾸미기 · 책장에 꽂기가 더 있다(2026-12-25 사용자 '2026은 왼쪽에 있고 아이콘은 오른쪽에 몰아넣는 게 낫겠다').
-/// 공유 사진(icons: false)에는 아이콘이 없어 숫자를 가운데에 둔다
+/// 지난 책장의 머리줄: 가운데에 벽에 새긴 그해 숫자, 오른쪽에 공유(그림 · 간격 · 자리는 지금 책장과 같다).
+/// 고칠 수 있는 동안은 공유 앞에 꾸미기 · 책장에 꽂기가 더 있어 숫자를 왼쪽에 둔다
+/// (2026-12-25 사용자 '2026은 왼쪽에 있고 아이콘은 오른쪽에 몰아넣는 게 낫겠다' · '공유만 있을 때는 중간')
 class YearHeader extends StatelessWidget {
   const YearHeader({super.key, required this.year, this.a11yLabel, this.editable = false, this.icons = true, this.onShare, this.onDecorate, this.onAdd});
   final int year;
@@ -361,7 +361,7 @@ class YearHeader extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TabHeader.paddingH),
             child: Align(
-              alignment: icons ? Alignment.centerLeft : Alignment.center,
+              alignment: icons && editable ? Alignment.centerLeft : Alignment.center,
               child: EngravedYear(label: '$year', size: _yearSize, header: true, a11yLabel: a11yLabel ?? '$year년 책장'),
             ),
           ),
