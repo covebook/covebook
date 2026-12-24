@@ -3618,7 +3618,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showStore = iapOn && SyncService.instance.available;
-    // 모두 오른쪽, 순서와 그림은 2026-12-14 사용자 그림대로(tool/gen_header_icon_set.py): 스토어 · 꾸미기 · + · 알림 · 내 정보
+    // 모두 오른쪽, 순서는 2026-12-14 · 그림은 2026-12-25 사용자 그림대로(tool/gen_header_icon_set.py): 스토어 · 꾸미기 · + · 알림 · 내 정보
     final items = [
       if (showStore) ('store', '스토어', () => openStore(context)),
       ('decorate', '꾸미기', onDecorate),

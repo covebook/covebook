@@ -344,8 +344,8 @@ class _YearShelfState extends State<YearShelf> {
   }
 }
 
-/// 지난 책장의 머리줄: 벽에 새긴 그해 숫자와 오른쪽 아이콘(그림 · 간격은 지금 책장과 같다).
-/// 고칠 수 있는 동안은 꾸미기 · 책장에 꽂기가 더 있어, 가운데 숫자를 가리지 않게 숫자를 왼쪽으로 옮긴다
+/// 지난 책장의 머리줄: 가운데에 벽에 새긴 그해 숫자, 오른쪽에 공유(그림 · 간격은 지금 책장과 같다).
+/// 고칠 수 있는 동안은 왼쪽에 꾸미기 · 책장에 꽂기가 더 있다(2026-12-25 사용자 '2026이 왼쪽에 몰려있지 말고 왼쪽에 수정이랑 + 오른쪽에 공유')
 class YearHeader extends StatelessWidget {
   const YearHeader({super.key, required this.year, this.a11yLabel, this.editable = false, this.icons = true, this.onShare, this.onDecorate, this.onAdd});
   final int year;
@@ -357,28 +357,19 @@ class YearHeader extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         height: homeHeaderHeight,
         child: Stack(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: TabHeader.paddingH),
-            child: Align(
-              alignment: editable ? Alignment.centerLeft : Alignment.center,
-              child: EngravedYear(label: '$year', size: _yearSize, header: true, a11yLabel: a11yLabel ?? '$year년 책장'),
-            ),
-          ),
-          if (icons)
-            Positioned(
-              right: headerLastCenter - Space.hit / 2,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: HeaderIcons(items: [
-                  if (editable) ('decorate', '꾸미기', onDecorate),
-                  if (editable) ('add', '책장에 꽂기', onAdd),
-                  // 사용자가 준 입체 공유 아이콘(2026-11-17, tool/gen_header_art_icons.py)
-                  ('share', '$year년 책장 공유', onShare),
-                ]),
-              ),
-            ),
+          Center(child: EngravedYear(label: '$year', size: _yearSize, header: true, a11yLabel: a11yLabel ?? '$year년 책장')),
+          if (icons && editable) _side(left: true, items: [('decorate', '꾸미기', onDecorate), ('add', '책장에 꽂기', onAdd)]),
+          if (icons) _side(left: false, items: [('share', '$year년 책장 공유', onShare)]),
         ]),
+      );
+
+  /// 화면 끝에서 아이콘 가운데까지가 양쪽이 같다(headerLastCenter)
+  Widget _side({required bool left, required List<(String, String, VoidCallback?)> items}) => Positioned(
+        left: left ? headerLastCenter - Space.hit / 2 : null,
+        right: left ? null : headerLastCenter - Space.hit / 2,
+        top: 0,
+        bottom: 0,
+        child: Center(child: HeaderIcons(items: items)),
       );
 }
 

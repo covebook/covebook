@@ -9,6 +9,7 @@ import 'package:chaekjang/features/home/year_shelf.dart' show YearHeader;
 import 'package:chaekjang/store/placement_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/store/year_notice.dart';
+import 'package:chaekjang/ui/engraved_year.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -208,7 +209,16 @@ void main() {
       expect(find.bySemanticsLabel('꾸미기'), findsOneWidget);
       expect(find.bySemanticsLabel('책장에 꽂기'), findsOneWidget);
       expect(find.bySemanticsLabel('2026년 책장 공유'), findsOneWidget);
+      // 새긴 해는 늘 가운데, 꾸미기 · 책장에 꽂기는 왼쪽, 공유는 오른쪽(2026-12-25 사용자)
+      double x(String label) => t.getCenter(find.bySemanticsLabel(label)).dx;
+      final mid = t.getCenter(find.byType(EngravedYear)).dx;
+      expect(mid, moreOrLessEquals(t.getCenter(find.byType(YearHeader)).dx));
+      expect(x('꾸미기'), lessThan(x('책장에 꽂기')));
+      expect(x('책장에 꽂기'), lessThan(mid));
+      expect(x('2026년 책장 공유'), greaterThan(mid));
+      expect(x('꾸미기') + x('2026년 책장 공유'), moreOrLessEquals(mid * 2));
       await show(false);
+      expect(t.getCenter(find.byType(EngravedYear)).dx, moreOrLessEquals(mid));
       expect(find.bySemanticsLabel('꾸미기'), findsNothing);
       expect(find.bySemanticsLabel('2026년 책장 공유'), findsOneWidget);
       h.dispose();
