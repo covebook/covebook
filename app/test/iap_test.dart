@@ -125,7 +125,8 @@ void _reset() {
     ..loading = false
     ..busy = false
     ..lastResult = null
-    ..lastMessage = null;
+    ..lastMessage = null
+    ..lastMovable = false;
 }
 
 void main() {
@@ -950,6 +951,129 @@ void main() {
     expect(find.textContaining('결제가 끝나면 자동으로 반영돼요'), findsOneWidget);
     expect(t.widget<Btn>(find.widgetWithText(Btn, '월간 구독하기').hitTestable()).disabled, isFalse);
     await _shot(t, '17-plans-pending');
+  });
+
+  group('다른 계정에 연결된 구독(2026-12-24)', () {
+    final iap = IapService.instance;
+    final plusNow = <String, dynamic>{
+      'entitlements': ['plus'],
+      'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2027-01-18T03:00:00Z'},
+    };
+    // 스토어 계정에 이용 중인 구독이 있는 기기. loading을 켜 두어 refresh가 가짜 시계 안에서 멈추지 않게 한다
+    void held(List<String> products) {
+      IapKit.configure(enabled: true, storage: IapKit.storage, api: (_, _, [_]) async => throw Exception('offline'));
+      iap
+        ..loading = true
+        ..androidForTest = false
+        ..currentProductsForTest = () async => products;
+      addTearDown(() {
+        iap
+          ..androidForTest = null
+          ..currentProductsForTest = null;
+        configureIap();
+      });
+    }
+
+    // 누르면 복원이 돌며 잠긴다. 시험에는 스토어가 없어 끝나지 않으니, 연결이 끊긴 결과를 직접 넣는다
+    Future<void> moveFails(WidgetTester t) async {
+      await t.pump();
+      expect(iap.busy, isTrue);
+      expect(find.text('옮기는 중'), findsOneWidget);
+      iap
+        ..busy = false
+        ..lastResult = IapResult.retryLater
+        ..lastMessage = IapKit.text('restore_failed');
+      EntitlementStore.instance.apply(const {}, save: false); // 화면에 알린다
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('결제 전: 이 기기의 스토어 계정에 구독이 있으면 결제 확인 대신 옮길지 묻고, 옮기면 짧게 알린다(완료 화면 없음)', (t) async {
+      held(['plus']);
+      await openConfirm(t);
+      expect(_says('이미 구독이 있어요'), findsWidgets);
+      expect(find.text('구독 확인'), findsNothing);
+      expect(find.textContaining('그 계정에서는 플러스를 쓸 수 없게 돼요'), findsOneWidget);
+      await _shot(t, '18-move-before');
+      // 연결이 끊겨 옮기지 못하면 알리고, 다시 누를 수 있다
+      await t.tap(find.widgetWithText(Btn, kMoveAction));
+      await moveFails(t);
+      expect(find.textContaining(IapKit.text('restore_failed')), findsOneWidget);
+      expect(t.widget<Btn>(find.widgetWithText(Btn, kMoveAction)).disabled, isFalse);
+      iap.lastResult = IapResult.granted;
+      EntitlementStore.instance.apply(plusNow, save: false);
+      // 시트가 닫히는 동안만 넘긴다(다 기다리면 토스트가 사라진다)
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(PlanDoneScreen), findsNothing);
+      expect(find.widgetWithText(Btn, kMoveAction), findsNothing);
+      expect(_says('구독을 이 계정으로 옮겼어요'), findsWidgets);
+      await t.pumpAndSettle(const Duration(seconds: 5));
+    });
+
+    testWidgets('결제 전: 닫으면 아무 일도 없고, 구독이 없는 기기는 평소처럼 구독 확인이 뜬다', (t) async {
+      held(['plus']);
+      await openConfirm(t);
+      await t.tapAt(const Offset(20, 20));
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(Btn, kMoveAction), findsNothing);
+      expect(iap.busy, isFalse);
+      iap.currentProductsForTest = () async => ['shelf1'];
+      await t.tap(find.text('월간 구독하기'));
+      await t.pumpAndSettle();
+      expect(find.text('구독 확인'), findsOneWidget);
+    });
+
+    testWidgets('결제 뒤: 다른 계정의 구독이라 거절되면 결제 단추가 옮기기로 바뀌고, 옮긴 뒤 완료 화면을 띄우지 않는다', (t) async {
+      await openConfirm(t);
+      iap
+        ..lastResult = IapResult.rejected
+        ..lastMessage = '다른 계정에 연결된 구매예요. 구독은 구매 복원으로 이 계정에 옮길 수 있어요'
+        ..lastMovable = true;
+      EntitlementStore.instance.apply(const {}, save: false); // 화면에 알린다
+      await t.pumpAndSettle();
+      expect(find.textContaining('다른 책장한켠 계정에 연결돼 있어요'), findsOneWidget);
+      expect(find.textContaining('구매 복원으로'), findsNothing);
+      expect(find.widgetWithText(Btn, '월간 구독하기').hitTestable(), findsNothing, reason: '다시 결제하지 않게');
+      await _shot(t, '19-move-after');
+      await t.tap(find.widgetWithText(Btn, kMoveAction));
+      await moveFails(t);
+      expect(find.widgetWithText(Btn, kMoveAction), findsOneWidget, reason: '옮기지 못했으면 다시 누를 수 있다');
+      iap.lastResult = IapResult.granted;
+      EntitlementStore.instance.apply(plusNow, save: false);
+      // 시트가 닫히는 동안만 넘긴다(다 기다리면 토스트가 사라진다)
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('구독 확인'), findsNothing);
+      expect(find.byType(PlanDoneScreen), findsNothing);
+      expect(_says('구독을 이 계정으로 옮겼어요'), findsWidgets);
+      await t.pumpAndSettle(const Duration(seconds: 5));
+    });
+
+    testWidgets('작은 화면 320×568 · 글자 2배에서도 옮기기 단추까지 닿는다', (t) async {
+      held(['plus']);
+      plans();
+      t.view.physicalSize = const Size(320, 568) * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(
+        builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(2)), child: child!),
+        home: const PlanScreen(),
+      ));
+      await t.pumpAndSettle();
+      final month = find.bySemanticsLabel('월간, 매월 월 스토어 가격');
+      await t.ensureVisible(month);
+      await t.pumpAndSettle();
+      await t.tap(month);
+      await t.pumpAndSettle();
+      await t.tap(find.text('월간 구독하기'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.widgetWithText(Btn, kMoveAction));
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(Btn, kMoveAction).hitTestable(), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
   });
 
   testWidgets('이전 작업의 결과: 화면을 새로 열면 지난 오류 문구는 보이지 않는다', (t) async {
