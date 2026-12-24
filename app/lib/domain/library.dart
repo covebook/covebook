@@ -177,8 +177,8 @@ class MyBook {
         memo: identical(memo, _keep) ? this.memo : memo as String?,
       );
 
-  /// 연도 책장에서 그때 값으로 본 사본(숨김 표시는 뺀다, 지금 앱 bookcaseLibrary)
-  MyBook asOf({required ReadStatus status, num? rating, String? note, String? ribbonColor, num? currentPage, String? bindingId}) => MyBook(
+  /// 연도 책장에서 그때 값으로 본 사본(숨김 표시는 뺀다, 지금 앱 bookcaseLibrary). 메모 · 태그는 남긴 적 없으면(null) 지금 값
+  MyBook asOf({required ReadStatus status, num? rating, String? note, String? ribbonColor, num? currentPage, String? bindingId, String? memo, List<String>? tags}) => MyBook(
         id: id,
         editionId: editionId,
         status: status,
@@ -189,10 +189,10 @@ class MyBook {
         ribbonColor: ribbonColor,
         currentPage: currentPage,
         bindingId: bindingId,
-        tags: tags,
+        tags: tags ?? this.tags,
         shelfHeightMm: shelfHeightMm,
         shelfThickMm: shelfThickMm,
-        memo: memo,
+        memo: memo == null ? this.memo : (memo.isEmpty ? null : memo),
       );
 
   /// 상태·현재 쪽을 바꾼 사본

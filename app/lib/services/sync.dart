@@ -675,7 +675,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             // 이 기기에서 고치고 아직 못 올린 지난해 책장이 더 새로우면 지킨다(곧 올라간다)
             final mine = unsynced.contains(c.id) ? BookcaseStore.instance.of(c.year) : null;
             if (mine != null && mine.updatedAt != mine.createdAt && DateTime.parse(mine.updatedAt).isAfter(DateTime.parse(c.updatedAt))) continue;
-            await writeBookcase(c, synced: true);
+            await writeBookcase(keepNotes(c, BookcaseStore.instance.of(c.year)), synced: true);
           }
           await BookcaseStore.instance.load();
         }

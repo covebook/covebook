@@ -27,13 +27,12 @@ import '../../ui/book_key.dart';
 import '../../ui/cover_photo.dart';
 import '../../ui/engraved_year.dart';
 import '../../ui/feedback.dart' show shareFailAlert;
-import '../../ui/kit.dart' show Space, metaSep;
+import '../../ui/kit.dart' show Space;
 import '../../ui/metrics.dart';
 import '../../ui/plane_key.dart';
 import '../../ui/row_bake.dart';
 import '../../ui/scene.dart';
 import '../../ui/theme.dart';
-import '../bookmark/book_picker.dart' show statusLabel;
 import 'book_sheet.dart';
 import 'home_screen.dart' show GlowPainter, HeaderIcons, ShelfPainter, headerLastCenter, homeHeaderHeight, navigationShelfReserve;
 
@@ -215,7 +214,7 @@ class _YearShelfState extends State<YearShelf> {
     final mine = view.books[best];
     if (mine == null) return;
     setState(() => _sel = best);
-    await showBookSheet(context, best, view: view, status: '${widget.bookcase.year}년$metaSep${statusLabel[mine.status]}', readOnly: true);
+    await showBookSheet(context, best, view: view, year: widget.bookcase.year);
     if (mounted) setState(() => _sel = null);
   }
 

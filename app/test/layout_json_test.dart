@@ -40,8 +40,9 @@ void main() {
 
   test('연도 책장 전송 형식으로 오가도 같고, 모르는 상태·빈 id는 버린다', () {
     const c = Bookcase(id: 'bc-2025', year: 2025, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', layout: l, books: [
-      BookcaseBook(bookId: 'a', status: ReadStatus.read, bindingId: 'bc-2025-a', rating: 4.5, note: '좋았다'),
+      BookcaseBook(bookId: 'a', status: ReadStatus.read, bindingId: 'bc-2025-a', rating: 4.5, note: '좋았다', memo: '등장인물\n동호', tags: ['소설']),
       BookcaseBook(bookId: 'b', status: ReadStatus.want),
+      BookcaseBook(bookId: 'c', status: ReadStatus.want, memo: '', tags: []), // 그해에 없었음(남긴 적 없음과 다르다)
     ]);
     final wire = jsonDecode(jsonEncode(bookcaseToWire(c))) as Map<String, Object?>;
     final back = bookcaseFromWire(wire)!;

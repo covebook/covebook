@@ -76,7 +76,7 @@ void main() {
       expect(r.bookcase.updatedAt, _t1);
       expect(r.bookcase.createdAt, _t0);
       expect([for (final b in r.bookcase.books) b.bookId], ['a', 'b', 'c']);
-      expect(r.bookcase.books.last, const BookcaseBook(bookId: 'c', status: ReadStatus.read, bindingId: 'bc-2026-c', rating: 5, note: '좋았다'));
+      expect(r.bookcase.books.last, const BookcaseBook(bookId: 'c', status: ReadStatus.read, bindingId: 'bc-2026-c', rating: 5, note: '좋았다', memo: '', tags: []));
       expect([for (final b in r.bindings) b.id], ['bc-2026-c']);
       // 그해에 있던 책의 값은 그대로, 고치려고 함께 읽은 책(d)은 서랍에 남기지 않는다
       expect(r.bookcase.books.first, _kept.books.first);

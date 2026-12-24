@@ -2,6 +2,8 @@
 // 책장을 그리는 데 필요한 읽기만 먼저 옮긴 것. 숨긴 책(hidden_at: 지웠지만 연도 책장에 남긴 책)은 화면용 서재에서 뺀다. 쓰기·동기화는 아직
 library;
 
+import 'dart:convert' show jsonEncode;
+
 import '../db/library_write.dart' show localDataChanged;
 import '../db/kv_store.dart';
 import '../domain/sample_cleanup.dart';
@@ -17,6 +19,7 @@ import '../domain/layout_engine.dart' show checkSpace, fitOverflow, frontsToLine
 import '../domain/shelf_scene.dart' show resolveLeans;
 import '../domain/types.dart';
 import 'files.dart' show localImage, rememberImageBase;
+import 'library_read.dart' show tagsOfColumn;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 
@@ -391,6 +394,8 @@ Future<List<Bookcase>> readBookcases() async {
           note: b['note'] as String?,
           ribbonColor: b['ribbon_color'] as String?,
           currentPage: b['current_page'] as num?,
+          memo: b['memo'] as String?,
+          tags: b['tags'] == null ? null : tagsOfColumn(b['tags']),
         ),
     ];
     out.add(Bookcase(id: id, year: (r['year']! as num).toInt(), createdAt: r['created_at']! as String, updatedAt: r['updated_at']! as String, layout: await loadLayout(id), books: books));
@@ -410,8 +415,8 @@ Future<void> _writeBookcaseIn(DatabaseExecutor t, Bookcase c, bool synced) async
   final known = <String>{};
   for (final b in c.books) {
     if (!known.add(b.bookId)) continue;
-    await t.rawInsert('INSERT INTO bookcase_books (bookcase_id, book_id, binding_id, status, rating, note, ribbon_color, current_page) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [c.id, b.bookId, b.bindingId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage]);
+    await t.rawInsert('INSERT INTO bookcase_books (bookcase_id, book_id, binding_id, status, rating, note, ribbon_color, current_page, memo, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [c.id, b.bookId, b.bindingId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage, b.memo, b.tags == null ? null : jsonEncode(b.tags)]);
   }
   final rows = _layoutRows(ShelfLayout(c.layout.shelves, [for (final p in c.layout.placements) if (known.contains(p.bookId)) p], [for (final id in c.layout.drawer) if (known.contains(id)) id]));
   for (final e in rows.shelves.entries) {

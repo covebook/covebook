@@ -42,14 +42,15 @@ const _coverW = CoverSize.list;
 /// 제목 글자 위 끝이 줄 위 끝에서 내려온 만큼(글자 크기의 비율, 한글 실측 5.6 / 17): 표지를 그만큼 내려 글자 위 끝과 표지 위 끝을 맞춘다
 const _titleInset = 0.33;
 
-/// view·status·readOnly: 지난 연도 책장(보기 전용)에서 그해 기록(그해 서재·'2025년 | 완독', metaSep으로 이은 것)으로 연다. 읽기·갈피 단추가 없고,
-/// 지금 서재에 보이지 않는 책(숨긴 책)은 '책 정보 보기'도 없다(지금 앱 BookSheet readOnly)
-Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, String? status, bool readOnly = false}) async {
+/// view·year: 지난 연도 책장(보기 전용)에서 그해 기록(그해 서재 · '2025년 | 완독')으로 연다. 읽기·갈피 단추가 없고,
+/// '책 정보 보기'와 메모도 그해 기록으로 연다(2026-12-24 사용자 '2026 기준으로'). 그래서 지금 서재에서 숨긴 책도 열린다
+Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, int? year}) async {
   final model = LibraryModel.instance;
   await model.load();
   if (!context.mounted) return;
   final lib = view ?? model.lib;
-  final canOpen = model.lib.books.containsKey(bookId) && model.lib.books[bookId]!.hiddenAt == null;
+  final readOnly = year != null;
+  final canOpen = readOnly || (model.lib.books.containsKey(bookId) && model.lib.books[bookId]!.hiddenAt == null);
   final b = lib.books[bookId];
   final e = b == null ? null : lib.editions[b.editionId];
   final canRemove = canOpen && !readOnly;
@@ -142,7 +143,7 @@ Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, 
                                       // 지난 책장은 '2025년 | 완독': 세로줄은 옅게, 화면 읽기는 쉼표로(MetaText)
                                       Padding(
                                         padding: const EdgeInsets.only(top: 8),
-                                        child: MetaText(status ?? statusLabel[b.status]!, style: AppType.caption),
+                                        child: MetaText([if (year != null) '$year년', statusLabel[b.status]!].join(metaSep), style: AppType.caption),
                                       ),
                                       if ((b.note ?? '').isNotEmpty)
                                         Padding(
@@ -169,7 +170,7 @@ Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, 
                             child: Builder(
                               builder: (icon) => IconBtn(
                                 label: '메모 ${memos.length}개 보기',
-                                onPress: () => showBookMemos(icon, bookId, memos, page: context, leave: () => Navigator.pop(ctx), canOpen: canOpen),
+                                onPress: () => showBookMemos(icon, bookId, memos, page: context, leave: () => Navigator.pop(ctx), year: year),
                                 child: const LucideIcon('StickyNote', size: IconSize.small, color: AppColors.icon),
                               ),
                             ),
@@ -219,7 +220,7 @@ Future<void> showBookSheet(BuildContext context, String bookId, {Library? view, 
                           size: 'xlarge',
                           onPress: () {
                             Navigator.pop(ctx);
-                            openBook(context, bookId);
+                            openBook(context, bookId, year: year);
                           },
                         ),
                       ),
