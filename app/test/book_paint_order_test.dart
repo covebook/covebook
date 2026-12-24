@@ -35,8 +35,8 @@ void main() {
     expect(bookPaintOrder([back, front, next], 150), [2, 0, 1]);
     // 거의 다 겹쳐도(쌓은 책처럼 한 덩이로 묶여도) 뒤 책부터
     expect(bookPaintOrder([front, cover('b', 10, 45)], 0), [1, 0]);
-    // 앞뒤가 겹치거나 가로로 안 겹치면 예전 차례 그대로
-    expect(bookPaintOrder([front, cover('b', 80, 20)], 150), [0, 1]);
+    // 조금만 뒤에 있어도 뒤 책부터, 화면에서 안 겹치면 예전 차례 그대로
+    expect(bookPaintOrder([front, cover('b', 80, 32)], 150), [1, 0]);
     expect(bookPaintOrder([front, cover('b', 140, 45)], 200), [0, 1]);
   });
 }

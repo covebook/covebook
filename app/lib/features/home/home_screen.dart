@@ -37,6 +37,7 @@ import 'decorate_panel.dart';
 import 'place_sheet.dart';
 import 'year_pager.dart';
 import 'year_shelf.dart' show YearHeader;
+import '../../domain/clear_view.dart';
 import '../../domain/bookcase.dart';
 import '../../store/adopt_prefs.dart' show lookArrived;
 import '../../store/bookcase_store.dart';
@@ -520,7 +521,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (_editId != id) setState(() => _editId = id);
     final r = moveBy(l, s.books, id, d);
     final view = View.of(context);
-    final ok = r.ok && await _apply(r);
+    final ok = r.ok && await _apply(r, hold: id);
     if (!mounted) return;
     final now = _placement.layout;
     final p = now == null ? null : placementOf(now, id);
@@ -1114,14 +1115,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   /// 편집 결과 확정(실패면 까닭을 조작부에, 성공 알림은 note)
-  Future<bool> _apply(EditResult r, [String? note]) async {
+  /// 바뀐 책이 화면에서 옆 책을 가리면 빈자리만큼 벌려 저장한다(domain/clear_view). hold: 만지던 책(되도록 제자리)
+  Future<bool> _apply(EditResult r, {String? note, String? hold}) async {
     if (!r.ok) {
       setState(() => _editMsg = r.reason == 'no-change' ? null : editFailText[r.reason] ?? editFailText['outside']);
       return false;
     }
     final bool ok;
     try {
-      ok = await _placement.commit(r.layout!);
+      ok = await _placement.commit(_cleared(r.layout!, hold));
     } catch (e) {
       // 기기에 쓰지 못하면 배치는 앞으로 돌아가고(PlacementStore) 까닭을 알린다(2026-11-20: 알림 없이 처리 안 된 오류로 끝났다)
       if (mounted) {
@@ -1137,11 +1139,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return ok;
   }
 
+  /// 편집 결과에서 옆 책을 가리지 않게 벌린 배치. 미리 보기와 저장이 같은 값을 쓴다
+  ShelfLayout _cleared(ShelfLayout next, String? hold) {
+    final now = _placement.layout;
+    return now == null ? next : clearView(now, next, _placement.books, hold: hold);
+  }
+
   /// 고른 책에 편집 한 번(배치·책이 있을 때만)
   void _edit(EditResult Function(ShelfLayout l, BookMap books, String id) op) {
     final s = _placement, l = s.layout, id = _editId;
     if (l == null || id == null) return;
-    _apply(op(l, s.books, id));
+    _apply(op(l, s.books, id), hold: id);
   }
 
   /// 세우기(Pose.upright, 책등이 앞부터) | 눕히기(Pose.horizontal). 이미 세운 책(표지가 앞이어도)은 세우기를 다시 눌러도 그대로
@@ -1217,7 +1225,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       final r = op(l!, s.books, id!, d);
       // 자리가 없으면 마지막으로 된 모습에 멈춰 있고, 처음 각도로 돌아오면 확정된 모습으로
       if (r.ok) {
-        _showPreview(r.layout!, {shelfId}, key: 'turn:$id:$d');
+        _showPreview(_cleared(r.layout!, id), {shelfId}, key: 'turn:$id:$d');
       } else if (r.reason == 'no-change') {
         _showPreview(l, {shelfId}, key: 'turn:$id:$d');
       }
@@ -1228,7 +1236,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _liveDeg = null;
     final s = _placement, l = s.layout, id = _editId;
     if (l == null || id == null) return;
-    if (!await _apply(op(l, s.books, id, deg)) && mounted) _clearPreview();
+    if (!await _apply(op(l, s.books, id, deg), hold: id) && mounted) _clearPreview();
   }
 
   void _editDepth(double z) => _edit((l, b, id) => setDepth(l, b, id, z));
@@ -1376,7 +1384,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (r.ok && t.shelfId != null) {
       final shown = hit?.shown ??
           qaTime<ShelfLayout>('drag.lean', () {
-            final src = t.shelfId == d.shelfId || d.shelfId.isEmpty ? r.layout! : resolveLeans(r.layout!, books, d.shelfId);
+            final next = _cleared(r.layout!, d.id);
+            final src = t.shelfId == d.shelfId || d.shelfId.isEmpty ? next : resolveLeans(next, books, d.shelfId);
             return resolveLeans(src, books, t.shelfId);
           });
       if (hit == null) {
@@ -1481,7 +1490,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _stats?.finish();
     _stats = null;
     // 성공은 알리지 않는다(바뀐 책장이 보이고, 바로 위에 되돌리기)
-    if (!await _apply(r)) {
+    if (!await _apply(r, hold: d.id)) {
       _clearPreview();
       // 시트에서 든 책은 꾸미기 조작부가 없어 까닭을 토스트로(선반 밖에 놓으면 말없이 시트로 돌아간다)
       if (mounted && d.shelfId.isEmpty && !_decorating && r.reason != null && r.reason != 'outside' && r.reason != 'no-change') {
@@ -1750,7 +1759,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if ((got - aim).abs() > 0.05) _headBase = (d: d, a: got);
     _headCur = r.state;
     _headLast = r.layout;
-    _showPreview(r.layout, {h.shelfId}, key: 'head:${r.state.pitch}:${r.state.spin}:${r.state.depth}');
+    _showPreview(_cleared(r.layout, h.id), {h.shelfId}, key: 'head:${r.state.pitch}:${r.state.spin}:${r.state.depth}');
     final off = (got - (tilt ? h.start.pitch : h.start.spin)) / gain * g.m.scale;
     setState(() => _headOff = tilt ? Offset(0, -off) : Offset(off, 0));
   }
@@ -1769,7 +1778,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     }
     // 돌리며 빈 쪽으로 비켜 섰을 수 있어 축은 마지막 배치에서 다시 잰다
     final fin = frontRelease(last, s.books, h.id, cur, frontStateOf(last, s.books, h.id)?.qx ?? h.qx);
-    if (!await _apply(fin != null ? EditResult.ok(fin) : const EditResult.fail('no-space'))) _clearPreview();
+    if (!await _apply(fin != null ? EditResult.ok(fin) : const EditResult.fail('no-space'), hold: h.id)) _clearPreview();
   }
 
   void _headCancel() {
