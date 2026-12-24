@@ -110,9 +110,87 @@ void main() {
     final a = p.rows[0];
     expect((a.finishedAt, a.extras.startedAt, a.extras.note, a.extras.essay, a.extras.memo), ('2026-03-05', '2026-03-01', '오래 남는다', '긴 글', '도서관'));
     expect(a.extras.tags, ['소설', '한국문학']);
-    expect(a.extras.quotes, ['첫 문장', '둘째 문장']);
+    expect(a.extras.quotes, [(text: '첫 문장', page: null), (text: '둘째 문장', page: null)]);
     expect(a.extras.past, [(start: '2024-05-01', finish: '2024-05-09')]);
     expect((p.rows[1].extras.currentPage, p.rows[1].extras.startedAt), (120, null));
+  });
+
+  group('문장의 쪽수(2026-12-24 사용자 \'문장 가져오는 것도 있나 페이지랑\')', () {
+    ImportQuote q(String text, int? page) => (text: text, page: page);
+
+    test('글에 적힌 쪽수는 떼어 낸다', () {
+      for (final (raw, text, page) in [
+        ('오래 남는다 (p.123)', '오래 남는다', 123),
+        ('오래 남는다. (123쪽)', '오래 남는다.', 123),
+        ('오래 남는다 [45페이지]', '오래 남는다', 45),
+        ('오래 남는다 - 123쪽', '오래 남는다', 123),
+        ('오래 남는다 p.45', '오래 남는다', 45),
+        ('오래 남는다 pp. 12-13', '오래 남는다', 12),
+        ('“오래 남는다” 12~13쪽', '“오래 남는다”', 12),
+        ('오래 남는다.\n77p', '오래 남는다.', 77),
+        ('It stays. page 9', 'It stays.', 9),
+        ('p.30 오래 남는다', '오래 남는다', 30),
+        ('[30쪽] 오래 남는다', '오래 남는다', 30),
+        ('30쪽: 오래 남는다', '오래 남는다', 30),
+      ]) {
+        expect(quoteOf(raw), q(text, page), reason: raw);
+      }
+    });
+
+    test('문장에 든 숫자는 건드리지 않는다', () {
+      for (final raw in ['내가 멈춘 곳은 123쪽', '나는 12-13쪽', '1984', '그해 겨울 (2020)', '스물 p', '그는 page 12', '123쪽', 'p.12', '3쪽 분량의 편지', '100페이지를 넘겼다.']) {
+        expect(quoteOf(raw), q(raw, null), reason: raw);
+      }
+    });
+
+    test('한 칸에 여러 문장이면 쪽수마다 나눈다', () {
+      expect(quotesOf('첫 문장\n이어진 줄 (p.12)\n둘째 문장 (p.30)\n쪽수 없는 문장'), [q('첫 문장\n이어진 줄', 12), q('둘째 문장', 30), q('쪽수 없는 문장', null)]);
+      expect(quotesOf('p.12 첫 문장\n이어진 줄\np.30 둘째 문장'), [q('첫 문장\n이어진 줄', 12), q('둘째 문장', 30)]);
+      expect(quotesOf('첫 줄\n둘째 줄 (p.12)'), [q('첫 줄\n둘째 줄', 12)]);
+      expect(quotesOf(' '), isEmpty);
+    });
+
+    List<ImportQuote> read(String head, List<Map<String, String>> rows) => [for (final r in _read(_file(head, rows)).rows) ...r.extras.quotes];
+
+    test('쪽수 열: 문장마다 한 줄이면 줄마다 쪽이 다르다', () {
+      expect(read('제목,페이지,메모,문장', [
+        {'제목': '모순', '페이지': '12', '문장': '하나'},
+        {'제목': '모순', '페이지': 'p.30', '문장': '둘'},
+        {'제목': '모순', '페이지': '', '문장': '셋 (45쪽)'},
+      ]), [q('하나', 12), q('둘', 30), q('셋', 45)]);
+      expect(read('제목,메모,구절 쪽수,인상 깊은 구절', [
+        {'제목': '모순', '구절 쪽수': '12-13쪽', '인상 깊은 구절': '하나'},
+      ]), [q('하나', 12)]);
+    });
+
+    test('쪽수 열: 책 전체 쪽수는 문장 쪽수가 아니다', () {
+      // 같은 책의 문장마다 같은 수
+      expect(read('제목,문장,페이지', [
+        {'제목': '모순', '페이지': '308', '문장': '하나'},
+        {'제목': '모순', '페이지': '308', '문장': '둘'},
+      ]), [q('하나', null), q('둘', null)]);
+      // 구절 없는 책에도 적혀 있다 · 구절 옆이 아니다 · 이름이 '쪽수'
+      expect(read('제목,문장,페이지', [
+        {'제목': '모순', '페이지': '308', '문장': '하나'},
+        {'제목': '데미안', '페이지': '240'},
+      ]), [q('하나', null)]);
+      expect(read('제목,페이지,메모,문장', [
+        {'제목': '모순', '페이지': '308', '문장': '하나'},
+      ]), [q('하나', null)]);
+      expect(read('제목,쪽수,문장', [
+        {'제목': '모순', '쪽수': '308', '문장': '하나'},
+      ]), [q('하나', null)]);
+      // 책마다 한 줄이고 구절 바로 옆
+      expect(read('제목,문장,쪽', [
+        {'제목': '모순', '쪽': '30', '문장': '하나'},
+        {'제목': '데미안'},
+      ]), [q('하나', 30)]);
+    });
+
+    test('같은 문장은 한 번, 쪽수가 있는 쪽을 남긴다', () {
+      const a = ImportExtras(quotes: [(text: '하나', page: null)]), b = ImportExtras(quotes: [(text: '하나', page: 12), (text: '둘', page: 3)]);
+      expect(a.merge(b).quotes, [q('하나', 12), q('둘', 3)]);
+    });
   });
 
   test('CP949: 한국어 엑셀의 CSV를 읽고, 열 이름을 알아보지 못하거나 깨진 바이트면 읽지 않는다', () {
@@ -142,13 +220,13 @@ void main() {
       m.writeChanges = (_) async => writes++;
       final id = await add(
           ReadStatus.read,
-          const ImportExtras(startedAt: '2026-03-01', note: '한줄', essay: '긴 감상', memo: '메모', tags: ['a', 'b'], quotes: ['문장 1', '문장 2'], past: [(start: null, finish: '2025-01-01'), (start: '2024-01-01', finish: '2024-02-01')]),
+          const ImportExtras(startedAt: '2026-03-01', note: '한줄', essay: '긴 감상', memo: '메모', tags: ['a', 'b'], quotes: [(text: '문장 1', page: 12), (text: '문장 2', page: null)], past: [(start: null, finish: '2025-01-01'), (start: '2024-01-01', finish: '2024-02-01')]),
           day: '2026-03-05');
       expect(writes, 1);
       final b = m.lib.books[id]!;
       expect((b.note, b.memo, b.tags.join(',')), ('한줄', '메모', 'a,b'));
       expect(m.lib.essays.values.single.body, '긴 감상');
-      expect({for (final q in m.lib.bookmarks.values) q.text}, {'문장 1', '문장 2'});
+      expect({for (final q in m.lib.bookmarks.values) (q.text, q.page)}, {('문장 1', 12), ('문장 2', null)});
       expect([for (final r in roundsOf(m.lib, id)) (r.index, r.startedAt, r.finishedAt)], [(1, '2024-01-01', '2024-02-01'), (2, '2025-01-01', '2025-01-01'), (3, '2026-03-01', '2026-03-05')]);
       expect(currentRound(m.lib, id)!.finishedAt, '2026-03-05');
     });
@@ -162,10 +240,11 @@ void main() {
     });
 
     test('한도를 넘는 글은 버리지 않고 나눠 담는다', () async {
-      final id = await add(ReadStatus.want, ImportExtras(essay: '가' * (essayBodyMax + 1), memo: '나' * (bookMemoMax + 2), quotes: ['다' * (markTextMax + 3)]));
+      final id = await add(ReadStatus.want, ImportExtras(essay: '가' * (essayBodyMax + 1), memo: '나' * (bookMemoMax + 2), quotes: [(text: '다' * (markTextMax + 3), page: 7)]));
       expect(m.lib.books[id]!.memo!.length, bookMemoMax);
       expect([for (final e in m.lib.essays.values) e.body.length]..sort(), [1, 2, essayBodyMax]);
       expect([for (final q in m.lib.bookmarks.values) q.text.length]..sort(), [3, markTextMax]);
+      expect({for (final q in m.lib.bookmarks.values) q.page}, {7});
       expect(roundsOf(m.lib, id), isEmpty);
     });
   });

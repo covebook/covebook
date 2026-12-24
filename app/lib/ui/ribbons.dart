@@ -17,6 +17,7 @@ import '../gen/book_light.g.dart' as bl;
 import '../gen/light_uniforms.g.dart' as cal;
 import '../gen/scene_uniforms.g.dart';
 import 'bake.dart';
+import 'blend_clip.dart';
 import 'outline.dart';
 import 'scene.dart';
 
@@ -118,7 +119,16 @@ void drawRibbons(ui.Canvas canvas, ShaderSlots slots, Cam c, Affine px, List<dou
     ..[13] = q0.dy
     ..[15] = 1;
 
+  final paths = [for (final t in tabs) _tabPath(t, s)];
+  final shape = ui.Path();
+  for (final path in paths) {
+    shape.addPath(path, ui.Offset.zero);
+  }
+  // 올라오는 중이면 탭 그림이 뿌리 아래로 내려가 있다
+  final sink = rise < 1 ? (1 - rise.clamp(0.0, 1.0)) * (out + tabHidden) * s : 0.0;
+
   canvas.save();
+  clipForBlend(canvas, shape.shift(ui.Offset(0, sink)).transform(m).getBounds());
   // 머리가 등을 보이면(크게 젖힌 표지 책) 보이는 바깥 면 자리는 비운다
   final eye = Eye(c.eye.x, c.eye.y, viewDist);
   if (facing(eye, b, FaceId.head) <= 0.002) {
@@ -134,13 +144,10 @@ void drawRibbons(ui.Canvas canvas, ShaderSlots slots, Cam c, Affine px, List<dou
   if (rise < 1) {
     // 탭을 뿌리 아래(책 속)로 내려 두고 원래 아래 끝 위만 보이게 잘라 올린다
     canvas.clipRect(ui.Rect.fromLTRB(-1e5, -1e5, 1e5, tabHidden * s));
-    canvas.translate(0, (1 - rise.clamp(0.0, 1.0)) * (out + tabHidden) * s);
+    canvas.translate(0, sink);
   }
-  final shape = ui.Path();
-  for (final t in tabs) {
-    final path = _tabPath(t, s);
-    canvas.drawPath(path, ui.Paint()..color = _hex(t.color));
-    shape.addPath(path, ui.Offset.zero);
+  for (var i = 0; i < tabs.length; i++) {
+    canvas.drawPath(paths[i], ui.Paint()..color = _hex(tabs[i].color));
   }
   // 빛: 탭 모양 안을 화소마다(무광 종이, 재질 색은 앞장 탭 종이 색)
   final albedo = linearOf(int.parse(tabs.first.color.substring(1), radix: 16));

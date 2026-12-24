@@ -507,7 +507,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
   // 예시 파일: 열 이름이 있는 CSV(UTF-8 BOM이라 엑셀에서도 한글이 안 깨진다). 안드로이드 10+는 다운로드/책장한켠에, 아니면 공유로
   Future<void> _sample() async {
     const name = '책장한켠 예시.csv';
-    const csv = '\uFEFF제목,저자,ISBN,읽기 상태,시작일,완독일,별점,감상,태그\r\n소년이 온다,한강,9788936434120,읽은 책,2026-03-01,2026-03-05,4.5,오래 남는 책,"소설, 한국문학"\r\n데미안,헤르만 헤세,,읽는 중,2026-04-02,,,,\r\n모순,양귀자,,읽고 싶은,,,,,\r\n';
+    const csv = '\uFEFF제목,저자,ISBN,읽기 상태,시작일,완독일,별점,감상,태그,인상 깊은 구절,구절 쪽수\r\n소년이 온다,한강,9788936434120,읽은 책,2026-03-01,2026-03-05,4.5,오래 남는 책,"소설, 한국문학",책에서 옮겨 적은 문장,45\r\n데미안,헤르만 헤세,,읽는 중,2026-04-02,,,,,,\r\n모순,양귀자,,읽고 싶은,,,,,,,\r\n';
     try {
       final dir = await getTemporaryDirectory();
       final f = File('${dir.path}/$name');
@@ -553,6 +553,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
             '첫 줄에 ‘제목’, ‘저자’, ‘ISBN’ 같은 열 이름이 있으면 더 정확하게 찾아요. 다른 독서 앱의 파일도 열 이름이 있으면 읽어요.',
             '‘읽기 상태’ 열(읽은 책, 읽는 중, 읽고 싶은)과 ‘시작일’, ‘완독일’, ‘별점’ 열이 있으면 함께 옮겨요. 별점은 10점이나 100점 만점이어도 별 다섯 개에 맞춰요.',
             '‘감상’, ‘메모’, ‘태그’, ‘인상 깊은 구절’ 열도 옮겨요. 구절은 갈피가 되고, 여러 번 읽은 날짜는 회차로 남아요.',
+            '구절 옆에 ‘쪽’이나 ‘페이지’ 열이 있거나 구절 끝에 ‘p.123’처럼 적혀 있으면 갈피에 쪽수도 넣어요.',
           ]),
           const _Fold(title: '가져오기 전 확인해 주세요', last: true, lines: [
             'ISBN이 있으면 그 판으로, 없으면 제목과 저자로 찾아요.',
@@ -731,7 +732,7 @@ List<String> extraNames(ImportExtras x) => [
       if (x.past.isNotEmpty) '지난\u00A0완독\u00A0${x.past.length}번',
     ];
 
-/// 수정 시트 내용: 찾은 책(다시 찾기) · 읽기 상태 · 완독일(완독일 때만) · 별점
+/// 수정 시트 내용: 찾은 책(다시 찾기) · 읽기 상태 · 완독일(완독일 때만) · 별점 · 갈피로 들어갈 문장(있을 때만)
 class _EditLine extends StatelessWidget {
   const _EditLine({required this.l, required this.onChange, required this.onFind});
   final _Line l;
@@ -773,6 +774,48 @@ class _EditLine extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: Semantics(label: '별점', child: Stars(value: l.rating, onChange: (v) => onChange(() => l.rating = v))),
       ),
+      if (x.quotes.isNotEmpty) ...[
+        const SizedBox(height: Space.xl),
+        _Quotes(x.quotes),
+      ],
+    ]);
+  }
+}
+
+/// 갈피로 들어갈 문장과 쪽수(보기만, 책 정보 '남긴 갈피' 줄과 같은 모양). 다섯 개부터는 세 개만 보이고 '더 보기'로 편다
+/// (2026-12-24 사용자 '문장 가져오는 것도 있나 페이지랑': 넣기 전에 문장과 쪽수가 맞는지 보인다)
+class _Quotes extends StatefulWidget {
+  const _Quotes(this.quotes);
+  final List<ImportQuote> quotes;
+
+  @override
+  State<_Quotes> createState() => _QuotesState();
+}
+
+class _QuotesState extends State<_Quotes> {
+  static const _first = 3;
+
+  /// 하나만 남으면 접지 않는다('더 보기' 한 줄과 자리가 같다)
+  late bool _all = widget.quotes.length <= _first + 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = widget.quotes;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(header: true, label: '갈피 ${all.length}개', child: FieldLabel('갈피', null, trailing: '${all.length}개')),
+      for (final q in _all ? all : all.take(_first))
+        Semantics(
+          label: [q.text, if (q.page != null) '${q.page}쪽'].join(', '),
+          excludeSemantics: true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: Space.rowM),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              WordText(q.text, maxLines: 4, overflow: TextOverflow.ellipsis, style: AppType.quote),
+              if (q.page != null) Padding(padding: const EdgeInsets.only(top: Space.s), child: Text('${q.page}쪽', style: AppType.caption)),
+            ]),
+          ),
+        ),
+      if (!_all) TextLink(label: '더 보기', soft: true, start: true, onPress: () => setState(() => _all = true)),
     ]);
   }
 }

@@ -16,6 +16,7 @@ import '../domain/vec3.dart';
 import '../gen/light_uniforms.g.dart' as cal;
 import '../gen/scene_uniforms.g.dart';
 import 'bake.dart';
+import 'blend_clip.dart';
 import 'book_art.dart';
 import 'book_key.dart';
 import 'cover_photo.dart';
@@ -542,7 +543,7 @@ void drawBook(
   BookKey? key,
 }) {
   ui.Offset project(Vec3 v) => px.at(c.project(v));
-  // 책 윤곽(둥근 모서리): 바탕·빛 모두 이 안에만(Flutter 경로 자르기는 가장자리를 부드럽게 한다)
+  // 책 윤곽(둥근 모서리): 바탕은 이 안에만 그리고, 빛은 이 모양 그대로 겹친다(Flutter 경로 자르기는 가장자리를 부드럽게 한다)
   final path = pathOf(silhouette(project, b, px.s));
   canvas.save();
   canvas.clipPath(path);
@@ -552,6 +553,9 @@ void drawBook(
   } else {
     canvas.drawPath(path, ui.Paint()..color = srgbOf(albedo));
   }
+  canvas.restore();
+  canvas.save();
+  clipForBlend(canvas, path.getBounds());
   // 겹(지금 앱 passOf): 보통 책은 곱하기·닷지, 사진 책은 곱하기·닷지(반사광 뺌) + 반사광 더하기
   final surf = bookSurfaceOf(look?.material);
   final passes = look?.picture == true

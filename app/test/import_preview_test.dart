@@ -97,6 +97,32 @@ void main() {
     });
   }
 
+  for (final (size, text) in [(const Size(390, 844), 1.0), (const Size(320, 700), 2.0)]) {
+    testWidgets('수정 시트에 갈피로 들어갈 문장과 쪽수가 보인다(폭 ${size.width} · 글자 $text배)', (t) async {
+      await _open(
+          t,
+          _deps('a.csv', utf8.encode('제목,저자,상태,문장,페이지\n소년이 온다,한강,완독,첫 문장,12\n소년이 온다,한강,완독,둘째 문장 (p.30),\n소년이 온다,한강,완독,셋째 문장,\n소년이 온다,한강,완독,넷째 문장,77\n소년이 온다,한강,완독,다섯째 문장,80\n모순,양귀자,읽는 중,,\n')),
+          size: size,
+          text: text);
+      await _tap(t, find.bySemanticsLabel('‘소년이 온다’ 수정').first);
+      expect(find.bySemanticsLabel('갈피 5개'), findsOneWidget);
+      for (final s in ['첫 문장, 12쪽', '둘째 문장, 30쪽', '셋째 문장']) {
+        expect(find.bySemanticsLabel(s), findsOneWidget, reason: s);
+      }
+      expect(find.bySemanticsLabel('넷째 문장, 77쪽'), findsNothing);
+      await _tap(t, find.text('더 보기'));
+      expect(find.bySemanticsLabel('넷째 문장, 77쪽'), findsOneWidget);
+      expect(find.text('더 보기'), findsNothing);
+      expect(t.takeException(), isNull);
+      // 문장이 없는 책에는 구역이 없다
+      Navigator.of(t.element(find.text('가져올 책 수정'))).pop();
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 1));
+      await _tap(t, find.bySemanticsLabel('‘모순’ 수정').first);
+      expect(find.bySemanticsLabel(RegExp('^갈피')), findsNothing);
+    });
+  }
+
   testWidgets('가져온 것을 먼저 보인다: 상태 · 완독일 · 별점, 오늘 완독으로 들어갈 책 수, 빼기 · 다시 넣기', (t) async {
     await _open(t, _deps('a.csv', utf8.encode(_csv)));
     expect(find.textContaining('찾은 책', findRichText: true), findsOneWidget);

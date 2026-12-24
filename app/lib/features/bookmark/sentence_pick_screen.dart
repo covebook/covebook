@@ -19,6 +19,7 @@ import '../../domain/ocr_text.dart' show LineMode;
 import '../../domain/photo_crop.dart';
 import '../../services/text_recognition.dart';
 import '../../store/settings_store.dart';
+import '../../ui/blend_clip.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'photo_crop_screen.dart';
@@ -416,7 +417,11 @@ class _MarkPainter extends CustomPainter {
       ..color = AppColors.marker
       ..blendMode = BlendMode.multiply;
     for (final q in marks) {
-      canvas.drawPath(Path()..addPolygon(q, true), fill);
+      final path = Path()..addPolygon(q, true);
+      canvas.save();
+      clipForBlend(canvas, path.getBounds());
+      canvas.drawPath(path, fill);
+      canvas.restore();
     }
     final bar = Paint()
       ..color = AppColors.accent

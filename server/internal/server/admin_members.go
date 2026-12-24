@@ -40,6 +40,8 @@ type adminUserRow struct {
 	SuspendedAt *time.Time `json:"suspendedAt"`
 	// 스토어 심사 계정(isReviewer). 회원 수와 통계에서 뺀다
 	Reviewer bool `json:"reviewer"`
+	// 운영자가 붙인 메모(adminMemo). 운영자만 본다
+	Memo string `json:"memo"`
 	// 유효한 스토어 구독이 있는지. 운영자 지급은 PlusGrant(둘 다일 수 있다)
 	Plus bool `json:"plus"`
 	// 그 구독이 시험 결제(샌드박스)뿐인지. 돈이 나가지 않은 구독이다
@@ -86,7 +88,7 @@ func memberColsSQL(hasIAP bool) string {
 			COALESCE((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id=u.id), '{}'),
 			COALESCE((SELECT array_agg(DISTINCT t.platform ORDER BY t.platform) FROM api_tokens t WHERE t.user_id=u.id AND t.platform IS NOT NULL), '{}'),
 			COALESCE((SELECT i.email FROM auth_identities i WHERE i.user_id=u.id AND i.email IS NOT NULL ORDER BY i.created_at LIMIT 1), ''),
-			u.suspended_at, COALESCE(` + isReviewer + `, false), ` + plus + `, ` + sandbox + `, ` + grant + `,
+			u.suspended_at, COALESCE(` + isReviewer + `, false), COALESCE(u.admin_memo,''), ` + plus + `, ` + sandbox + `, ` + grant + `,
 			(SELECT count(*) FROM my_books b WHERE b.user_id=u.id AND b.deleted_at IS NULL),
 			(SELECT count(*) FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
 			(SELECT floor(COALESCE(sum(x.duration_ms),0)/60000)::bigint FROM sessions x WHERE x.user_id=u.id AND x.deleted_at IS NULL),
@@ -95,7 +97,7 @@ func memberColsSQL(hasIAP bool) string {
 }
 
 func memberScan(o *adminUserRow) []any {
-	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Reviewer, &o.Plus, &o.PlusSandbox, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
+	return []any{&o.ID, &o.Nickname, &o.Role, &o.CreatedAt, &o.LastSeen, &o.Logins, &o.Platforms, &o.Email, &o.SuspendedAt, &o.Reviewer, &o.Memo, &o.Plus, &o.PlusSandbox, &o.PlusGrant, &o.Books, &o.Sessions, &o.ReadMinutes, &o.Bookmarks, &o.Essays}
 }
 
 // adminUsers는 회원 목록이다. GET /admin/users?[q=&status=&role=&login=&sort=&before=&limit=]
@@ -127,7 +129,8 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 		} else if strings.Contains(find, "@") {
 			add("EXISTS(SELECT 1 FROM auth_identities i WHERE i.user_id=u.id AND lower(i.email)=lower(?))", find)
 		} else {
-			add("u.nickname ILIKE '%' || ? || '%'", strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(find))
+			// 닉네임이나 운영자 메모에 든 글자
+			add("(u.nickname ILIKE '%' || ? || '%' OR u.admin_memo ILIKE '%' || ? || '%')", strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(find))
 		}
 	}
 	switch q.Get("status") {
@@ -252,6 +255,9 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 	var u struct {
 		adminUserRow
 		SuspendedReason string `json:"suspendedReason"`
+		// 메모를 마지막으로 고친 때와 사람
+		MemoAt *time.Time `json:"memoAt"`
+		MemoBy string     `json:"memoBy"`
 		// 책의 읽기 상태별 수
 		Want    int64 `json:"booksWant"`
 		Reading int64 `json:"booksReading"`
@@ -276,7 +282,7 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	err = s.DB.QueryRow(ctx, `SELECT `+memberColsSQL(hasIAP)+`, COALESCE(u.suspended_reason,''),
+	err = s.DB.QueryRow(ctx, `SELECT `+memberColsSQL(hasIAP)+`, COALESCE(u.suspended_reason,''), u.admin_memo_at, COALESCE(u.admin_memo_by,''),
 			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='want'),
 			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='reading'),
 			(SELECT count(*) FROM my_books WHERE user_id=u.id AND deleted_at IS NULL AND status='read'),
@@ -294,7 +300,7 @@ func (s *Server) adminUserDetail(w http.ResponseWriter, r *http.Request) error {
 			(SELECT count(*) FROM events WHERE user_id=u.id AND at > now()-interval '30 days'),
 			(SELECT count(DISTINCT (at AT TIME ZONE 'Asia/Seoul')::date) FROM events WHERE user_id=u.id AND at > now()-interval '30 days')
 		FROM users u WHERE u.id=$1`, id).
-		Scan(append(memberScan(&u.adminUserRow), &u.SuspendedReason, &u.Want, &u.Reading, &u.Read, &u.Paused, &u.Bookcases, &u.Photos, &u.PhotoBytes, &u.Inquiries, &u.LastScreen,
+		Scan(append(memberScan(&u.adminUserRow), &u.SuspendedReason, &u.MemoAt, &u.MemoBy, &u.Want, &u.Reading, &u.Read, &u.Paused, &u.Bookcases, &u.Photos, &u.PhotoBytes, &u.Inquiries, &u.LastScreen,
 			&u.LastRead, &u.Tokens, &u.TokensIOS, &u.TokensAndroid, &u.LastToken, &u.Events30, &u.ActiveDays)...)
 	if err == pgx.ErrNoRows {
 		return notFound

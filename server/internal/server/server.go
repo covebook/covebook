@@ -31,6 +31,7 @@ type Server struct {
 	aiSwitch          aiSwitch      // 관리자가 켜고 끈 값(ai_switch.go)
 	IAP               *iapkit.Kit   // 결제(github.com/dj258255/iapkit). 결제가 꺼져 있으면 경로가 없다
 	reports           *storeReports // 두 스토어의 다운로드 보고서(store_downloads.go)
+	versions          *versionBoard // 지금 나가 있는 서버 · 앱의 버전(live_versions.go)
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
 	searchLimit       deviceLimiter // 책 검색의 속도 제한
@@ -333,7 +334,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /admin/users/{id}", wrap(s.adminDeleteUser))
 	m.HandleFunc("POST /admin/users/{id}/suspension", wrap(s.adminSuspension))
 	m.HandleFunc("POST /admin/users/{id}/reviewer", wrap(s.adminReviewer))
+	m.HandleFunc("POST /admin/users/{id}/memo", wrap(s.adminMemo))
 	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
+	m.HandleFunc("GET /admin/versions", wrap(s.adminVersions))
 	m.HandleFunc("POST /admin/ai", wrap(s.adminAI))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
 	m.HandleFunc("GET /admin/inquiries", wrap(s.adminInquiries))
@@ -402,6 +405,7 @@ func New(db *pgxpool.Pool) *Server {
 	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}, eraseLimit: deviceLimiter{rule: eraseRule}, userLimit: deviceLimiter{rule: userRule}, syncSlots: slots{max: syncSlots}, fileSlots: slots{max: fileSlots}}
 	s.alerts = newAlerterFromEnv()
 	s.reports = newStoreReports()
+	s.versions = newVersionBoard()
 	s.askAI = geminiFromEnv()
 	kit, accErr := s.newIAPKit()
 	s.IAP = kit

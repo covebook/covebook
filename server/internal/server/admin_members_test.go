@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -247,6 +248,49 @@ func TestAdminMembers(t *testing.T) {
 	}
 	if code, _, _ = call("GET", "/admin/users/999999999", "", true, nil); code != 404 {
 		t.Fatalf("없는 사용자: %d", code)
+	}
+	// 메모: 상세와 목록에 보이고, 메모 글로도 찾고, 그사이 바뀌었으면 덮어쓰지 않고, 빈 글이면 지운다
+	memoPath := fmt.Sprintf("/admin/users/%d/memo", id)
+	memo := fmt.Sprintf("환불 문의\n통화함 메모%d", id)
+	if code, out, raw := call("POST", memoPath, "", true, map[string]any{"memo": "  " + memo + "\n"}); code != 200 || out["memo"] != memo || out["memoBy"] != "ops" || out["memoAt"] == nil {
+		t.Fatalf("메모 적기: %d %s", code, raw)
+	}
+	if _, out, raw := call("GET", fmt.Sprintf("/admin/users/%d", id), "", true, nil); out["user"].(map[string]any)["memo"] != memo || out["user"].(map[string]any)["memoBy"] != "ops" {
+		t.Fatalf("상세의 메모: %s", raw)
+	}
+	if _, out, raw := call("GET", fmt.Sprintf("/admin/users?q=%s", url.QueryEscape(fmt.Sprintf("통화함 메모%d", id))), "", true, nil); out["total"] != 1.0 || out["items"].([]any)[0].(map[string]any)["memo"] != memo {
+		t.Fatalf("메모로 찾기: %s", raw)
+	}
+	for what, want := range map[string]struct {
+		code int
+		in   map[string]any
+	}{
+		"다른 사람이 먼저 고침": {409, map[string]any{"memo": "덮어쓰기", "before": "옛 메모"}},
+		"before 없음":    {409, map[string]any{"memo": "덮어쓰기"}},
+		"memo 없음":      {400, map[string]any{"before": memo}},
+		"너무 김":         {400, map[string]any{"memo": strings.Repeat("가", memberMemoMax+1), "before": memo}},
+		"0번 글자":        {400, map[string]any{"memo": "a\x00b", "before": memo}},
+	} {
+		if code, _, raw := call("POST", memoPath, "", true, want.in); code != want.code {
+			t.Fatalf("메모 %s: %d %s", what, code, raw)
+		}
+	}
+	if code, _, _ := call("POST", memoPath, "", false, map[string]any{"memo": "x", "before": memo}); code != 404 {
+		t.Fatalf("로그인 없이 메모: %d", code)
+	}
+	if code, _, _ := call("POST", "/admin/users/999999999/memo", "", true, map[string]any{"memo": "x"}); code != 404 {
+		t.Fatalf("없는 사용자의 메모: %d", code)
+	}
+	// 앱에는 내보내지 않는다
+	if code, _, raw := call("GET", "/me", token, false, nil); code != 200 || strings.Contains(raw, "메모") || strings.Contains(raw, "memo") {
+		t.Fatalf("내 정보에 메모: %d %s", code, raw)
+	}
+	if code, out, raw := call("POST", memoPath, "", true, map[string]any{"memo": " ", "before": memo}); code != 200 || out["memo"] != "" {
+		t.Fatalf("메모 지우기: %d %s", code, raw)
+	}
+	var inAudit int
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM admin_audit WHERE path=$1 AND detail NOT IN ('memo=saved', 'memo=cleared', '')", memoPath).Scan(&inAudit); err != nil || inAudit != 0 {
+		t.Fatalf("조작 기록에 메모 글: %d %v", inAudit, err)
 	}
 	// 서버 상태
 	code, out, _ = call("GET", "/admin/system", "", true, nil)
