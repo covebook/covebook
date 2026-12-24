@@ -230,13 +230,14 @@ ui.Path _polyPath(List<ui.Offset> pts) {
 /// 책 그리는 차례(줄 안 번호): 눈(eyeX)에서 옆으로 먼 책부터, 가까운 책이 나중에 그려져 덮는다.
 /// 책끼리 깊이 시험 없이 한 권씩 윤곽 안을 칠하므로, 줄 차례(왼쪽부터)로 그리면 눈 오른쪽 책의 왼쪽 옆면이
 /// 실제로는 왼쪽 책에 가려 안 보이는데도 왼쪽 책 책등 위에 덧그려졌다(2026-11-15 사용자 '겹칠 때 표현이 애매').
-/// 기댄 책도 이웃보다 먼저 그려져 기댄 아래쪽이 이웃 책등 뒤로 들어간다. 눕혀 쌓은 책(가로 범위가 거의 겹치는 이웃)은 한 덩이로 묶어 줄 차례(아래 책부터)를 지킨다
+/// 기댄 책도 이웃보다 먼저 그려져 기댄 아래쪽이 이웃 책등 뒤로 들어간다. 눕혀 쌓은 책(가로 범위가 거의 겹치는 이웃)은 한 덩이로 묶어 줄 차례(아래 책부터)를 지킨다.
+/// 가로로 겹치면서 한 권이 통째로 다른 책 뒤에 서면 뒤 책부터 그린다(2026-12-25: 벽 쪽 표지 책이 앞줄 표지 책 위에 덧그려졌다)
 List<int> bookPaintOrder(List<Book3> books, double eyeX) {
   final spans = [
     for (final b in books)
       () {
-        final xs = corners(b).map((v) => v.x);
-        return (lo: xs.reduce(math.min), hi: xs.reduce(math.max));
+        final cs = corners(b), xs = cs.map((v) => v.x), zs = cs.map((v) => v.z);
+        return (lo: xs.reduce(math.min), hi: xs.reduce(math.max), front: zs.reduce(math.min), back: zs.reduce(math.max));
       }(),
   ];
   // 덩이: 줄 차례로 이웃한 책의 가로 범위가 좁은 쪽 폭의 80% 넘게 겹치면 같은 덩이(쌓은 책). 기댄 책은 이웃 머리 모서리에 닿기만 해 겹침이 작다(따로 먼 차례로 그려 이웃이 덮는다)
@@ -264,7 +265,15 @@ List<int> bookPaintOrder(List<Book3> books, double eyeX) {
     final c = b.d.compareTo(a.d);
     return c != 0 ? c : a.k.compareTo(b.k);
   });
-  return [for (final e in keyed) ...groups[e.k]];
+  // 앞뒤로 떨어져 겹친 책은 뒤 책이 먼저. 나머지는 위 차례 그대로
+  bool behind(int a, int b) =>
+      spans[a].front > spans[b].back - 0.1 && math.min(spans[a].hi, spans[b].hi) - math.max(spans[a].lo, spans[b].lo) > 0.5;
+  final rest = [for (final e in keyed) ...groups[e.k]], out = <int>[];
+  while (rest.isNotEmpty) {
+    final i = rest.indexWhere((i) => !rest.any((j) => j != i && behind(j, i)));
+    out.add(rest.removeAt(math.max(0, i)));
+  }
+  return out;
 }
 
 /// 줄 하나를 그린다(지금 앱 ShelfScene 차례): 틀 안쪽 면 → 뒷벽 → 판 윗면·앞면 → 책.

@@ -26,4 +26,17 @@ void main() {
     final lean = Book3(id: 'l', dims: const Dims(30, 200, 140), t: const Vec3(134, 0, 0), roll: 10);
     expect(bookPaintOrder([upright, lean], 0), [1, 0]);
   });
+
+  test('가로로 겹친 책은 뒤에 선 책부터 그린다(앞 책이 덮는다)', () {
+    // 표지를 앞으로 돌린 두 권: 앞줄 책과 벽 쪽 책이 가로로 겹친다. 뒤 책이 눈에 더 가까워도 먼저 그린다
+    Book3 cover(String id, double x, double z) => Book3(id: id, dims: const Dims(140, 200, 30), t: Vec3(x, 0, z));
+    final front = cover('f', 0, 0), back = cover('b', 80, 45), next = _at('n', 230);
+    expect(bookPaintOrder([front, back, next], 150), [2, 1, 0]);
+    expect(bookPaintOrder([back, front, next], 150), [2, 0, 1]);
+    // 거의 다 겹쳐도(쌓은 책처럼 한 덩이로 묶여도) 뒤 책부터
+    expect(bookPaintOrder([front, cover('b', 10, 45)], 0), [1, 0]);
+    // 앞뒤가 겹치거나 가로로 안 겹치면 예전 차례 그대로
+    expect(bookPaintOrder([front, cover('b', 80, 20)], 150), [0, 1]);
+    expect(bookPaintOrder([front, cover('b', 140, 45)], 200), [0, 1]);
+  });
 }
