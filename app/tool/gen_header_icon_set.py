@@ -14,12 +14,12 @@ bg = float(np.median(L[:40]))
 c = src[L < 170].mean(0)
 D = np.clip(bg - L, 0, None)
 D *= np.clip((D - 1) / 2.0, 0, 1)  # 바탕 잡티(±1)는 투명하게
-# 명암을 조금 더 준다(2026-12-25 사용자 '아이콘들 명암 좀 더 넣어야겠다', '너무 진하게는 말고'): 흰 면(차이 10쯤)은 1.15배, 옆면 · 그림자(45 이상)는 1.5배.
-# 가장 깊은 틈만 DEEP에서 눌러 검게 뭉치지 않게 한다
-DEEP = 130.0
+# 명암은 받은 그림과 거의 같게(흰 면 1.05배, 옆면 · 그림자 1.1배), 가장 깊은 틈은 원본(105)보다 옅게 DEEP에서 눌러 진한 선으로 보이지 않게 한다.
+# 2026-12-25: 그림자 1.5배 · DEEP 130으로 진하게 했다가 사용자 '아이콘 명암 너무 진한데'로 낮췄다
+SOFT, DEEP = 70.0, 90.0
 t = np.clip((D - 10) / 35, 0, 1)
-D *= 1.15 + 0.35 * t * t * (3 - 2 * t)
-D = np.where(D > 100, 100 + (DEEP - 100) * np.tanh((D - 100) / (DEEP - 100)), D)
+D *= 1.05 + 0.05 * t * t * (3 - 2 * t)
+D = np.where(D > SOFT, SOFT + (DEEP - SOFT) * np.tanh((D - SOFT) / (DEEP - SOFT)), D)
 c = bg - (bg - c) * DEEP / (bg - c.mean())
 alpha = np.clip(D / DEEP, 0, 1).astype(np.float32)
 SIDE, CY = 193, 148.5
