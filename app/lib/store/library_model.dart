@@ -347,7 +347,7 @@ class LibraryModel extends ChangeNotifier with LateNotify {
     b = b.patch(note: b.note ?? x.note, memo: b.memo ?? memos.firstOrNull, tags: tags.isEmpty ? b.tags : tags, currentPage: page, updatedAt: t);
     // 한도를 넘는 글은 버리지 않고 나눠 담는다
     final essays = [...chunksOf(x.essay ?? '', essayBodyMax), ...memos.skip(1)];
-    final quotes = [for (final q in x.quotes) ...chunksOf(q, markTextMax)];
+    final quotes = [for (final q in x.quotes) for (final part in chunksOf(q.text, markTextMax)) (text: part, page: q.page)];
     _room(lib.essays.length + essays.length - 1, essayMax, '감상은 ${countText(essayMax, '편')}까지 남길 수 있어요. 지운 감상은 세지 않아요.');
     _room(lib.bookmarks.length + quotes.length - 1, bookmarkMax, '갈피는 ${countText(bookmarkMax, '개')}까지 남길 수 있어요. 지운 갈피는 세지 않아요.');
     return lib.copy(
@@ -358,7 +358,7 @@ class LibraryModel extends ChangeNotifier with LateNotify {
         return {e.id: e};
       }()},
       bookmarks: {...lib.bookmarks, for (final q in quotes) ...() {
-        final m = Bookmark(id: newId('bm'), myBookId: id, text: q, createdAt: t, updatedAt: t);
+        final m = Bookmark(id: newId('bm'), myBookId: id, text: q.text, page: q.page, createdAt: t, updatedAt: t);
         return {m.id: m};
       }()},
     );

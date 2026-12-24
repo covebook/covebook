@@ -47,6 +47,9 @@ String? isbn13Of(String raw) {
 /// 읽은 날 한 번(둘 중 하나는 있다, 'YYYY-MM-DD')
 typedef ReadSpan = ({String? start, String? finish});
 
+/// 적어 둔 문장 하나와 그 쪽수(모르면 null)
+typedef ImportQuote = ({String text, int? page});
+
 /// 완독일 · 별점 말고 파일에서 함께 옮기는 기록
 class ImportExtras {
   const ImportExtras({this.startedAt, this.note, this.essay, this.memo, this.tags = const [], this.quotes = const [], this.currentPage, this.past = const []});
@@ -58,8 +61,8 @@ class ImportExtras {
   final String? note, essay, memo;
   final List<String> tags;
 
-  /// 적어 둔 문장(갈피가 된다)
-  final List<String> quotes;
+  /// 적어 둔 문장과 쪽수(갈피가 된다)
+  final List<ImportQuote> quotes;
 
   /// 읽던 쪽(읽는 중 · 보류인 책만)
   final int? currentPage;
@@ -78,7 +81,7 @@ class ImportExtras {
       essay: _joined([essay, o.essay, if (note != null && o.note != note) o.note]),
       memo: _joined([memo, o.memo]),
       tags: {...tags, ...o.tags}.toList(),
-      quotes: {...quotes, ...o.quotes}.toList(),
+      quotes: _uniqueQuotes([...quotes, ...o.quotes]),
       currentPage: currentPage ?? o.currentPage,
       past: [
         ...past,
@@ -141,6 +144,15 @@ class ImportParse {
 
 String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s_\-.()\[\]/·:]'), '');
 
+/// 같은 문장은 한 번. 쪽수가 있는 쪽을 남긴다
+List<ImportQuote> _uniqueQuotes(Iterable<ImportQuote> all) {
+  final out = <String, int?>{};
+  for (final q in all) {
+    out[q.text] = out[q.text] ?? q.page;
+  }
+  return [for (final MapEntry(:key, :value) in out.entries) (text: key, page: value)];
+}
+
 // 머리 이름(정규화한 값에 들어 있으면 그 열). 앞쪽이 더 확실한 이름
 const _isbnNames = ['isbn13', 'isbn', '국제표준도서번호', '바코드'];
 const _titleNames = ['책제목', '도서제목', '도서명', '책이름', '제목', '서명', 'booktitle', 'title', '책'];
@@ -162,6 +174,10 @@ const _memoCols = {'메모', '책메모', '독서메모', '내메모', '노트',
 const _tagCols = {'태그', '내태그', '책꽂이', '책장', 'tag', 'tags', 'bookshelves', 'shelves'};
 const _quoteCols = {'인상깊은구절', '인상깊은문장', '인상적인구절', '기억에남는구절', '기억에남는문장', '밑줄', '밑줄긋기', '구절', '문장', '인용', '인용구', '발췌', '필사', '하이라이트', 'quote', 'quotes', 'highlight', 'highlights'};
 const _pageCols = {'현재쪽', '현재페이지', '읽은쪽', '읽은쪽수', '읽은페이지', '진행페이지', '마지막페이지', 'currentpage'};
+// 문장의 쪽수(2026-12-24 사용자 '문장 가져오는 것도 있나 페이지랑'). 앞의 것은 이름만으로 문장 쪽수이고,
+// '쪽' · '페이지'만 적힌 열은 책 전체 쪽수일 수도 있어 [_quotePageCol]이 가린다. '쪽수' · '페이지수'는 책 전체 쪽수라 넣지 않는다
+const _quotePageCols = {'구절쪽', '구절쪽수', '구절페이지', '문장쪽', '문장쪽수', '문장페이지', '밑줄쪽', '밑줄페이지', '인용쪽', '인용페이지', '발췌쪽', '발췌페이지', '인상깊은구절쪽', '인상깊은구절쪽수', '인상깊은구절페이지', '하이라이트페이지', 'quotepage', 'highlightpage'};
+const _maybePageCols = {'쪽', '페이지', '쪽번호', '페이지번호', 'p', 'pg', 'page', 'pageno', 'pagenumber'};
 final _ratingName = RegExp(r'별점|평점|rating|^점수|^평가$|평가점수|^score$');
 // 남들이 준 점수(굿리즈 'Average Rating' · '평균 평점')와 개수는 내 별점이 아니다
 final _notRating = RegExp('average|avg|mean|평균|전체|독자|네티즌|count|votes|개수|인원|참여');
@@ -256,6 +272,89 @@ String plainOf(String raw) {
       .replaceAll('&amp;', '&')
       .replaceAll(RegExp(r'\n{3,}'), '\n\n')
       .trim();
+}
+
+// 문장 끝의 쪽수: '(p.123)' · '- 123쪽' · 'p.123'. 괄호나 줄표 없이 '123쪽'이면 문장이 끝난 뒤(마침표 · 따옴표 · 새 줄)에 있을 때만: '내가 멈춘 곳은 123쪽'은 문장이다
+const _pageNo = r'(?:(?:pages?|p{1,2})\s*\.?\s*(\d{1,4})(?:\s*[-~–]\s*\d{1,4})?|(\d{1,4})(?:\s*[-~–]\s*\d{1,4})?\s*(?:쪽|페이지|p\b\.?))';
+final _tailPage = RegExp('(?:' r'\s*[(\[（]\s*' '$_pageNo' r'\s*[)\]）]' // (p.123)
+    r'|(?<![\d\s])\s*[-–—,|/]\s*' '$_pageNo' // - 123쪽. '12 - 13쪽'의 줄표는 범위다
+    r'|(?<=[.!?…"\x27”’」』)\n])\s*' '$_pageNo' // 끝났다. 123쪽
+    r'|\s+(?=p{1,2}\s*\.)' '$_pageNo' // 끝 p.123
+    r')\s*$', caseSensitive: false);
+// 문장 앞의 쪽수: '[p.123] …' · 'p.123 …' · '123쪽: …'
+final _headPage = RegExp(r'^\s*(?:[(\[（]\s*' '$_pageNo' r'\s*[)\]）]\s*'
+    r'|(?=p{1,2}\s*\.)' '$_pageNo' r'(?:\s*[:,|]\s*|\s+)'
+    r'|' '$_pageNo' r'\s*[:|]\s*)', caseSensitive: false);
+
+int? _pageOf(Match m) {
+  for (var i = 1; i <= m.groupCount; i++) {
+    final n = int.tryParse(m[i] ?? '');
+    if (n != null) return n > 0 ? n : null;
+  }
+  return null;
+}
+
+/// 문장 하나: 앞이나 끝에 적힌 쪽수를 떼어 낸다. 쪽수만 적혀 있으면 문장이 아니라 그대로 둔다
+ImportQuote quoteOf(String raw) {
+  final s = raw.trim();
+  final m = _tailPage.firstMatch(s) ?? _headPage.firstMatch(s);
+  final page = m == null ? null : _pageOf(m);
+  final text = m == null ? s : (m.start == 0 ? s.substring(m.end) : s.substring(0, m.start)).trim();
+  return page == null || text.isEmpty ? (text: s, page: null) : (text: text, page: page);
+}
+
+/// 구절 한 칸 → 문장들. 쪽수가 적힌 줄이 둘 이상이면 문장이 여럿인 칸이라 쪽수마다 나눈다. [column]은 쪽수 열에 적힌 쪽(문장이 하나일 때만 쓴다)
+List<ImportQuote> quotesOf(String cell, {int? column}) {
+  final s = cell.trim();
+  if (s.isEmpty) return const [];
+  final lines = s.split('\n');
+  final tails = lines.where((l) => quoteOf(l).page != null && _tailPage.hasMatch(l)).length;
+  final heads = lines.where((l) => quoteOf(l).page != null && !_tailPage.hasMatch(l)).length;
+  if (tails > 1 || heads > 1) {
+    final groups = <List<String>>[[]];
+    for (final l in lines) {
+      final marked = quoteOf(l).page != null;
+      if (tails <= 1 && marked && groups.last.isNotEmpty) groups.add([]);
+      groups.last.add(l);
+      if (tails > 1 && marked && _tailPage.hasMatch(l)) groups.add([]);
+    }
+    return [for (final g in groups) if (quoteOf(g.join('\n')) case final q when q.text.isNotEmpty) q];
+  }
+  final q = quoteOf(s);
+  // 열과 글에 쪽수가 다르게 적혀 있으면 열을 쓰고 글은 그대로 둔다
+  return [column == null || column == q.page ? q : (text: s, page: column)];
+}
+
+/// 문장 쪽수 열. 이름이 '쪽' · '페이지'뿐이면 책 전체 쪽수일 수 있다: 같은 책의 문장마다 쪽이 다르면 문장 쪽수, 같으면 전체 쪽수.
+/// 책마다 한 줄이라 견줄 수 없으면 구절 열 바로 옆에 있고 구절이 없는 줄에는 비어 있을 때만 문장 쪽수로 본다
+int? _quotePageCol(List<String> names, Iterable<List<String>> body, List<int> quotes, String Function(List<String>) bookOf) {
+  if (quotes.isEmpty) return null;
+  final sure = names.indexWhere(_quotePageCols.contains);
+  if (sure >= 0) return sure;
+  for (final (c, name) in names.indexed) {
+    if (!_maybePageCols.contains(name)) continue;
+    final pages = <String, List<int>>{};
+    var alone = false;
+    for (final r in body) {
+      final n = c < r.length ? _pageCell(r[c]) : null;
+      if (n == null) continue;
+      if (quotes.any((q) => q < r.length && r[q].trim().isNotEmpty)) {
+        (pages[bookOf(r)] ??= []).add(n);
+      } else {
+        alone = true;
+      }
+    }
+    final repeated = [for (final p in pages.values) if (p.length > 1) p];
+    if (repeated.isEmpty ? !alone && quotes.any((q) => (q - c).abs() == 1) : repeated.any((p) => p.toSet().length > 1)) return c;
+  }
+  return null;
+}
+
+/// 쪽수 한 칸: '123' · 'p.123' · '123쪽' · '12-13쪽'(앞쪽). 그 밖의 글은 null
+int? _pageCell(String raw) {
+  final m = RegExp(r'^(?:(?:pages?|p{1,2})\s*\.?\s*)?(\d{1,4})\s*(?:쪽|페이지|p\.?)?(?:\s*[-~–]\s*(?:p{1,2}\s*\.?\s*)?\d{1,4}\s*(?:쪽|페이지|p\.?)?)?$', caseSensitive: false).firstMatch(raw.trim());
+  final n = int.tryParse(m?[1] ?? '');
+  return n != null && n > 0 ? n : null;
 }
 
 /// 태그 한 칸 → 태그들. 쉼표 · 세미콜론 · '|||||'(Openreads) · '#'으로 나눈다. 'read' · 'to-read' 같은 읽기 상태 서재는 태그가 아니다
@@ -450,10 +549,11 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
   final tags = names.contains('libraryname') ? const <int>[] : cols(_tagCols);
   if (cd != null) columns['started'] = rows[headAt][cd];
   if (cw != null) columns['period'] = rows[headAt][cw];
-  for (final (key, list) in [('note', [...notes, ...reviews]), ('memo', memos), ('tags', tags), ('quotes', quotes), ('page', pages)]) {
+  String at(List<String> r, int? c) => c != null && c < r.length ? r[c] : '';
+  final cq = _quotePageCol(names, rows.skip(headAt + 1), quotes, (r) => isbn13Of(at(r, ci)) ?? '${at(r, ct)}|${at(r, ca)}');
+  for (final (key, list) in [('note', [...notes, ...reviews]), ('memo', memos), ('tags', tags), ('quotes', quotes), ('quotePage', [?cq]), ('page', pages)]) {
     if (list.isNotEmpty) columns[key] = list.map((i) => rows[headAt][i]).join(', ');
   }
-  String at(List<String> r, int? c) => c != null && c < r.length ? r[c] : '';
   final ratings = cr == null ? const <num?>[] : ratingsOf([for (final r in rows.skip(headAt + 1)) at(r, cr)], header: rows[headAt][cr]);
   final out = <ImportRow>[];
   final seen = <String, int>{};
@@ -488,7 +588,7 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
       essay: _joined([...short, ...long].where((t) => t != note)),
       memo: _joined(kept),
       tags: {for (final c in tags) ...tagsOf(at(row, c))}.toList(),
-      quotes: [for (final c in quotes) if (plainOf(at(row, c)) case final t when t.isNotEmpty) t],
+      quotes: _uniqueQuotes([for (final c in quotes) ...quotesOf(plainOf(at(row, c)), column: _pageCell(at(row, cq)))]),
       currentPage: page != null && page > 0 && (status == ReadStatus.reading || status == ReadStatus.paused) ? page : null,
       // 읽는 중인 책의 기간 칸에 적힌 끝난 날은 지난 회차다. 읽기 전인 책의 날짜는 쓰지 않는다
       past: status == null || status == ReadStatus.want
