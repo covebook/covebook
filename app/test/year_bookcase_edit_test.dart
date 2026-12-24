@@ -209,16 +209,16 @@ void main() {
       expect(find.bySemanticsLabel('꾸미기'), findsOneWidget);
       expect(find.bySemanticsLabel('책장에 꽂기'), findsOneWidget);
       expect(find.bySemanticsLabel('2026년 책장 공유'), findsOneWidget);
-      // 새긴 해는 늘 가운데, 꾸미기 · 책장에 꽂기는 왼쪽, 공유는 오른쪽(2026-12-25 사용자)
+      // 새긴 해는 왼쪽, 아이콘은 모두 오른쪽(꾸미기 · 책장에 꽂기 · 공유). 공유만 남아도 해와 공유는 그 자리(2026-12-25 사용자)
       double x(String label) => t.getCenter(find.bySemanticsLabel(label)).dx;
-      final mid = t.getCenter(find.byType(EngravedYear)).dx;
-      expect(mid, moreOrLessEquals(t.getCenter(find.byType(YearHeader)).dx));
+      final mid = t.getCenter(find.byType(YearHeader)).dx, year = t.getCenter(find.byType(EngravedYear)).dx, share = x('2026년 책장 공유');
+      expect(year, lessThan(mid));
+      expect(x('꾸미기'), greaterThan(mid));
       expect(x('꾸미기'), lessThan(x('책장에 꽂기')));
-      expect(x('책장에 꽂기'), lessThan(mid));
-      expect(x('2026년 책장 공유'), greaterThan(mid));
-      expect(x('꾸미기') + x('2026년 책장 공유'), moreOrLessEquals(mid * 2));
+      expect(x('책장에 꽂기'), lessThan(share));
       await show(false);
-      expect(t.getCenter(find.byType(EngravedYear)).dx, moreOrLessEquals(mid));
+      expect(t.getCenter(find.byType(EngravedYear)).dx, year);
+      expect(x('2026년 책장 공유'), share);
       expect(find.bySemanticsLabel('꾸미기'), findsNothing);
       expect(find.bySemanticsLabel('2026년 책장 공유'), findsOneWidget);
       h.dispose();
