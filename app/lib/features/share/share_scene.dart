@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+import '../../ui/blend_clip.dart';
 import '../../ui/keep_all.dart';
 
 const sceneW = 941.0; // 시안 폭(화소)
@@ -275,8 +276,15 @@ void drawShareScene(Canvas canvas, double width, ShareLayout L, ShareSceneAssets
   final mp = Paint()
     ..blendMode = BlendMode.multiply
     ..filterQuality = FilterQuality.medium;
-  canvas.drawImageRect(A.shelfRight, _all(A.shelfRight), Rect.fromLTWH(right + pw, _shelfTop, 200, 27), mp);
-  canvas.drawImageRect(A.shelfFront, _all(A.shelfFront), Rect.fromLTWH(c.left, _coverBottom + 1, c.width + pw, 13), mp);
+  for (final (shade, at) in [
+    (A.shelfRight, Rect.fromLTWH(right + pw, _shelfTop, 200, 27)),
+    (A.shelfFront, Rect.fromLTWH(c.left, _coverBottom + 1, c.width + pw, 13)),
+  ]) {
+    canvas.save();
+    clipForBlend(canvas, at);
+    canvas.drawImageRect(shade, _all(shade), at, mp);
+    canvas.restore();
+  }
   // 3) 책: 표지(오버레이 셰이더) → 속지 띠. 표지 그림이 없으면(받는 중·사진 없음) 표지 색 한 가지에 같은 오버레이
   final cs = A.coverFx.fragmentShader();
   i = 0;
