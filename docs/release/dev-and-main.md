@@ -86,7 +86,7 @@ KoDeploy에서 앱을 하나 더 만든다.
 | `KODEPLOY_DEV_APP_ID` | 개발 앱 id (KoDeploy 앱 설정 › GitHub Actions) |
 | `DEV_SERVER_URL` | 개발 서버 주소. `https://`로 시작하고 끝에 `/`가 없어야 한다 |
 
-브라우저를 거치는 로그인(아이폰의 Google, 안드로이드의 Apple, 관리자 페이지)은 Google · Apple · 카카오 콘솔에 개발 서버의 콜백 주소(`/auth/google/callback`, `/auth/apple/callback`, `/auth/kakao/callback`)를 더 등록해야 된다. 카카오, 안드로이드의 Google, 아이폰의 Apple은 등록 없이 된다. Google은 2026-12-24에 등록했다(아이폰의 Google 로그인 확인). 카카오도 2026-12-24에 등록했다(관리자 페이지용, 실제 로그인은 아직 확인 전).
+브라우저를 거치는 로그인(아이폰의 Google, 안드로이드의 Apple, 관리자 페이지)은 Google · Apple · 카카오 콘솔에 개발 서버의 콜백 주소(`/auth/google/callback`, `/auth/apple/callback`, `/auth/kakao/callback`)를 더 등록해야 된다. 카카오, 안드로이드의 Google, 아이폰의 Apple은 등록 없이 된다. Google은 2026-12-24에 등록했다(아이폰의 Google 로그인 확인). 카카오(관리자 페이지)와 Apple(안드로이드, Services ID `app.covebook.signin`의 도메인 · Return URL)도 2026-12-24에 등록했다. 둘 다 실제 로그인은 아직 확인 전이다.
 
 첫 운영자는 개발용 앱에서 로그인한 뒤 개발 DB에서 한 명을 올린다([`server/README.md`](../../server/README.md) 관리자 페이지).
 
