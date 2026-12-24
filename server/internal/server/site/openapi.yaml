@@ -772,7 +772,7 @@ paths:
                 bookcases:
                   type: array
                   maxItems: 50
-                  description: 연도 책장. 한 해에 한 벌, 처음 올린 것이 남는다(같은 해를 다시 올리면 `skipped`). 다음 해 1월 7일까지 고친 것(`updatedAt`이 `createdAt`보다 늦다)은 더 늦게 고친 쪽으로 바꾼다
+                  description: 연도 책장. 한 해에 한 벌, 처음 올린 것이 남는다(같은 해를 다시 올리면 `skipped`). 다음 해 1월 7일까지 고친 것(`updatedAt`이 `createdAt`보다 늦다)은 더 늦게 고친 쪽으로 바꾼다. 책마다 그해 책 메모(`memo`)와 태그(`tags`)도 남긴다(V50): 칸이 없으면 받은 적 없음(있던 값을 지킨다), 비어 있던 칸은 언제든 채운다
                   items: { type: object, additionalProperties: true }
                 prefs:
                   type: array
