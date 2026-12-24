@@ -3117,6 +3117,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                     ),
                                   ),
                                 ),
+                              // 모아 보기로 줄이면 잠긴 칸은 벽으로 덮는다: 화면 끝에서 잘려 마지막 선반 밑에 회색 띠로 남았다(2026-12-25 사용자 '2027쪽 맨 밑이 이상하네')
+                              if (headerOpacity < 1 && lockedFrom > 0 && lockedFrom < geo.length)
+                                Positioned(
+                                  key: const ValueKey('overview-locked-cover'),
+                                  left: 0,
+                                  right: 0,
+                                  top: contentTop + geo[lockedFrom].top,
+                                  bottom: 0,
+                                  child: IgnorePointer(child: ColoredBox(color: shelfWallColor.withValues(alpha: 1 - headerOpacity))),
+                                ),
                             ],
                           ),
                         ),
