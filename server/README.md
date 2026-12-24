@@ -73,6 +73,7 @@ Docker 이미지: `docker build -t chaekjang-go server`. 운영에서는 사진�
   - App Store: `STORE_APPLE_KEY_P8`(App Store Connect API **팀 키**의 `.p8` 내용이나 그 base64, 역할은 판매), `STORE_APPLE_KEY_ID`(그 키의 ID), `STORE_APPLE_VENDOR`(판매자 번호, App Store Connect의 지불 및 재무 보고서 화면에 있다). 발급자 ID는 결제의 `IAP_APPLE_ISSUER_ID`를 같이 쓴다. 결제에 쓰는 인앱 구입 키로는 받을 수 없다
   - Google Play: `STORE_GOOGLE_BUCKET`(Play Console '보고서 다운로드 > 통계'의 Cloud Storage 주소). 키는 결제의 `IAP_GOOGLE_KEY_JSON`을 같이 쓰고, Play Console에서 그 서비스 계정에 계정 권한 '앱 정보 보기'를 줘야 한다
   - 애플은 앱을 처음 받은 계정(태평양 시간의 하루, 다음 날 나옴), 구글은 새로 깐 기기(비공개 테스트 포함, 며칠 늦음)를 센다. 받지 못하면 화면에 까닭이 보이고 `store_downloads … failed` 로그가 한 번 남는다
+- 지금 버전(관리자 화면 `홈 > 지금 버전`, `서버 상태`): 서버 · 아이폰 · 안드로이드에 지금 나가 있는 판을 보인다(`internal/server/live_versions.go`, `GET /admin/versions`). 새로 넣을 값은 없다. 서버는 GitHub의 배포 기록(공개 저장소라 열쇠 없음), 아이폰은 App Store 공개 조회, 안드로이드는 결제의 `IAP_GOOGLE_KEY_JSON`으로 Play 출시 목록을 읽어 10분 동안 들고 있는다. 저장소를 비공개로 바꾸면 서버 줄은 켠 때만 보인다
 - 규칙(`covebookIAPRules`): 대상은 연도 책장(`"2026"`), 대상마다 돈을 내고 여는 칸은 최대 3칸이다(ADR-0002 D1)
 - 샌드박스(TestFlight, 심사) 구매는 `IAP_ALLOW_SANDBOX=1`일 때만 지급한다(ADR-0002 D15)
 - 사업자 정보는 `IAP_SELLER_JSON`으로 넣고 `/iap/me`의 `seller`로 나간다. 값은 저장소에 적지 않는다

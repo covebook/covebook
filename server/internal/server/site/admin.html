@@ -490,6 +490,9 @@ td.q3 small,td.q4 small,td.q5 small{color:var(--ink)!important}
 .wrow>div{flex:1;min-width:0}
 .wrow .t{display:block;color:var(--ink);font-size:14px;line-height:20px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .12s}
 .wrow .s{display:block;color:var(--sub);font-size:13px;line-height:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow.ver{cursor:default}
+.wrow.ver .s{white-space:normal}
+.wrow .v{flex:none;align-self:flex-start;color:var(--ink);font-size:16px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums}
 .wrow .r{flex:none;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 button.wrow:hover .t{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .av{width:34px;height:34px;border-radius:50%;background:var(--mutebg);color:var(--sub);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none}
@@ -1455,6 +1458,32 @@ function overview(span) {
       ['책을 넣은 사용자', num(s.usersWithBooks), share(s.usersWithBooks, s.users)]
     ])]));
   }).catch(function (e) { v.replaceChildren(); failed(e); });
+}
+
+// ───── 지금 나가 있는 버전: 서버는 마지막으로 배포한 커밋, 앱은 두 스토어에 공개된 판(live_versions.go). 서버가 10분마다 다시 읽는다 ─────
+var nextStates = { review: ['warn', '심사 중'], approved: ['good', '심사 통과, 공개 전'], rejected: ['bad', '심사 거절'] };
+function versionProblem(who, code) {
+  if (who === 'server') return code === 'report' ? 'GitHub에서 배포 기록을 찾지 못했어요. 저장소가 비공개면 볼 수 없어요.' : 'GitHub가 답하지 않았어요. 10분 뒤 다시 읽어요.';
+  if (who === 'apple') return code === 'report' ? 'App Store에서 앱을 찾지 못했어요.' : 'App Store가 답하지 않았어요. 10분 뒤 다시 읽어요.';
+  return { off: '이 서버에는 구글 서비스 계정을 넣지 않았어요.', key: 'Google이 서비스 계정 키를 받지 않아요.', permission: 'Play Console에서 서버 계정이 앱 정보를 볼 수 있게 해 주세요.', report: 'Google Play에서 공개된 판을 찾지 못했어요.' }[code] || 'Google Play가 답하지 않았어요. 10분 뒤 다시 읽어요.';
+}
+// 세 줄: 이름과 설명, 오른쪽에 버전. 못 읽었으면 까닭을 적고, 전에 읽은 값이 있으면 그 값을 둔다
+function versionRows(d) {
+  function at(x) { return when(x).slice(5, 16); }
+  function row(who, name, ic, v, big, subs) {
+    var sub = subs.filter(Boolean).join(' · ');
+    return el('div', { cls: 'wrow ver' }, [el('span', { cls: 'av' }, [icon(ic)]),
+      el('div', {}, [el('span', { cls: 't', text: name }), sub ? el('span', { cls: 's', text: sub }) : null, v.note ? el('span', { cls: 's', text: v.note }) : null,
+        v.next ? el('span', { cls: 's' }, [tag((nextStates[v.next.state] || ['mute'])[0], v.next.version + ' ' + (nextStates[v.next.state] || ['', '준비 중'])[1])]) : null,
+        v.problem ? el('span', { cls: 's', text: versionProblem(who, v.problem) }) : null]),
+      el('b', { cls: 'v', text: big || '-' })]);
+  }
+  var s = d.server || {}, a = d.apple || {}, g = d.google || {};
+  return el('div', { cls: 'wrows' }, [
+    row('server', d.dev ? '개발 서버' : '운영 서버', 'server', s, s.version, [s.at ? at(s.at) + ' 배포' : at(d.startedAt) + '에 켬', 'DB V' + num(d.schemaVersion)]),
+    row('apple', '아이폰', 'phone', a, a.version, [a.at ? at(a.at) + ' 공개' : '', 'App Store']),
+    row('google', '안드로이드', 'phone', g, g.version, [g.build ? '버전 코드 ' + g.build : '', 'Google Play'])
+  ]);
 }
 
 // ───── 다운로드: 두 스토어의 보고서를 서버가 6시간마다 받아 둔 수(store_downloads.go) ─────
@@ -2924,7 +2953,7 @@ var auditRules = [
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
   [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^POST \/admin\/errors\/([0-9a-f]+)\/status$/, '앱 오류 묶음의 상태 · 메모 바꿈'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
   [/^GET \/admin\/active$/, '활성 사용자 봄'], [/^GET \/admin\/retention$/, '재방문표 봄'], [/^GET \/admin\/churn$/, '이탈 봄'], [/^GET \/admin\/downloads$/, '다운로드 봄'], [/^GET \/admin\/funnel$/, '깔때기 봄'], [/^GET \/admin\/paymetrics$/, '구독 지표 봄'],
-  [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'],
+  [/^GET \/admin\/users$/, '회원 목록 봄'], [/^GET \/admin\/users\/(\d+)$/, '사용자 $1번 봄'], [/^GET \/admin\/system$/, '서버 상태 봄'], [/^GET \/admin\/versions$/, '나가 있는 버전 봄'],
   [/^GET \/admin\/iap\/purchases$/, '거래 장부 봄'], [/^GET \/admin\/iap\/daily$/, '날짜별 매출 봄'], [/^GET \/admin\/iap\/subscriptions$/, '구독 현황 봄'], [/^GET \/admin\/iap\/notifications$/, '스토어 알림 봄'], [/^POST \/admin\/iap\/extend$/, '구독 기간 연장'],
   [/^GET \/admin\/inquiries$/, '문의 봄'], [/^GET \/admin\/roles$/, '운영자 목록 봄'], [/^GET \/admin\/audit$/, '조작 기록 봄'],
   [/^GET \/admin\/iap\/ledger\/health$/, '장부 건강 봄'], [/^GET \/admin\/iap\/ledger\/journal$/, '분개 목록 봄'], [/^GET \/admin\/iap\/ledger\/journal\/(\d+)$/, '분개 $1번 봄'],
@@ -3419,10 +3448,13 @@ function system() {
       tile({ label: 'DB 연결', value: num(db.connections) + ' / ' + num(db.maxConnections), note: '이 서버가 쓰는 중 ' + num(pool.inUse) + ', 쉬는 것 ' + num(pool.idle) + ', 최대 ' + num(pool.max), bad: db.maxConnections > 0 && db.connections * 10 >= db.maxConnections * 8 }),
       tile({ label: '마이그레이션', value: 'V' + num(db.schemaVersion), note: '결제 키트 ' + num(db.iapkitSchemaVersion) + '번까지' })
     ]));
+    var ver = el('div', {}, [loading()]);
+    v.appendChild(panel('지금 나가 있는 버전', '앱은 두 스토어에 공개된 판이에요. 서버는 따로 붙인 번호가 없어 마지막으로 배포한 커밋을 보여 줘요.', [ver]));
+    api('GET', '/admin/versions').then(function (x) { ver.replaceChildren(versionRows(x)); }).catch(function (e) { wFail(ver, e); });
     v.appendChild(el('div', { cls: 'cols' }, [
       panel('켜진 기능', '', [kv([['결제', onoff(ft.iap)], ['새 판매', ft.salesPaused ? tag('warn', '막아 둠') : tag('good', '열림')], ['커뮤니티', onoff(ft.community)], ['디스코드 경보', onoff(ft.alerts)], ['책 검색', String(ft.books || '-')], ['AI 키', num(ft.llmKeys) + '개']])]),
       aiPanel(d.ai || {}),
-      panel('배포된 코드', '', [kv([['커밋', b['vcs.revision'] ? b['vcs.revision'].slice(0, 8) : '알 수 없음'], ['커밋한 때', b['vcs.time'] ? when(b['vcs.time']) : ''], ['결제 키트', b.iapkit || ''], ['Go', d.go], ['고루틴', num(d.goroutines)]])]),
+      panel('서버가 쓰는 것', '', [kv([['결제 키트', b.iapkit || ''], ['Go', d.go], ['고루틴', num(d.goroutines)]])]),
       panel('보관 기간', '기간이 지나면 서버가 지워요.', [kv([['앱 오류', d.retention.clientErrorsDays + '일'], ['화면 기록', d.retention.eventsDays + '일'], ['조작 기록', '3년'], ['결제 기록', '5년'], ['결제 문의 처리 기록', '끝낸 뒤 3년']])])
     ]));
     v.appendChild(grid({ title: '테이블', csv: '테이블', rows: d.tables || [], sort: { k: 'sizeBytes', asc: false }, size: 80, cols: [
@@ -4355,6 +4387,7 @@ var ICONS = {
   alert: ['M10.3 4.3 2.6 17.6a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z', 'M12 9.5v4', 'M12 17h.01'],
   inbox: ['M3 13l3.2-7.4A1 1 0 0 1 7.1 5h9.8a1 1 0 0 1 .9.6L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 13h5l1.5 2.5h5L16 13h5'],
   server: ['M5 4h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M5 14h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z', 'M8 7h.01', 'M8 17h.01'],
+  phone: ['M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3z', 'M11 18h2'],
   activity: ['M3 12h4l3-8 4 16 3-8h4'],
   trend: ['M3 17l6-6 4 4 8-8', 'M15 7h6v6'],
   book: ['M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z', 'M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3'],
@@ -4688,6 +4721,7 @@ var homeParts = [
   { id: 'pay', name: '결제 처리', icon: 'card', size: 'one', tab: 'stats' },
   { id: 'system', name: '서버 상태', icon: 'server', size: 'wide', tab: 'system' },
   { id: 'mrr', name: '구독 매출', icon: 'wallet', size: 'one', tab: 'stats' },
+  { id: 'versions', name: '지금 버전', icon: 'server', size: 'one', tab: 'system' },
   { id: 'links', name: '바로 가기', icon: 'bolt', size: 'one' },
   { id: 'downloads', name: '다운로드', icon: 'down', size: 'one', tab: 'downloads' }
 ];
@@ -4754,6 +4788,9 @@ function tlTime(v) {
 }
 var inquiryIcons = { bug: 'alert', idea: 'bolt', account: 'users', payment: 'card', other: 'chat' };
 var homeDraw = {
+  versions: function (b, get) {
+    get('/admin/versions').then(function (d) { b.replaceChildren(versionRows(d)); }).catch(function (e) { wFail(b, e); });
+  },
   downloads: function (b, get) {
     get('/admin/downloads?days=30').then(function (d) {
       var st = d.stores || [], got = st.filter(function (s) { return s.until; });
@@ -4918,7 +4955,7 @@ var homeDraw = {
       function on(x, t) { return tag(x ? 'good' : 'mute', t); }
       b.replaceChildren(el('div', { cls: 'big' }, [span((new Date(d.now) - new Date(d.startedAt)) / 1000), el('small', { text: '째 켜져 있어요' })]),
         el('p', { cls: 'bigsub', text: when(d.startedAt) + '에 시작(마지막 배포)' }),
-        mstat([['DB 크기', bytes(db.sizeBytes || 0)], ['DB 연결', num(db.connections) + ' / ' + num(db.maxConnections)], ['마이그레이션', 'V' + num(db.schemaVersion)], ['커밋', bd['vcs.revision'] ? bd['vcs.revision'].slice(0, 8) : '알 수 없음']]),
+        mstat([['DB 크기', bytes(db.sizeBytes || 0)], ['DB 연결', num(db.connections) + ' / ' + num(db.maxConnections)], ['마이그레이션', 'V' + num(db.schemaVersion)], ['결제 키트', bd.iapkit || '-']]),
         el('div', { cls: 'chips' }, [on(ft.iap, '결제'), ft.salesPaused ? tag('warn', '새 판매 막음') : on(true, '새 판매'), on(ft.community, '커뮤니티'), on(ft.alerts, '디스코드 경보')]));
     }).catch(function (e) { wFail(b, e); });
   }

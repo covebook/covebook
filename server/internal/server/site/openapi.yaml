@@ -2298,6 +2298,31 @@ paths:
             application/json:
               schema: { type: object }
         "404": { description: 로그인하지 않음 }
+  /admin/versions:
+    get:
+      tags: [관리자]
+      operationId: adminVersions
+      summary: 지금 나가 있는 버전(서버 · 아이폰 · 안드로이드)
+      description: |
+        서버는 이 서버의 브랜치에서 마지막으로 성공한 배포의 커밋(앞 여덟 글자)과 배포를 마친 때, 아이폰은 App Store에 공개된 판, 안드로이드는 Google Play 프로덕션에 공개된 판이다. 서버가 10분 동안 들고 있는다.
+        못 읽은 곳은 `problem`에 까닭이 오고 값은 전에 읽은 것을 그대로 준다. 안드로이드는 심사 중 · 거절 · 공개 전인 다음 판도 `next`로 준다.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 나가 있는 버전
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dev: { type: boolean, description: 개발 서버인지 }
+                  startedAt: { type: string, format: date-time, description: 이 서버를 켠 때 }
+                  schemaVersion: { type: integer, description: 적용된 마이그레이션 번호 }
+                  server: { $ref: "#/components/schemas/LiveVersion" }
+                  apple: { $ref: "#/components/schemas/LiveVersion" }
+                  google: { $ref: "#/components/schemas/LiveVersion" }
+        "404": { description: 로그인하지 않음 }
   /admin/errors/{fingerprint}:
     get:
       tags: [관리자]
@@ -5549,6 +5574,22 @@ components:
                     createdAt: { type: string, format: date-time }
 
   schemas:
+    LiveVersion:
+      type: object
+      properties:
+        version: { type: string, description: "앱은 0.2.3 같은 판, 서버는 커밋 앞 여덟 글자. 모르면 빈 글자" }
+        build: { type: string, description: 안드로이드 버전 코드 }
+        at: { type: string, format: date-time, nullable: true, description: "앱을 공개한 때, 서버는 배포를 마친 때" }
+        note: { type: string, description: 서버에 배포한 커밋의 제목 }
+        next:
+          type: object
+          nullable: true
+          properties:
+            version: { type: string }
+            build: { type: string }
+            state: { type: string, enum: [review, approved, rejected] }
+        problem: { type: string, enum: ["", "off", key, permission, report, down], description: 못 읽은 까닭 }
+        checkedAt: { type: string, format: date-time, nullable: true }
     IapJournal:
       type: object
       description: 분개 머리와 줄(결제 키트 v0.7.0). 금액은 1/1000 단위. 거래 ID와 구매 토큰은 없다
