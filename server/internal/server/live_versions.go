@@ -298,24 +298,6 @@ func (b *versionBoard) public() storeVersions {
 	return *got
 }
 
-// appVersion은 그 스토어에 지금 공개된 앱 버전을 준다(업데이트 안내). 심사 중인 버전은 주지 않는다. GET /app/version?platform=ios|android
-func (s *Server) appVersion(w http.ResponseWriter, r *http.Request) error {
-	v := ""
-	switch r.URL.Query().Get("platform") {
-	case "ios":
-		v = s.versions.public().apple
-	case "android":
-		v = s.versions.public().android
-	default:
-		return apiError{400, "bad_request", "platform은 ios나 android여야 해요"}
-	}
-	if !versionName.MatchString(v) { // 스토어에서 이름을 바꿔 숫자가 없는 판
-		v = ""
-	}
-	writeJSON(w, 200, map[string]string{"version": v})
-	return nil
-}
-
 // adminVersions는 지금 나가 있는 서버 · 아이폰 · 안드로이드의 버전을 준다. GET /admin/versions
 func (s *Server) adminVersions(w http.ResponseWriter, r *http.Request) error {
 	if !adminOK(r) {
