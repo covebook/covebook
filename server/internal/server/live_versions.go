@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -65,6 +66,14 @@ type versionBoard struct {
 	mu                        sync.Mutex
 	server, apple, android    liveVersion
 	readAt                    time.Time
+	seen                      atomic.Pointer[storeVersions] // 앱이 묻는 값(app/version). 잠금 없이 읽는다
+	reading                   atomic.Bool
+}
+
+// storeVersions는 스토어 두 곳에 공개된 버전과 읽은 때다
+type storeVersions struct {
+	apple, android string
+	at             time.Time
 }
 
 func newVersionBoard() *versionBoard {
@@ -107,6 +116,7 @@ func (b *versionBoard) read(ctx context.Context) (server, apple, android liveVer
 		}
 		wg.Wait()
 		b.readAt = now
+		b.seen.Store(&storeVersions{b.apple.Version, b.android.Version, now})
 	}
 	return b.server, b.apple, b.android
 }
@@ -270,6 +280,40 @@ func parsePlayReleases(body []byte) (liveVersion, error) {
 		v.Next = soon
 	}
 	return v, nil
+}
+
+// public은 앱에 알릴 버전을 기다리지 않고 준다. 10분이 지났으면 뒤에서 다시 읽어 다음에 묻는 사람이 새 값을 본다
+// (앱을 켜는 사람 모두가 스토어의 답을 기다리지 않게). 아직 한 번도 못 읽었으면 빈 값이다
+func (b *versionBoard) public() storeVersions {
+	got := b.seen.Load()
+	if (got == nil || b.now().Sub(got.at) >= versionsKeep) && b.reading.CompareAndSwap(false, true) {
+		go func() {
+			defer b.reading.Store(false)
+			b.read(context.Background())
+		}()
+	}
+	if got == nil {
+		return storeVersions{}
+	}
+	return *got
+}
+
+// appVersion은 그 스토어에 지금 공개된 앱 버전을 준다(업데이트 안내). 심사 중인 버전은 주지 않는다. GET /app/version?platform=ios|android
+func (s *Server) appVersion(w http.ResponseWriter, r *http.Request) error {
+	v := ""
+	switch r.URL.Query().Get("platform") {
+	case "ios":
+		v = s.versions.public().apple
+	case "android":
+		v = s.versions.public().android
+	default:
+		return apiError{400, "bad_request", "platform은 ios나 android여야 해요"}
+	}
+	if !versionName.MatchString(v) { // 스토어에서 이름을 바꿔 숫자가 없는 판
+		v = ""
+	}
+	writeJSON(w, 200, map[string]string{"version": v})
+	return nil
 }
 
 // adminVersions는 지금 나가 있는 서버 · 아이폰 · 안드로이드의 버전을 준다. GET /admin/versions

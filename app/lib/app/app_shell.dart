@@ -25,6 +25,7 @@ import '../features/book/my_books_tab.dart' show MyBooksTab;
 import '../features/community/community_screens.dart' show watchCommunityOpen;
 import '../features/home/home_popup.dart';
 import '../features/home/home_screen.dart';
+import '../features/home/update_notice.dart' show offerUpdate;
 import '../features/home/year_notice_dialog.dart' show offerYearNotice;
 import '../features/iap/store_screen.dart' show openStore;
 import '../features/reading/finish_screen.dart' show showReadSaved;
@@ -272,10 +273,11 @@ class _AppShellState extends State<AppShell> {
     _settled.future.then((_) => _offerPopup());
   }
 
-  /// 새해 책장 안내가 먼저, 그다음 운영자 안내(한 번에 창 하나)
+  /// 새해 책장 안내가 먼저, 그다음 업데이트 안내, 운영자 안내(한 번에 창 하나). 업데이트를 알렸으면 운영자 안내는 다음에 책장 탭을 열 때
   Future<void> _offerPopup() async {
     if (!mounted) return;
     await offerYearNotice(context, free: _popupFree);
+    if (!mounted || await offerUpdate(context, free: _popupFree)) return;
     if (mounted) await _popups.offer(context);
   }
 

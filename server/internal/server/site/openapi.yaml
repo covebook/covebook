@@ -1211,6 +1211,25 @@ paths:
                   unread: { type: integer, description: 안 읽은 안내 수 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /app/version:
+    get:
+      tags: [이용 기록]
+      operationId: getAppVersion
+      summary: 스토어에 공개된 앱 버전
+      description: 앱의 업데이트 안내에 쓴다. 심사 중인 버전은 주지 않는다. 서버가 막 켜졌거나 스토어를 읽지 못했으면 `version`이 빈 글이다.
+      security: []
+      parameters:
+        - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
+      responses:
+        "200":
+          description: 지금 공개된 버전
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string, example: 0.2.5 }
+        "400": { $ref: "#/components/responses/BadRequest" }
   /popups/next:
     get:
       tags: [홈 팝업]
