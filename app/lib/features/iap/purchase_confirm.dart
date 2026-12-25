@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../../scene_config/skin.dart';
 import '../../services/iap.dart';
+import '../../services/push.dart' show Push;
 import '../../services/renewal_reminder.dart' show askRenewalPermission, syncRenewalReminder;
 import '../../store/entitlement_store.dart';
 import '../../ui/feedback.dart' show showToast;
@@ -435,10 +436,10 @@ Future<bool> buyPlus(BuildContext context, IapPlan plan, {required SkinChoice sk
   final route = MaterialPageRoute<void>(settings: const RouteSettings(name: '/me/plans/done'), builder: (_) => PlanDoneScreen(sub: sub, price: plan.price, name: plan.name, skin: skin, back: doneBack));
   // 꾸미기 잠금 안내는 구독되는 순간 사라지므로 부른 자리가 아니라 화면 전체(nav)에 띄운다. 부른 화면이 이미 닫혔으면 다른 화면을 대신하지 않는다
   await (replace && context.mounted ? nav.pushReplacement<void, void>(route) : nav.push(route));
-  // 연 구독: 갱신 전 기기 알림을 걸고, 알림 권한은 이때 한 번만 묻는다(거절해도 알림함에 남는다)
-  if (plan.period == 'year') {
-    await askRenewalPermission();
-    await syncRenewalReminder(price: plan.price);
+  // 알림 권한은 이때 한 번만 묻는다(거절해도 알림함에 남는다). 연 구독은 갱신 전 기기 알림을 걸고, 허락했으면 결제 실패 같은 푸시도 켠다
+  if (plan.period == 'year' || Push.instance.configured) {
+    if (await askRenewalPermission()) await Push.instance.allowedAfterPurchase();
+    if (plan.period == 'year') await syncRenewalReminder(price: plan.price);
   }
   return true;
 }

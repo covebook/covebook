@@ -57,6 +57,8 @@ import '../ui/feedback.dart' show showToast;
 import '../ui/tab_icons.dart';
 import '../ui/kit.dart' show Pressable, ToastAvoid;
 import '../ui/theme.dart';
+import '../services/app_update.dart' show AppUpdate, UpdateLevel;
+import '../services/push.dart' show Push, PushTap;
 import 'app_link.dart';
 import 'app_nav.dart';
 import 'call_cut.dart';
@@ -204,6 +206,7 @@ class _AppShellState extends State<AppShell> {
         books.watch();
         YearNotices.instance.start();
         syncReadingReminder();
+        Push.instance.start(open: _openPush, arrived: () => IapService.instance.refresh().ignore());
         // 서버 동기화(서버 주소가 있는 빌드만): 연도 책장 확인 뒤에 시작한다(받는 도중의 서재로 한 해를 남기지 않게)
         SyncService.instance.start();
         // 결제를 켠 빌드: 스토어가 주는 거래를 듣기 시작한다(끝내지 않은 거래가 여기서 다시 온다)
@@ -297,6 +300,12 @@ class _AppShellState extends State<AppShell> {
 
   void _openPopupLink(String link) {
     if (mounted) openAppLink(context, link);
+  }
+
+  /// 푸시를 눌러 앱을 열었다. 업데이트해야 쓸 수 있는 화면이 떠 있으면 그대로 둔다
+  void _openPush(PushTap tap) {
+    if (!mounted || AppUpdate.instance.level == UpdateLevel.force || !appLinkKnown(tap.link)) return;
+    openAppLink(context, tap.link);
   }
 
   void _renewal() {

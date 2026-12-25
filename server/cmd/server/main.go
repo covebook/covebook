@@ -75,6 +75,7 @@ func main() {
 	app.StartDeletionWorker(ctx)
 	app.StartFileSweeper(ctx)     // 지운 기록의 사진 정리(하루 한 번)
 	app.StartIAPWorker(ctx)       // 결제가 꺼져 있으면 아무 일도 하지 않는다
+	app.StartPushWorker(ctx)      // 푸시(FCM_SERVICE_ACCOUNT가 있을 때만)
 	app.StartDownloadsWorker(ctx) // 스토어 다운로드 수(6시간마다). 값을 넣지 않은 스토어는 건너뛴다
 	srv := &http.Server{Addr: ":" + port, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		// 붙들고만 있는 연결을 끊는다. 큰 요청이 쓸 수 있는 시간(server.go requestTimeLarge 5분)보다 길게

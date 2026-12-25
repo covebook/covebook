@@ -13,6 +13,7 @@ import '../features/home/home_screen.dart' show homeSnapshotFile;
 import '../services/ambient.dart';
 import '../services/iap.dart' show IapService;
 import '../services/popup.dart' show clearNews;
+import '../services/push.dart' show Push;
 import '../services/renewal_reminder.dart' show cancelRenewalReminder;
 import '../services/shelf_widget.dart' show clearShelfWidget;
 import '../scene_config/spine_look.dart' show loadSpineLook;
@@ -97,6 +98,7 @@ Future<void> wipeLocalData() async {
   PlacementStore.instance.clearHistory();
   Onboarding.instance.forget();
   await cancelRenewalReminder().catchError((_) {});
+  await Push.instance.forget().timeout(const Duration(seconds: 5)).catchError((_) {});
   await YearNotices.instance.forget().catchError((_) {});
   await cancelReadingReminder().catchError((_) {});
   // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도

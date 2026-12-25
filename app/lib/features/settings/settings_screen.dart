@@ -18,6 +18,8 @@ import '../community/community_screens.dart' show communityOpen, openCommunityPr
 import 'backup_screen.dart' show openBackup;
 import 'font_sheet.dart' show fontRowValue, showFontSheet;
 import 'inquiry_screen.dart' show mailToUs, openInquiry;
+import '../../services/push.dart' show Push;
+import 'push_sheet.dart' show pushRowValue, showPushSheet;
 import 'reminder_sheet.dart' show reminderRowValue, showReminderSheet;
 import 'transparent_widget_screen.dart' show openTransparentWidget;
 import '../../services/inquiry.dart' show fetchMyInquiries;
@@ -141,6 +143,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // 알림: 결제 고지(ADR-0003 L8)와 운영자 안내가 쌓이는 알림함. 안 읽은 것이 있으면 개수를 보인다
           if (iapOn && _syncAvailable)
             ListItem(label: '알림', value: unreadAlerts > 0 ? '새 알림 $unreadAlerts개' : null, chevron: true, onPress: () => openNotices(context)),
+          // 푸시 알림(2026-12-25): 결제 · 문의 답변과 소식. 기본 꺼짐. 받을 수 있는 빌드에만 있다
+          if (Push.instance.configured)
+            ListenableBuilder(
+              listenable: Push.instance,
+              builder: (context, _) => ListItem(label: '푸시 알림', value: pushRowValue(Push.instance), chevron: true, onPress: () => showPushSheet(context)),
+            ),
           // 구매 내역: 자기 결제 기록을 앱에서 본다(ADR-0003 L17)
           if (iapOn && _syncAvailable) ListItem(label: '구매 내역', chevron: true, onPress: () => openPurchaseHistory(context)),
           // 다른 앱·엑셀에 정리해 둔 책을 한 번에(2026-11-15 사용자 'CSV·엑셀 가져오기 다 넣어')
