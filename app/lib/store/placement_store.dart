@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/clear_view.dart' show hiddenTotal;
 import '../domain/layout.dart';
 import '../domain/layout_engine.dart';
 import '../domain/placed.dart' show jsRound;
@@ -254,14 +255,20 @@ class PlacementStore {
       }
     }
     lastRestored = null;
+    // 옆 책을 가리지 않는 자리부터, 그런 자리가 없으면 첫 빈자리
+    ShelfLayout? pick;
+    final hid = hiddenTotal(l, books);
     for (final next in fitCandidates(l, books, bookId)) {
-      if (_undisturbed(next, placementOf(next, bookId)!.shelfId)) {
-        final ok = await commit(next);
-        if (!ok) lastBlocked = true;
-        return ok;
-      }
+      if (!_undisturbed(next, placementOf(next, bookId)!.shelfId)) continue;
+      pick ??= next;
+      if (hiddenTotal(next, books) > hid + 0.5) continue;
+      pick = next;
+      break;
     }
-    return false;
+    if (pick == null) return false;
+    final ok = await commit(pick);
+    if (!ok) lastBlocked = true;
+    return ok;
   }
 
   /// 마지막 [placeOnShelf]가 빈 자리를 찾고도 확정에서 거절됐는지(책장이 꽉 찬 것이 아니다: 결과 문구가 '꽉 차서'라고 하지 않게)
@@ -360,6 +367,8 @@ const editFailText = {
   'no-space': '공간이 부족해요. 다른 자리로 옮겨 주세요.',
   // 세운 책 돌리기(꾸미기 '돌리기')만: 옆 책에 막혔다. '뒤'는 기대기 줄의 단추 이름(표지가 앞으로 서서 뒤 벽에)
   'no-turn-room': '옆 책에 막혀 돌릴 수 없어요. 옆 책을 빈 쪽으로 옮기거나 ‘뒤’를 눌러 표지를 앞으로 세워 보세요.',
+  // 비켜 줄 자리가 없어 옆 책의 표지나 책등을 가리게 된다(domain clearEdit)
+  'hides': '자리가 좁아 옆 책을 가려요. 옆 책을 먼저 옮겨 주세요.',
   'unsupported': '아래 책 위에 다 올라가지 않아요. 더 큰 책 위에 쌓아 주세요.',
   'spin-only-lying': '눕힌 책만 돌릴 수 있어요.',
   'stack-full': '쌓기는 3권까지예요.',

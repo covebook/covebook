@@ -1115,15 +1115,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   /// 편집 결과 확정(실패면 까닭을 조작부에, 성공 알림은 note)
-  /// 바뀐 책이 화면에서 옆 책을 가리면 빈자리만큼 벌려 저장한다(domain/clear_view). hold: 만지던 책(되도록 제자리)
-  Future<bool> _apply(EditResult r, {String? note, String? hold}) async {
+  /// 바뀐 책이 화면에서 옆 책을 가리면 빈자리만큼 벌려 저장하고, 자리가 모자라면 하지 않는다(domain/clear_view). hold: 만지던 책(되도록 제자리).
+  /// cleared: 이미 벌려 본 결과(끌어 놓기. 미리 본 자리 그대로 저장)
+  Future<bool> _apply(EditResult edit, {String? note, String? hold, bool cleared = false}) async {
+    final r = cleared ? edit : _cleared(edit, hold);
     if (!r.ok) {
       setState(() => _editMsg = r.reason == 'no-change' ? null : editFailText[r.reason] ?? editFailText['outside']);
       return false;
     }
     final bool ok;
     try {
-      ok = await _placement.commit(_cleared(r.layout!, hold));
+      ok = await _placement.commit(r.layout!);
     } catch (e) {
       // 기기에 쓰지 못하면 배치는 앞으로 돌아가고(PlacementStore) 까닭을 알린다(2026-11-20: 알림 없이 처리 안 된 오류로 끝났다)
       if (mounted) {
@@ -1139,10 +1141,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return ok;
   }
 
-  /// 편집 결과에서 옆 책을 가리지 않게 벌린 배치. 미리 보기와 저장이 같은 값을 쓴다
-  ShelfLayout _cleared(ShelfLayout next, String? hold) {
+  /// 옆 책을 가리지 않게 벌린 편집 결과(자리가 모자라면 실패). 미리 보기와 저장이 같은 값을 쓴다
+  EditResult _cleared(EditResult r, String? hold) {
     final now = _placement.layout;
-    return now == null ? next : clearView(now, next, _placement.books, hold: hold);
+    return now == null ? r : clearEdit(now, r, _placement.books, hold: hold);
   }
 
   /// 고른 책에 편집 한 번(배치·책이 있을 때만)
@@ -1222,10 +1224,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       final d = _liveDeg, s = _placement, l = s.layout, id = _editId;
       final shelfId = l == null || id == null ? null : placementOf(l, id)?.shelfId;
       if (!mounted || !_decorating || _drag != null || _head != null || d == null || shelfId == null) return;
-      final r = op(l!, s.books, id!, d);
+      final r = _cleared(op(l!, s.books, id!, d), id);
       // 자리가 없으면 마지막으로 된 모습에 멈춰 있고, 처음 각도로 돌아오면 확정된 모습으로
       if (r.ok) {
-        _showPreview(_cleared(r.layout!, id), {shelfId}, key: 'turn:$id:$d');
+        _showPreview(r.layout!, {shelfId}, key: 'turn:$id:$d');
       } else if (r.reason == 'no-change') {
         _showPreview(l, {shelfId}, key: 'turn:$id:$d');
       }
@@ -1378,14 +1380,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 같은 끌기에서 본 자리면 계산해 둔 것을 쓴다(손가락이 오가면 같은 자리를 다시 지난다)
     final hit = _dropCache[t.key];
     if (hit != null) _stats?.cacheHits++;
-    final r = hit?.result ?? qaTime<EditResult>('drag.run', t.run);
+    final r = hit?.result ?? qaTime<EditResult>('drag.run', () => _cleared(t.run(), d.id));
     _dragTarget = (key: t.key, result: r);
     // 미리 보기: 놓을 수 있으면 그 배치(기대기까지 그 줄에서 풀어 둔다: 놓는 순간 각도가 튀지 않게), 아니면 확정 배치에서 든 책만 빠진다
     if (r.ok && t.shelfId != null) {
       final shown = hit?.shown ??
           qaTime<ShelfLayout>('drag.lean', () {
-            final next = _cleared(r.layout!, d.id);
-            final src = t.shelfId == d.shelfId || d.shelfId.isEmpty ? next : resolveLeans(next, books, d.shelfId);
+            final src = t.shelfId == d.shelfId || d.shelfId.isEmpty ? r.layout! : resolveLeans(r.layout!, books, d.shelfId);
             return resolveLeans(src, books, t.shelfId);
           });
       if (hit == null) {
@@ -1490,7 +1491,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _stats?.finish();
     _stats = null;
     // 성공은 알리지 않는다(바뀐 책장이 보이고, 바로 위에 되돌리기)
-    if (!await _apply(r, hold: d.id)) {
+    if (!await _apply(r, cleared: true)) {
       _clearPreview();
       // 시트에서 든 책은 꾸미기 조작부가 없어 까닭을 토스트로(선반 밖에 놓으면 말없이 시트로 돌아간다)
       if (mounted && d.shelfId.isEmpty && !_decorating && r.reason != null && r.reason != 'outside' && r.reason != 'no-change') {
@@ -1753,13 +1754,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     final want = _headBase.a + (d - _headBase.d) * gain;
     final r = tilt ? frontTilt(l, s.books, h.id, cur, h.qx, want) : frontSpin(l, s.books, h.id, cur, h.qx, want);
     if (r == null) return;
+    // 비켜 줄 자리가 없어 옆 책을 가리게 되면 마지막으로 된 자세에 멈춘다
+    final clear = _cleared(EditResult.ok(r.layout), h.id);
+    if (!clear.ok) {
+      _headBase = (d: d, a: tilt ? cur.pitch : cur.spin);
+      return;
+    }
     final got = tilt ? r.state.pitch : r.state.spin;
     // 돌리기는 0 근처에서 살짝 붙는다(frontSpin): 그만큼은 막힌 것이 아니다
     final aim = !tilt && want.abs() < 0.8 ? 0.0 : want;
     if ((got - aim).abs() > 0.05) _headBase = (d: d, a: got);
     _headCur = r.state;
     _headLast = r.layout;
-    _showPreview(_cleared(r.layout, h.id), {h.shelfId}, key: 'head:${r.state.pitch}:${r.state.spin}:${r.state.depth}');
+    _showPreview(clear.layout!, {h.shelfId}, key: 'head:${r.state.pitch}:${r.state.spin}:${r.state.depth}');
     final off = (got - (tilt ? h.start.pitch : h.start.spin)) / gain * g.m.scale;
     setState(() => _headOff = tilt ? Offset(0, -off) : Offset(off, 0));
   }

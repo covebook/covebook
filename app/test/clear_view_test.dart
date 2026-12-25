@@ -82,6 +82,47 @@ void main() {
     expect(identical(clearView(hidden, moved, books, hold: 'c'), moved), isTrue);
   });
 
+  test('비킬 자리가 없어 새로 가리게 되는 편집은 하지 않는다', () {
+    final t = books['a']!.dims!.thickness, n = (shelfUsableW / t).floor();
+    final many = {for (var i = 0; i < n; i++) 'm$i': _book('m$i'), 'z': _book('z')};
+    final full = [for (var i = 0; i < n; i++) _at('m$i', i, i * t)];
+    final before = _row(full);
+    // 꽉 찬 줄 앞에 표지 책을 세우기
+    final front = EditResult.ok(_row([...full, _at('z', n, 120, pose: Pose.front, depth: -45)]));
+    final r = clearEdit(before, front, many, hold: 'z');
+    expect((r.ok, r.reason), (false, 'hides'));
+    // 실패한 편집은 까닭 그대로, 가리지 않는 편집은 그대로 된다
+    expect(clearEdit(before, const EditResult.fail('outside'), many).reason, 'outside');
+    expect(clearEdit(before, setDepth(before, many, 'm3', 6), many, hold: 'm3').ok, isTrue);
+    // 이미 겹쳐 있던 책을 덜 가리게 옮기는 것은 된다
+    expect(clearEdit(front.layout!, EditResult.ok(before), many).ok, isTrue);
+  });
+
+  test('이미 겹쳐 꽂힌 책을 한 번에 벌리고, 가리는 책이 없으면 그대로 둔다', () {
+    final l = _row([_at('a', 0, 60), _at('b', 1, 70, pose: Pose.front, depth: -45), _at('c', 2, 300)]);
+    final got = resolveLeans(clearShelves(l, books), books);
+    expect(hiddenTotal(l, books), greaterThan(0));
+    expect(hiddenTotal(got, books), 0);
+    expect(validateLayout(got, books), isEmpty);
+    expect(identical(clearShelves(got, books), got), isTrue);
+  });
+
+  test('다 벌릴 자리가 없으면 되는 만큼은 벌린다', () {
+    final t = books['a']!.dims!.thickness, w = frontWidth(books['a']!);
+    // 앞뒤로 겹쳐 선 두 표지 뒤로 책등이 이어진다: 오른쪽에 남은 자리가 겹친 폭보다 조금 모자라다
+    final spines = ['c', 'd', 'e', 'f', 'g', 'h'], over = w * 0.5, from = 2 * w - over;
+    final l = _row([
+      _at('a', 0, 0, pose: Pose.front, depth: 40),
+      _at('b', 1, w - over, pose: Pose.front, depth: -40),
+      for (final (i, id) in spines.indexed) _at(id, 2 + i, from + i * t),
+    ]);
+    final room = shelfUsableW - (from + spines.length * t);
+    expect(room, inExclusiveRange(over * 0.5, over)); // 시험 자리가 맞는지
+    final got = resolveLeans(clearShelves(l, books), books);
+    expect(validateLayout(got, books), isEmpty);
+    expect(hiddenTotal(got, books), lessThan(hiddenTotal(l, books) * 0.6));
+  });
+
   test('나란히 꽂은 책은 앞뒤 자리가 조금 달라도 밀리지 않는다', () {
     final t = books['a']!.dims!.thickness;
     final ids = books.keys.toList();
