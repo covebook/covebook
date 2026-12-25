@@ -3,7 +3,7 @@
 // 완독일·별점은 2026-12-17 사용자('파일의 완독일·별점을 읽게 할지' → '하자'): 전에는 읽은 책이 모두 오늘 완독으로 들어갔다.
 // 북적북적·엑셀 독서 기록처럼 머리 이름이 제각각이라 이름을 넓게 맞춘다(한국어·영어). 머리줄이 없으면 내용으로 ISBN·제목 열을 짐작한다.
 // 감상 · 메모 · 태그 · 시작일 · 다시 읽은 날 · 읽던 쪽 · 적어 둔 문장은 2026-12-23 사용자 '독서기록들 다 가져올 수 있게'([ImportExtras]).
-// 앱마다 따로 읽지 않고 열 이름의 뜻으로 맞춘다. 실제 열 이름을 보고 맞춘 것: 굿리즈 · 스토리그래프 · 라이브러리싱 · Openreads · BookWyrm · calibre · 북적북적 · 북모리 · Hardcover(test/import_apps_test.dart)
+// 앱마다 따로 읽지 않고 열 이름의 뜻으로 맞춘다. 실제 열 이름을 보고 맞춘 것: 굿리즈 · 스토리그래프 · 라이브러리싱 · Openreads · BookWyrm · calibre · 북적북적 · 북모리 · Hardcover(test/import_apps_test.dart). 노션은 사람마다 열이 달라 흔한 이름(이름 · Name · Score /5)만
 // 화면·검색과 떨어진 순수 계산(시험용). ISBN 검사는 바코드 스캔도 같이 쓴다
 library;
 
@@ -163,12 +163,14 @@ List<ImportQuote> _uniqueQuotes(Iterable<ImportQuote> all) {
 const _isbnNames = ['isbn13', 'isbn', '국제표준도서번호', '바코드'];
 const _titleNames = ['책제목', '도서제목', '도서명', '책이름', '제목', '서명', 'booktitle', 'title', '책'];
 // 'author'가 'authors'보다 먼저: 굿리즈의 'Additional Authors'보다 앞 열 'Author'를 잡는다
+// 노션 표는 제목 열 이름이 '이름'(영어는 'Name')이다. 사람 이름표일 수도 있어 책 기록에 쓰는 다른 열이 있을 때만 제목으로 본다
+const _nameCols = {'이름', 'name'};
 const _authorNames = ['저자', '지은이', '작가', '글쓴이', 'author', 'writer'];
 const _publisherNames = ['출판사', '펴낸곳', '발행처', 'publisher'];
 const _statusNames = ['읽기상태', '독서상태', '상태', 'status', 'shelf', 'exclusiveshelf'];
 // 'Date Added'(담은 날)는 어느 이름에도 들지 않는다
-const _finishedNames = ['완독일', '완독날짜', '다읽은날', '독서종료일', '종료일', '완료일', '끝낸날', '읽은날', 'dateread', 'datefinished', 'finisheddate', 'finishdate', 'finishedat', 'enddate'];
-const _startedNames = ['시작일', '시작날짜', '시작한날', '읽기시작', 'datestarted', 'startdate', 'starteddate', 'startedat'];
+const _finishedNames = ['완독일', '완독날짜', '다읽은날', '독서종료일', '종료일', '완료일', '끝낸날', '읽은날', 'dateread', 'datefinished', 'finisheddate', 'finishdate', 'finishedat', 'enddate', 'finished', '완독', '종료'];
+const _startedNames = ['시작일', '시작날짜', '시작한날', '읽기시작', 'datestarted', 'startdate', 'starteddate', 'startedat', 'started', '시작'];
 // 시작과 끝이 한 칸에 있는 열. '독서 기간'이 '3일'처럼 날짜가 아니면 읽을 것이 없다
 const _periodNames = ['datesread', '독서기간', '읽은기간', '독서일자', 'readings', 'readperiod'];
 final _notFinished = RegExp('예정|목표|반납|대여|대출|구독|goal|target|due');
@@ -184,7 +186,7 @@ const _pageCols = {'현재쪽', '현재페이지', '읽은쪽', '읽은쪽수', 
 // '쪽' · '페이지'만 적힌 열은 책 전체 쪽수일 수도 있어 [_quotePageCol]이 가린다. '쪽수' · '페이지수'는 책 전체 쪽수라 넣지 않는다
 const _quotePageCols = {'구절쪽', '구절쪽수', '구절페이지', '문장쪽', '문장쪽수', '문장페이지', '밑줄쪽', '밑줄페이지', '인용쪽', '인용페이지', '발췌쪽', '발췌페이지', '인상깊은구절쪽', '인상깊은구절쪽수', '인상깊은구절페이지', '하이라이트페이지', 'quotepage', 'highlightpage'};
 const _maybePageCols = {'쪽', '페이지', '쪽번호', '페이지번호', 'p', 'pg', 'page', 'pageno', 'pagenumber'};
-final _ratingName = RegExp(r'별점|평점|rating|^점수|^평가$|평가점수|^score$');
+final _ratingName = RegExp(r'별점|평점|rating|^점수|^평가$|평가점수|^score(5|10|100)?$');
 // 남들이 준 점수(굿리즈 'Average Rating' · '평균 평점')와 개수는 내 별점이 아니다
 final _notRating = RegExp('average|avg|mean|평균|전체|독자|네티즌|count|votes|개수|인원|참여');
 final _myRating = RegExp('^(my|내|나의)');
@@ -246,14 +248,16 @@ String? finishedOf(String raw, {DateTime? now}) {
 
 const _months = {'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6, 'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12};
 final _slashDay = RegExp(r'(?<![\d./-])(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})(?!\d)');
+// 해를 두 자리로 적은 날짜(25.03.09 · 25년 3월 9일)
+final _shortDay = RegExp(r'(?<!\d)(\d{2})\s*[-/.년]\s*(0?[1-9]|1[0-2])\s*[-/.월]\s*(0?[1-9]|[12]\d|3[01])(?!\d)');
 final _nameDay = RegExp(r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)', caseSensitive: false);
 
 /// 해가 뒤에 오는 날짜(1/14/2021 · 14.1.2021 · Jan 14, 2021)를 '2021-1-14'로 바꾸는 함수. 월과 일의 차례는 [cells] 전체를 보고 정한다:
-/// 앞의 수가 12를 넘는 칸이 있으면 일/월, 아니면 월/일(영어 파일)
-String Function(String) _yearFirst(Iterable<String> cells) {
+/// 앞의 수가 12를 넘는 칸이 있으면 일/월, 아니면 월/일(영어 파일). [korean]이면 두 자리 해를 앞에 적은 날짜도 읽는다(다른 말의 파일은 09.03.25처럼 해가 뒤일 수 있다)
+String Function(String) _yearFirst(Iterable<String> cells, {bool korean = false}) {
   final days = [for (final c in cells) ..._slashDay.allMatches(c)];
   final dayFirst = days.any((m) => int.parse(m[1]!) > 12) && !days.any((m) => int.parse(m[2]!) > 12);
-  return (s) => s
+  return (s) => (korean ? s.replaceAllMapped(_shortDay, (m) => '20${m[1]}-${m[2]}-${m[3]}') : s)
       .replaceAllMapped(_nameDay, (m) => '${m[3]}-${_months[m[1]!.toLowerCase()]}-${m[2]}')
       .replaceAllMapped(_slashDay, (m) => dayFirst ? '${m[3]}-${m[2]}-${m[1]}' : '${m[3]}-${m[1]}-${m[2]}');
 }
@@ -620,7 +624,11 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     final taken = <int>{};
     final i = _find(rows[r], _isbnNames, taken);
     if (i != null) taken.add(i);
-    final t = _find(rows[r], _titleNames, taken);
+    var t = _find(rows[r], _titleNames, taken);
+    if (t == null && (_find(rows[r], _authorNames, taken) ?? _findFinished(rows[r], taken) ?? _findRating(rows[r], taken)) != null) {
+      final n = rows[r].indexWhere((c) => _nameCols.contains(_norm(c)));
+      if (n >= 0 && n != i) t = n;
+    }
     if (i == null && t == null) continue;
     if (t != null) taken.add(t);
     final a = _find(rows[r], _authorNames, taken);
@@ -683,7 +691,7 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     if (list.isNotEmpty) columns[key] = list.map((i) => rows[headAt][i]).join(', ');
   }
   final ratings = cr == null ? const <num?>[] : ratingsOf([for (final r in rows.skip(headAt + 1)) at(r, cr)], header: rows[headAt][cr]);
-  final dated = _yearFirst([for (final r in rows.skip(headAt + 1)) for (final c in [cf, cd, cw]) at(r, c)]);
+  final dated = _yearFirst([for (final r in rows.skip(headAt + 1)) for (final c in [cf, cd, cw]) at(r, c)], korean: headAt >= 0 && rows[headAt].any((h) => RegExp('[가-힣]').hasMatch(h)));
   final out = <ImportRow>[];
   final seen = <String, int>{};
   var dup = 0, skipped = 0;

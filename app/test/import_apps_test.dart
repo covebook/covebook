@@ -149,6 +149,32 @@ void main() {
     expect(days(['2026-03-05', '2026.3.5', '31/31/2026']), ['2026-03-05', '2026-03-05', null]);
   });
 
+  test('노션 표: 제목 열이 이름 · Name이어도 읽고, 책 기록이 아닌 이름표는 제목으로 보지 않는다', () {
+    final ko = parseTable([
+      ['이름', '저자', '상태', '별점', '시작', '완독', '태그'],
+      ['모순', '양귀자', '완독', '⭐️⭐️⭐️⭐️', '2025년 3월 1일', '2025년 3월 9일', '소설, 한국'],
+    ], now: _now);
+    final b = ko.rows.single;
+    expect((b.query, b.status, b.rating, b.extras.startedAt, b.finishedAt), ('모순 양귀자', ReadStatus.read, 4, '2025-03-01', '2025-03-09'));
+    expect((ko.guessed, b.extras.tags.length), (false, 2));
+    final en = parseTable([
+      ['Name', 'Author', 'Status', 'Score /5', 'Started', 'Finished'],
+      ['모순', '양귀자', 'Finished', '⭐️⭐️⭐️⭐️⭐️', 'March 1, 2025', 'March 9, 2025'],
+    ], now: _now).rows.single;
+    expect((en.title, en.rating, en.extras.startedAt, en.finishedAt), ('모순', 5, '2025-03-01', '2025-03-09'));
+    expect(parseTable([['이름', '전화번호'], ['가', '나']], now: _now).columns, isEmpty);
+    // 제목 열이 따로 있으면 그것이 먼저다
+    expect(parseTable([['이름', '책 제목', '저자'], ['가', '모순', '양귀자']], now: _now).rows.single.title, '모순');
+  });
+
+  test('해를 두 자리로 적은 날짜: 한국어 파일에서만 앞자리를 해로 읽는다', () {
+    String? day(List<String> head, String c) => parseTable([head, ['모순', '완독', c]], now: _now).rows.single.finishedAt;
+    const ko = ['제목', '상태', '완독일'];
+    expect([for (final c in ['25.03.09', '25년 3월 9일', '25-3-9', '25.03.01-25.03.09', '2025.03.09', '3/9/2025', '25.13.40', '99.01.01']) day(ko, c)],
+        ['2025-03-09', '2025-03-09', '2025-03-09', '2025-03-09', '2025-03-09', '2025-03-09', null, null]);
+    expect(day(['Title', 'Status', 'Date Finished'], '09.03.25'), isNull);
+  });
+
   test('북모리 엑셀: 책마다 있는 문장 시트는 그 책에, 어느 책인지 모르면 붙이지 않고 센다', () {
     const long = 'A Very Long Title That Does Not Fit';
     final x = Excel.createExcel();
