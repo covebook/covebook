@@ -314,6 +314,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/usage", wrap(s.adminUsage))
 	m.HandleFunc("GET /admin/audit", wrap(s.adminAuditList))
 	m.HandleFunc("POST /admin/alert/test", wrap(s.adminAlertTest))
+	m.HandleFunc("GET /app/version", wrap(s.appVersion))
 	m.HandleFunc("POST /events", wrap(s.events))
 	m.HandleFunc("POST /errors", wrap(s.clientErrors))
 	m.HandleFunc("GET /admin/errors", wrap(s.adminClientErrors))

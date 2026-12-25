@@ -9,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../app/app_env.dart' show versionLabel;
 import '../../services/ambient.dart' show scenes;
+import '../../services/app_update.dart' show AppUpdate, storeUrl;
 import '../../services/sync.dart';
 import '../../store/settings_store.dart';
 import '../../ui/kit.dart';
@@ -67,6 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     PackageInfo.fromPlatform().then((p) {
       if (mounted) setState(() => _version = versionLabel(p.version));
     }, onError: (_) {});
+    AppUpdate.instance.addListener(_changed);
+    AppUpdate.instance.check();
     _checkReplies();
   }
 
@@ -80,6 +83,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _s.removeListener(_changed);
+    AppUpdate.instance.removeListener(_changed);
     communityOpen.removeListener(_changed);
     SyncService.instance.removeListener(_changed);
     if (iapOn) unreadAlertsChanged.removeListener(_changed);
@@ -162,7 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // 사업자 정보: 설정에서 한 번에 닿는다(ADR-0003 L14). 서버가 값을 준 빌드에만 있다
           if (iapOn && hasSellerInfo) ListItem(label: '사업자 정보', chevron: true, onPress: () => showSellerSheet(context)),
           // 버전을 못 읽으면 값 없이(빈 값을 읽지 않게). 누르면 버전 · 음원 출처(2026-12-08 빗소리 CC BY 4.0 저작자 표시)
-          ListItem(label: '앱 정보', value: _version.isEmpty ? null : _version, chevron: true, onPress: () => openAppInfoPage(context, _version)),
+          ListItem(label: '앱 정보', value: AppUpdate.instance.version != null ? '새 버전 있음' : _version.isEmpty ? null : _version, chevron: true, onPress: () => openAppInfoPage(context, _version)),
         ]),
         const BrandFooter(center: true),
       ],
@@ -182,6 +186,8 @@ Future<void> openAppInfoPage(BuildContext context, String version) => Navigator.
           pinFooter: false,
           children: [
             if (version.isNotEmpty) ListItem(label: '버전', value: version),
+            // 스토어에 새 버전이 있을 때만(2026-12-25)
+            if (AppUpdate.instance.version case final v?) ListItem(label: '업데이트', value: v, chevron: true, onPress: () => openExternal(ctx, storeUrl, what: '스토어')),
             const SectionBand(inset: true),
             ListGroup(title: '음원 출처', children: [
               const SizedBox(height: Space.xs),
