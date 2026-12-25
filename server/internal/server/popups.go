@@ -170,13 +170,19 @@ func (p *popupInput) clean() error {
 }
 
 // notePlatform은 이 로그인(기기)이 아이폰인지 안드로이드인지 적어 둔다(V44, 관리자 회원 화면의 '기기'). 앱이 홈을 열 때 알림을 물으며
-// platform을 붙여 보내므로 앱을 고치지 않아도 된다. 바뀔 때만 쓰고, 못 적어도 알림은 그대로 준다
+// platform을 붙여 보내므로 앱을 고치지 않아도 된다. 바뀔 때만 쓰고, 못 적어도 알림은 그대로 준다.
+// 앱 버전(v)도 같이 적는다(V51, 업데이트 권유 · 강제를 몇 대가 받을지 본다). 보내지 않는 옛 앱이면 그대로 둔다
 func (s *Server) notePlatform(r *http.Request, platform string) {
 	token, ok := bearer(r.Header.Get("Authorization"))
 	if !ok {
 		return
 	}
-	if _, err := s.DB.Exec(r.Context(), "UPDATE api_tokens SET platform=$2 WHERE token_hash=$1 AND revoked_at IS NULL AND platform IS DISTINCT FROM $2", hash(token), platform); err != nil {
+	version := r.URL.Query().Get("v")
+	if !exactVersion.MatchString(version) {
+		version = ""
+	}
+	if _, err := s.DB.Exec(r.Context(), `UPDATE api_tokens SET platform=$2, app_version=COALESCE(NULLIF($3,''), app_version)
+		WHERE token_hash=$1 AND revoked_at IS NULL AND (platform IS DISTINCT FROM $2 OR ($3<>'' AND app_version IS DISTINCT FROM $3))`, hash(token), platform, version); err != nil {
 		log.Printf("token platform: %v", err)
 	}
 }

@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../db/kv_store.dart';
 import 'sync.dart' show ApiError, SyncService, api, syncBase, syncTokenKey;
@@ -89,12 +90,15 @@ Future<HomePopup?> nextPopup() async {
   final token = await KvStore.get(syncTokenKey);
   if (token == null) return null;
   await _flush(token);
-  final r = await api('GET', '/popups/next?platform=$_platform', token);
+  final r = await api('GET', '/popups/next?platform=$_platform${await _version}', token);
   _setUnread(r);
   return popupOf(r);
 }
 
 String get _platform => Platform.isIOS ? 'ios' : 'android';
+
+/// 이 앱의 버전도 붙인다: 관리자 화면이 업데이트를 권할 기기 수를 센다(server V51)
+final Future<String> _version = PackageInfo.fromPlatform().then((p) => '&v=${Uri.encodeQueryComponent(p.version)}', onError: (_) => '');
 
 /// 알림에 남은 안내(최근에 올린 것부터). 로그인하지 않았거나 서버 없는 빌드면 빈 목록. 서버에 닿지 못하면 던진다
 Future<List<HomePopup>> fetchNews() async {

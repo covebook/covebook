@@ -2658,6 +2658,65 @@ function popupEdit(p) {
   if (isNew) title.focus();
 }
 
+// ───── 앱 업데이트: 스토어마다 권유 · 최소 버전을 정한다(app_update.go). 공개된 버전보다 높게는 정할 수 없다 ─────
+var updateStores = { ios: '아이폰', android: '안드로이드' };
+function updates() {
+  clear();
+  var v = $('view'), hold = loading();
+  v.appendChild(hold);
+  api('GET', '/admin/app-update').then(function (d) {
+    hold.remove();
+    v.appendChild(panel('세 단계', '', [kv([
+      ['안내', '스토어에 새 버전이 나오면 버전마다 한 번 저절로 알려요. 정할 것이 없어요.'],
+      ['권유', '정한 버전보다 옛 앱에 일주일 간격으로 세 번까지 창을 띄워요. 닫을 수 있어요.'],
+      ['강제', '정한 버전보다 옛 앱은 업데이트 화면만 보여요. 인터넷이 없거나 서버에 닿지 않으면 막지 않아요.']
+    ]), el('p', { cls: 'note', text: '이 기능이 들어간 버전부터 지켜요. 그 전에 받은 앱에는 권유도 강제도 뜨지 않아요.' })]));
+    (d.items || []).forEach(function (x) { v.appendChild(updateStore(x)); });
+  }).catch(function (e) { hold.remove(); failed(e); });
+}
+// 정한 버전보다 옛 앱을 쓰는 기기 수. 버전을 모르는 기기는 따로 센다
+function updateHit(x, ver) { return (x.devices || []).reduce(function (n, g) { return n + (ver && g.version && verCmp(g.version, ver) < 0 ? g.devices : 0); }, 0); }
+function updateStore(x) {
+  var r = x.rule || {}, all = (x.devices || []).reduce(function (n, g) { return n + g.devices; }, 0), name = updateStores[x.platform];
+  var unknown = (x.devices || []).reduce(function (n, g) { return n + (g.version ? 0 : g.devices); }, 0);
+  var rec = input({ label: name + ' 권유 버전', placeholder: '쓰지 않음', max: 14, value: r.recommendVersion });
+  var min = input({ label: name + ' 최소 버전', placeholder: '쓰지 않음', max: 14, value: r.minVersion });
+  var msg = el('textarea', { cls: 'in', rows: '2', maxlength: '200', 'aria-label': name + ' 안내 글', placeholder: '예: 동기화 방식이 바뀌어 새 버전이 필요해요.' });
+  msg.value = r.message || '';
+  var recNote = el('small'), minNote = el('small');
+  function val(n) { return n.value.trim(); }
+  function paint() {
+    recNote.textContent = val(rec) ? val(rec) + '보다 옛 앱 ' + num(updateHit(x, val(rec))) + '대에 권해요' : '비우면 권하지 않아요';
+    minNote.textContent = val(min) ? val(min) + '보다 옛 앱 ' + num(updateHit(x, val(min))) + '대를 막아요' : '비우면 막지 않아요';
+  }
+  [rec, min].forEach(function (n) { n.addEventListener('input', paint); });
+  paint();
+  var save = btn('저장', function () {
+    var o = { minVersion: val(min), recommendVersion: val(rec), message: msg.value.trim() }, hard = o.minVersion && o.minVersion !== r.minVersion;
+    var word = input({ label: '확인 글', placeholder: '강제' });
+    ask({
+      title: hard ? name + ' 옛 앱을 막을까요?' : name + ' 업데이트 설정을 저장할까요?', danger: !!hard, ok: hard ? '막기' : '저장',
+      body: hard ? '최소 버전보다 옛 앱은 업데이트할 때까지 쓸 수 없어요. ' + (x.platform === 'android' ? 'Google Play에서 단계적으로 출시하는 중이면 아직 받지 못하는 사람이 있어요. 모두에게 출시한 뒤에 막아 주세요.' : 'App Store의 단계적 출시 중이어도 스토어에서 직접 업데이트할 수 있어요.') : '앱은 다시 물을 때(길게는 여섯 시간 뒤) 새 설정을 받아요.',
+      facts: [['스토어에 공개된 버전', x.live || '모름'], ['권유', o.recommendVersion ? o.recommendVersion + '보다 옛 앱 ' + num(updateHit(x, o.recommendVersion)) + '대' : '쓰지 않음'], ['강제', o.minVersion ? o.minVersion + '보다 옛 앱 ' + num(updateHit(x, o.minVersion)) + '대' : '쓰지 않음'], ['버전을 모르는 기기', num(unknown) + '대']],
+      need: hard ? { node: word, label: '막으려면 "강제"라고 적어 주세요', ok: function (t) { return t === '강제'; } } : null
+    }).then(function (yes) {
+      if (!yes) return;
+      save.disabled = true;
+      api('POST', '/admin/app-update/' + x.platform, o).then(function () { toast('저장했어요.'); updates(); }).catch(function (e) { save.disabled = false; failed(e); });
+    });
+  }, 'main');
+  save.disabled = !x.live && !r.minVersion && !r.recommendVersion;
+  var vers = (x.devices || []).filter(function (g) { return g.version; }).sort(function (a, b) { return verCmp(b.version, a.version); });
+  return panel(name, x.live ? '스토어에 공개된 버전은 ' + x.live + '이에요. 이보다 높게는 정할 수 없어요.' : '스토어에 공개된 버전을 읽지 못해 지금은 정할 수 없어요.', [
+    el('div', { cls: 'formgrid' }, [
+      el('div', { cls: 'field' }, [el('span', { text: '권유 버전' }), rec, recNote]), el('div', { cls: 'field' }, [el('span', { text: '최소 버전(강제)' }), min, minNote]),
+      el('div', { cls: 'wide' }, [field('안내 글', msg, '권유 창과 강제 화면에 보여요. 200자까지, 비워도 돼요')])
+    ]),
+    kv([['최근 30일에 쓴 기기', num(all) + '대']].concat(vers.map(function (g) { return [g.version, num(g.devices) + '대']; })).concat(unknown ? [['버전을 모르는 기기', num(unknown) + '대']] : [])),
+    el('div', { cls: 'bar' }, [el('p', { cls: 'meta grow', text: r.updatedAt ? when(r.updatedAt) + ' ' + (r.updatedBy || '') + ' 저장' : '아직 정한 적이 없어요' }), save])
+  ]);
+}
+
 // ───── 문의: 왼쪽 목록에서 고르고 오른쪽에서 읽고 답한다. J · K로 다음 · 이전 문의 ─────
 var inquiryKinds = { bug: '앱 오류', idea: '기능 제안', account: '계정 · 동기화', payment: '결제 · 구독', other: '기타' };
 var REPLIES = 'covebook-admin-replies';
@@ -2950,6 +3009,7 @@ var auditRules = [
   [/^GET \/admin\/iap\/stats$/, '결제 현황 봄'], [/^GET \/admin\/iap\/monthly$/, '월별 결제 집계 봄'],
   [/^POST \/admin\/support$/, '결제 문의 처리 기록 적음'], [/^POST \/admin\/support\/(\d+)$/, '결제 문의 처리 기록 $1번 고침'], [/^GET \/admin\/support$/, '결제 문의 처리 기록 봄'],
   [/^POST \/admin\/popups$/, '홈 팝업 만듦'], [/^POST \/admin\/popups\/images$/, '홈 팝업 그림 올림'], [/^POST \/admin\/popups\/(\d+)$/, '홈 팝업 $1번 고침'], [/^POST \/admin\/popups\/(\d+)\/enabled$/, '홈 팝업 $1번 켜고 끔'], [/^DELETE \/admin\/popups\/(\d+)$/, '홈 팝업 $1번 지움'],
+  [/^POST \/admin\/app-update\/ios$/, '아이폰 업데이트 권유 · 강제 바꿈'], [/^POST \/admin\/app-update\/android$/, '안드로이드 업데이트 권유 · 강제 바꿈'], [/^GET \/admin\/app-update$/, '앱 업데이트 봄'],
   [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
   [/^GET \/admin\/overview$/, '이용 현황 봄'], [/^GET \/admin\/usage$/, '사용자 행동 봄'], [/^GET \/admin\/errors$/, '앱 오류 봄'], [/^POST \/admin\/errors\/([0-9a-f]+)\/status$/, '앱 오류 묶음의 상태 · 메모 바꿈'], [/^GET \/admin\/errors\/.+$/, '앱 오류 하나를 자세히 봄'],
@@ -4497,7 +4557,7 @@ var NAV = [
   { id: 'look', name: '살펴보기', icon: 'chart', tabs: ['overview', 'downloads', 'events', 'churn', 'errors', 'members'] },
   { id: 'pay', name: '결제', icon: 'card', tabs: ['stats', 'sales', 'subs', 'user', 'notifs'] },
   { id: 'fin', name: '재무', icon: 'calc', tabs: ['ledger', 'journal', 'recon', 'closing'] },
-  { id: 'care', name: '응대', icon: 'chat', tabs: ['inquiries', 'popups', 'reports'] },
+  { id: 'care', name: '응대', icon: 'chat', tabs: ['inquiries', 'popups', 'updates', 'reports'] },
   { id: 'mkt', name: '마케팅', icon: 'mega', tabs: ['marketing'] },
   { id: 'admin', name: '관리', icon: 'shield', tabs: ['roles', 'audit', 'system'] }
 ];
@@ -5179,6 +5239,7 @@ var tabs = {
   support: ['결제 문의 처리 기록', '결제 문의를 언제 받고 어떻게 처리했는지 운영자가 직접 적어요. 앱 문의와 스토어 환불은 자동으로 들어오지 않아요.', function () { support('open'); }],
   inquiries: ['문의', '앱에서 보낸 문의를 읽고 답해요. 답변은 사용자 앱에 떠요. 환불 · 해지 문의는 답한 뒤 결제의 고객 조회 · 문의에도 처리 기록을 남겨요.', function (arg) { inquiries('open', arg ? { kind: '', q: '', id: arg } : undefined); }],
   popups: ['홈 팝업', '앱 홈 화면에 띄울 안내를 만들고, 누구에게 몇 번 보일지 정해요.', popups],
+  updates: ['앱 업데이트', '옛 버전을 쓰는 사람에게 업데이트를 권하거나, 꼭 필요할 때 막아요.', updates],
   reports: ['신고', '신고된 글을 숨기거나 기각해요.', reports],
   marketing: ['콘텐츠 검수', '인스타그램 게시물, 스레드 글, 쇼츠 초안을 보고 승인하거나 고쳐 달라고 해요. 승인하면 다음 게시 시각에 올라가요.', function () { marketing('reviewing'); }],
   roles: ['운영자', '이 화면에 들어올 수 있는 계정이에요.', roles],

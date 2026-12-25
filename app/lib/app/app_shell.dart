@@ -277,12 +277,15 @@ class _AppShellState extends State<AppShell> {
   Future<void> _offerPopup() async {
     if (!mounted) return;
     await offerYearNotice(context, free: _popupFree);
-    if (!mounted || await offerUpdate(context, free: _popupFree)) return;
+    if (!mounted || await offerUpdate(context, free: _popupFree, gate: _gateFree)) return;
     if (mounted) await _popups.offer(context);
   }
 
   /// 책장 탭이 맨 위에 다 떠 있고, 꾸미기 · 읽기 중이 아니고, 책이 있을 때
-  bool _popupFree() =>
+  bool _popupFree() => _gateFree() && LibraryModel.instance.lib.books.isNotEmpty;
+
+  /// 업데이트해야 쓸 수 있다는 화면은 책이 없어도 띄운다
+  bool _gateFree() =>
       mounted &&
       !_cover &&
       shelfReady.value &&
@@ -290,8 +293,7 @@ class _AppShellState extends State<AppShell> {
       !tabBarHidden.value &&
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed &&
-      ReadingStore.instance.active == null &&
-      LibraryModel.instance.lib.books.isNotEmpty;
+      ReadingStore.instance.active == null;
 
   void _openPopupLink(String link) {
     if (mounted) openAppLink(context, link);
