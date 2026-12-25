@@ -426,6 +426,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
                 if (_byAi) 'AI가 읽은 목록' else if (parse.columns.isNotEmpty) '열: ${parse.columns.values.join(metaSep)}',
                 if (same > 0) '같은 책 $same줄은 한 번만',
                 if (parse.skipped > 0) 'ISBN을 읽지 못한 ${parse.skipped}줄은 뺐어요',
+                if (parse.lostNotes > 0) '어느 책인지 알 수 없는 문장 ${parse.lostNotes}개는 뺐어요',
               ].join(metaSep),
               style: AppType.caption,
             ),
@@ -549,7 +550,7 @@ class _ImportListScreenState extends State<ImportListScreen> {
           const SizedBox(height: Space.xl),
           const _Fold(title: '지원하는 파일과 항목', lines: [
             '엑셀 파일(.xlsx)과 CSV 파일을 읽어요. 예전 엑셀 파일(.xls)은 .xlsx로 다시 저장해 주세요.',
-            '굿리즈, 스토리그래프, 라이브러리싱, Openreads, BookWyrm에서 내보낸 파일은 그대로 골라 주세요.',
+            '북적북적, 북모리, 굿리즈, 스토리그래프, Hardcover, 라이브러리싱, Openreads, BookWyrm에서 내보낸 파일은 그대로 골라 주세요.',
             '첫 줄에 ‘제목’, ‘저자’, ‘ISBN’ 같은 열 이름이 있으면 더 정확하게 찾아요. 다른 독서 앱의 파일도 열 이름이 있으면 읽어요.',
             '‘읽기 상태’ 열(읽은 책, 읽는 중, 읽고 싶은)과 ‘시작일’, ‘완독일’, ‘별점’ 열이 있으면 함께 옮겨요. 별점은 10점이나 100점 만점이어도 별 다섯 개에 맞춰요.',
             '‘감상’, ‘메모’, ‘태그’, ‘인상 깊은 구절’ 열도 옮겨요. 구절은 갈피가 되고, 여러 번 읽은 날짜는 회차로 남아요.',
