@@ -200,6 +200,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
     // 끝난 구독으로 보이지 않고 해지 단추를 둔다(QA 2026-12-17)
     final retry = sub != null && !sub.active && sub.billingRetry;
     final ended = sub == null || (!sub.active && !retry);
+    // 서버에 닿지 못해 남은 지난 사본: 결제 키트가 권한은 껐는데 구독은 남겨 지난 날짜가 '다음 결제일'로 보였다(2026-12-24 QA).
+    // 날짜만 보지 않는다: 서버가 준 값이면 권한이 함께 있어 여기에 걸리지 않는다(기기 시계가 틀린 폰)
+    final stale = sub != null && sub.active && !_e.plus && !iapCachedEntitlementsValid(subscription: sub, now: DateTime.now());
     // 스토어 구독 없이 운영자가 준 플러스: 결제가 없어 해지 단추를 두지 않는다
     final grant = ended ? _e.grantFor(plusEntitlement) : null;
     return Screen(
@@ -229,6 +232,21 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> with WidgetsBin
             child: WordText('결제가 이뤄지지 않아 이용이 멈췄어요. $store 계정의 결제 수단을 확인해 주세요. $store가 한동안 결제를 다시 시도하고, 결제되지 않으면 구독이 끝나요. 만든 책장과 기록은 그대로 있어요.', style: AppType.sub),
           ),
           const SizedBox(height: Space.section),
+          Btn(label: '$store에서 해지하기', kind: 'secondary', size: 'l', onPress: () => _manage(route, sub.productId)),
+          const SizedBox(height: Space.s),
+        ] else if (stale) ...[
+          ListGroup(children: [
+            ListItem(label: '요금제', value: iapPlanNameOf(_iap, sub)),
+            const ListItem(label: '상태', value: '확인하지 못했어요'),
+            ListItem(label: '마지막으로 확인한 기한', value: iapDate(inGrace ? grace : sub.expiresAt)),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: Space.s),
+            child: WordText('지금 구독 상태를 불러오지 못했어요. 인터넷 연결과 로그인을 확인하고 다시 시도해 주세요. 구독이 이어지고 있으면 플러스가 바로 다시 열려요.', style: AppType.sub),
+          ),
+          const SizedBox(height: Space.section),
+          Btn(label: '다시 시도', kind: 'secondary', size: 'l', busy: _iap.loading, onPress: _iap.refresh),
+          const SizedBox(height: Space.s),
           Btn(label: '$store에서 해지하기', kind: 'secondary', size: 'l', onPress: () => _manage(route, sub.productId)),
           const SizedBox(height: Space.s),
         ] else ...[
