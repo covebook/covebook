@@ -6,6 +6,7 @@ import 'package:chaekjang/db/library_write.dart' show applyLocalChanges;
 import 'package:chaekjang/domain/book_list_import.dart';
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/store/library_model.dart';
+import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sentence_pick_test.dart' show fakeDb;
@@ -57,6 +58,146 @@ void main() {
     expect(p.rows[1].status, ReadStatus.paused);
     expect((p.rows[2].status, p.rows[2].finishedAt, p.rows[2].extras.startedAt), (ReadStatus.reading, null, '2026-12-01'));
     expect(p.rows[2].extras.past, [(start: '2020-01-01', finish: '2020-01-05')]);
+  });
+
+  // 북적북적 · 북모리 · Hardcover의 열 이름과 상태 글자는 그 파일을 읽는 공개 저장소들의 코드와 시험에서 확인했다(2026-12-24)
+  test('북적북적: 맡은 일이 붙은 저자, 0.0은 안 매긴 별점, 기대평은 메모, 상태 넷', () {
+    final p = _read(_file('인덱스,제목,저자,출판사,독서상태,시작일,읽은 날짜,중단일,평점,한줄평,기대평', [
+      {'인덱스': '1', '제목': '채식주의자', '저자': '한강 저/데보라 스미스 역', '출판사': '창비', '독서상태': '읽은 책', '시작일': '2026-11-01', '읽은 날짜': '2026-11-05', '평점': '4.5', '한줄평': '오래 남는다', '기대평': '선물 받음'},
+      {'제목': '펀치', '저자': '서미애,송시우 저', '독서상태': '중단한 책', '시작일': '2026-10-01', '중단일': '2026-10-03', '평점': '0.0'},
+      {'제목': '소년이 온다', '저자': '한강 저', '독서상태': '읽고 있는 책', '시작일': '2026-12-01'},
+      {'제목': '흰', '저자': '한강', '독서상태': '읽고 싶은 책', '기대평': '궁금하다'},
+    ]));
+    final a = p.rows[0];
+    expect(a.query, '채식주의자 한강');
+    expect((a.status, a.finishedAt, a.rating, a.extras.startedAt, a.extras.note, a.extras.memo), (ReadStatus.read, '2026-11-05', 4.5, '2026-11-01', '오래 남는다', '선물 받음'));
+    expect([for (final r in p.rows) r.status], [ReadStatus.read, ReadStatus.paused, ReadStatus.reading, ReadStatus.want]);
+    expect((p.rows[1].query, p.rows[1].finishedAt, p.rows[1].rating), ('펀치 서미애', null, null));
+    expect((p.rows[2].query, p.rows[2].extras.startedAt, p.rows[3].extras.memo), ('소년이 온다 한강', '2026-12-01', '궁금하다'));
+  });
+
+  test('저자 이름의 끝 글자는 맡은 일로 잘못 떼지 않는다', () {
+    String q(String author) => ImportRow(line: 1, title: '책', author: author).query;
+    expect(q('김영하 (지은이), 누구 (그림)'), '책 김영하');
+    expect(q('김글'), '책 김글');
+    expect(q('저'), '책 저');
+  });
+
+  const log = ['Read period', 'Star ratings', 'Comment', 'Read time'];
+  const info = ['Title', 'Authors', 'Translators', 'Illustrators', 'Narrators', 'Publisher', 'Publication date', 'Language', 'ISBN', 'Book type', 'Total pages', 'Tags in use', 'Collections', 'Wishlist', 'Read status'];
+  final groups = ['Book information', for (var i = 1; i < info.length; i++) '', 'Reading log 1', '', '', '', 'Reading log 2', '', '', ''];
+  final names = [...info, ...log, ...log];
+  List<String> book(String title, String status, List<String> logs, {String isbn = '', String tags = ''}) =>
+      [title, 'Someone', '', '', '', '', '', '', isbn, '', '', tags, '', '', status, ...logs, for (var i = logs.length; i < 8; i++) ''];
+  final shelf = [
+    groups,
+    names,
+    book('Twice', "I've read it all!", ['1/11/2021 ~ 1/14/2021', '3', '처음엔 별로', '1h', '11/3/2026 ~ 11/5/2026', '4.75', '다시 읽으니 좋다', ''], tags: '#Fiction #Self Help'),
+    book('Now', 'Reading', ['12/1/2026 ~ ', '0']),
+    book('Quit', 'Gave up', ['2/1/2026 ~ 2/3/2026']),
+    book('Rest', 'Pause', const []),
+    book('Later', 'To read', const []),
+  ];
+
+  void checkShelf(ImportParse p) {
+    final a = p.rows[0];
+    expect((a.title, a.status, a.finishedAt, a.extras.startedAt, a.rating), ('Twice', ReadStatus.read, '2026-11-05', '2026-11-03', 5));
+    expect(a.extras.past, [(start: '2021-01-11', finish: '2021-01-14')]);
+    expect((a.extras.note, a.extras.essay, a.extras.memo, a.extras.tags.join('/')), ('다시 읽으니 좋다', '처음엔 별로', null, 'Fiction/Self Help'));
+    expect([for (final r in p.rows) r.status], [ReadStatus.read, ReadStatus.reading, ReadStatus.paused, ReadStatus.paused, ReadStatus.want]);
+    expect((p.rows[1].extras.startedAt, p.rows[1].finishedAt, p.rows[1].rating), ('2026-12-01', null, null));
+    expect(p.rows[2].finishedAt, null);
+  }
+
+  test('북모리: 두 줄 머리글, 회차마다 기간 · 별점 · 평', () {
+    final p = parseTable(shelf, now: _now);
+    checkShelf(p);
+    expect([for (final r in p.rows) r.line], [3, 4, 5, 6, 7]); // 파일의 줄 번호 그대로
+  });
+
+  test('북모리 CSV: 회차가 열 이름에 붙은 모양', () {
+    checkShelf(parseTable([
+      [...info, for (final n in log) 'Reading log 1 - $n', for (final n in log) 'Reading log 2 - $n'],
+      ...shelf.skip(2),
+    ], now: _now));
+  });
+
+  test('북모리 한국어: 회차가 하나, 연월일 날짜, 그만 읽었어요는 완독이 아니다', () {
+    final p = parseTable([
+      ['제목', '저자', '독서 상태', '독서 기간', '별점', '한줄평'],
+      ['가', '나', '다 읽었어요!', '2026. 11. 3. ~ 2026. 11. 5.', '4', '좋다'],
+      ['다', '라', '그만 읽었어요', '2026. 1. 1. ~ 2026. 1. 2.', '', ''],
+      ['마', '바', '읽고있는 중', '2026. 12. 1. ~', '', ''],
+      ['사', '아', '잠시 중단함', '', '', ''],
+    ], now: _now);
+    expect((p.rows[0].finishedAt, p.rows[0].extras.startedAt, p.rows[0].rating, p.rows[0].extras.note), ('2026-11-05', '2026-11-03', 4, '좋다'));
+    expect([for (final r in p.rows) r.status], [ReadStatus.read, ReadStatus.paused, ReadStatus.reading, ReadStatus.paused]);
+    expect((p.rows[1].finishedAt, p.rows[2].extras.startedAt), (null, '2026-12-01'));
+  });
+
+  test('해가 뒤에 오는 날짜: 월과 일의 차례는 파일 전체로 정하고, 영어 달 이름도 읽는다', () {
+    List<String?> days(List<String> cells) => [
+          for (final r in parseTable([
+            ['Title', 'Status', 'Date Finished'],
+            for (final (i, c) in cells.indexed) ['$i번', 'Read', c],
+          ], now: _now).rows)
+            r.finishedAt,
+        ];
+    expect(days(['3/5/2026', '1/14/2021']), ['2026-03-05', '2021-01-14']);
+    expect(days(['3/5/2026', '14/1/2021']), ['2026-05-03', '2021-01-14']);
+    expect(days(['Nov 3, 2026', 'September 9, 2025']), ['2026-11-03', '2025-09-09']);
+    expect(days(['2026-03-05', '2026.3.5', '31/31/2026']), ['2026-03-05', '2026-03-05', null]);
+  });
+
+  test('북모리 엑셀: 책마다 있는 문장 시트는 그 책에, 어느 책인지 모르면 붙이지 않고 센다', () {
+    const long = 'A Very Long Title That Does Not Fit';
+    final x = Excel.createExcel();
+    void sheet(String name, List<List<String>> rows) {
+      for (final r in rows) {
+        x[name].appendRow([for (final c in r) TextCellValue(c)]);
+      }
+    }
+
+    sheet('Books', [...shelf, book(long, 'Reading', const []), book('Same', 'To read', const []), book('Same', 'To read', const [])]);
+    x.delete('Sheet1');
+    sheet('Notes (Twice)', [
+      ['Twice'],
+      ['Date', 'Page', 'Type', 'Note'],
+      ['11/4/2026', 'p. 72', 'Book Content', '첫 문장'],
+      ['11/4/2026', 'p. 80', 'My thoughts', '내 생각'],
+      ['', '', 'Book Content', '쪽 없는 문장'],
+    ]);
+    sheet('Notes (A Very Long Title That D', [
+      [long],
+      ['Note'],
+      ['잘린 이름의 책'],
+    ]);
+    sheet('Notes (Same)', [
+      ['Same'],
+      ['Note'],
+      ['어느 책일까'],
+    ]);
+    final p = parseBookList(x.encode()!, 'bookmory.xlsx');
+    final a = p.rows[0];
+    expect(a.extras.quotes, [(text: '첫 문장', page: 72), (text: '쪽 없는 문장', page: null)]);
+    expect(a.extras.memo, '내 생각 (p.80)');
+    expect((a.finishedAt, a.extras.past.length), ('2026-11-05', 1));
+    expect(p.rows.firstWhere((r) => r.title == long).extras.quotes, [(text: '잘린 이름의 책', page: null)]);
+    expect((p.lostNotes, p.rows.where((r) => r.title == 'Same').every((r) => r.extras.isEmpty)), (1, true));
+  });
+
+  test('Hardcover: 비공개 메모 · 태그 · 옮긴이가 붙은 저자, 판 번호가 아닌 ISBN 13', () {
+    final p = _read(_file(
+        'Title,Author,Series,Status,Privacy,Hardcover Book ID,Hardcover Edition ID,ISBN 10,ISBN 13,ASIN,Media,Country Code,Language Code,Binding,Pages,Duration in Seconds,Publish Date,Publisher,Genres,Moods,Tags,Content Warnings,Lists,Date Added,Date Started,Date Finished,Rating,Review,Review Contains Spoilers,Sponsored Review,Review Date,Review URL,Review Media URL,Private Notes,Owned,Compilation,Review Slate',
+        [
+          {'Title': 'The Vegetarian', 'Author': 'Han Kang, Deborah Smith (Translator)', 'Status': 'Read', 'Privacy': 'Public', 'ISBN 13': '9781984822178', 'Pages': '188', 'Publish Date': '2016-02-02', 'Publisher': 'Hogarth', 'Genres': 'Fiction', 'Tags': 'korea', 'Date Added': '2025-01-01', 'Date Started': '2025-01-20', 'Date Finished': '2025-01-23', 'Rating': '4.5', 'Review': '강렬하다', 'Review Date': '2025-01-24', 'Private Notes': '빌린 책'},
+          {'Title': 'Dune', 'Author': 'Frank Herbert', 'Status': 'Want to Read'},
+          {'Title': 'Now', 'Author': 'Someone', 'Status': 'Currently Reading', 'Date Started': '2026-12-01'},
+        ]));
+    final a = p.rows[0];
+    expect((a.isbn, a.publisher, a.status, a.finishedAt, a.rating), ('9781984822178', 'Hogarth', ReadStatus.read, '2025-01-23', 4.5));
+    expect((a.extras.startedAt, a.extras.note, a.extras.memo, a.extras.tags.join('/')), ('2025-01-20', '강렬하다', '빌린 책', 'korea'));
+    expect((p.rows[1].status, p.rows[2].status, p.rows[2].extras.startedAt), (ReadStatus.want, ReadStatus.reading, '2026-12-01'));
   });
 
   test('라이브러리싱(탭으로 나눈 파일): 대괄호 날짜 · ISBN', () {
