@@ -14,7 +14,7 @@ String reminderRowValue(SettingsStore s) => s.reminderOn ? hmLabel(s.reminderTim
 Future<void> showReminderSheet(BuildContext context) => showSheet<void>(
       context,
       title: '독서 알림',
-      description: '매일 고른 시각에 책 읽을 시간을 알려요. 몇 분 늦게 올 수 있어요.',
+      description: '매일 고른 시각에 책 읽을 시간을 알려요. 기기에 따라 한 시간쯤 늦게 올 수 있어요.',
       builder: (_) => const _ReminderBody(),
     );
 
