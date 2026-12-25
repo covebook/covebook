@@ -39,11 +39,9 @@
 | Google Cloud 콘솔 `console.cloud.google.com` | API 2개 사용 설정, 서버용 서비스 계정과 JSON 키, Pub/Sub 주제·푸시 구독 | 3-5, 3-6 |
 | KoDeploy | 환경 변수, 재배포, 서버 상태 확인 | 4, 7, 8 |
 
-- 휴대폰 푸시 알림 등록은 **필요 없다**
-  - 우리 앱은 서버가 휴대폰으로 보내는 원격 푸시를 쓰지 않는다. 그래서 애플 APNs 키·푸시 인증서, 구글 FCM(Firebase) 등록이 필요 없다
-  - 연 구독 갱신 전 알림은 앱이 기기 안에 예약하는 로컬 알림이다(`flutter_local_notifications`). 아이폰은 앱이 권한을 묻고 안드로이드는 `POST_NOTIFICATIONS` 권한이 이미 매니페스트에 있다. 대략적 예약(`inexactAllowWhileIdle`)이라 Play에 신고할 정확한 알람 권한도 없다
+- 휴대폰 푸시 알림 등록은 결제에 **꼭 필요하지는 않다**. 결제 실패·환불을 앱 밖으로 알리려면 13장대로 켠다(2026-12-25)
+  - 연 구독 갱신 전 알림은 앱이 기기 안에 예약하는 로컬 알림이라 등록이 필요 없다(`flutter_local_notifications`). 대략적 예약(`inexactAllowWhileIdle`)이라 Play에 신고할 정확한 알람 권한도 없다
 - 이 문서의 "서버 알림·실시간 알림"은 **스토어가 우리 서버로 보내는 웹훅**이다. 휴대폰 푸시와 다르다(2-5, 3-6)
-- 나중에 원격 푸시를 넣으면 그때 APNs 키(애플 개발자 사이트 → Keys)와 Firebase 프로젝트가 생긴다. 결제와는 따로 정한다
 
 ## 0-2. 먼저 정할 것
 
@@ -796,3 +794,17 @@ SELECT id, user_id, product_id, state, purchased_at FROM iap_purchases WHERE rou
 - 애플: [Small Business Program](https://developer.apple.com/app-store/small-business-program/), [App Store Server Notifications](https://developer.apple.com/documentation/appstoreservernotifications), [In-App Purchase 키](https://developer.apple.com/documentation/appstoreserverapi/creating-api-keys-to-authorize-api-requests)
 - 구글: [결제 준비(Getting ready)](https://developer.android.com/google/play/billing/getting-ready), [15% 수수료와 계정 그룹](https://support.google.com/googleplay/android-developer/answer/10632485), [일회성 상품 만들기](https://support.google.com/googleplay/android-developer/answer/1153481), [실시간 개발자 알림](https://developer.android.com/google/play/billing/realtime_developer_notifications)
 - 세무·사업자: `docs/reports/2026-11-19-iap-pitfalls.md` 7장, ADR-0003
+
+## 13. 푸시 켜기 (#122)
+
+값이 하나라도 비면 앱에 '푸시 알림' 줄이 없고 서버는 아무것도 보내지 않는다. 앱과 서버를 따로 켜도 된다.
+
+- [ ] Firebase 콘솔에서 프로젝트를 만든다. Google 애널리틱스는 끈다(처리방침에 분석 SDK가 없다고 적었다)
+- [ ] 앱 두 개를 더한다: 안드로이드 `app.covebook`, 애플 `app.covebook`. 설정 파일은 내려받지 않아도 된다
+- [ ] 애플 개발자 사이트 → Keys에서 APNs 키(.p8)를 만들어 Firebase → 프로젝트 설정 → 클라우드 메시징에 올린다. 결제용 키와 다른 키다
+- [ ] 애플 개발자 사이트 → Identifiers → `app.covebook`에서 Push Notifications를 켜고, App Store 프로비저닝 프로필을 다시 만들어 GitHub 비밀값 `IOS_PROVISION_PROFILE`을 바꾼다. 위젯 프로필은 그대로 둔다
+- [ ] GitHub 저장소 변수(비밀 아님): `FIREBASE_PROJECT_ID`, `FIREBASE_SENDER_ID`, `FIREBASE_ANDROID_APP_ID`, `FIREBASE_ANDROID_API_KEY`, `FIREBASE_IOS_APP_ID`, `FIREBASE_IOS_API_KEY`
+- [ ] Google Cloud에서 서비스 계정을 만들고 역할은 'Firebase Cloud Messaging API 관리자'만 준다. JSON 키를 KoDeploy `FCM_SERVICE_ACCOUNT`에 넣는다(개발·운영 각각). 결제용 서비스 계정과 나눈다
+- [ ] 스토어 개인정보: App Store Connect는 '기기 ID'(앱 기능, 사용자와 연결됨, 추적 아님), Play 데이터 보안은 '기기 또는 기타 ID'(앱 기능)
+- [ ] 확인: 앱에서 내 정보 › 푸시 알림을 켜고 관리자 화면 › 응대 › 푸시 알림에서 '나에게 보내 보기'
+- 실패 까닭은 같은 화면 아래에 보인다. `APNs 키 설정 오류`면 셋째 줄, `서비스 계정 키 거절`이면 여섯째 줄을 다시 본다

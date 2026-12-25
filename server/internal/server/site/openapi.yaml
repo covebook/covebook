@@ -1169,6 +1169,7 @@ paths:
       description: 앱 '알림' 목록에 남는 안내(최근에 올린 것부터 100개). 지금 보이는 팝업과 이미 받은 팝업이고, 끄거나 기간이 끝나도 받은 사람에게는 남는다. 구매 권유(스토어로 보내는 팝업)는 없다.
       parameters:
         - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
+        - { name: v, in: query, description: '앱 버전(0.2.5). 관리자 화면이 업데이트를 권할 기기를 센다', schema: { type: string } }
       responses:
         "200":
           description: 안내 목록
@@ -1233,6 +1234,52 @@ paths:
                   recommendVersion: { type: string, description: 이보다 옛 앱에 업데이트를 권한다. 없으면 빈 글 }
                   message: { type: string, description: 운영자가 적은 까닭. 없으면 빈 글 }
         "400": { $ref: "#/components/responses/BadRequest" }
+  /push/device:
+    put:
+      tags: [푸시]
+      operationId: pushDevice
+      summary: 이 기기로 푸시 받기
+      description: 로그인 하나에 기기 하나다. 앱을 켤 때마다 다시 보내 살아 있음을 알린다(60일 동안 없으면 보내지 않는다). `service`와 `news`가 모두 꺼지면 지운다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fid, platform, service, news]
+              properties:
+                fid: { type: string, description: Firebase 설치 번호 }
+                platform: { type: string, enum: [ios, android] }
+                service: { type: boolean, description: 결제 · 문의 답변 }
+                news: { type: boolean, description: 운영자가 보내는 소식 }
+      responses:
+        "204": { description: 적음 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [푸시]
+      operationId: pushDeviceDelete
+      summary: 이 기기로 푸시 받지 않기
+      responses:
+        "204": { description: 지움 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /push/opened:
+    post:
+      tags: [푸시]
+      operationId: pushOpened
+      summary: 푸시를 눌러 앱을 엶
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: integer, format: int64, description: 푸시 data의 m }
+      responses:
+        "204": { description: 적음 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /popups/next:
     get:
       tags: [홈 팝업]
@@ -1241,6 +1288,7 @@ paths:
       description: 앱이 책장 탭을 열 때 한 번 묻는다. 켜져 있고 · 팝업으로 띄우게 했고(`showPopup`) · 기간 안이고 · 대상이 맞고 · 정한 횟수를 다 보지 않았고 · '다시 보지 않기'를 누르지 않은 팝업 가운데 최근에 만든 것 하나. 없으면 `popup`이 null이다.
       parameters:
         - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
+        - { name: v, in: query, description: '앱 버전(0.2.5). 관리자 화면이 업데이트를 권할 기기를 센다', schema: { type: string } }
       responses:
         "200":
           description: 띄울 팝업
@@ -2421,6 +2469,83 @@ paths:
         "204": { description: 저장함 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { description: 로그인하지 않음 }
+  /admin/push:
+    get:
+      tags: [관리자]
+      operationId: adminPush
+      summary: 푸시 상태와 결과
+      description: 켜져 있는지(`on`), 받을 수 있는 기기 수, 보낸 소식 100건과 결과, 최근 30일에 저절로 나간 알림과 실패 까닭. '보냄'은 FCM이 받았다는 뜻이고 휴대폰에 보였다는 뜻은 아니다.
+      security:
+        - adminSession: []
+      responses:
+        "200":
+          description: 상태
+          content:
+            application/json:
+              schema: { type: object, properties: { on: { type: boolean }, devices: { type: object }, items: { type: array, items: { type: object } }, auto: { type: array, items: { type: object } }, errors: { type: array, items: { type: object } } } }
+        "404": { description: 로그인하지 않음 }
+    post:
+      tags: [관리자]
+      operationId: adminPushCreate
+      summary: 소식 보내기 · 예약 · 나에게 보내 보기
+      description: 소식을 켠 기기에만 간다. 광고는 보낼 수 없다(`notAd` 확인, 스토어로 보내는 링크 금지). 10분 안에 같은 글이면 `409 push_duplicate`, 설정이 없는 서버면 `409 push_off`.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 60 }
+                body: { type: string, maxLength: 200 }
+                link: { type: string, enum: ["", notices, books, read, records, stats, inquiry] }
+                audience: { type: string, enum: [all, free, plus, admin] }
+                platform: { type: string, enum: [all, ios, android] }
+                scheduledAt: { type: [string, "null"], format: date-time, description: 비우면 지금 }
+                test: { type: boolean, description: 나에게만 }
+                notAd: { type: boolean }
+      responses:
+        "201":
+          description: 만듦
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: 로그인하지 않음 }
+        "409": { description: 설정이 없거나 방금 같은 글을 보냄 }
+  /admin/push/audience:
+    get:
+      tags: [관리자]
+      operationId: adminPushAudience
+      summary: 지금 보내면 받을 사람과 기기 수
+      security:
+        - adminSession: []
+      parameters:
+        - { name: audience, in: query, schema: { type: string, enum: [all, free, plus, admin], default: all } }
+        - { name: platform, in: query, schema: { type: string, enum: [all, ios, android], default: all } }
+      responses:
+        "200":
+          description: 수
+          content:
+            application/json:
+              schema: { type: object, properties: { people: { type: integer }, devices: { type: integer } } }
+        "404": { description: 로그인하지 않음 }
+  /admin/push/{id}/cancel:
+    post:
+      tags: [관리자]
+      operationId: adminPushCancel
+      summary: 예약 취소 · 보내던 것 멈추기
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: 멈춤 }
+        "404": { description: 로그인하지 않음 }
+        "409": { description: 이미 다 보냈거나 멈춤 }
   /admin/versions:
     get:
       tags: [관리자]

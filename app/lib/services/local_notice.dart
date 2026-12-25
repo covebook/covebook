@@ -9,6 +9,9 @@ import 'package:timezone/timezone.dart' as tz;
 final localNotices = FlutterLocalNotificationsPlugin();
 Future<bool>? _ready;
 
+/// 이 앱이 띄운 알림을 눌렀을 때(실어 둔 글이 있을 때만). 앱이 열려 있을 때 온 푸시가 쓴다(services/push.dart)
+void Function(String payload)? onLocalNoticeTap;
+
 Future<bool> initLocalNotices() => _ready ??= () async {
       try {
         // 초기화만으로는 권한을 묻지 않는다(묻는 때는 renewal_reminder askRenewalPermission)
@@ -17,6 +20,9 @@ Future<bool> initLocalNotices() => _ready ??= () async {
             android: AndroidInitializationSettings('@mipmap/ic_launcher'),
             iOS: DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false),
           ),
+          onDidReceiveNotificationResponse: (r) {
+            if (r.payload case final p?) onLocalNoticeTap?.call(p);
+          },
         );
         return true;
       } catch (e) {

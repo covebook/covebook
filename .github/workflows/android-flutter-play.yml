@@ -127,7 +127,11 @@ jobs:
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=SYNC_URL="$SERVER_URL" \
             --dart-define=API_URL="$SERVER_URL" \
-            --dart-define=IAP="$IAP_ENABLED"
+            --dart-define=IAP="$IAP_ENABLED" \
+            --dart-define=FIREBASE_PROJECT_ID="${{ vars.FIREBASE_PROJECT_ID }}" \
+            --dart-define=FIREBASE_SENDER_ID="${{ vars.FIREBASE_SENDER_ID }}" \
+            --dart-define=FIREBASE_ANDROID_APP_ID="${{ vars.FIREBASE_ANDROID_APP_ID }}" \
+            --dart-define=FIREBASE_ANDROID_API_KEY="${{ vars.FIREBASE_ANDROID_API_KEY }}"
 
       - name: Upload AAB artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
