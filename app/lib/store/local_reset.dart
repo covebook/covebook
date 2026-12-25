@@ -27,6 +27,7 @@ import 'library_store.dart' show forgetLayoutWait;
 import 'no_book_photo.dart';
 import 'onboarding_store.dart';
 import 'placement_store.dart';
+import 'reading_reminder.dart' show cancelReadingReminder;
 import 'reading_store.dart';
 import 'settings_store.dart';
 import 'skin_store.dart' show resetSkin;
@@ -97,6 +98,7 @@ Future<void> wipeLocalData() async {
   Onboarding.instance.forget();
   await cancelRenewalReminder().catchError((_) {});
   await YearNotices.instance.forget().catchError((_) {});
+  await cancelReadingReminder().catchError((_) {});
   // 설정은 남기지만 그 안의 내 기록(읽기 탭에 올려 둔 책 · 독서의 배경)은 지운다. 홈 화면 위젯의 책장 그림도
   await SettingsStore.instance.load();
   SettingsStore.instance.set({'readList': <String>[], 'timerScene': null}, fromAccount: true);

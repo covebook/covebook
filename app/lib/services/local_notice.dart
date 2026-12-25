@@ -1,5 +1,5 @@
-// 기기 알림 예약(앱을 열지 않아도 정한 때에 뜬다): 구독 갱신 전 알림(renewal_reminder) · 새해 책장 안내(year_notice)가 같이 쓴다.
-// 권한은 여기서 묻지 않는다. 알림을 받지 않는 폰이면 조용히 넘어간다(기준은 앱 안 '알림')
+// 기기 알림 예약(앱을 열지 않아도 정한 때에 뜬다): 구독 갱신 전 알림(renewal_reminder) · 새해 책장 안내(year_notice) · 독서 알림(reading_reminder)이 같이 쓴다.
+// 권한은 사용자가 무엇을 켜거나 산 때만 묻는다([askNoticePermission]). 알림을 받지 않는 폰이면 조용히 넘어간다(기준은 앱 안 '알림')
 library;
 
 import 'package:flutter/foundation.dart';
@@ -25,8 +25,18 @@ Future<bool> initLocalNotices() => _ready ??= () async {
       }
     }();
 
-/// [at]에 알림을 건다(같은 번호면 바꾼다)
-Future<void> scheduleNotice({required int id, required DateTime at, required String title, required String body, required AndroidNotificationChannel channel}) => localNotices.zonedSchedule(
+/// 알림 권한을 묻고 받을 수 있는지 돌려준다. 이미 고른 사람에게는 기기가 다시 묻지 않는다
+Future<bool> askNoticePermission() async {
+  if (!await initLocalNotices()) return false;
+  final android = localNotices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  // 안드로이드 12까지는 물을 것이 없다: 기기 설정에서 껐는지만 본다
+  if (android != null) return await android.requestNotificationsPermission() ?? await android.areNotificationsEnabled() ?? false;
+  final ios = localNotices.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+  return await ios?.requestPermissions(alert: true, sound: true) ?? false;
+}
+
+/// [at]에 알림을 건다(같은 번호면 바꾼다). [daily]면 그때부터 날마다 같은 시각
+Future<void> scheduleNotice({required int id, required DateTime at, required String title, required String body, required AndroidNotificationChannel channel, bool daily = false}) => localNotices.zonedSchedule(
       id: id,
       title: title,
       body: body,
@@ -37,4 +47,5 @@ Future<void> scheduleNotice({required int id, required DateTime at, required Str
       ),
       // 정확한 시각 알람 권한을 쓰지 않는다. 몇 분 늦어도 되는 안내다
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: daily ? DateTimeComponents.time : null,
     );

@@ -61,8 +61,7 @@ Future<void> askRenewalPermission() async {
   try {
     if (await KvStore.get(_askedKey) != null) return;
     await KvStore.set(_askedKey, '1');
-    await localNotices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
-    await localNotices.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(alert: true, sound: true);
+    await askNoticePermission();
   } catch (e) {
     debugPrint('renewal permission: $e');
   }
