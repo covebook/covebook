@@ -46,6 +46,7 @@ import '../store/library_model.dart';
 import '../store/no_book_photo.dart';
 import '../store/photo_sweep.dart' show sweepPhotos;
 import '../store/mini_timer_store.dart';
+import '../store/reading_reminder.dart' show syncReadingReminder;
 import '../store/reading_store.dart';
 import '../store/settings_store.dart';
 import '../store/year_notice.dart' show YearNotices;
@@ -201,6 +202,7 @@ class _AppShellState extends State<AppShell> {
       }).whenComplete(() {
         books.watch();
         YearNotices.instance.start();
+        syncReadingReminder();
         // 서버 동기화(서버 주소가 있는 빌드만): 연도 책장 확인 뒤에 시작한다(받는 도중의 서재로 한 해를 남기지 않게)
         SyncService.instance.start();
         // 결제를 켠 빌드: 스토어가 주는 거래를 듣기 시작한다(끝내지 않은 거래가 여기서 다시 온다)
