@@ -2482,7 +2482,7 @@ paths:
           description: 상태
           content:
             application/json:
-              schema: { type: object, properties: { on: { type: boolean }, devices: { type: object }, items: { type: array, items: { type: object } }, auto: { type: array, items: { type: object } }, errors: { type: array, items: { type: object } } } }
+              schema: { type: object, properties: { on: { type: boolean }, devices: { type: object }, items: { type: array, items: { type: object } }, auto: { type: array, items: { type: object } }, errors: { type: array, items: { type: object } }, schedules: { type: array, description: 정기 푸시, items: { type: object } } } }
         "404": { description: 로그인하지 않음 }
     post:
       tags: [관리자]
@@ -2546,6 +2546,78 @@ paths:
         "204": { description: 멈춤 }
         "404": { description: 로그인하지 않음 }
         "409": { description: 이미 다 보냈거나 멈춤 }
+  /admin/push-schedules:
+    post:
+      tags: [관리자]
+      operationId: adminPushScheduleCreate
+      summary: 정기 푸시 만들기
+      description: 매일 · 매주 · 매달 같은 소식을 보낸다. 만들면 켜진다. 서버가 꺼져 있어 두 시간 넘게 늦은 회차는 보내지 않는다. 설정이 없는 서버면 `409 push_off`.
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushSchedule" }
+      responses:
+        "201":
+          description: 만듦
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 }, nextAt: { type: string, format: date-time, description: 다음 회차 } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: 로그인하지 않음 }
+  /admin/push-schedules/{id}:
+    post:
+      tags: [관리자]
+      operationId: adminPushScheduleUpdate
+      summary: 정기 푸시 고치기(통째로, 저장하면 켜진다)
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushSchedule" }
+      responses:
+        "200":
+          description: 고침
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: integer, format: int64 }, nextAt: { type: string, format: date-time, description: 다음 회차 } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: 없거나 로그인하지 않음 }
+    delete:
+      tags: [관리자]
+      operationId: adminPushScheduleDelete
+      summary: 정기 푸시 지우기(보낸 결과는 남는다)
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: 지움 }
+        "404": { description: 없거나 로그인하지 않음 }
+  /admin/push-schedules/{id}/enabled:
+    post:
+      tags: [관리자]
+      operationId: adminPushScheduleEnabled
+      summary: 정기 푸시 멈추기 · 다시 켜기
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        "204": { description: 바꿈 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: 없거나 로그인하지 않음 }
   /admin/versions:
     get:
       tags: [관리자]
@@ -5822,6 +5894,21 @@ components:
                     createdAt: { type: string, format: date-time }
 
   schemas:
+    PushSchedule:
+      type: object
+      required: [title, every, time, notAd]
+      properties:
+        title: { type: string, maxLength: 60 }
+        body: { type: string, maxLength: 200 }
+        link: { type: string, enum: ["", notices, books, read, records, stats, inquiry] }
+        audience: { type: string, enum: [all, free, plus, admin] }
+        platform: { type: string, enum: [all, ios, android] }
+        every: { type: string, enum: [day, week, month] }
+        weekdays: { type: array, description: 매주일 때 요일(0 일요일 ~ 6 토요일), items: { type: integer, minimum: 0, maximum: 6 } }
+        monthDay: { type: integer, minimum: 0, maximum: 31, description: 매달일 때 날. 그 달에 없으면 마지막 날 }
+        time: { type: string, description: 한국 시간 HH:MM(08:00 ~ 20:59) }
+        endsOn: { type: string, description: 이날까지(YYYY-MM-DD). 비우면 멈출 때까지 }
+        notAd: { type: boolean }
     LiveVersion:
       type: object
       properties:

@@ -807,4 +807,5 @@ SELECT id, user_id, product_id, state, purchased_at FROM iap_purchases WHERE rou
 - [ ] Google Cloud에서 서비스 계정을 만들고 역할은 'Firebase Cloud Messaging API 관리자'만 준다. JSON 키를 KoDeploy `FCM_SERVICE_ACCOUNT`에 넣는다(개발·운영 각각). 결제용 서비스 계정과 나눈다
 - [ ] 스토어 개인정보: App Store Connect는 '기기 ID'(앱 기능, 사용자와 연결됨, 추적 아님), Play 데이터 보안은 '기기 또는 기타 ID'(앱 기능)
 - [ ] 확인: 앱에서 내 정보 › 푸시 알림을 켜고 관리자 화면 › 응대 › 푸시 알림에서 '나에게 보내 보기'
+- 정기 푸시(매일 · 매주 · 매달)는 같은 화면에서 만든다. 아침 8시부터 밤 9시 전까지만 고를 수 있고, 서버가 꺼져 있어 두 시간 넘게 늦은 회차는 보내지 않는다
 - 실패 까닭은 같은 화면 아래에 보인다. `APNs 키 설정 오류`면 셋째 줄, `서비스 계정 키 거절`이면 여섯째 줄을 다시 본다
