@@ -236,10 +236,13 @@ func (s *Server) wakePush() {
 	}
 }
 
-// pushRound는 한 바퀴다: 결제 고지를 글로 만들고 → 때가 된 글을 기기마다 나누고 → 보내고 → 다 보낸 글을 닫는다
+// pushRound는 한 바퀴다: 결제 고지와 때가 된 정기 푸시를 글로 만들고 → 때가 된 글을 기기마다 나누고 → 보내고 → 다 보낸 글을 닫는다
 func (s *Server) pushRound(ctx context.Context) error {
 	if err := s.pushFromNotices(ctx); err != nil {
 		return fmt.Errorf("notices: %w", err)
+	}
+	if err := s.pushFromSchedules(ctx, time.Now()); err != nil {
+		return fmt.Errorf("schedules: %w", err)
 	}
 	for {
 		more, err := s.pushExpand(ctx)
@@ -563,6 +566,7 @@ type pushItem struct {
 	Failed      int64      `json:"failed"`
 	Skipped     int64      `json:"skipped"`
 	Opened      int64      `json:"opened"`
+	Repeat      bool       `json:"repeat"` // 정기 푸시의 한 회차
 }
 
 // adminPush는 푸시가 켜져 있는지, 받을 수 있는 기기 수, 보낸 소식과 최근 30일의 자동 알림을 준다. GET /admin/push
@@ -579,8 +583,9 @@ func (s *Server) adminPush(w http.ResponseWriter, r *http.Request) error {
 			Service int64 `json:"service"`
 			News    int64 `json:"news"`
 		} `json:"devices"`
-		Items []pushItem `json:"items"`
-		Auto  []struct {
+		Items     []pushItem         `json:"items"`
+		Schedules []pushScheduleItem `json:"schedules"`
+		Auto      []struct {
 			Kind   string `json:"kind"`
 			Sent   int64  `json:"sent"`
 			Failed int64  `json:"failed"`
@@ -598,12 +603,15 @@ func (s *Server) adminPush(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := s.DB.Query(ctx, `SELECT m.id, m.title, m.body, m.link, m.audience, m.platform, m.status, m.scheduled_at, m.created_by, m.created_at, m.finished_at,
-		count(p.id), count(p.id) FILTER (WHERE p.status='sent'), count(p.id) FILTER (WHERE p.status='failed'), count(p.id) FILTER (WHERE p.status='skipped'), count(p.opened_at)
+		count(p.id), count(p.id) FILTER (WHERE p.status='sent'), count(p.id) FILTER (WHERE p.status='failed'), count(p.id) FILTER (WHERE p.status='skipped'), count(p.opened_at), COALESCE(m.source LIKE 'schedule:%', false)
 		FROM push_messages m LEFT JOIN push_deliveries p ON p.message_id=m.id WHERE m.kind='news' GROUP BY m.id ORDER BY m.id DESC LIMIT 100`)
 	if err != nil {
 		return err
 	}
 	if out.Items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[pushItem]); err != nil {
+		return err
+	}
+	if out.Schedules, err = s.pushSchedules(ctx); err != nil {
 		return err
 	}
 	if rows, err = s.DB.Query(ctx, `SELECT m.kind, count(*) FILTER (WHERE p.status='sent'), count(*) FILTER (WHERE p.status='failed'), count(p.opened_at)

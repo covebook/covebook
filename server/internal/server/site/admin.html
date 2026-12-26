@@ -2675,9 +2675,20 @@ function pushView() {
       ['아이폰', num(n.ios || 0) + '대'], ['안드로이드', num(n.android || 0) + '대'], ['결제 · 문의 답변을 켬', num(n.service || 0) + '대'], ['소식을 켬', num(n.news || 0) + '대']
     ])]));
     if (d.on) v.appendChild(pushForm());
+    if (d.on) v.appendChild(panel('정기 푸시', '매일 · 매주 · 매달 같은 소식을 저절로 보내요. 한 회차마다 아래 보낸 소식에 한 줄씩 남아요.', [
+      el('div', { cls: 'bar' }, [btn('새 정기 푸시', function () { pushPlan(null); }, 'main')]),
+      grid({ rows: d.schedules || [], open: pushPlan, empty: empty('아직 정기 푸시가 없어요', ''), cols: [
+        { k: 'enabled', name: '상태', text: function (p) { return p.enabled ? '켜짐' : '멈춤'; }, node: function (p) { return tag(p.enabled ? 'ok' : '', p.enabled ? '켜짐' : '멈춤'); } },
+        { k: 'title', name: '제목', wrap: true },
+        { k: 'every', name: '보내는 때', text: pushEvery },
+        { k: 'audience', name: '대상', text: function (p) { return popupAudiences[p.audience] + (p.platform === 'all' ? '' : ', ' + popupPlatforms[p.platform]); } },
+        { k: 'nextAt', name: '다음', text: function (p) { return when(p.nextAt); } }, { k: 'lastAt', name: '마지막', text: function (p) { return when(p.lastAt); } }, { k: 'rounds', name: '보낸 회차', num: true }
+      ] })
+    ]));
     v.appendChild(grid({ title: '보낸 소식', rows: d.items || [], open: pushOpen, empty: empty('아직 보낸 소식이 없어요', ''), cols: [
       { k: 'status', name: '상태', text: function (p) { return pushStates[p.status][1]; }, node: function (p) { var s = pushStates[p.status]; return tag(s[0], s[1]); } },
       { k: 'title', name: '제목', wrap: true },
+      { k: 'repeat', name: '종류', text: function (p) { return p.repeat ? '정기' : '한 번'; } },
       { k: 'audience', name: '대상', text: function (p) { return popupAudiences[p.audience] + (p.platform === 'all' ? '' : ', ' + popupPlatforms[p.platform]); } },
       { k: 'scheduledAt', name: '보내는 때', text: function (p) { return when(p.scheduledAt); } },
       { k: 'total', name: '대상 기기', num: true }, { k: 'sent', name: '보냄', num: true }, { k: 'failed', name: '실패', num: true }, { k: 'opened', name: '눌러서 엶', num: true }
@@ -2726,6 +2737,70 @@ function pushForm() {
     el('label', { cls: 'bar' }, [agree, el('span', { text: '광고나 구매 권유가 아니에요' })]),
     el('div', { cls: 'bar' }, [tryIt, send])
   ]);
+}
+// 정기 푸시: 규칙 하나를 만들고 고친다(push_schedule.go). 저장하면 켜진다
+var pushDays = ['일', '월', '화', '수', '목', '금', '토'];
+function pushEvery(p) {
+  var days = (p.weekdays || []).slice().sort(function (a, b) { return (a || 7) - (b || 7); }).map(function (i) { return pushDays[i]; }).join(' · ');
+  return (p.every === 'day' ? '매일 ' : p.every === 'week' ? '매주 ' + days + ' ' : '매달 ' + p.monthDay + '일 ') + p.time + (p.endsOn ? ', ' + p.endsOn + '까지' : '');
+}
+function pushPlan(p) {
+  var isNew = !p;
+  p = p || { title: '', body: '', link: '', audience: 'all', platform: 'all', every: 'week', weekdays: [], monthDay: 1, time: '10:00', endsOn: '' };
+  var d = drawer(isNew ? '새 정기 푸시' : '정기 푸시 고치기', isNew ? '' : pushEvery(p) + (p.enabled ? '' : ' (멈춤)'));
+  var title = input({ label: '알림 제목', max: 60 }), body = area({ label: '알림 내용', max: 200, value: p.body });
+  title.value = p.title;
+  body.rows = 2;
+  var link = choose({ label: '누르면 여는 곳', options: options(pushLinkNames), value: p.link }), aud = choose({ label: '받는 사람', options: options(popupAudiences), value: p.audience }), plat = choose({ label: '기기', options: options(popupPlatforms), value: p.platform });
+  var every = choose({ label: '얼마나 자주', options: [['day', '매일'], ['week', '매주'], ['month', '매달']], value: p.every, change: paint });
+  var dates = [];
+  for (var i = 1; i <= 31; i++) dates.push([i, i + '일']);
+  var date = choose({ label: '보내는 날', options: dates, value: p.monthDay || 1 });
+  var time = input({ label: '보내는 시각', type: 'time' }), end = input({ label: '끝나는 날', type: 'date' });
+  time.value = p.time; time.min = '08:00'; time.max = '20:59'; end.value = p.endsOn;
+  var checks = [1, 2, 3, 4, 5, 6, 0].map(function (n) { var c = el('input', { type: 'checkbox' }); c.checked = p.weekdays.indexOf(n) >= 0; return { n: n, node: c }; });
+  var week = el('div', { cls: 'wide', role: 'group', 'aria-label': '보내는 요일' }, [el('div', { cls: 'bar' }, checks.map(function (c) { return el('label', {}, [c.node, ' ' + pushDays[c.n]]); }))]);
+  var month = field('보내는 날', date, '그 달에 없는 날이면 마지막 날에 보내요'), agree = el('input', { type: 'checkbox' });
+  function paint() { week.style.display = every.value === 'week' ? '' : 'none'; month.style.display = every.value === 'month' ? '' : 'none'; }
+  paint();
+  function value() {
+    return { title: title.value.trim(), body: body.value.trim(), link: link.value, audience: aud.value, platform: plat.value, every: every.value, monthDay: every.value === 'month' ? date.value : 0,
+      weekdays: every.value === 'week' ? checks.filter(function (c) { return c.node.checked; }).map(function (c) { return c.n; }) : [], time: time.value, endsOn: end.value, notAd: agree.checked };
+  }
+  function finish(text) { return function () { toast(text); d.close(); pushView(); }; }
+  var tryIt = btn('나에게 보내 보기', function () {
+    var o = value();
+    tryIt.disabled = true;
+    api('POST', '/admin/push', { title: o.title, body: o.body, link: o.link, test: true }).then(function () { toast('내 기기로 보냈어요. 곧 도착해요.'); }).catch(failed).then(function () { tryIt.disabled = false; });
+  });
+  var save = btn(isNew ? '만들기' : p.enabled ? '저장' : '저장하고 켜기', function () {
+    var o = value();
+    if (!o.title) { toast('제목을 적어 주세요.', true); return; }
+    if (o.every === 'week' && !o.weekdays.length) { toast('보낼 요일을 하나 이상 골라 주세요.', true); return; }
+    if (!o.time || o.time < '08:00' || o.time >= '21:00') { toast('보내는 시각은 아침 8시부터 밤 8시 59분 사이로 골라 주세요.', true); return; }
+    if (!o.notAd) { toast('광고가 아닌지 확인하고 표시해 주세요.', true); return; }
+    ask({
+      title: isNew ? '이 정기 푸시를 만들까요?' : '이 정기 푸시를 저장할까요?', ok: isNew ? '만들기' : '저장', body: '멈추기 전까지 저절로 나가요.' + (o.every === 'day' ? ' 매일 받으면 알림을 끄는 사람이 늘 수 있어요.' : ''),
+      facts: [['제목', o.title], ['내용', o.body || '없음'], ['누르면', pushLinkNames[o.link]], ['받는 사람', popupAudiences[o.audience] + ', ' + popupPlatforms[o.platform]], ['보내는 때', pushEvery(o)]]
+    }).then(function (yes) {
+      if (!yes) return;
+      save.disabled = true;
+      api('POST', '/admin/push-schedules' + (isNew ? '' : '/' + p.id), o).then(function (r) { finish('저장했어요. 다음은 ' + when(r.nextAt) + '이에요.')(); }).catch(function (e) { save.disabled = false; failed(e); });
+    });
+  }, 'main');
+  d.body.appendChild(el('div', { cls: 'formgrid' }, [
+    el('div', { cls: 'wide' }, [field('제목', title, '60자까지')]), el('div', { cls: 'wide' }, [field('내용', body, '200자까지. 휴대폰에서는 두세 줄만 보여요')]),
+    field('얼마나 자주', every), month, field('보내는 시각', time, '아침 8시부터 밤 8시 59분까지'), week, field('끝나는 날', end, '비우면 멈출 때까지 보내요'),
+    field('받는 사람', aud), field('기기', plat), field('누르면 여는 곳', link)
+  ]));
+  d.body.appendChild(el('label', { cls: 'bar' }, [agree, el('span', { text: '광고나 구매 권유가 아니에요' })]));
+  d.body.appendChild(el('div', { cls: 'bar' }, [save, tryIt,
+    isNew ? null : p.enabled ? btn('멈추기', function () { api('POST', '/admin/push-schedules/' + p.id + '/enabled', { enabled: false }).then(finish('멈췄어요.')).catch(failed); }) : btn('그대로 켜기', function () { api('POST', '/admin/push-schedules/' + p.id + '/enabled', { enabled: true }).then(finish('다시 켰어요.')).catch(failed); }),
+    isNew ? null : btn('지우기', function () {
+      ask({ title: '이 정기 푸시를 지울까요?', ok: '지우기', danger: true, body: '더는 나가지 않아요. 이미 보낸 소식과 결과는 남아요.', facts: [['제목', p.title], ['보내는 때', pushEvery(p)]] }).then(function (yes) { if (yes) api('DELETE', '/admin/push-schedules/' + p.id).then(finish('지웠어요.')).catch(failed); });
+    })
+  ]));
+  if (isNew) title.focus();
 }
 function pushOpen(p) {
   var live = p.status === 'scheduled' || p.status === 'sending';
@@ -3086,7 +3161,7 @@ var auditRules = [
   [/^GET \/admin\/iap\/stats$/, '결제 현황 봄'], [/^GET \/admin\/iap\/monthly$/, '월별 결제 집계 봄'],
   [/^POST \/admin\/support$/, '결제 문의 처리 기록 적음'], [/^POST \/admin\/support\/(\d+)$/, '결제 문의 처리 기록 $1번 고침'], [/^GET \/admin\/support$/, '결제 문의 처리 기록 봄'],
   [/^POST \/admin\/popups$/, '홈 팝업 만듦'], [/^POST \/admin\/popups\/images$/, '홈 팝업 그림 올림'], [/^POST \/admin\/popups\/(\d+)$/, '홈 팝업 $1번 고침'], [/^POST \/admin\/popups\/(\d+)\/enabled$/, '홈 팝업 $1번 켜고 끔'], [/^DELETE \/admin\/popups\/(\d+)$/, '홈 팝업 $1번 지움'],
-  [/^POST \/admin\/push$/, '푸시 알림 보냄'], [/^POST \/admin\/push\/(\d+)\/cancel$/, '푸시 알림 멈춤'], [/^GET \/admin\/push(\/audience)?$/, '푸시 알림 봄'],
+  [/^POST \/admin\/push$/, '푸시 알림 보냄'], [/^POST \/admin\/push\/(\d+)\/cancel$/, '푸시 알림 멈춤'], [/^POST \/admin\/push-schedules$/, '정기 푸시 만듦'], [/^POST \/admin\/push-schedules\/(\d+)$/, '정기 푸시 $1번 고침'], [/^POST \/admin\/push-schedules\/(\d+)\/enabled$/, '정기 푸시 $1번 켜거나 멈춤'], [/^DELETE \/admin\/push-schedules\/(\d+)$/, '정기 푸시 $1번 지움'], [/^GET \/admin\/push(\/audience)?$/, '푸시 알림 봄'],
   [/^POST \/admin\/app-update\/ios$/, '아이폰 업데이트 권유 · 강제 바꿈'], [/^POST \/admin\/app-update\/android$/, '안드로이드 업데이트 권유 · 강제 바꿈'], [/^GET \/admin\/app-update$/, '앱 업데이트 봄'],
   [/^POST \/admin\/reports\/(\d+)\/resolve$/, '신고 $1번 처리'], [/^GET \/admin\/reports$/, '신고 봄'],
   [/^POST \/admin\/alert\/test$/, '경보 시험 보냄'], [/^POST \/admin\/logout$/, '나감'],
