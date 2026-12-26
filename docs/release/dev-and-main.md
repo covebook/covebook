@@ -20,20 +20,6 @@
 
 급한 고침도 같은 길로 간다(`dev`에서 고치고 PR).
 
-## 결제 키트 v0.15.1 되돌리는 법 (2026-12-24 운영에 냄, 다음 운영 배포 때 이 절을 지운다)
-
-- 결제 DB에 017(테이블 하나)과 023(칸 둘)이 더해졌다. 운영 확인: `iap probe ok: route=apple`, 실패한 알림 0
-- 배포 뒤에는 옛 서버가 새로 켜지지 않는다. 문제가 생기면 고쳐서 다시 내는 것이 먼저다. 꼭 되돌려야 하면 운영 DB에서 아래를 돌리고 옛 버전을 배포한다. 일부 환불의 비율은 사라지고, 다시 올린 뒤 관리자 '스토어에 다시 묻기'로 채운다
-
-```sql
-BEGIN;
-ALTER TABLE iap_purchases DROP COLUMN refund_milli_percent;
-ALTER TABLE iap_withdrawn_purchases DROP COLUMN refund_milli_percent;
-DROP TABLE iap_rate;
-DELETE FROM iapkit_schema_history WHERE version IN (17, 23);
-COMMIT;
-```
-
 ## 스토어에 앱 내기
 
 1. `dev` → `main` PR을 머지하고 운영 서버 배포가 끝났는지 본다.
@@ -86,7 +72,7 @@ KoDeploy에서 앱을 하나 더 만든다.
 | `KODEPLOY_DEV_APP_ID` | 개발 앱 id (KoDeploy 앱 설정 › GitHub Actions) |
 | `DEV_SERVER_URL` | 개발 서버 주소. `https://`로 시작하고 끝에 `/`가 없어야 한다 |
 
-브라우저를 거치는 로그인(아이폰의 Google, 안드로이드의 Apple, 관리자 페이지)은 Google · Apple · 카카오 콘솔에 개발 서버의 콜백 주소(`/auth/google/callback`, `/auth/apple/callback`, `/auth/kakao/callback`)를 더 등록해야 된다. 카카오, 안드로이드의 Google, 아이폰의 Apple은 등록 없이 된다. Google은 2026-12-24에 등록했다(아이폰의 Google 로그인 확인).
+브라우저를 거치는 로그인(아이폰의 Google, 안드로이드의 Apple, 관리자 페이지)은 Google · Apple · 카카오 콘솔에 개발 서버의 콜백 주소(`/auth/google/callback`, `/auth/apple/callback`, `/auth/kakao/callback`)를 더 등록해야 된다. 카카오, 안드로이드의 Google, 아이폰의 Apple은 등록 없이 된다. Google은 2026-12-24에 등록했다(아이폰의 Google 로그인 확인). 카카오(관리자 페이지)와 Apple(안드로이드, Services ID `app.covebook.signin`의 도메인 · Return URL)도 2026-12-24에 등록했다. 둘 다 실제 로그인은 아직 확인 전이다.
 
 첫 운영자는 개발용 앱에서 로그인한 뒤 개발 DB에서 한 명을 올린다([`server/README.md`](../../server/README.md) 관리자 페이지).
 

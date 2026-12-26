@@ -32,6 +32,8 @@ type Server struct {
 	IAP               *iapkit.Kit   // 결제(github.com/dj258255/iapkit). 결제가 꺼져 있으면 경로가 없다
 	reports           *storeReports // 두 스토어의 다운로드 보고서(store_downloads.go)
 	versions          *versionBoard // 지금 나가 있는 서버 · 앱의 버전(live_versions.go)
+	fcm               *pusher       // 푸시(push.go). 서비스 계정이 없으면 nil
+	pushWake          chan struct{}
 	alerts            *alerter      // 운영 경보를 디스코드로 보낸다(alert.go). 설정이 없으면 nil
 	deviceLimit       deviceLimiter // 기기 계정 만들기의 속도 제한(device_limit.go)
 	searchLimit       deviceLimiter // 책 검색의 속도 제한
@@ -314,6 +316,18 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /admin/usage", wrap(s.adminUsage))
 	m.HandleFunc("GET /admin/audit", wrap(s.adminAuditList))
 	m.HandleFunc("POST /admin/alert/test", wrap(s.adminAlertTest))
+	m.HandleFunc("GET /app/version", wrap(s.appVersion))
+	m.HandleFunc("PUT /push/device", wrap(s.pushDevice))
+	m.HandleFunc("DELETE /push/device", wrap(s.pushDeviceDelete))
+	m.HandleFunc("POST /push/opened", wrap(s.pushOpened))
+	m.HandleFunc("GET /admin/push", wrap(s.adminPush))
+	m.HandleFunc("GET /admin/push/audience", wrap(s.adminPushAudience))
+	m.HandleFunc("POST /admin/push", wrap(s.adminPushCreate))
+	m.HandleFunc("POST /admin/push/{id}/cancel", wrap(s.adminPushCancel))
+	m.HandleFunc("POST /admin/push-schedules", wrap(s.adminPushScheduleSave))
+	m.HandleFunc("POST /admin/push-schedules/{id}", wrap(s.adminPushScheduleSave))
+	m.HandleFunc("POST /admin/push-schedules/{id}/enabled", wrap(s.adminPushScheduleEnabled))
+	m.HandleFunc("DELETE /admin/push-schedules/{id}", wrap(s.adminPushScheduleDelete))
 	m.HandleFunc("POST /events", wrap(s.events))
 	m.HandleFunc("POST /errors", wrap(s.clientErrors))
 	m.HandleFunc("GET /admin/errors", wrap(s.adminClientErrors))
@@ -337,6 +351,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /admin/users/{id}/memo", wrap(s.adminMemo))
 	m.HandleFunc("GET /admin/system", wrap(s.adminSystem))
 	m.HandleFunc("GET /admin/versions", wrap(s.adminVersions))
+	m.HandleFunc("GET /admin/app-update", wrap(s.adminAppUpdate))
+	m.HandleFunc("POST /admin/app-update/{platform}", wrap(s.adminAppUpdateSave))
 	m.HandleFunc("POST /admin/ai", wrap(s.adminAI))
 	m.HandleFunc("GET /admin/overview", wrap(s.adminOverview))
 	m.HandleFunc("GET /admin/inquiries", wrap(s.adminInquiries))
@@ -402,8 +418,9 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 }
 func New(db *pgxpool.Pool) *Server {
 	gateway, err := llm.New(os.Getenv("LLM_KEYS"), os.Getenv("GEMINI_MODEL"), os.Getenv("OPENAI_MODEL"), nil)
-	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}, eraseLimit: deviceLimiter{rule: eraseRule}, userLimit: deviceLimiter{rule: userRule}, syncSlots: slots{max: syncSlots}, fileSlots: slots{max: fileSlots}}
+	s := &Server{DB: db, HTTP: &http.Client{Timeout: 8 * time.Second}, LLM: gateway, ConfigError: err, searchCache: make(map[string]searchEntry), deletions: make(map[string]deletionEntry), deletionWake: make(chan struct{}, 1), pushWake: make(chan struct{}, 1), searchLimit: deviceLimiter{rule: searchRule}, eraseLimit: deviceLimiter{rule: eraseRule}, userLimit: deviceLimiter{rule: userRule}, syncSlots: slots{max: syncSlots}, fileSlots: slots{max: fileSlots}}
 	s.alerts = newAlerterFromEnv()
+	s.fcm = newPusher(os.Getenv(envFCM))
 	s.reports = newStoreReports()
 	s.versions = newVersionBoard()
 	s.askAI = geminiFromEnv()

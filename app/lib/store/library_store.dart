@@ -2,6 +2,8 @@
 // 책장을 그리는 데 필요한 읽기만 먼저 옮긴 것. 숨긴 책(hidden_at: 지웠지만 연도 책장에 남긴 책)은 화면용 서재에서 뺀다. 쓰기·동기화는 아직
 library;
 
+import 'dart:convert' show jsonEncode;
+
 import '../db/library_write.dart' show localDataChanged;
 import '../db/kv_store.dart';
 import '../domain/sample_cleanup.dart';
@@ -12,11 +14,13 @@ import '../domain/library.dart' show ReadStatus;
 import '../domain/cover_artworks.dart' show isCoverArtworkId;
 import '../domain/cover_url.dart';
 import '../domain/geometry.dart';
+import '../domain/clear_view.dart' show clearShelves;
 import '../domain/layout.dart';
-import '../domain/layout_engine.dart' show checkSpace, fitOverflow, frontsToLine;
+import '../domain/layout_engine.dart' show BookMap, checkSpace, fitOverflow, frontsToLine;
 import '../domain/shelf_scene.dart' show resolveLeans;
 import '../domain/types.dart';
 import 'files.dart' show localImage, rememberImageBase;
+import 'library_read.dart' show tagsOfColumn;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, DatabaseExecutor;
 
@@ -148,8 +152,9 @@ Future<Library> loadLibrary() async {
     all = cleaned;
   }
   var layout = ShelfLayout(all.shelves, [for (final p in all.placements) if (shown.contains(p.bookId)) p], [for (final id in all.drawer) if (shown.contains(id)) id]);
-  layout = await _frontsToLineOnce(layout, books);
+  layout = await _fixOnce('layout:fronts-to-line', layout, books, frontsToLine);
   layout = await _fitOverflowOnLoad(layout, books);
+  layout = await _fixOnce('layout:clear-shelves', layout, books, clearShelves);
   return Library(books, layout);
 }
 
@@ -166,27 +171,26 @@ Future<ShelfLayout> _fitOverflowOnLoad(ShelfLayout layout, List<Book> books) asy
   return next;
 }
 
-/// 예전 돌리기 · '기본'으로 앞줄보다 뒤에 선 표지 책을 앞줄로 옮긴 적이 있는지(기기 값. 로그아웃하면 지워져, 다음에 앱을 켜고 받은 서재에도 한 번 더 한다)
-const _frontsToLineKey = 'layout:fronts-to-line';
-bool _frontsToLineDone = false;
+final _fixed = <String>{};
 
-/// 업데이트 뒤 서재를 처음 읽을 때 한 번(2026-12-07 사용자 '정면 보이는 책들이 붕 떠 있다' → 기존 책도 한 번에 앞줄로):
-/// 똑바로 섰는데 뒤에 있는 표지 책만 앞줄로(domain frontsToLine). 책장이 빈 동안은 미뤄 둔다(동기화로 받을 서재까지 옮기게).
-/// 그 뒤로는 '앞뒤 위치'로 뒤에 둔 책을 건드리지 않는다
-Future<ShelfLayout> _frontsToLineOnce(ShelfLayout layout, List<Book> books) async {
-  if (_frontsToLineDone) return layout;
-  if (await KvStore.get(_frontsToLineKey) != null) {
-    _frontsToLineDone = true;
-    return layout;
+/// 업데이트 뒤 서재를 처음 읽을 때 한 번만 하는 책장 고치기. [key]는 했는지 적어 두는 기기 값(로그아웃하면 지워져, 다음에 앱을 켜고 받은 서재에도
+/// 한 번 더 한다). 책장이 빈 동안은 미뤄 둔다(동기화로 받을 서재까지 고치게). 그 뒤로 사용자가 놓은 자리는 건드리지 않는다
+/// - [frontsToLine] 똑바로 섰는데 뒤에 있는 표지 책을 앞줄로(2026-12-07 사용자 '정면 보이는 책들이 붕 떠 있다')
+/// - [clearShelves] 옆 책을 가리며 겹쳐 선 책을 빈자리만큼 벌린다(2026-12-25 사용자 '아니 책이 이렇게 겹친다니까')
+Future<ShelfLayout> _fixOnce(String key, ShelfLayout layout, List<Book> books, ShelfLayout Function(ShelfLayout, BookMap) fix) async {
+  if (_fixed.contains(key)) return layout;
+  if (await KvStore.get(key) == null) {
+    if (layout.placements.isEmpty) return layout;
+    final next = fix(layout, {for (final b in books) b.id: b});
+    if (!identical(next, layout)) {
+      await saveLayout(layout, next, auto: true);
+      layout = next;
+    }
+    await KvStore.set(key, '1');
   }
-  if (layout.placements.isEmpty) return layout;
-  final moved = frontsToLine(layout, {for (final b in books) b.id: b});
-  if (!identical(moved, layout)) await saveLayout(layout, moved, auto: true);
-  await KvStore.set(_frontsToLineKey, '1');
-  _frontsToLineDone = true;
-  return moved;
+  _fixed.add(key);
+  return layout;
 }
-
 
 /// 연도 책장(지난해 책장)에 자리가 있는 책: 지우지 않고 숨긴다
 Future<Set<String>> archivedBookIds() async {
@@ -391,6 +395,8 @@ Future<List<Bookcase>> readBookcases() async {
           note: b['note'] as String?,
           ribbonColor: b['ribbon_color'] as String?,
           currentPage: b['current_page'] as num?,
+          memo: b['memo'] as String?,
+          tags: b['tags'] == null ? null : tagsOfColumn(b['tags']),
         ),
     ];
     out.add(Bookcase(id: id, year: (r['year']! as num).toInt(), createdAt: r['created_at']! as String, updatedAt: r['updated_at']! as String, layout: await loadLayout(id), books: books));
@@ -410,8 +416,8 @@ Future<void> _writeBookcaseIn(DatabaseExecutor t, Bookcase c, bool synced) async
   final known = <String>{};
   for (final b in c.books) {
     if (!known.add(b.bookId)) continue;
-    await t.rawInsert('INSERT INTO bookcase_books (bookcase_id, book_id, binding_id, status, rating, note, ribbon_color, current_page) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [c.id, b.bookId, b.bindingId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage]);
+    await t.rawInsert('INSERT INTO bookcase_books (bookcase_id, book_id, binding_id, status, rating, note, ribbon_color, current_page, memo, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [c.id, b.bookId, b.bindingId, b.status.name, b.rating, b.note, b.ribbonColor, b.currentPage, b.memo, b.tags == null ? null : jsonEncode(b.tags)]);
   }
   final rows = _layoutRows(ShelfLayout(c.layout.shelves, [for (final p in c.layout.placements) if (known.contains(p.bookId)) p], [for (final id in c.layout.drawer) if (known.contains(id)) id]));
   for (final e in rows.shelves.entries) {

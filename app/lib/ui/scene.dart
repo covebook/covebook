@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import '../domain/book3.dart';
 import '../domain/camera.dart';
 import '../domain/geometry.dart';
+import '../domain/occlusion.dart';
 import '../scene_config/skin.dart';
 import '../domain/shelf_geom.dart';
 import '../domain/shelf_row.dart';
@@ -230,8 +231,20 @@ ui.Path _polyPath(List<ui.Offset> pts) {
 /// 책 그리는 차례(줄 안 번호): 눈(eyeX)에서 옆으로 먼 책부터, 가까운 책이 나중에 그려져 덮는다.
 /// 책끼리 깊이 시험 없이 한 권씩 윤곽 안을 칠하므로, 줄 차례(왼쪽부터)로 그리면 눈 오른쪽 책의 왼쪽 옆면이
 /// 실제로는 왼쪽 책에 가려 안 보이는데도 왼쪽 책 책등 위에 덧그려졌다(2026-11-15 사용자 '겹칠 때 표현이 애매').
-/// 기댄 책도 이웃보다 먼저 그려져 기댄 아래쪽이 이웃 책등 뒤로 들어간다. 눕혀 쌓은 책(가로 범위가 거의 겹치는 이웃)은 한 덩이로 묶어 줄 차례(아래 책부터)를 지킨다
+/// 기댄 책도 이웃보다 먼저 그려져 기댄 아래쪽이 이웃 책등 뒤로 들어간다. 눕혀 쌓은 책(가로 범위가 거의 겹치는 이웃)은 한 덩이로 묶어 줄 차례(아래 책부터)를 지킨다.
+/// 앞을 향한 면이 화면에서 겹치면 실제로 뒤에 있는 책부터 그린다(2026-12-25: 벽 쪽 표지 책이 앞줄 표지 책 위에, 뒤에 선 책등이 앞에 선 표지 위에 덧그려졌다)
 List<int> bookPaintOrder(List<Book3> books, double eyeX) {
+  final hit = _paintOrders[books];
+  if (hit != null && hit.eyeX == eyeX && hit.n == books.length) return hit.order;
+  final order = _paintOrder(books, eyeX);
+  _paintOrders[books] = (eyeX: eyeX, n: books.length, order: order);
+  return order;
+}
+
+/// 같은 줄(책 목록)을 다시 그릴 때는 차례를 다시 셈하지 않는다
+final _paintOrders = Expando<({double eyeX, int n, List<int> order})>();
+
+List<int> _paintOrder(List<Book3> books, double eyeX) {
   final spans = [
     for (final b in books)
       () {
@@ -264,7 +277,17 @@ List<int> bookPaintOrder(List<Book3> books, double eyeX) {
     final c = b.d.compareTo(a.d);
     return c != 0 ? c : a.k.compareTo(b.k);
   });
-  return [for (final e in keyed) ...groups[e.k]];
+  // 화면에서 겹친 책은 뒤에 있는 책이 먼저(돌린 책 · 앞뒤로 떨어져 선 책, domain/occlusion). 나머지는 위 차례 그대로
+  final eye = Eye(eyeX, eyeAt(viewPitchMin).y, viewDist);
+  final seen = [for (final b in books) Silhouette(b, eye)];
+  final front = [for (var i = 0; i < books.length; i++) [for (var j = 0; j < i; j++) frontOf(eye, seen[i], seen[j])]];
+  bool behind(int a, int b) => a > b ? front[a][b] < 0 : front[b][a] > 0;
+  final rest = [for (final e in keyed) ...groups[e.k]], out = <int>[];
+  while (rest.isNotEmpty) {
+    final i = rest.indexWhere((i) => !rest.any((j) => j != i && behind(j, i)));
+    out.add(rest.removeAt(math.max(0, i)));
+  }
+  return out;
 }
 
 /// 줄 하나를 그린다(지금 앱 ShelfScene 차례): 틀 안쪽 면 → 뒷벽 → 판 윗면·앞면 → 책.

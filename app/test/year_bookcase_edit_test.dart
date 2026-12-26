@@ -9,6 +9,7 @@ import 'package:chaekjang/features/home/year_shelf.dart' show YearHeader;
 import 'package:chaekjang/store/placement_store.dart';
 import 'package:chaekjang/store/settings_store.dart';
 import 'package:chaekjang/store/year_notice.dart';
+import 'package:chaekjang/ui/engraved_year.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -76,7 +77,7 @@ void main() {
       expect(r.bookcase.updatedAt, _t1);
       expect(r.bookcase.createdAt, _t0);
       expect([for (final b in r.bookcase.books) b.bookId], ['a', 'b', 'c']);
-      expect(r.bookcase.books.last, const BookcaseBook(bookId: 'c', status: ReadStatus.read, bindingId: 'bc-2026-c', rating: 5, note: '좋았다'));
+      expect(r.bookcase.books.last, const BookcaseBook(bookId: 'c', status: ReadStatus.read, bindingId: 'bc-2026-c', rating: 5, note: '좋았다', memo: '', tags: []));
       expect([for (final b in r.bindings) b.id], ['bc-2026-c']);
       // 그해에 있던 책의 값은 그대로, 고치려고 함께 읽은 책(d)은 서랍에 남기지 않는다
       expect(r.bookcase.books.first, _kept.books.first);
@@ -208,7 +209,16 @@ void main() {
       expect(find.bySemanticsLabel('꾸미기'), findsOneWidget);
       expect(find.bySemanticsLabel('책장에 꽂기'), findsOneWidget);
       expect(find.bySemanticsLabel('2026년 책장 공유'), findsOneWidget);
+      // 새긴 해는 왼쪽, 아이콘은 모두 오른쪽(꾸미기 · 책장에 꽂기 · 공유). 공유만 남으면 해는 가운데(2026-12-25 사용자)
+      double x(String label) => t.getCenter(find.bySemanticsLabel(label)).dx;
+      final mid = t.getCenter(find.byType(YearHeader)).dx, year = t.getCenter(find.byType(EngravedYear)).dx, share = x('2026년 책장 공유');
+      expect(year, lessThan(mid));
+      expect(x('꾸미기'), greaterThan(mid));
+      expect(x('꾸미기'), lessThan(x('책장에 꽂기')));
+      expect(x('책장에 꽂기'), lessThan(share));
       await show(false);
+      expect(t.getCenter(find.byType(EngravedYear)).dx, moreOrLessEquals(mid));
+      expect(x('2026년 책장 공유'), share);
       expect(find.bySemanticsLabel('꾸미기'), findsNothing);
       expect(find.bySemanticsLabel('2026년 책장 공유'), findsOneWidget);
       h.dispose();

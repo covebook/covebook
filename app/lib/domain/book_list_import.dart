@@ -3,7 +3,7 @@
 // 완독일·별점은 2026-12-17 사용자('파일의 완독일·별점을 읽게 할지' → '하자'): 전에는 읽은 책이 모두 오늘 완독으로 들어갔다.
 // 북적북적·엑셀 독서 기록처럼 머리 이름이 제각각이라 이름을 넓게 맞춘다(한국어·영어). 머리줄이 없으면 내용으로 ISBN·제목 열을 짐작한다.
 // 감상 · 메모 · 태그 · 시작일 · 다시 읽은 날 · 읽던 쪽 · 적어 둔 문장은 2026-12-23 사용자 '독서기록들 다 가져올 수 있게'([ImportExtras]).
-// 앱마다 따로 읽지 않고 열 이름의 뜻으로 맞춘다. 실제 열 이름을 보고 맞춘 것: 굿리즈 · 스토리그래프 · 라이브러리싱 · Openreads · BookWyrm · calibre(test/import_apps_test.dart)
+// 앱마다 따로 읽지 않고 열 이름의 뜻으로 맞춘다. 실제 열 이름을 보고 맞춘 것: 굿리즈 · 스토리그래프 · 라이브러리싱 · Openreads · BookWyrm · calibre · 북적북적 · 북모리 · Hardcover(test/import_apps_test.dart). 노션은 사람마다 열이 달라 흔한 이름(이름 · Name · Score /5)만
 // 화면·검색과 떨어진 순수 계산(시험용). ISBN 검사는 바코드 스캔도 같이 쓴다
 library;
 
@@ -119,15 +119,18 @@ class ImportRow {
   final ImportExtras extras;
 
   /// 검색어: ISBN이 있으면 그것만(판이 정확하다), 없으면 제목 + 첫 저자(스토리그래프는 옮긴이까지 한 칸에 쉼표로 잇는다)
-  String get query => isbn ?? [title, author.split(RegExp(r'[,;]')).first.trim()].where((s) => s.isNotEmpty).join(' ');
+  /// 북적북적은 '한강 저/데보라 스미스 역'처럼 맡은 일까지 적는다
+  String get query => isbn ?? [title, author.split(RegExp(r'[,;/]')).first.replaceFirst(_role, '').trim()].where((s) => s.isNotEmpty).join(' ');
 
   /// 목록에 보일 이름
   String get label => title.isNotEmpty ? (author.isNotEmpty ? '$title | $author' : title) : (isbn ?? '');
 }
 
+final _role = RegExp(r'(?:\s+|\s*[(\[])(?:저|지음|지은이|저자|글|그림|글그림|역|옮김|옮긴이|편|엮음|엮은이|원작)[)\]]?\s*$');
+
 /// 읽은 결과: 줄들 + 찾은 열(머리 이름, 없으면 null) + 실패 사유(encoding · empty · format)
 class ImportParse {
-  const ImportParse({this.rows = const [], this.columns = const {}, this.duplicates = 0, this.skipped = 0, this.guessed = false, this.error});
+  const ImportParse({this.rows = const [], this.columns = const {}, this.duplicates = 0, this.skipped = 0, this.guessed = false, this.error, this.lostNotes = 0});
   final List<ImportRow> rows;
   final Map<String, String> columns;
 
@@ -139,6 +142,9 @@ class ImportParse {
 
   /// ISBN 칸에 값이 있지만 읽을 수 없고 제목도 없어 뺀 줄 수
   final int skipped;
+
+  /// 어느 책의 것인지 정할 수 없어 붙이지 못한 문장 · 메모 수(북모리 엑셀의 문장 시트)
+  final int lostNotes;
   final String? error;
 }
 
@@ -157,28 +163,30 @@ List<ImportQuote> _uniqueQuotes(Iterable<ImportQuote> all) {
 const _isbnNames = ['isbn13', 'isbn', '국제표준도서번호', '바코드'];
 const _titleNames = ['책제목', '도서제목', '도서명', '책이름', '제목', '서명', 'booktitle', 'title', '책'];
 // 'author'가 'authors'보다 먼저: 굿리즈의 'Additional Authors'보다 앞 열 'Author'를 잡는다
+// 노션 표는 제목 열 이름이 '이름'(영어는 'Name')이다. 사람 이름표일 수도 있어 책 기록에 쓰는 다른 열이 있을 때만 제목으로 본다
+const _nameCols = {'이름', 'name'};
 const _authorNames = ['저자', '지은이', '작가', '글쓴이', 'author', 'writer'];
 const _publisherNames = ['출판사', '펴낸곳', '발행처', 'publisher'];
 const _statusNames = ['읽기상태', '독서상태', '상태', 'status', 'shelf', 'exclusiveshelf'];
 // 'Date Added'(담은 날)는 어느 이름에도 들지 않는다
-const _finishedNames = ['완독일', '완독날짜', '다읽은날', '독서종료일', '종료일', '완료일', '끝낸날', '읽은날', 'dateread', 'datefinished', 'finisheddate', 'finishdate', 'finishedat', 'enddate'];
-const _startedNames = ['시작일', '시작날짜', '시작한날', '읽기시작', 'datestarted', 'startdate', 'starteddate', 'startedat'];
+const _finishedNames = ['완독일', '완독날짜', '다읽은날', '독서종료일', '종료일', '완료일', '끝낸날', '읽은날', 'dateread', 'datefinished', 'finisheddate', 'finishdate', 'finishedat', 'enddate', 'finished', '완독', '종료'];
+const _startedNames = ['시작일', '시작날짜', '시작한날', '읽기시작', 'datestarted', 'startdate', 'starteddate', 'startedat', 'started', '시작'];
 // 시작과 끝이 한 칸에 있는 열. '독서 기간'이 '3일'처럼 날짜가 아니면 읽을 것이 없다
-const _periodNames = ['datesread', '독서기간', '읽은기간', '독서일자', 'readings'];
+const _periodNames = ['datesread', '독서기간', '읽은기간', '독서일자', 'readings', 'readperiod'];
 final _notFinished = RegExp('예정|목표|반납|대여|대출|구독|goal|target|due');
 // 아래는 이름이 똑같을 때만 잡는다. 굿리즈 'Average Rating'처럼 이름은 비슷해도 내 기록이 아닌 열이 많다:
 // calibre 'comments'와 Openreads 'description'은 책 소개글, BookWyrm 'review_published'는 올린 날
 const _noteCols = {'한줄평', '한줄감상', '한줄리뷰', '한줄기록'};
 const _reviewCols = {'감상', '감상평', '감상문', '리뷰', '내리뷰', '나의리뷰', '서평', '독후감', '후기', '소감', '느낀점', '평가내용', '리뷰내용', 'myreview', 'review', 'reviewname', 'reviewcontent'};
-const _memoCols = {'메모', '책메모', '독서메모', '내메모', '노트', '독서노트', '기록', '비고', 'memo', 'note', 'notes', 'mynotes', 'privatenotes', 'comment', 'privatecomment'};
-const _tagCols = {'태그', '내태그', '책꽂이', '책장', 'tag', 'tags', 'bookshelves', 'shelves'};
+const _memoCols = {'메모', '책메모', '독서메모', '내메모', '노트', '독서노트', '기록', '비고', '기대평', 'memo', 'note', 'notes', 'mynotes', 'privatenotes', 'comment', 'privatecomment'};
+const _tagCols = {'태그', '내태그', '책꽂이', '책장', 'tag', 'tags', 'tagsinuse', 'bookshelves', 'shelves'};
 const _quoteCols = {'인상깊은구절', '인상깊은문장', '인상적인구절', '기억에남는구절', '기억에남는문장', '밑줄', '밑줄긋기', '구절', '문장', '인용', '인용구', '발췌', '필사', '하이라이트', 'quote', 'quotes', 'highlight', 'highlights'};
 const _pageCols = {'현재쪽', '현재페이지', '읽은쪽', '읽은쪽수', '읽은페이지', '진행페이지', '마지막페이지', 'currentpage'};
 // 문장의 쪽수(2026-12-24 사용자 '문장 가져오는 것도 있나 페이지랑'). 앞의 것은 이름만으로 문장 쪽수이고,
 // '쪽' · '페이지'만 적힌 열은 책 전체 쪽수일 수도 있어 [_quotePageCol]이 가린다. '쪽수' · '페이지수'는 책 전체 쪽수라 넣지 않는다
 const _quotePageCols = {'구절쪽', '구절쪽수', '구절페이지', '문장쪽', '문장쪽수', '문장페이지', '밑줄쪽', '밑줄페이지', '인용쪽', '인용페이지', '발췌쪽', '발췌페이지', '인상깊은구절쪽', '인상깊은구절쪽수', '인상깊은구절페이지', '하이라이트페이지', 'quotepage', 'highlightpage'};
 const _maybePageCols = {'쪽', '페이지', '쪽번호', '페이지번호', 'p', 'pg', 'page', 'pageno', 'pagenumber'};
-final _ratingName = RegExp(r'별점|평점|rating|^점수|^평가$|평가점수|^score$');
+final _ratingName = RegExp(r'별점|평점|rating|^점수|^평가$|평가점수|^score(5|10|100)?$');
 // 남들이 준 점수(굿리즈 'Average Rating' · '평균 평점')와 개수는 내 별점이 아니다
 final _notRating = RegExp('average|avg|mean|평균|전체|독자|네티즌|count|votes|개수|인원|참여');
 final _myRating = RegExp('^(my|내|나의)');
@@ -203,12 +211,13 @@ ReadStatus? statusOf(String s) {
   // '안 읽은 책'·'아직 안 읽음'·'unread'가 '읽은'·'읽음'에 걸리지 않게 아직 안 읽은 것도 먼저
   // '미완독' · '완독 예정' · 'unfinished'가 '완독' · 'finished'에 걸리지 않게(2026-12-17 QA: 오늘 완독한 책으로 들어갔다)
   // 스토리그래프 'did-not-finish' · BookWyrm 'stopped-reading'이 '읽는 중'에 걸리지 않게 먼저
-  if (RegExp('didnotfinish|stoppedreading|stopped').hasMatch(t)) return ReadStatus.paused;
+  // 북모리 '그만 읽었어요' · 북트리 '읽다가 멈춘 책'이 '읽었' · '읽은'에 걸리지 않게
+  if (RegExp('didnotfinish|stoppedreading|stopped|그만읽|읽다가|읽다만|읽다말|gaveup|giveup|onhold|^pause').hasMatch(t)) return ReadStatus.paused;
   if (RegExp('읽는중|독서중|읽기중|읽고있|reading|current|inprogress').hasMatch(t)) return ReadStatus.reading;
-  if (RegExp('읽고싶|찜|want|toread|wish|planned|안읽|못읽|못다읽|읽지못|읽지않|아직|읽을|unread|미완|unfinished|notfinished|incomplete|(완독|읽기|독서|구매|구입)예정|^예정').hasMatch(t)) return ReadStatus.want;
+  if (RegExp('읽고싶|찜|want|toread|wish|planned|notstarted|안읽|못읽|못다읽|읽지못|읽지않|아직|읽을|unread|미완|unfinished|notfinished|incomplete|(완독|읽기|독서|구매|구입)예정|^예정').hasMatch(t)) return ReadStatus.want;
   if (RegExp('멈춤|중단|쉬는|보류|포기|하차|paused|abandon|dnf').hasMatch(t)) return ReadStatus.paused;
   // '읽은 책'(가져오기 안내 · 예시 파일에 쓰는 말): 2026-11-19 '읽은'이 없어 예시 파일 첫 줄이 '읽기 전'으로 들어갔다
-  if (RegExp(r'다읽|읽었|읽음|읽은|완독|완료|^read$|finished|done|complete').hasMatch(t)) return ReadStatus.read;
+  if (RegExp(r'다읽|읽었|읽음|읽은|완독|완료|^read$|readitall|finished|done|complete').hasMatch(t)) return ReadStatus.read;
   return null;
 }
 
@@ -235,6 +244,22 @@ String? finishedOf(String raw, {DateTime? now}) {
   if (d == null || d.year < _firstYear || d.isAfter(now ?? DateTime.now())) return null;
   String two(int n) => '$n'.padLeft(2, '0');
   return '${d.year}-${two(d.month)}-${two(d.day)}';
+}
+
+const _months = {'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6, 'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12};
+final _slashDay = RegExp(r'(?<![\d./-])(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})(?!\d)');
+// 해를 두 자리로 적은 날짜(25.03.09 · 25년 3월 9일)
+final _shortDay = RegExp(r'(?<!\d)(\d{2})\s*[-/.년]\s*(0?[1-9]|1[0-2])\s*[-/.월]\s*(0?[1-9]|[12]\d|3[01])(?!\d)');
+final _nameDay = RegExp(r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)', caseSensitive: false);
+
+/// 해가 뒤에 오는 날짜(1/14/2021 · 14.1.2021 · Jan 14, 2021)를 '2021-1-14'로 바꾸는 함수. 월과 일의 차례는 [cells] 전체를 보고 정한다:
+/// 앞의 수가 12를 넘는 칸이 있으면 일/월, 아니면 월/일(영어 파일). [korean]이면 두 자리 해를 앞에 적은 날짜도 읽는다(다른 말의 파일은 09.03.25처럼 해가 뒤일 수 있다)
+String Function(String) _yearFirst(Iterable<String> cells, {bool korean = false}) {
+  final days = [for (final c in cells) ..._slashDay.allMatches(c)];
+  final dayFirst = days.any((m) => int.parse(m[1]!) > 12) && !days.any((m) => int.parse(m[2]!) > 12);
+  return (s) => (korean ? s.replaceAllMapped(_shortDay, (m) => '20${m[1]}-${m[2]}-${m[3]}') : s)
+      .replaceAllMapped(_nameDay, (m) => '${m[3]}-${_months[m[1]!.toLowerCase()]}-${m[2]}')
+      .replaceAllMapped(_slashDay, (m) => dayFirst ? '${m[3]}-${m[2]}-${m[1]}' : '${m[3]}-${m[1]}-${m[2]}');
 }
 
 final _day = RegExp(r'(?<!\d)\d{4}\s*[-/.년]\s*\d{1,2}\s*[-/.월]\s*\d{1,2}(?!\d)');
@@ -480,9 +505,116 @@ List<List<String>> _split(String text, String ext) => [
       for (final r in Csv(fieldDelimiter: ext == 'tsv' ? '\t' : ',', autoDetect: ext != 'tsv').decode(text)) r.map((c) => '${c ?? ''}'.trim()).toList(),
     ];
 
+/// 북모리: 회차마다 [기간, 별점, 한 줄 평, 읽은 시간] 네 열이 되풀이된다. 열 이름 위에 'Reading log 1' 줄이 따로 있거나 'Reading log 1 - Read period'처럼 붙어 있다.
+/// 이름 하나에 열 하나로 읽는 [parseTable]에 맞게 기간은 한 칸에 모으고, 별점은 마지막에 매긴 것, 평은 새것부터 감상 열로 뒤에 붙인다. 줄 수는 그대로 둔다.
+/// 북모리가 아니면 null
+List<List<String>>? _bookmory(List<List<String>> table) {
+  bool period(String h) => RegExp(r'(readperiod|독서기간)$').hasMatch(_norm(h));
+  final at = table.take(5).toList().indexWhere((r) => _find(r, _titleNames, const {}) != null && r.any(period));
+  if (at < 0) return null;
+  final head = table[at], width = head.length;
+  final starts = [for (final (i, h) in head.indexed) if (period(h)) i];
+  final logs = [...head, if (at > 0) ...table[at - 1]].any((h) => _norm(h).startsWith('readinglog'));
+  if (!logs && starts.length < 2) return null;
+  final rounds = <({int period, int? star, int? comment})>[];
+  for (final (n, s) in starts.indexed) {
+    final end = [s + 4, width, if (n + 1 < starts.length) starts[n + 1]].reduce((a, b) => a < b ? a : b);
+    int? named(RegExp name) => [for (var i = s + 1; i < end; i++) if (name.hasMatch(_norm(head[i]))) i].firstOrNull;
+    rounds.add((period: s, star: named(RegExp(r'(starratings?|별점|평점)$')), comment: named(RegExp(r'(comments?|한줄평|감상)$'))));
+  }
+  final used = {for (final r in rounds) ...[r.period, ?r.star, ?r.comment]};
+  List<String> flat(List<String> row, List<String> tail) => [for (var i = 0; i < width; i++) used.contains(i) || i >= row.length ? '' : row[i], ...tail];
+  return [
+    for (final (i, row) in table.indexed)
+      if (i < at)
+        const <String>[]
+      else if (i == at)
+        flat(row, ['Read period', 'Star ratings', for (final _ in rounds) 'Review'])
+      else if (row.every((c) => c.isEmpty))
+        row
+      else
+        () {
+          String cell(int? c) => c != null && c < row.length ? row[c] : '';
+          return flat(row, [
+            [for (final r in rounds) cell(r.period)].where((c) => c.isNotEmpty).join('; '),
+            [for (final r in rounds.reversed) cell(r.star)].firstWhere((c) => (double.tryParse(c) ?? 0) > 0, orElse: () => ''),
+            for (final r in rounds.reversed) cell(r.comment),
+          ]);
+        }(),
+  ];
+}
+
+/// 북모리 엑셀에서 책마다 따로 있는 문장 · 메모 시트. 이름은 'Notes (제목)'(앱 언어), 앞 두 줄은 머리이고 그 아래 한 줄에 하나.
+/// 내보낼 때 고른 항목에 따라 열이 달라 내용으로 가린다: 'p. 72'는 쪽, '책 속 문장'은 종류, 마지막 글이 본문
+typedef NoteSheet = ({String title, List<ImportQuote> quotes, List<String> memos});
+
+const _quoteKinds = {'bookcontent', '책속문장', '本の内容', '书中原文', '書中原文'};
+
+/// 책 목록이 북모리 것이 아니면 빈 목록
+List<NoteSheet> noteSheetsOf(List<int> bytes, String fileName) {
+  if (!RegExp(r'\.xls[xm]$').hasMatch(fileName.toLowerCase())) return const [];
+  final sheets = Excel.decodeBytes(bytes).tables.entries.toList();
+  if (sheets.length < 2 || _bookmory([for (final r in sheets.first.value.rows.take(5)) r.map(_cell).toList()]) == null) return const [];
+  final page = RegExp(r'^p\.\s*(\d{1,4})', caseSensitive: false), date = RegExp(r'\d{1,4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{1,4}');
+  final out = <NoteSheet>[];
+  for (final MapEntry(key: name, value: sheet) in sheets.skip(1)) {
+    // 시트 이름은 31자까지라 닫는 괄호가 잘려 있을 수 있다
+    final title = RegExp(r'^[^(]*\((.+?)\)?\s*$').firstMatch(name)?[1]?.trim() ?? '';
+    if (title.isEmpty) continue;
+    final quotes = <ImportQuote>[], memos = <String>[];
+    for (final row in sheet.rows.skip(2)) {
+      final cells = [for (final c in row) if (_cell(c) case final t when t.isNotEmpty) t];
+      if (cells.isEmpty) continue;
+      final text = cells.removeLast();
+      if (page.hasMatch(text) && text.length < 8) continue; // 쪽만 적힌 줄
+      final p = [for (final c in cells) ?int.tryParse(page.firstMatch(c)?[1] ?? '')].firstOrNull;
+      final kind = cells.where((c) => !page.hasMatch(c) && !date.hasMatch(c)).firstOrNull;
+      if (kind == null || _quoteKinds.contains(_norm(kind))) {
+        quotes.add((text: text, page: p));
+      } else {
+        memos.add(p == null ? text : '$text (p.$p)');
+      }
+    }
+    if (quotes.isNotEmpty || memos.isNotEmpty) out.add((title: title, quotes: quotes, memos: memos));
+  }
+  return out;
+}
+
+/// 문장 시트를 제목이 같은 책에 붙인다. 시트 이름은 31자까지라 제목이 잘릴 수 있어 앞부분으로도 찾는다. 어느 책인지 하나로 정해지지 않으면 붙이지 않는다(남의 책에 넣지 않게)
+ImportParse withNotes(ImportParse p, List<NoteSheet> sheets) {
+  if (sheets.isEmpty) return p;
+  // 시트 이름에 못 쓰는 글자가 빠지거나 바뀌어도 맞게 글자와 숫자만 본다
+  String key(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+  final rows = [...p.rows];
+  var lost = 0;
+  for (final s in sheets) {
+    final k = key(s.title);
+    List<int> hits(bool Function(String) ok) => [for (final (i, r) in rows.indexed) if (ok(key(r.title))) i];
+    final same = hits((t) => t == k), found = same.isNotEmpty || s.title.length < 15 ? same : hits((t) => t.startsWith(k));
+    if (k.isEmpty || found.length != 1) {
+      lost += s.quotes.length + s.memos.length;
+      continue;
+    }
+    final r = rows[found.single];
+    rows[found.single] = ImportRow(
+      line: r.line,
+      isbn: r.isbn,
+      title: r.title,
+      author: r.author,
+      publisher: r.publisher,
+      status: r.status,
+      finishedAt: r.finishedAt,
+      rating: r.rating,
+      extras: r.extras.merge(ImportExtras(quotes: _uniqueQuotes(s.quotes), memo: _joined(s.memos))),
+    );
+  }
+  return ImportParse(rows: rows, columns: p.columns, duplicates: p.duplicates, skipped: p.skipped, guessed: p.guessed, error: p.error, lostNotes: lost);
+}
+
 /// 표 → 가져올 줄들. [now]는 미래 날짜를 가리는 기준(시험용).
 /// [text]는 글자 파일(.txt): 첫 줄 '읽은 책 제목 모음'이 머리줄로 잡힐 수 있어, 저자 열이 없으면 짐작한 것으로 본다
 ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = false}) {
+  table = _bookmory(table) ?? table;
   final rows = [for (final r in table) if (r.any((c) => c.isNotEmpty)) r];
   if (rows.isEmpty) return const ImportParse(error: 'empty');
   // 머리줄: 앞 다섯 줄 중 제목·ISBN 머리 이름이 처음 나오는 줄
@@ -492,7 +624,11 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     final taken = <int>{};
     final i = _find(rows[r], _isbnNames, taken);
     if (i != null) taken.add(i);
-    final t = _find(rows[r], _titleNames, taken);
+    var t = _find(rows[r], _titleNames, taken);
+    if (t == null && (_find(rows[r], _authorNames, taken) ?? _findFinished(rows[r], taken) ?? _findRating(rows[r], taken)) != null) {
+      final n = rows[r].indexWhere((c) => _nameCols.contains(_norm(c)));
+      if (n >= 0 && n != i) t = n;
+    }
     if (i == null && t == null) continue;
     if (t != null) taken.add(t);
     final a = _find(rows[r], _authorNames, taken);
@@ -555,6 +691,7 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     if (list.isNotEmpty) columns[key] = list.map((i) => rows[headAt][i]).join(', ');
   }
   final ratings = cr == null ? const <num?>[] : ratingsOf([for (final r in rows.skip(headAt + 1)) at(r, cr)], header: rows[headAt][cr]);
+  final dated = _yearFirst([for (final r in rows.skip(headAt + 1)) for (final c in [cf, cd, cw]) at(r, c)], korean: headAt >= 0 && rows[headAt].any((h) => RegExp('[가-힣]').hasMatch(h)));
   final out = <ImportRow>[];
   final seen = <String, int>{};
   var dup = 0, skipped = 0;
@@ -569,14 +706,14 @@ ImportParse parseTable(List<List<String>> table, {DateTime? now, bool text = fal
     // Openreads는 지운 책도 내보낸다
     if (deleted.any((c) => at(row, c).toLowerCase() == 'true')) continue;
     // 완독일이 있고 상태가 비었으면 완독. 다 읽지 않은 책(읽는 중 · 읽기 전 · 보류)에 적힌 날짜는 쓰지 않는다
-    final period = spansOf(at(row, cw), now: now);
-    final spans = [...period, ...spansOf(at(row, cf), now: now)];
+    final period = spansOf(dated(at(row, cw)), now: now);
+    final spans = [...period, ...spansOf(dated(at(row, cf)), now: now)];
     final last = [for (final s in spans) ?s.finish].fold<String?>(null, (m, d) => m == null || d.compareTo(m) > 0 ? d : m);
-    final finished = finishedOf(at(row, cf), now: now) ?? last;
+    final finished = finishedOf(dated(at(row, cf)), now: now) ?? last;
     final status = statusOf(at(row, cs)) ?? (finished == null ? null : ReadStatus.read);
     final read = status == ReadStatus.read;
     // 시작일: 시작 열, 없으면 이번 회차 칸의 앞 날짜. 완독일보다 늦으면 잘못 적힌 것이라 쓰지 않는다
-    final started = finishedOf(at(row, cd), now: now) ??
+    final started = finishedOf(dated(at(row, cd)), now: now) ??
         (read ? spans.where((s) => s.finish == finished && s.start != null).firstOrNull : spans.where((s) => s.finish == null).lastOrNull)?.start;
     final short = [for (final c in notes) plainOf(at(row, c))], long = [for (final c in reviews) plainOf(at(row, c))], kept = [for (final c in memos) plainOf(at(row, c))];
     final note = [...short, ...long].where((t) => t.isNotEmpty && t.runes.length <= importNoteMax && !t.contains('\n')).firstOrNull;
@@ -646,13 +783,15 @@ ImportParse parseBookList(List<int> bytes, String fileName) {
   final ext = fileName.toLowerCase().split('.').last;
   if (!const ['csv', 'tsv', 'txt', 'xlsx', 'xlsm'].contains(ext)) return const ImportParse(error: 'format');
   List<List<String>>? table;
+  var notes = const <NoteSheet>[];
   try {
     table = readTable(bytes, fileName);
+    notes = noteSheetsOf(bytes, fileName);
   } catch (_) {
     return const ImportParse(error: 'format');
   }
   if (table == null) return const ImportParse(error: 'encoding');
-  return parseTable(table, text: ext == 'txt');
+  return withNotes(parseTable(table, text: ext == 'txt'), notes);
 }
 
 /// AI가 읽은 한 줄(서버가 파일에 있는 글자인지 확인해 돌려준 것)
