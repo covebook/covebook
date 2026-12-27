@@ -3075,6 +3075,34 @@ function marketing(status) {
       }).catch(function (e) { toast(e.message || '처리하지 못했어요.', true); if (e.status === 409 || e.status === 410) marketing(status); });
     });
   }
+  // 예약과 게시 기록. 디스코드의 '시각 변경' · '게시 완료' · '성과 입력'과 같은 일이라 어느 쪽에서 해도 된다
+  function jobFacts(j) {
+    var at = popupTimeIn(j.scheduledAt).replace('T', ' ');
+    var rows = [['게시', label({ scheduled: at + ' 예정', announced: '직접 올릴 차례예요. 올린 뒤 게시 완료를 눌러 주세요', done: '게시했어요', expired: '승인한 지 오래돼 멈췄어요' }, j.state)]];
+    if (/^https:\/\//.test(j.url || '')) rows.push(['주소', el('a', { href: j.url, target: '_blank', rel: 'noopener noreferrer', text: j.url })]);
+    if (j.metrics) rows.push(['성과', '조회 ' + num(j.metrics.views) + ', 저장 ' + num(j.metrics.saves) + ', 설치 ' + num(j.metrics.installs)]);
+    return rows;
+  }
+  function sendJob(x, what, body) {
+    api('POST', '/admin/marketing/drafts/' + x.id + '/' + what, body).then(function (r) { toast(r.result || '저장했어요.'); marketing(status); })
+      .catch(function (e) { toast(e.message || '처리하지 못했어요.', true); });
+  }
+  function moveJob(x) {
+    var at = input({ label: '게시할 시각', type: 'datetime-local', value: popupTimeIn(x.job.scheduledAt) });
+    ask({ title: '게시 시각을 바꿀까요?', facts: [['초안', x.title]], ok: '바꾸기', need: { label: '게시할 시각', node: at, hint: '한국 시각이에요.', ok: function (t) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t); } } })
+      .then(function (t) { if (t) sendJob(x, 'schedule', { at: t.slice(0, 16).replace('T', ' ') }); });
+  }
+  function finishJob(x) {
+    var url = input({ label: '게시한 주소', type: 'url', placeholder: 'https://', max: 1000 });
+    ask({ title: '게시 완료로 남길까요?', facts: [['초안', x.title]], ok: '남기기', need: { label: '게시한 주소', node: url, ok: function (t) { return /^https:\/\/\S+$/.test(t); } } })
+      .then(function (t) { if (t) sendJob(x, 'done', { url: t }); });
+  }
+  function statJob(x) {
+    var m = x.job.metrics || {};
+    var t = input({ label: '조회, 저장, 설치', placeholder: '1200 35 4', value: x.job.metrics ? [m.views, m.saves, m.installs].join(' ') : '', max: 40 });
+    ask({ title: '성과를 넣을까요?', facts: [['초안', x.title]], ok: '저장', need: { label: '조회, 저장, 설치', node: t, hint: '숫자 세 개를 띄어 써 주세요. 다시 넣으면 덮어써요.', ok: function (v) { return /^\d{1,9} +\d{1,9} +\d{1,9}$/.test(v); } } })
+      .then(function (v) { if (!v) return; var n = v.split(/ +/).map(Number); sendJob(x, 'metrics', { views: n[0], saves: n[1], installs: n[2] }); });
+  }
   api('GET', '/admin/marketing/drafts?status=' + status).then(function (d) {
     var items = d.drafts || [];
     list.replaceChildren();
@@ -3083,10 +3111,16 @@ function marketing(status) {
       var files = el('div', { cls: 'mkfiles' }, (x.files || []).map(function (name, i) { return mkFile(x.id, i, name); }));
       var acts = [];
       if (x.status === 'reviewing') acts = [
-        btn('승인', function () { decide(x, 'approve', '승인', { body: '다음 게시 시각에 예약되고, 그 시각에 올라가요. 그 전에는 수정요청으로 되돌릴 수 있어요.' }); }, 'main'),
+        btn('승인', function () { decide(x, 'approve', '승인', { body: (x.waiting || []).length > 1 ? '승인자가 모두 승인하면 다음 게시 시각에 예약돼요. 디스코드에서 한 승인도 함께 세요.' : '다음 게시 시각에 예약되고, 그 시각에 올라가요. 그 전에는 수정요청으로 되돌릴 수 있어요.' }); }, 'main'),
         btn('수정요청', function () { decide(x, 'request_changes', '수정요청', { reason: true, body: '사유를 반영한 새 판본이 올라오면 다시 검수해요.' }); }),
         btn('반려', function () { decide(x, 'reject', '반려', { reason: true, danger: true, body: '이 초안은 게시하지 않아요.' }); }, 'danger')];
-      else if (x.status === 'approved') acts = [btn('수정요청 (예약 취소)', function () { decide(x, 'request_changes', '수정요청', { reason: true, danger: true, body: '잡아 둔 게시 예약이 풀려요.' }); })];
+      else if (x.status === 'approved') {
+        var j = x.job || {};
+        if (j.state === 'scheduled') acts.push(btn('시각 변경', function () { moveJob(x); }));
+        if (j.state === 'announced') acts.push(btn('게시 완료', function () { finishJob(x); }, 'main'));
+        if (j.state === 'done') acts.push(btn('성과 입력', function () { statJob(x); }));
+        else acts.push(btn('수정요청 (예약 취소)', function () { decide(x, 'request_changes', '수정요청', { reason: true, danger: true, body: '잡아 둔 게시 예약이 풀려요.' }); }));
+      }
       list.appendChild(el('div', { cls: 'card' }, [
         el('div', { cls: 'top' }, [
           el('div', { cls: 'rowend' }, [el('b', { text: x.title }), tag('plain mute', label(kinds, x.kind)), tag('plain mute', '판본 ' + x.version), x.ai ? tag('warn', 'AI 표시 필요') : null]),
@@ -3094,6 +3128,8 @@ function marketing(status) {
         (x.files || []).length ? files : null,
         el('div', { cls: 'body', text: x.caption }),
         x.reason ? kv([['사유', x.reason], ['결정한 사람', x.decidedBy]]) : null,
+        (x.waiting || []).length ? kv([['승인한 사람', (x.approvals || []).map(function (a) { return a.name; }).join(', ') || '아직 없어요'], ['남은 승인', x.waiting.join(', ')]]) : null,
+        x.job ? kv(jobFacts(x.job)) : null,
         x.status === 'reviewing' && (x.checklist || []).length ? el('ul', { cls: 'mkcheck' }, x.checklist.map(function (c) { return el('li', { text: c }); })) : null,
         acts.length ? el('div', { cls: 'rowend' }, acts) : null
       ]));

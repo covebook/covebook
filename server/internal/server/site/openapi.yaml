@@ -3455,6 +3455,16 @@ paths:
                         decidedBy: { type: string }
                         createdAt: { type: string, format: date-time }
                         checklist: { type: array, items: { type: string }, description: 승인 전에 볼 것 }
+                        approvals: { type: array, description: 지금까지 승인한 사람(승인자가 정해져 있을 때), items: { type: object, properties: { name: { type: string }, at: { type: string, format: date-time } } } }
+                        waiting: { type: array, items: { type: string }, description: 아직 승인하지 않은 사람 }
+                        job:
+                          type: object
+                          description: 승인된 초안의 예약과 게시 결과
+                          properties:
+                            state: { type: string, enum: [scheduled, announced, done, expired], description: "scheduled 기다림 · announced 사람이 올릴 차례 · done 게시함 · expired 승인이 오래돼 멈춤" }
+                            scheduledAt: { type: string, format: date-time }
+                            url: { type: string }
+                            metrics: { type: object, properties: { views: { type: integer }, saves: { type: integer }, installs: { type: integer } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "502":
@@ -3492,7 +3502,7 @@ paths:
       operationId: adminDecideMarketingDraft
       summary: 마케팅 초안 승인 · 수정요청 · 반려
       description: |
-        승인하면 다음 게시 시각에 예약되고 그 시각에 게시된다. 승인한 것을 수정요청으로 바꾸면 예약이 풀린다.
+        승인하면 다음 게시 시각에 예약되고 그 시각에 게시된다. 데몬에 승인자가 정해져 있으면 모두 승인했을 때 예약된다. 승인한 것을 수정요청으로 바꾸면 예약이 풀린다.
         결정한 사람은 로그인한 운영자로 남는다. 수정요청과 반려는 사유가 있어야 한다. 그 사이 새 판본이 올라왔으면 `409 marketing_refused`다. 본문 8KiB.
       security:
         - adminSession: []
@@ -3521,6 +3531,122 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: 옛 판본이거나 지금 상태에서 할 수 없는 결정
+        "410":
+          description: 그 초안이 없음
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/drafts/{id}/schedule:
+    post:
+      tags: [관리자]
+      operationId: adminRescheduleMarketingDraft
+      summary: 마케팅 게시 예약 시각 변경
+      description: 승인되어 기다리는 예약만 바꾼다. 지난 시각, 다른 예약과 겹치는 시각, 승인 유효 시간을 넘는 시각은 `409`다. 본문 8KiB.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [at]
+              properties:
+                at: { type: string, description: 한국 시각, example: "2027-01-05 12:30" }
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 할 수 없는 때이거나 승인자가 아님(`marketing_refused`)
+        "410":
+          description: 그 초안이 없음
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/drafts/{id}/done:
+    post:
+      tags: [관리자]
+      operationId: adminFinishMarketingDraft
+      summary: 직접 게시한 것 기록
+      description: 사람이 올릴 차례(`job.state` `announced`)인 초안에 게시 주소를 남긴다. 본문 8KiB.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, maxLength: 1000, description: https 주소 }
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 할 수 없는 때이거나 승인자가 아님(`marketing_refused`)
+        "410":
+          description: 그 초안이 없음
+        "502":
+          description: 데몬이 응답하지 않음
+        "503":
+          description: 마케팅 검수가 이어져 있지 않음
+  /admin/marketing/drafts/{id}/metrics:
+    post:
+      tags: [관리자]
+      operationId: adminMarketingDraftMetrics
+      summary: 게시물 성과 입력
+      description: 게시가 끝난 초안의 조회 · 저장 · 설치 수를 적는다. 다시 넣으면 덮어쓴다. 본문 8KiB.
+      security:
+        - adminSession: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [views, saves, installs]
+              properties:
+                views: { type: integer, minimum: 0 }
+                saves: { type: integer, minimum: 0 }
+                installs: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: 처리함
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 할 수 없는 때이거나 승인자가 아님(`marketing_refused`)
         "410":
           description: 그 초안이 없음
         "502":

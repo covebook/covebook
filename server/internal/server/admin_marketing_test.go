@@ -14,6 +14,7 @@ import (
 func TestAdminMarketing(t *testing.T) {
 	var gotAuth, gotPath string
 	var gotBody map[string]string
+	var gotJob map[string]any
 	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth, gotPath = r.Header.Get("Authorization"), r.URL.RequestURI()
 		switch {
@@ -29,6 +30,10 @@ func TestAdminMarketing(t *testing.T) {
 			gotBody = map[string]string{}
 			_ = json.NewDecoder(r.Body).Decode(&gotBody)
 			_, _ = io.WriteString(w, `{"result":"승인했습니다"}`)
+		case r.URL.Path == "/api/drafts/3/schedule", r.URL.Path == "/api/drafts/3/done", r.URL.Path == "/api/drafts/3/metrics":
+			gotJob = map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&gotJob)
+			_, _ = io.WriteString(w, `{"result":"했습니다"}`)
 		case r.URL.Path == "/api/clips":
 			_, _ = io.WriteString(w, `{"specs":[],"requests":1}`)
 		case r.URL.Path == "/api/clips/requests":
@@ -127,6 +132,32 @@ func TestAdminMarketing(t *testing.T) {
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "marketing_refused") || !strings.Contains(w.Body.String(), "새 판본") {
 		t.Fatalf("refused: %d %s", w.Code, w.Body)
 	}
+
+	// 예약 시각 · 게시 완료 · 성과: 틀린 값과 세션 없는 요청은 데몬까지 가지 않고, 한 사람은 세션의 이름으로 남는다
+	for _, c := range []struct {
+		path, body, sess string
+		want             int
+	}{
+		{"schedule", `{"at":"2027-01-05 12:30"}`, "", 404}, {"schedule", `{"at":"내일"}`, session, 400},
+		{"done", `{"url":"https://a.b/c"}`, "", 404}, {"done", `{"url":"javascript:alert(1)"}`, session, 400},
+		{"metrics", `{"views":1}`, "", 404}, {"metrics", `{"views":-1}`, session, 400},
+	} {
+		if w := call("POST", "/admin/marketing/drafts/3/"+c.path, c.body, c.sess); w.Code != c.want || gotJob != nil {
+			t.Fatalf("%s %s: %d want %d %v", c.path, c.body, w.Code, c.want, gotJob)
+		}
+	}
+	for path, body := range map[string]string{"schedule": `{"at":"2027-01-05 12:30"}`, "done": `{"url":"https://a.b/c"}`, "metrics": `{"views":1200,"saves":35,"installs":4}`} {
+		gotJob = nil
+		if w := call("POST", "/admin/marketing/drafts/3/"+path, body, session); w.Code != 200 || gotJob["by"] != "ops-marketing" {
+			t.Fatalf("%s: %d %s %v", path, w.Code, w.Body, gotJob)
+		}
+	}
+	// 개발 서버의 운영자는 운영 서버의 같은 번호와 섞이지 않는다
+	t.Setenv("APP_ENV", "dev")
+	if w := call("POST", "/admin/marketing/drafts/3/decision", `{"action":"approve"}`, session); w.Code != 200 || gotBody["by"] != "dev:ops-marketing" {
+		t.Fatalf("dev by: %d %v", w.Code, gotBody)
+	}
+	t.Setenv("APP_ENV", "")
 
 	// 쇼츠 요청: 세션이 있어야 하고, 요청한 사람은 세션의 이름으로 남는다
 	if w := call("GET", "/admin/marketing/clips", "", session); w.Code != 200 || !strings.Contains(w.Body.String(), `"requests":1`) {
