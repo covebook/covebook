@@ -37,6 +37,7 @@ import 'decorate_panel.dart';
 import 'place_sheet.dart';
 import 'year_pager.dart';
 import 'year_shelf.dart' show YearHeader;
+import '../../domain/clear_view.dart';
 import '../../domain/bookcase.dart';
 import '../../store/adopt_prefs.dart' show lookArrived;
 import '../../store/bookcase_store.dart';
@@ -46,6 +47,7 @@ import '../../app/startup.dart' show shelfReady, startStep;
 import '../../domain/geometry.dart' show maxFrontSpin, maxSpin;
 import '../../domain/layout.dart' show ShelfLayout, placementOf, shelfItems, sortedShelves;
 import '../../domain/book3_physics.dart' show fromPlaced;
+import '../../domain/cover_url.dart' show needsSpineRatio;
 import '../../domain/geometry.dart' show bookThickness, duPerMm, shelfDims, shelfUsableWidth;
 import '../../domain/layout_engine.dart';
 import '../../domain/types.dart' show Book, Pose, tiltToward;
@@ -520,7 +522,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     if (_editId != id) setState(() => _editId = id);
     final r = moveBy(l, s.books, id, d);
     final view = View.of(context);
-    final ok = r.ok && await _apply(r);
+    final ok = r.ok && await _apply(r, hold: id);
     if (!mounted) return;
     final now = _placement.layout;
     final p = now == null ? null : placementOf(now, id);
@@ -1114,7 +1116,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   /// 편집 결과 확정(실패면 까닭을 조작부에, 성공 알림은 note)
-  Future<bool> _apply(EditResult r, [String? note]) async {
+  /// 바뀐 책이 화면에서 옆 책을 가리면 빈자리만큼 벌려 저장하고, 자리가 모자라면 하지 않는다(domain/clear_view). hold: 만지던 책(되도록 제자리).
+  /// cleared: 이미 벌려 본 결과(끌어 놓기. 미리 본 자리 그대로 저장)
+  Future<bool> _apply(EditResult edit, {String? note, String? hold, bool cleared = false}) async {
+    final r = cleared ? edit : _cleared(edit, hold);
     if (!r.ok) {
       setState(() => _editMsg = r.reason == 'no-change' ? null : editFailText[r.reason] ?? editFailText['outside']);
       return false;
@@ -1137,11 +1142,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return ok;
   }
 
+  /// 옆 책을 가리지 않게 벌린 편집 결과(자리가 모자라면 실패). 미리 보기와 저장이 같은 값을 쓴다
+  EditResult _cleared(EditResult r, String? hold) {
+    final now = _placement.layout;
+    return now == null ? r : clearEdit(now, r, _placement.books, hold: hold);
+  }
+
   /// 고른 책에 편집 한 번(배치·책이 있을 때만)
   void _edit(EditResult Function(ShelfLayout l, BookMap books, String id) op) {
     final s = _placement, l = s.layout, id = _editId;
     if (l == null || id == null) return;
-    _apply(op(l, s.books, id));
+    _apply(op(l, s.books, id), hold: id);
   }
 
   /// 세우기(Pose.upright, 책등이 앞부터) | 눕히기(Pose.horizontal). 이미 세운 책(표지가 앞이어도)은 세우기를 다시 눌러도 그대로
@@ -1214,7 +1225,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       final d = _liveDeg, s = _placement, l = s.layout, id = _editId;
       final shelfId = l == null || id == null ? null : placementOf(l, id)?.shelfId;
       if (!mounted || !_decorating || _drag != null || _head != null || d == null || shelfId == null) return;
-      final r = op(l!, s.books, id!, d);
+      final r = _cleared(op(l!, s.books, id!, d), id);
       // 자리가 없으면 마지막으로 된 모습에 멈춰 있고, 처음 각도로 돌아오면 확정된 모습으로
       if (r.ok) {
         _showPreview(r.layout!, {shelfId}, key: 'turn:$id:$d');
@@ -1228,7 +1239,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _liveDeg = null;
     final s = _placement, l = s.layout, id = _editId;
     if (l == null || id == null) return;
-    if (!await _apply(op(l, s.books, id, deg)) && mounted) _clearPreview();
+    if (!await _apply(op(l, s.books, id, deg), hold: id) && mounted) _clearPreview();
   }
 
   void _editDepth(double z) => _edit((l, b, id) => setDepth(l, b, id, z));
@@ -1370,7 +1381,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     // 같은 끌기에서 본 자리면 계산해 둔 것을 쓴다(손가락이 오가면 같은 자리를 다시 지난다)
     final hit = _dropCache[t.key];
     if (hit != null) _stats?.cacheHits++;
-    final r = hit?.result ?? qaTime<EditResult>('drag.run', t.run);
+    final r = hit?.result ?? qaTime<EditResult>('drag.run', () => _cleared(t.run(), d.id));
     _dragTarget = (key: t.key, result: r);
     // 미리 보기: 놓을 수 있으면 그 배치(기대기까지 그 줄에서 풀어 둔다: 놓는 순간 각도가 튀지 않게), 아니면 확정 배치에서 든 책만 빠진다
     if (r.ok && t.shelfId != null) {
@@ -1481,7 +1492,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _stats?.finish();
     _stats = null;
     // 성공은 알리지 않는다(바뀐 책장이 보이고, 바로 위에 되돌리기)
-    if (!await _apply(r)) {
+    if (!await _apply(r, cleared: true)) {
       _clearPreview();
       // 시트에서 든 책은 꾸미기 조작부가 없어 까닭을 토스트로(선반 밖에 놓으면 말없이 시트로 돌아간다)
       if (mounted && d.shelfId.isEmpty && !_decorating && r.reason != null && r.reason != 'outside' && r.reason != 'no-change') {
@@ -1744,13 +1755,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     final want = _headBase.a + (d - _headBase.d) * gain;
     final r = tilt ? frontTilt(l, s.books, h.id, cur, h.qx, want) : frontSpin(l, s.books, h.id, cur, h.qx, want);
     if (r == null) return;
+    // 비켜 줄 자리가 없어 옆 책을 가리게 되면 마지막으로 된 자세에 멈춘다
+    final clear = _cleared(EditResult.ok(r.layout), h.id);
+    if (!clear.ok) {
+      _headBase = (d: d, a: tilt ? cur.pitch : cur.spin);
+      return;
+    }
     final got = tilt ? r.state.pitch : r.state.spin;
     // 돌리기는 0 근처에서 살짝 붙는다(frontSpin): 그만큼은 막힌 것이 아니다
     final aim = !tilt && want.abs() < 0.8 ? 0.0 : want;
     if ((got - aim).abs() > 0.05) _headBase = (d: d, a: got);
     _headCur = r.state;
     _headLast = r.layout;
-    _showPreview(r.layout, {h.shelfId}, key: 'head:${r.state.pitch}:${r.state.spin}:${r.state.depth}');
+    _showPreview(clear.layout!, {h.shelfId}, key: 'head:${r.state.pitch}:${r.state.spin}:${r.state.depth}');
     final off = (got - (tilt ? h.start.pitch : h.start.spin)) / gain * g.m.scale;
     setState(() => _headOff = tilt ? Offset(0, -off) : Offset(off, 0));
   }
@@ -1769,7 +1786,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     }
     // 돌리며 빈 쪽으로 비켜 섰을 수 있어 축은 마지막 배치에서 다시 잰다
     final fin = frontRelease(last, s.books, h.id, cur, frontStateOf(last, s.books, h.id)?.qx ?? h.qx);
-    if (!await _apply(fin != null ? EditResult.ok(fin) : const EditResult.fail('no-space'))) _clearPreview();
+    if (!await _apply(fin != null ? EditResult.ok(fin) : const EditResult.fail('no-space'), hold: h.id)) _clearPreview();
   }
 
   void _headCancel() {
@@ -1839,8 +1856,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     switch (last) {
       case SkinChoice prev:
         _applySkin(prev);
-      case (String id, SpineLook prev):
+      case (String id, SpineLook prev, num? t):
         _applySpine(id, prev);
+        await _spineJob;
+        if (LibraryModel.instance.lib.books[id] case final b? when b.shelfThickMm != t) await _setShelfSize(id, b.shelfHeightMm, t);
       case (String id, num? h, num? t):
         // 안 들어가서 못 되돌렸으면 까닭 글을 남기고 차례도 그대로 둔다
         if (!await _setShelfSize(id, h, t)) {
@@ -1912,8 +1931,26 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   void _pickSpine(String id, SpineLook next) {
     final prev = spineLooks.of(id);
     if (next == prev) return;
+    _decoUndo.add((id, prev, LibraryModel.instance.lib.books[id]?.shelfThickMm));
     _applySpine(id, next);
-    _decoUndo.add((id, prev));
+    _spineJob = _spineJob.then((_) => _followSpine(id, prev, next));
+  }
+
+  /// 옆면 모양을 따라 두께를 바꾸는 일. 빨리 번갈아 골라도 차례대로
+  Future<void> _spineJob = Future.value();
+
+  /// 옆면 모양을 바꾸면 두께도 그 모양의 기본값으로(autoThickMm: 실물은 실제 두께, 단색 · 겹무늬는 제목이 들어가는 두께). 직접 맞춘 두께는 그대로
+  /// 두고, 다시 두꺼워질 자리가 없으면 얇은 채로 두고 알린다(2026-12-28 사용자 '실물책등으로 바꾸면 20mm이하는 20mm로 하고 단색으로 하면 그냥 맞게')
+  Future<void> _followSpine(String id, SpineLook prev, SpineLook next) async {
+    final b = _placement.books[id];
+    if (b == null) return;
+    // 막 들인 책은 책등 사진을 아직 재지 않았다
+    if (b.coverArtUri case final u? when next == SpineLook.photo && needsSpineRatio(u)) await measureCover(u);
+    final mine = LibraryModel.instance.lib.books[id];
+    if (!mounted || mine == null || spineLooks.of(id) != next) return;
+    final was = mine.shelfThickMm, to = autoThickMm(b, next);
+    if (was == to || (was != null && was != autoThickMm(b, prev))) return;
+    await _setShelfSize(id, mine.shelfHeightMm, to, tight: '자리가 좁아 두께는 그대로 두었어요. 옆 책을 옮기고 크기에서 늘려 주세요.');
   }
 
   void _applySpine(String id, SpineLook v) {
@@ -1999,35 +2036,38 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return (value: d.height / duPerMm, custom: mine.shelfHeightMm != null, aspect: d.coverWidth / d.height);
   }
 
-  /// 고른 책의 두께 mm와 고쳐 둔 값인지
-  ({double value, bool custom})? _shelfThickNow(String? id) {
-    final d = id == null ? null : _placement.books[id]?.dims;
+  /// 고른 책의 두께 mm · 고쳐 둔 값인지 · 지금 옆면 모양의 기본값 mm(막대의 눈금)
+  ({double value, bool custom, double auto})? _shelfThickNow(String? id) {
+    final b = id == null ? null : _placement.books[id], d = b?.dims;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
-    if (d == null || mine == null) return null;
-    return (value: d.thickness / duPerMm, custom: mine.shelfThickMm != null);
+    if (b == null || d == null || mine == null) return null;
+    final auto = autoThickMm(b, spineLooks.of(b.id));
+    return (value: d.thickness / duPerMm, custom: mine.shelfThickMm != auto, auto: auto?.toDouble() ?? baseDimsOf(b).thickness / duPerMm);
   }
 
   /// 책장에서 크기 · 두께 고치기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정'): 새 크기로도 지금 자리에 들어가는지 먼저 보고
-  /// (안 들어가면 그대로 두고 까닭을 조작부에), 들어가면 내 책에 남기고(동기화) 책장을 다시 읽는다. reset이면 판형 · 쪽수대로
+  /// (안 들어가면 그대로 두고 까닭을 조작부에), 들어가면 내 책에 남기고(동기화) 책장을 다시 읽는다. reset이면 판형 · 쪽수대로(두께는 지금 옆면 모양의 기본값, 눈금에 맞춰도 같다)
   Future<void> _editShelfSize({double? heightMm, double? thickMm, bool reset = false}) async {
     final s = _placement, l = s.layout, id = _editId;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
     final b = id == null ? null : s.books[id];
     if (l == null || id == null || mine == null || b == null) return;
     final prev = (mine.shelfHeightMm, mine.shelfThickMm);
-    final next = reset ? (null, null) : (heightMm ?? prev.$1, thickMm ?? prev.$2);
+    final auto = autoThickMm(b, spineLooks.of(id));
+    final onMark = thickMm != null && thickMm == (_shelfThickNow(id)?.auto.roundToDouble());
+    final next = reset ? (null, auto) : (heightMm ?? prev.$1, onMark ? auto : thickMm ?? prev.$2);
     if (next == prev) return;
     if (!await _setShelfSize(id, next.$1, next.$2)) return;
     if (_decorating) _decoUndo.add((id, prev.$1, prev.$2));
   }
 
-  /// 크기를 바꾼다(들어가는지 먼저 본다). 바꿨으면 true
-  Future<bool> _setShelfSize(String id, num? h, num? t) async {
+  /// 크기를 바꾼다(들어가는지 먼저 본다). 바꿨으면 true. tight: 안 들어갈 때 보일 글
+  Future<bool> _setShelfSize(String id, num? h, num? t, {String tight = '이 크기로는 칸에 들어가지 않아요. 옆 책을 옮기거나 더 작게 해 주세요.'}) async {
     final s = _placement, l = s.layout, b = s.books[id];
     if (l == null || b == null) return false;
     final books = {...s.books, id: b.withDims(shelfDims(baseDimsOf(b), heightMm: h, thickMm: t))};
     if (fitToShelf(keepGaps(l, s.books, books), books).moved.isNotEmpty) {
-      setState(() => _editMsg = '이 크기로는 칸에 들어가지 않아요. 옆 책을 옮기거나 더 작게 해 주세요.');
+      setState(() => _editMsg = tight);
       _computePanel();
       return false;
     }
@@ -3117,6 +3157,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                                     ),
                                   ),
                                 ),
+                              // 모아 보기로 줄이면 잠긴 칸은 벽으로 덮는다: 화면 끝에서 잘려 마지막 선반 밑에 회색 띠로 남았다(2026-12-25 사용자 '2027쪽 맨 밑이 이상하네')
+                              if (headerOpacity < 1 && lockedFrom > 0 && lockedFrom < geo.length)
+                                Positioned(
+                                  key: const ValueKey('overview-locked-cover'),
+                                  left: 0,
+                                  right: 0,
+                                  top: contentTop + geo[lockedFrom].top,
+                                  bottom: 0,
+                                  child: IgnorePointer(child: ColoredBox(color: shelfWallColor.withValues(alpha: 1 - headerOpacity))),
+                                ),
                             ],
                           ),
                         ),
@@ -3618,7 +3668,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showStore = iapOn && SyncService.instance.available;
-    // 모두 오른쪽, 순서와 그림은 2026-12-14 사용자 그림대로(tool/gen_header_icon_set.py): 스토어 · 꾸미기 · + · 알림 · 내 정보
+    // 모두 오른쪽, 순서는 2026-12-14 · 그림은 2026-12-25 사용자 그림대로(tool/gen_header_icon_set.py): 스토어 · 꾸미기 · + · 알림 · 내 정보
     final items = [
       if (showStore) ('store', '스토어', () => openStore(context)),
       ('decorate', '꾸미기', onDecorate),

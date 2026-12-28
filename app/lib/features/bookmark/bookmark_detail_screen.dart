@@ -23,6 +23,7 @@ import '../../domain/photo_crop.dart' show PageSource;
 import '../../services/photo_crop_file.dart';
 import '../../services/photos.dart' show PhotoFail, PhotoOk;
 import '../../services/share_image.dart' show tempPng;
+import '../../store/bookcase_store.dart';
 import '../../store/files.dart';
 import '../../store/library_model.dart';
 import '../../ui/alert.dart';
@@ -65,12 +66,16 @@ Color markInk(Library lib, String bookId) => hexColor(tabColors(ribbonOf(lib, bo
 
 const _shareW = 380.0;
 
-Future<void> openBookmark(BuildContext context, String id) =>
-    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark'), builder: (_) => BookmarkDetailScreen(id: id)));
+/// year: 지난 책장(그해 기록)에서 열면 그해까지의 갈피만 보기 전용으로
+Future<void> openBookmark(BuildContext context, String id, {int? year}) =>
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/bookmark'), builder: (_) => BookmarkDetailScreen(id: id, year: year)));
 
 class BookmarkDetailScreen extends StatefulWidget {
-  const BookmarkDetailScreen({super.key, required this.id});
+  const BookmarkDetailScreen({super.key, required this.id, this.year});
   final String id;
+
+  /// 지난 책장에서 연 갈피: 그해까지의 갈피만 넘겨 보고, 수정 · 삭제가 없다(공유만)
+  final int? year;
 
   @override
   State<BookmarkDetailScreen> createState() => _BookmarkDetailScreenState();
@@ -129,7 +134,10 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
     if (mounted && !_closing) setState(() {});
   }
 
-  List<Bookmark> _list() => _bookId == null ? const [] : bookmarksOf(_model.lib, _bookId!).reversed.toList();
+  /// 보일 서재: 지금 서재, 지난 책장에서 열었으면 그해 서재
+  Library get _lib => widget.year == null ? _model.lib : BookcaseStore.instance.view(widget.year!) ?? Library();
+
+  List<Bookmark> _list() => _bookId == null ? const [] : bookmarksOf(_lib, _bookId!).reversed.toList();
 
   // 보이는 갈피의 자리. 없으면(지워짐) 보던 자리의 갈피로 옮긴다
   int _at(List<Bookmark> list) {
@@ -264,7 +272,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final lib = _model.lib;
+    final lib = _lib;
     final list = _list();
     if (!_model.loaded || _pages == null) return const Screen(children: [Loading()]);
     // 고치는 중이면 그 갈피가 다른 기기에서 지워져도 쓰던 화면을 지킨다(저장하면 되살린다)
@@ -303,7 +311,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
               // 공통 규칙: 밀어 넣은 화면 위 줄은 NavBar(제목 18 · 줄 60 · 꺾쇠 28, 2026-11-19. 제목이 26이었다)
               NavBar(
                 title: '갈피',
-                right: IconBtn(
+                right: widget.year != null ? null : IconBtn(
                   label: '더 보기',
                   disabled: curData == null,
                   onPress: () {
@@ -334,7 +342,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                           // 카드 아래 그림자 몫(38)은 점 칸과 겹쳐도 된다(카드 끝과 점 사이 12 + 6만 남긴다)
                           bottom: list.length < 2 ? 28 : dotsH - (_cardShade - Space.m),
                           onRest: (rest) => _rest.put(list[i].id, rest),
-                          child: Center(child: d == null ? const SizedBox.shrink() : BookmarkCard(data: d, showMemo: true, width: math.min(size.width, 440), seed: list[i].id, onBook: () => openBook(context, list[i].myBookId))),
+                          child: Center(child: d == null ? const SizedBox.shrink() : BookmarkCard(data: d, showMemo: true, width: math.min(size.width, 440), seed: list[i].id, onBook: () => openBook(context, list[i].myBookId, year: widget.year))),
                         );
                       },
                     ),
@@ -369,7 +377,7 @@ class _BookmarkDetailScreenState extends State<BookmarkDetailScreen> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(Space.page, Space.m, Space.page, insets.bottom + size.height * 0.044),
                   child: _Bar(buttons: [
-                    _BarBtn(icon: 'PenLine', label: '수정', onPress: () => _edit(cur)),
+                    if (widget.year == null) _BarBtn(icon: 'PenLine', label: '수정', onPress: () => _edit(cur)),
                     _BarBtn(
                       icon: 'Share',
                       label: _busy ? '준비 중' : '공유',

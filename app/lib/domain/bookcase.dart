@@ -1,6 +1,6 @@
 // 연도 책장(지금 앱 domain/bookcase.ts): 해가 바뀔 때 그해 책장을 한 벌 남긴다(2026-11-06 사용자 계획: 2026 → 2027이 되면 2026 책장을 고정).
-// 남기는 것: 책장 구조(선반 순서, 책 자리·자세 그대로), 책마다 덮어쓰는 값(상태·별점·한 줄 감상·갈피 색·읽은 쪽)과 그때 장정(줄을 복사해 새 id로).
-// 남기지 않는 것: 판본·회차·독서 기록·갈피. 원래 표에서 그해 날짜로 고른다(bookcaseLibrary). 연도 책장에 있는 책을 지우면 숨긴다.
+// 남기는 것: 책장 구조(선반 순서, 책 자리·자세 그대로), 책마다 덮어쓰는 값(상태·별점·한 줄 감상·갈피 색·읽은 쪽·책 메모·태그)과 그때 장정(줄을 복사해 새 id로).
+// 남기지 않는 것: 판본·회차·독서 기록·갈피·감상. 원래 표에서 그해 날짜로 고른다(bookcaseLibrary). 연도 책장에 있는 책을 지우면 숨긴다.
 // 언제: 올해보다 앞선 해에 손댄 것이 있고 그해 책장이 아직 없을 때(yearToArchive). 연도는 기기 현지 시각으로 센다.
 // 새해에 먼저 고쳤어도 남긴다(2026-12-17 QA: 새해 첫날 동기화 · 선반 닫기가 먼저 일어나면 지난해 책장이 영영 안 남았다). 새해에 추가한 책은 뺀다(addedAfter)
 // 한 사용자에 한 해 한 벌: id는 해로 정한다(bookcaseIdOf)
@@ -19,12 +19,30 @@ const bookcaseEditDays = 7;
 bool bookcaseEditable(int year, DateTime now) => !now.isBefore(DateTime(year + 1)) && now.isBefore(DateTime(year + 1, 1, bookcaseEditDays + 1));
 
 class BookcaseBook {
-  const BookcaseBook({required this.bookId, required this.status, this.bindingId, this.rating, this.note, this.ribbonColor, this.currentPage});
+  const BookcaseBook({required this.bookId, required this.status, this.bindingId, this.rating, this.note, this.ribbonColor, this.currentPage, this.memo, this.tags});
   final String bookId;
   final String? bindingId; // 그해 장정(복사본) id
   final ReadStatus status;
   final num? rating, currentPage;
   final String? note, ribbonColor;
+
+  /// 그해 책 메모 · 태그(2026-12-24). null은 남긴 적 없음(이 칸을 모르는 옛 앱이 남긴 책장: 지금 값을 보이다가 [fillNotes]가 채운다),
+  /// 빈 글 · 빈 목록은 그해에 없었음
+  final String? memo;
+  final List<String>? tags;
+
+  /// 비어 있는(남긴 적 없는) 메모 · 태그만 채운 사본
+  BookcaseBook filled({String? memo, List<String>? tags}) => BookcaseBook(
+        bookId: bookId,
+        status: status,
+        bindingId: bindingId,
+        rating: rating,
+        note: note,
+        ribbonColor: ribbonColor,
+        currentPage: currentPage,
+        memo: this.memo ?? memo,
+        tags: this.tags ?? tags,
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -35,13 +53,18 @@ class BookcaseBook {
       other.rating == rating &&
       other.note == note &&
       other.ribbonColor == ribbonColor &&
-      other.currentPage == currentPage;
+      other.currentPage == currentPage &&
+      other.memo == memo &&
+      _sameTags(other.tags, tags);
 
   @override
-  int get hashCode => Object.hash(bookId, bindingId, status, rating, note, ribbonColor, currentPage);
+  int get hashCode => Object.hash(bookId, bindingId, status, rating, note, ribbonColor, currentPage, memo, tags == null ? null : Object.hashAll(tags!));
 
   @override
-  String toString() => 'BookcaseBook($bookId, $bindingId, ${status.name}, $rating, $note, $ribbonColor, $currentPage)';
+  String toString() => 'BookcaseBook($bookId, $bindingId, ${status.name}, $rating, $note, $ribbonColor, $currentPage, $memo, $tags)';
+
+  static bool _sameTags(List<String>? a, List<String>? b) =>
+      identical(a, b) || (a != null && b != null && a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x));
 }
 
 class Bookcase {
@@ -160,6 +183,8 @@ int? yearToArchive(Library lib, String? layoutAt, List<int> existingYears, DateT
       note: note == null || note.isEmpty ? null : note,
       ribbonColor: ribbon == null || ribbon.isEmpty ? null : ribbon,
       currentPage: b.currentPage,
+      memo: b.memo?.trim() ?? '',
+      tags: [...b.tags],
     ),
     binding: binding,
   );
@@ -185,7 +210,7 @@ int? yearToArchive(Library lib, String? layoutAt, List<int> existingYears, DateT
   );
 }
 
-/// 새해에 뒤늦게 적은 지난해 완독을 그해 책장에 옮긴다(1월 7일까지): 그해에 끝낸 회차가 있는데 책장에는 아직 완독이 아니면 완독으로, 별점 · 한 줄 감상도 함께.
+/// 새해에 뒤늦게 적은 지난해 완독을 그해 책장에 옮긴다(1월 7일까지): 그해에 끝낸 회차가 있는데 책장에는 아직 완독이 아니면 완독으로, 별점 · 한 줄 감상 · 책 메모 · 태그도 함께.
 /// 새해에 다시 읽기 시작한 책은 상태만 완독으로 둔다. 바뀐 것이 없으면 null
 List<BookcaseBook>? lateFinishes(Bookcase c, Library lib) {
   final done = {
@@ -207,6 +232,8 @@ List<BookcaseBook>? lateFinishes(Bookcase c, Library lib) {
             note: note == null || note.isEmpty ? e.note : note,
             ribbonColor: e.ribbonColor,
             currentPage: b.status == ReadStatus.read ? b.currentPage : e.currentPage,
+            memo: (b.memo ?? '').trim().isEmpty ? e.memo : b.memo!.trim(),
+            tags: b.tags.isEmpty ? e.tags : [...b.tags],
           );
         }()
       else
@@ -215,12 +242,37 @@ List<BookcaseBook>? lateFinishes(Bookcase c, Library lib) {
   return changed ? books : null;
 }
 
+/// 옛 앱이 남겨 책 메모 · 태그 칸이 빈 그해 책장을 지금 값으로 채운다(그 뒤에는 고쳐도 그해 책장은 그대로). 채울 것이 없으면 null.
+/// 고친 것으로 치지 않는다: updatedAt은 그대로 둔다(다른 기기에서 고친 배치를 덮지 않게). 서버도 빈 칸만 채운다(sync_bookcase.go fillBookNotes)
+Bookcase? fillNotes(Bookcase c, Library lib) => _fill(c, (id) {
+      final b = lib.books[id];
+      return b == null ? null : (memo: b.memo?.trim() ?? '', tags: [...b.tags]);
+    });
+
+/// 받은 책장에 메모 · 태그 칸이 없으면(이 칸을 모르는 옛 서버) 이 기기에 남긴 값을 지킨다
+Bookcase keepNotes(Bookcase got, Bookcase? mine) {
+  final had = {for (final b in mine?.books ?? const <BookcaseBook>[]) b.bookId: b};
+  return _fill(got, (id) => had[id] == null ? null : (memo: had[id]!.memo, tags: had[id]!.tags)) ?? got;
+}
+
+Bookcase? _fill(Bookcase c, ({String? memo, List<String>? tags})? Function(String bookId) from) {
+  var changed = false;
+  final books = <BookcaseBook>[];
+  for (final b in c.books) {
+    final v = b.memo != null && b.tags != null ? null : from(b.bookId);
+    final next = v == null ? b : b.filled(memo: v.memo, tags: v.tags);
+    if (next != b) changed = true;
+    books.add(next);
+  }
+  return changed ? c.edited(c.updatedAt, books: books) : null;
+}
+
 /// 그 책이 들어 있는 연도 책장의 해(오래된 순)
 List<int> archivedYearsOf(List<Bookcase> bookcases, String bookId) =>
     [for (final c in bookcases) if (c.books.any((b) => b.bookId == bookId)) c.year]..sort();
 
 /// 연도 책장을 볼 서재. full은 숨긴 책까지 든 서재.
-/// 책은 그때 값(상태·별점·한 줄 감상·갈피 색·쪽·장정), 판본·장정 줄은 지금 서재에서, 회차·독서 기록·갈피는 그해가 끝나기 전에 만든 것만.
+/// 책은 그때 값(상태·별점·한 줄 감상·갈피 색·쪽·책 메모·태그·장정), 판본·장정 줄은 지금 서재에서, 회차·독서 기록·갈피·감상은 그해가 끝나기 전에 만든 것만.
 /// 그해 뒤에 끝낸 회차는 끝나지 않은 것으로 본다(그때 상태와 맞게)
 Library bookcaseLibrary(Library full, Bookcase c) {
   final end = DateTime(c.year + 1);
@@ -234,7 +286,7 @@ Library bookcaseLibrary(Library full, Bookcase c) {
   for (final e in c.books) {
     final base = full.books[e.bookId];
     if (base == null) continue;
-    final b = base.asOf(status: e.status, rating: e.rating, note: e.note, ribbonColor: e.ribbonColor, currentPage: e.currentPage, bindingId: e.bindingId);
+    final b = base.asOf(status: e.status, rating: e.rating, note: e.note, ribbonColor: e.ribbonColor, currentPage: e.currentPage, bindingId: e.bindingId, memo: e.memo, tags: e.tags);
     lib.books[b.id] = b;
     final ed = full.editions[b.editionId];
     if (ed != null) lib.editions[ed.id] = ed;
@@ -252,6 +304,9 @@ Library bookcaseLibrary(Library full, Bookcase c) {
   }
   for (final m in full.bookmarks.values) {
     if (lib.books.containsKey(m.myBookId) && before(m.createdAt)) lib.bookmarks[m.id] = m;
+  }
+  for (final x in full.essays.values) {
+    if (lib.books.containsKey(x.myBookId) && before(x.createdAt)) lib.essays[x.id] = x;
   }
   return lib;
 }
@@ -275,6 +330,8 @@ Map<String, Object?> bookcaseToWire(Bookcase c) => {
             if (b.note != null) 'note': b.note,
             if (b.ribbonColor != null) 'ribbonColor': b.ribbonColor,
             if (b.currentPage != null) 'currentPage': b.currentPage,
+            if (b.memo != null) 'memo': b.memo,
+            if (b.tags != null) 'tags': b.tags,
           },
       ],
     };
@@ -299,6 +356,9 @@ Bookcase? bookcaseFromWire(Object? raw) {
       note: str(x['note']),
       ribbonColor: str(x['ribbonColor']),
       currentPage: x['currentPage'] is num ? x['currentPage'] as num : null,
+      // 빈 글 · 빈 목록도 값이다(그해에 없었음). 칸이 없으면 남긴 적 없음
+      memo: x['memo'] is String ? x['memo'] as String : null,
+      tags: x['tags'] is List ? [for (final t in x['tags'] as List) if (t is String && t.isNotEmpty) t] : null,
     ));
   }
   return Bookcase(

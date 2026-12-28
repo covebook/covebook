@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -138,7 +139,8 @@ func (s *Server) adminReply(w http.ResponseWriter, r *http.Request) error {
 		return bad
 	}
 	var user int64
-	err = s.DB.QueryRow(r.Context(), `UPDATE inquiries SET reply=$2, replied_at=now(), reply_read_at=NULL, status='answered' WHERE id=$1 RETURNING user_id`, id, reply).Scan(&user)
+	var at time.Time
+	err = s.DB.QueryRow(r.Context(), `UPDATE inquiries SET reply=$2, replied_at=now(), reply_read_at=NULL, status='answered' WHERE id=$1 RETURNING user_id, replied_at`, id, reply).Scan(&user, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFound
 	}
@@ -147,6 +149,13 @@ func (s *Server) adminReply(w http.ResponseWriter, r *http.Request) error {
 	}
 	// 누가 답했는지는 adminAudit가 남긴다. 여기서는 어느 사용자의 문의인지와 글자 수를 둔다(본문은 남기지 않는다)
 	log.Printf("admin inquiry reply: inquiry=%d user=%d chars=%d", id, user, utf8.RuneCountInString(reply))
+	if s.fcm != nil {
+		// 푸시는 보조다: 적지 못해도 답은 저장됐다. 답의 내용은 잠금 화면에 보일 수 있어 넣지 않는다
+		if err = s.pushToUser(r.Context(), "reply", fmt.Sprintf("%d:%d", id, at.UnixMilli()), user, "문의에 답변이 왔어요", "누르면 답변을 볼 수 있어요.", "inquiry"); err != nil {
+			log.Printf("push reply: %v", err)
+		}
+		s.wakePush()
+	}
 	writeJSON(w, 200, map[string]any{"id": id, "status": "answered"})
 	return nil
 }

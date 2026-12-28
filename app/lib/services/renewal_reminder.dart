@@ -3,7 +3,7 @@
 // - 대상: 연 구독, 이용 중, 자동 갱신 켜짐, 결제 실패 유예가 아님. 월 구독은 보내지 않는다(L9)
 // - 때: 다음 결제일 14일 전(L12 한국 기본값, 서버 IAP_RENEWAL_NOTICE_DAYS 기본값과 같다) 그날 오전 10시(기기 시각). 시각 계산은 결제 키트 renewalReminderAt
 // - 앱이 상태를 받을 때마다 다시 건다. 조건이 깨지면(해지, 만료, 월로 바꿈) 지운다. 같은 번호라 겹치지 않는다
-// - 권한은 연 구독 결제를 마친 뒤 한 번만 묻는다. 거절해도 알림함에는 남는다
+// - 권한은 연 구독(푸시를 받는 빌드는 모든 구독) 결제를 마친 뒤 한 번만 묻는다. 거절해도 알림함에는 남는다
 library;
 
 import 'package:flutter/foundation.dart';
@@ -55,15 +55,15 @@ Future<void> cancelRenewalReminder() async {
   await localNotices.cancel(id: _id);
 }
 
-/// 연 구독 결제를 마친 뒤 알림 권한을 한 번만 묻는다. 거절한 사람에게 다시 묻지 않는다
-Future<void> askRenewalPermission() async {
-  if (!iapOn || !await initLocalNotices()) return;
+/// 구독 결제를 마친 뒤 알림 권한을 한 번만 묻는다. 거절한 사람에게 다시 묻지 않는다. 이번에 허락했으면 true
+Future<bool> askRenewalPermission() async {
+  if (!iapOn || !await initLocalNotices()) return false;
   try {
-    if (await KvStore.get(_askedKey) != null) return;
+    if (await KvStore.get(_askedKey) != null) return false;
     await KvStore.set(_askedKey, '1');
-    await localNotices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
-    await localNotices.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(alert: true, sound: true);
+    return await askNoticePermission();
   } catch (e) {
     debugPrint('renewal permission: $e');
+    return false;
   }
 }

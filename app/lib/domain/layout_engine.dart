@@ -582,7 +582,8 @@ ShelfLayout _withItemXs(ShelfLayout layout, String shelfId, Map<String, double> 
   return _withPlacements(layout, [for (final p in layout.placements) byBook.containsKey(p.bookId) ? p.copyWith(pos: byBook[p.bookId]) : p]);
 }
 
-bool _leansOn(ShelfLayout l, ShelfItem a, ShelfItem b) => !a.stacked && b.bookIds.contains(placementOf(l, a.bookIds[0])?.leanOn ?? '');
+/// a가 b에 기대 있는지
+bool leansOn(ShelfLayout l, ShelfItem a, ShelfItem b) => !a.stacked && b.bookIds.contains(placementOf(l, a.bookIds[0])?.leanOn ?? '');
 
 /// 끼워 넣을 때 옆 책 비키기(한쪽 우선): 옮긴 항목을 x에 고정하고 부딪히는 이웃을 먼저 왼쪽, 안 되면 오른쪽, 마지막으로 양쪽으로 나눠 비킨다
 ({ShelfLayout layout, String side})? pushOneSide(ShelfLayout base, BookMap books, String shelfId, ShelfLayout Function(int index) insertAt, String movedKey, double x, Map<String, double> want) {
@@ -607,7 +608,7 @@ bool _leansOn(ShelfLayout l, ShelfItem a, ShelfItem b) => !a.stacked && b.bookId
   }
   final natural = [for (final q in side) q.left];
   for (var i = 0; i + 1 < n0; i++) {
-    if (!(_leansOn(base, baseItems[i], baseItems[i + 1]) || _leansOn(base, baseItems[i + 1], baseItems[i]))) continue;
+    if (!(leansOn(base, baseItems[i], baseItems[i + 1]) || leansOn(base, baseItems[i + 1], baseItems[i]))) continue;
     final c = side[i].collide || side[i + 1].collide;
     final l = side[i].left && side[i + 1].left
         ? true
@@ -624,7 +625,7 @@ bool _leansOn(ShelfLayout l, ShelfItem a, ShelfItem b) => !a.stacked && b.bookId
     final packed = _packedPositions(items, next, books);
     final n = items.length;
     final base0 = [for (var i = 0; i < n; i++) i == m ? x : (want[items[i].key] ?? packed[i].x)];
-    final link = [for (var i = 0; i < n; i++) i + 1 < n && i != m && i + 1 != m && (_leansOn(next, items[i], items[i + 1]) || _leansOn(next, items[i + 1], items[i]))];
+    final link = [for (var i = 0; i < n; i++) i + 1 < n && i != m && i + 1 != m && (leansOn(next, items[i], items[i + 1]) || leansOn(next, items[i + 1], items[i]))];
     final xs = [...base0];
     if (dir != 'right') {
       for (var round = 0; round < 3; round++) {
@@ -683,6 +684,61 @@ bool _leansOn(ShelfLayout l, ShelfItem a, ShelfItem b) => !a.stacked && b.bookId
   final split = natural.indexWhere((l) => !l);
   final both = tryAt(split < 0 ? n0 : split, 'split');
   if (both != null) return (layout: both, side: 'split');
+  return null;
+}
+
+/// 두 자리 사이를 [gaps](왼쪽 · 오른쪽 차례 → 왼쪽 끝 사이 거리) 이상으로 벌린다. 책끼리 부딪히지 않고 선반 안에서, 되도록 조금만 옮긴다.
+/// 기댄 책과 받치는 책은 한 덩이로 옮기고, 벽에 기댄 책은 움직이지 않는다. [hold]는 되도록 제자리. 자리가 모자라면 null
+ShelfLayout? spreadItems(ShelfLayout layout, BookMap books, String shelfId, Map<(int, int), double> gaps, [String? hold]) {
+  final items = shelfItems(layout, shelfId), n = items.length;
+  final packed = _packedPositions(items, layout, books);
+  final from = [for (final p in itemPositions(items, layout, books)) p.x];
+  final group = List<int>.generate(n, (i) => i);
+  for (var i = 1; i < n; i++) {
+    if (leansOn(layout, items[i], items[i - 1]) || leansOn(layout, items[i - 1], items[i])) group[i] = group[i - 1];
+  }
+  bool any(int g, bool Function(ShelfItem it) test) => [for (var i = 0; i < n; i++) if (group[i] == g) items[i]].any(test);
+  final fixed = [for (var g = 0; g < n; g++) any(g, (it) => it.bookIds.any((id) => isWallId(placementOf(layout, id)?.leanOn ?? '')))];
+  final held = [for (var g = 0; g < n; g++) hold != null && any(g, (it) => it.bookIds.contains(hold))];
+  final lim = [for (var i = 0; i < n; i++) _itemBounds(items[i], layout, packed[i].width)];
+  double need(int j, int k) => math.max(gaps[(j, k)] ?? double.negativeInfinity, packed[k].sep[j]);
+  // 왼쪽 끝부터 가장 바짝 붙여도 넘치면 자리가 없다
+  final tight = List<double>.generate(n, (i) => lim[i].lo);
+  for (var k = 0; k < n; k++) {
+    for (var j = 0; j < k; j++) {
+      final s = group[j] == group[k] ? from[k] - from[j] : need(j, k);
+      if (s > double.negativeInfinity) tight[k] = math.max(tight[k], tight[j] + s);
+    }
+    if (tight[k] + packed[k].width > lim[k].hi + 0.01) return null;
+  }
+  // 제자리에 두고 풀어 보고, 안 되면 만지는 책도 함께 비킨다
+  for (final keep in [if (held.contains(true)) true, false]) {
+    final free = [for (var g = 0; g < n; g++) fixed[g] || (keep && held[g]) ? 0.0 : 1.0];
+    final move = List<double>.filled(n, 0);
+    double at(int i) => from[i] + move[group[i]];
+    for (var round = 0; round < 800; round++) {
+      var worst = 0.0;
+      for (var k = 1; k < n; k++) {
+        for (var j = 0; j < k; j++) {
+          final a = group[j], b = group[k], s = need(j, k);
+          if (a == b || s == double.negativeInfinity) continue;
+          final v = at(j) + s - at(k), w = free[a] + free[b];
+          if (v <= 0.002) continue;
+          worst = math.max(worst, v);
+          if (w == 0) break;
+          move[a] -= v * free[a] / w;
+          move[b] += v * free[b] / w;
+        }
+      }
+      for (var i = 0; i < n; i++) {
+        final g = group[i], under = lim[i].lo - at(i), over = at(i) + packed[i].width - lim[i].hi;
+        if (free[g] == 0 || (under <= 0.002 && over <= 0.002)) continue;
+        worst = math.max(worst, math.max(under, over));
+        move[g] += under > 0 ? under : -over;
+      }
+      if (worst <= 0.01) return _withItemXs(layout, shelfId, {for (var i = 0; i < n; i++) items[i].key: _round2(at(i))});
+    }
+  }
   return null;
 }
 
@@ -1393,7 +1449,7 @@ ShelfLayout? _spreadAround(ShelfLayout base, ShelfLayout placed, BookMap books, 
   final was = _itemXs(base, books, shelfId);
   final n = items.length;
   final base0 = [for (var i = 0; i < n; i++) i == m ? pos : (was[items[i].key] ?? packed[i].x)];
-  final link = [for (var i = 0; i < n; i++) i + 1 < n && i != m && i + 1 != m && (_leansOn(placed, items[i], items[i + 1]) || _leansOn(placed, items[i + 1], items[i]))];
+  final link = [for (var i = 0; i < n; i++) i + 1 < n && i != m && i + 1 != m && (leansOn(placed, items[i], items[i + 1]) || leansOn(placed, items[i + 1], items[i]))];
   final xs = [...base0];
   for (var round = 0; round < 3; round++) {
     for (var j = m - 1; j >= 0; j--) {

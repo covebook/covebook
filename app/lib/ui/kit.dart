@@ -3161,9 +3161,11 @@ class FilterToggleRow extends StatelessWidget {
 /// 고르면 갈색 테두리 · 갈색 굵은 글자(필터 고르는 칸 ChoiceBox와 같은 말). onRemove가 있으면 글 뒤 작은 X(그 칩 전체가 지우기 단추),
 /// add면 '+ 이름'(태그 추가). 보이는 높이 [ControlSize.chip], 누르는 자리 48
 class TagChip extends StatelessWidget {
-  const TagChip({super.key, required this.label, required this.onPress, this.selected = false, this.removable = false, this.add = false, this.count});
+  const TagChip({super.key, required this.label, this.onPress, this.selected = false, this.removable = false, this.add = false, this.count});
   final String label;
-  final VoidCallback onPress;
+
+  /// 없으면 보기만(지난 책장에서 연 책 정보)
+  final VoidCallback? onPress;
   final bool selected;
 
   /// 누르면 지우는 칩(글 뒤 X)
@@ -3199,8 +3201,8 @@ class TagChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = selected ? AppColors.accent : add ? AppColors.inkSub : AppColors.ink;
     return Semantics(
-      button: true,
-      selected: add || removable ? null : selected,
+      button: onPress != null,
+      selected: add || removable || onPress == null ? null : selected,
       label: add ? label : removable ? '$label 태그 빼기' : ['$label 태그', if (count != null) '$count권'].join(', '),
       excludeSemantics: true,
       onTap: onPress,

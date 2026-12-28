@@ -8,7 +8,7 @@ import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/features/home/book_sheet.dart';
 import 'package:chaekjang/features/stats/stats_widgets.dart' show CoverImage;
 import 'package:chaekjang/store/library_model.dart';
-import 'package:chaekjang/ui/kit.dart' show ControlSize, IconBtn, Shape, Space;
+import 'package:chaekjang/ui/kit.dart' show ControlSize, IconBtn, MetaText, Shape, Space, metaSep;
 import 'package:chaekjang/ui/theme.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,7 +27,7 @@ Future<void> _open(WidgetTester t, {bool readOnly = false, double scale = 1, Str
   addTearDown(t.view.reset);
   await t.pumpWidget(MaterialApp(
     builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
-    home: Scaffold(body: Builder(builder: (c) => Center(child: TextButton(onPressed: () => showBookSheet(c, 'bk1', readOnly: readOnly, status: readOnly ? '2025년 | 완독' : null), child: const Text('열기'))))),
+    home: Scaffold(body: Builder(builder: (c) => Center(child: TextButton(onPressed: () => showBookSheet(c, 'bk1', year: readOnly ? 2025 : null), child: const Text('열기'))))),
   ));
   await t.tap(find.text('열기'));
   await t.pumpAndSettle();
@@ -103,6 +103,7 @@ void main() {
     expect(find.text('갈피 남기기'), findsNothing);
     expect(find.text('이어서 읽기'), findsNothing);
     expect(find.text('책 정보 보기'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is MetaText && w.text == '2025년$metaSep읽는 중'), findsOneWidget);
   });
 
   testWidgets('제목 글자 위 끝 = 표지 위 끝, 메모는 글 없이 제목 줄 오른쪽 아이콘만 · 누르면 작은 상자', (t) async {

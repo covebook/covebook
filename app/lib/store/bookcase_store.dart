@@ -102,11 +102,21 @@ class BookcaseStore extends ChangeNotifier with WidgetsBindingObserver {
     localDataChanged.value++;
   }
 
-  /// 새해에 뒤늦게 적은 지난해 완독을 그해 책장에 옮긴다
+  /// 그해 책장으로 볼 서재(그때 값 · 그해까지의 기록, domain bookcaseLibrary). 그해 책장이 없으면 null
+  Library? view(int year) {
+    final c = of(year);
+    return c == null ? null : bookcaseLibrary(LibraryModel.instance.lib, c);
+  }
+
+  /// 새해에 뒤늦게 적은 지난해 완독을 그해 책장에 옮기고, 옛 앱이 남겨 비어 있는 책 메모 · 태그를 채운다
   Future<void> _catchUp(DateTime now) async {
     final c = editable(now);
     final books = c == null ? null : lateFinishes(c, LibraryModel.instance.lib);
     if (c != null && books != null) await _put(c.edited(nowIso(), books: books));
+    for (final old in [...bookcases]) {
+      final filled = fillNotes(old, LibraryModel.instance.lib);
+      if (filled != null) await _put(filled);
+    }
   }
 
   Future<int?> _check(DateTime now, bool afterPull) async {

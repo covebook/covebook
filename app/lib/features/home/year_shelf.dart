@@ -27,13 +27,12 @@ import '../../ui/book_key.dart';
 import '../../ui/cover_photo.dart';
 import '../../ui/engraved_year.dart';
 import '../../ui/feedback.dart' show shareFailAlert;
-import '../../ui/kit.dart' show Space, metaSep;
+import '../../ui/kit.dart' show Space;
 import '../../ui/metrics.dart';
 import '../../ui/plane_key.dart';
 import '../../ui/row_bake.dart';
 import '../../ui/scene.dart';
 import '../../ui/theme.dart';
-import '../bookmark/book_picker.dart' show statusLabel;
 import 'book_sheet.dart';
 import 'home_screen.dart' show GlowPainter, HeaderIcons, ShelfPainter, headerLastCenter, homeHeaderHeight, navigationShelfReserve;
 
@@ -215,7 +214,7 @@ class _YearShelfState extends State<YearShelf> {
     final mine = view.books[best];
     if (mine == null) return;
     setState(() => _sel = best);
-    await showBookSheet(context, best, view: view, status: '${widget.bookcase.year}년$metaSep${statusLabel[mine.status]}', readOnly: true);
+    await showBookSheet(context, best, view: view, year: widget.bookcase.year);
     if (mounted) setState(() => _sel = null);
   }
 
@@ -345,8 +344,9 @@ class _YearShelfState extends State<YearShelf> {
   }
 }
 
-/// 지난 책장의 머리줄: 벽에 새긴 그해 숫자와 오른쪽 아이콘(그림 · 간격은 지금 책장과 같다).
-/// 고칠 수 있는 동안은 꾸미기 · 책장에 꽂기가 더 있어, 가운데 숫자를 가리지 않게 숫자를 왼쪽으로 옮긴다
+/// 지난 책장의 머리줄: 가운데에 벽에 새긴 그해 숫자, 오른쪽에 공유(그림 · 간격 · 자리는 지금 책장과 같다).
+/// 고칠 수 있는 동안은 공유 앞에 꾸미기 · 책장에 꽂기가 더 있어 숫자를 왼쪽에 둔다
+/// (2026-12-25 사용자 '2026은 왼쪽에 있고 아이콘은 오른쪽에 몰아넣는 게 낫겠다' · '공유만 있을 때는 중간')
 class YearHeader extends StatelessWidget {
   const YearHeader({super.key, required this.year, this.a11yLabel, this.editable = false, this.icons = true, this.onShare, this.onDecorate, this.onAdd});
   final int year;
@@ -361,7 +361,7 @@ class YearHeader extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TabHeader.paddingH),
             child: Align(
-              alignment: editable ? Alignment.centerLeft : Alignment.center,
+              alignment: icons && editable ? Alignment.centerLeft : Alignment.center,
               child: EngravedYear(label: '$year', size: _yearSize, header: true, a11yLabel: a11yLabel ?? '$year년 책장'),
             ),
           ),
@@ -374,7 +374,6 @@ class YearHeader extends StatelessWidget {
                 child: HeaderIcons(items: [
                   if (editable) ('decorate', '꾸미기', onDecorate),
                   if (editable) ('add', '책장에 꽂기', onAdd),
-                  // 사용자가 준 입체 공유 아이콘(2026-11-17, tool/gen_header_art_icons.py)
                   ('share', '$year년 책장 공유', onShare),
                 ]),
               ),

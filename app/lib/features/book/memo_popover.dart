@@ -15,8 +15,8 @@ import 'labels.dart' show dateShort;
 /// 메모 작은 상자: 아이콘 옆에서 뜬다(화면 아래쪽 아이콘이면 위로). '책 메모'와 '갈피 메모'를 나눠 보인다(2026-12-16 사용자
 /// '책 목록에서 메모 누르면 책 메모랑 갈피 메모 구분할 수 있게'). 독서 기록에 적은 메모는 책 메모 아래 날짜와 함께.
 /// 갈래마다 최근 다섯 개, 누르면 적은 곳(책 메모는 책 정보 › 평가, 독서 기록은 내 기록, 갈피는 그 갈피)으로
-/// page: 누른 뒤 화면을 열 곳(시트 안 아이콘이면 시트 밖 화면), leave: 열기 전에 할 일(시트 닫기), canOpen: 열 수 있는 책인가(지난 책장의 숨긴 책은 읽기만)
-Future<void> showBookMemos(BuildContext iconContext, String bookId, List<BookMemo> memos, {BuildContext? page, VoidCallback? leave, bool canOpen = true}) {
+/// page: 누른 뒤 화면을 열 곳(시트 안 아이콘이면 시트 밖 화면), leave: 열기 전에 할 일(시트 닫기), year: 지난 책장이면 그해 기록으로 연다
+Future<void> showBookMemos(BuildContext iconContext, String bookId, List<BookMemo> memos, {BuildContext? page, VoidCallback? leave, int? year}) {
   final from = page ?? iconContext;
   final box = iconContext.findRenderObject()! as RenderBox;
   final at = box.localToGlobal(Offset.zero) & box.size;
@@ -76,8 +76,8 @@ Future<void> showBookMemos(BuildContext iconContext, String bookId, List<BookMem
                             padding: const EdgeInsets.only(top: Space.s),
                             child: Semantics(header: true, child: Text(name, style: AppType.caption.copyWith(color: AppColors.ink, fontWeight: FontWeight.w600))),
                           ),
-                          for (final m in list.take(5)) _memoItem(m, canOpen ? () => open(() => _openMemo(from, bookId, m)) : null),
-                          if (list.length > 5 && canOpen) _memoRest(list.length - 5, () => open(() => openBook(from, bookId))),
+                          for (final m in list.take(5)) _memoItem(m, () => open(() => _openMemo(from, bookId, m, year))),
+                          if (list.length > 5) _memoRest(list.length - 5, () => open(() => openBook(from, bookId, year: year))),
                         ],
                       ]),
                     ),
@@ -93,23 +93,23 @@ Future<void> showBookMemos(BuildContext iconContext, String bookId, List<BookMem
 }
 
 /// 메모를 적은 곳으로
-void _openMemo(BuildContext context, String bookId, BookMemo m) => switch (m.kind) {
-      MemoKind.book => openBook(context, bookId, view: 'rate'),
-      MemoKind.session => openBook(context, bookId),
-      MemoKind.mark => openBookmark(context, m.id),
+void _openMemo(BuildContext context, String bookId, BookMemo m, int? year) => switch (m.kind) {
+      MemoKind.book => openBook(context, bookId, view: 'rate', year: year),
+      MemoKind.session => openBook(context, bookId, year: year),
+      MemoKind.mark => openBookmark(context, m.id, year: year),
     };
 
 /// 작은 상자의 메모 한 개: 글 네 줄까지, 아래 날짜(책 메모는 날짜가 없다)
-Widget _memoItem(BookMemo m, VoidCallback? onPress) {
+Widget _memoItem(BookMemo m, VoidCallback onPress) {
   final when = [if (m.at.isNotEmpty) dateShort(m.at), if (m.kind == MemoKind.session) '독서 기록'].join(metaSep);
   return Semantics(
-    button: onPress != null,
-    label: [m.text, if (when.isNotEmpty) when, if (onPress != null) '눌러서 열기'].join(', '),
+    button: true,
+    label: [m.text, if (when.isNotEmpty) when, '눌러서 열기'].join(', '),
     excludeSemantics: true,
     onTap: onPress,
-    child: _tap(
-      onPress,
-      Padding(
+    child: Pressable(
+      onPress: onPress,
+      child: Padding(
         padding: const EdgeInsets.symmetric(vertical: Space.s),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(m.text, maxLines: 4, overflow: TextOverflow.ellipsis, style: AppType.sub.copyWith(color: AppColors.ink)),
@@ -119,8 +119,6 @@ Widget _memoItem(BookMemo m, VoidCallback? onPress) {
     ),
   );
 }
-
-Widget _tap(VoidCallback? onPress, Widget child) => onPress == null ? child : Pressable(onPress: onPress, child: child);
 
 Widget _memoRest(int rest, VoidCallback onPress) => Semantics(
       button: true,

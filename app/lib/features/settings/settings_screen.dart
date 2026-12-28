@@ -1,4 +1,4 @@
-// 내 정보(지금 앱 app/settings.tsx, 책장 머리 프로필에서 연다): 독서 환경(진동·움직임 줄이기·글씨체) / 내 기록(계정 및 동기화·책 목록 가져오기·커뮤니티 공개 프로필) /
+// 내 정보(지금 앱 app/settings.tsx, 책장 머리 프로필에서 연다): 독서 환경(진동·움직임 줄이기·글씨체·독서 알림) / 내 기록(계정 및 동기화·책 목록 가져오기·커뮤니티 공개 프로필) /
 // 앱 안내(문의·이용약관·개인정보·앱 정보). 흰 바탕, 줄 사이 선 없음, 묶음 사이 내용 폭 안 옅은 선.
 // 다른 화면이나 시트로 넘어가는 줄에만 꺾쇠(2026-11-19 공통 규칙). 서버 주소가 없는 빌드는 '이 기기에만 저장' 쪽 문구를 쓴다(지금 앱도 서버를 못 쓰면 같은 문구)
 library;
@@ -9,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../app/app_env.dart' show versionLabel;
 import '../../services/ambient.dart' show scenes;
+import '../../services/app_update.dart' show AppUpdate, storeUrl;
 import '../../services/sync.dart';
 import '../../store/settings_store.dart';
 import '../../ui/kit.dart';
@@ -17,6 +18,9 @@ import '../community/community_screens.dart' show communityOpen, openCommunityPr
 import 'backup_screen.dart' show openBackup;
 import 'font_sheet.dart' show fontRowValue, showFontSheet;
 import 'inquiry_screen.dart' show mailToUs, openInquiry;
+import '../../services/push.dart' show Push;
+import 'push_sheet.dart' show pushRowValue, showPushSheet;
+import 'reminder_sheet.dart' show reminderRowValue, showReminderSheet;
 import 'transparent_widget_screen.dart' show openTransparentWidget;
 import '../../services/inquiry.dart' show fetchMyInquiries;
 import '../../store/entitlement_store.dart' show iapOn;
@@ -67,6 +71,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     PackageInfo.fromPlatform().then((p) {
       if (mounted) setState(() => _version = versionLabel(p.version));
     }, onError: (_) {});
+    AppUpdate.instance.addListener(_changed);
+    AppUpdate.instance.check();
     _checkReplies();
   }
 
@@ -80,6 +86,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _s.removeListener(_changed);
+    AppUpdate.instance.removeListener(_changed);
     communityOpen.removeListener(_changed);
     SyncService.instance.removeListener(_changed);
     if (iapOn) unreadAlertsChanged.removeListener(_changed);
@@ -121,6 +128,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListItem(label: '움직임 줄이기', value: _motion.where((m) => m.id == _s.reduceMotion).firstOrNull?.short, chevron: true, onPress: _motionSheet),
           // 글씨체(2026-11-30): 책장한켠 · 휴대폰 기본 · 휴대폰에 있는 한글 글꼴 · 넣은 글꼴 파일(font_sheet.dart)
           ListItem(label: '글씨체', value: fontRowValue(_s), chevron: true, onPress: () => showFontSheet(context)),
+          // 독서 알림(2026-12-25): 매일 고른 시각. 기본 꺼짐
+          ListItem(label: '독서 알림', value: reminderRowValue(_s), chevron: true, onPress: () => showReminderSheet(context)),
           // 투명형 책장 위젯의 배경 맞추기(2026-12-23). 안드로이드 위젯은 원래 비친다
           if (defaultTargetPlatform == TargetPlatform.iOS) ListItem(label: '투명 위젯', chevron: true, onPress: () => openTransparentWidget(context)),
         ]),
@@ -134,6 +143,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // 알림: 결제 고지(ADR-0003 L8)와 운영자 안내가 쌓이는 알림함. 안 읽은 것이 있으면 개수를 보인다
           if (iapOn && _syncAvailable)
             ListItem(label: '알림', value: unreadAlerts > 0 ? '새 알림 $unreadAlerts개' : null, chevron: true, onPress: () => openNotices(context)),
+          // 푸시 알림(2026-12-25): 결제 · 문의 답변과 소식. 기본 꺼짐. 받을 수 있는 빌드에만 있다
+          if (Push.instance.configured)
+            ListenableBuilder(
+              listenable: Push.instance,
+              builder: (context, _) => ListItem(label: '푸시 알림', value: pushRowValue(Push.instance), chevron: true, onPress: () => showPushSheet(context)),
+            ),
           // 구매 내역: 자기 결제 기록을 앱에서 본다(ADR-0003 L17)
           if (iapOn && _syncAvailable) ListItem(label: '구매 내역', chevron: true, onPress: () => openPurchaseHistory(context)),
           // 다른 앱·엑셀에 정리해 둔 책을 한 번에(2026-11-15 사용자 'CSV·엑셀 가져오기 다 넣어')
@@ -162,7 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // 사업자 정보: 설정에서 한 번에 닿는다(ADR-0003 L14). 서버가 값을 준 빌드에만 있다
           if (iapOn && hasSellerInfo) ListItem(label: '사업자 정보', chevron: true, onPress: () => showSellerSheet(context)),
           // 버전을 못 읽으면 값 없이(빈 값을 읽지 않게). 누르면 버전 · 음원 출처(2026-12-08 빗소리 CC BY 4.0 저작자 표시)
-          ListItem(label: '앱 정보', value: _version.isEmpty ? null : _version, chevron: true, onPress: () => openAppInfoPage(context, _version)),
+          ListItem(label: '앱 정보', value: AppUpdate.instance.version != null ? '새 버전 있음' : _version.isEmpty ? null : _version, chevron: true, onPress: () => openAppInfoPage(context, _version)),
         ]),
         const BrandFooter(center: true),
       ],
@@ -182,6 +197,8 @@ Future<void> openAppInfoPage(BuildContext context, String version) => Navigator.
           pinFooter: false,
           children: [
             if (version.isNotEmpty) ListItem(label: '버전', value: version),
+            // 스토어에 새 버전이 있을 때만(2026-12-25)
+            if (AppUpdate.instance.version case final v?) ListItem(label: '업데이트', value: v, chevron: true, onPress: () => openExternal(ctx, storeUrl, what: '스토어')),
             const SectionBand(inset: true),
             ListGroup(title: '음원 출처', children: [
               const SizedBox(height: Space.xs),

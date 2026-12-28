@@ -23,9 +23,9 @@ import '../bookmark/form_parts.dart';
 import '../bookmark/photo_plate.dart' show BookmarkPhoto, showBookmarkPhoto;
 import '../stats/stats_widgets.dart' show LinkedCover;
 
-/// 감상 읽기 화면 열기
-Future<void> openEssay(BuildContext context, String id) => Navigator.of(context, rootNavigator: true)
-    .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/essay'), builder: (_) => EssayScreen(id: id)));
+/// 감상 읽기 화면 열기. year: 지난 책장(그해 기록)에서 열면 보기만
+Future<void> openEssay(BuildContext context, String id, {int? year}) => Navigator.of(context, rootNavigator: true)
+    .push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/essay'), builder: (_) => EssayScreen(id: id, year: year)));
 
 /// 감상 쓰기(책을 정해 두면 그 책으로). 저장하면 그 감상 읽기 화면으로 바뀐다
 Future<void> openNewEssay(BuildContext context, {String? book}) => Navigator.of(context, rootNavigator: true)
@@ -125,8 +125,11 @@ class EssayRow extends StatelessWidget {
 
 /// 감상 읽기: 책 줄 · 제목 · 날짜 · 본문. 수정·삭제는 머리줄에서
 class EssayScreen extends StatefulWidget {
-  const EssayScreen({super.key, required this.id});
+  const EssayScreen({super.key, required this.id, this.year});
   final String id;
+
+  /// 지난 책장에서 연 감상: 수정 · 삭제가 없고, 책 줄도 그해 책으로
+  final int? year;
 
   @override
   State<EssayScreen> createState() => _EssayScreenState();
@@ -218,7 +221,7 @@ class _EssayScreenState extends State<EssayScreen> {
     final title = essay.title?.trim() ?? '';
     return Screen(
       // 공통 규칙: 머리줄 아이콘은 HeadIcon, 나란히는 IconRow(2026-11-19 사이가 0 → 11-26 가운데 사이 40)
-      right: IconRow(children: [
+      right: widget.year != null ? null : IconRow(children: [
         IconBtn(label: '감상 수정', onPress: () => openEditEssay(context, widget.id), child: const HeadIcon('PenLine')),
         IconBtn(label: '더 보기', onPress: _menu, child: const HeadIcon('MoreHorizontal')),
       ]),
@@ -229,7 +232,7 @@ class _EssayScreenState extends State<EssayScreen> {
             cover: IgnorePointer(child: LinkedCover(lib: lib, id: b.id, width: BookRow.coverWidth(BookRowSize.small))),
             title: e.title,
             meta: authorLine(e.authors),
-            onPress: () => openBook(context, b.id),
+            onPress: () => openBook(context, b.id, year: widget.year),
           ),
         Padding(
           padding: const EdgeInsets.only(top: Space.xl),

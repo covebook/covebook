@@ -17,6 +17,7 @@ import (
 //   - MARKETING_URL(데몬 주소, 예: http://127.0.0.1:8787)과 MARKETING_TOKEN(데몬의 검수 토큰)을 둘 다 넣은 서버에서만 켜진다.
 //     비어 있으면 503 marketing_off다. 토큰은 이 서버만 알고 브라우저로 가지 않는다
 //   - 누가 결정했는지는 요청 본문이 아니라 로그인한 운영자 이름으로 채운다(남의 이름으로 결정할 수 없다)
+//   - 데몬에 승인자가 정해져 있으면 모두 승인해야 예약된다. 데몬은 그 이름(marketingBy)으로 디스코드의 같은 사람과 잇는다
 //   - 승인은 예약을 거쳐 공개 게시로 이어진다. 결정은 조작 기록에 남는다
 
 var (
@@ -73,6 +74,14 @@ func marketingDo(r *http.Request, c *http.Client, method, path string, body any)
 		return nil, marketingDown
 	}
 	return res, nil
+}
+
+// marketingBy는 데몬에 넘기는 운영자 식별자다. 개발 서버와 운영 서버는 회원 번호가 따로라, 같은 번호의 다른 사람으로 읽히지 않게 앞말을 붙인다
+func marketingBy(who string) string {
+	if devServer() {
+		who = "dev:" + who
+	}
+	return clip(who, 40)
 }
 
 // marketingJSON은 데몬의 JSON 응답을 그대로 돌려준다. 데몬의 오류({"error":"말"})는 이 서버의 오류 모양으로 바꾼다.
@@ -201,11 +210,80 @@ func (s *Server) adminMarketingDecide(w http.ResponseWriter, r *http.Request) er
 	}
 	auditDetail(r, "action="+in.Action)
 	res, err := marketingDo(r, marketingClient, "POST", "/api/drafts/"+strconv.FormatInt(id, 10)+"/decision",
-		map[string]string{"action": in.Action, "by": clip(who, 40), "reason": in.Reason})
+		map[string]string{"action": in.Action, "by": marketingBy(who), "reason": in.Reason})
 	if err != nil {
 		return err
 	}
 	return marketingJSON(w, res)
+}
+
+// marketingPost는 초안 하나에 하는 일을 데몬에 넘긴다. in에 본문을 읽고, 데몬에 보낼 값은 body가 만든다
+func (s *Server) marketingPost(w http.ResponseWriter, r *http.Request, what string, in any, body func() (map[string]any, error)) error {
+	who, ok := adminWho(r)
+	if !ok {
+		return notFound
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return bad
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := decode(r, in); err != nil {
+		return err
+	}
+	out, err := body()
+	if err != nil {
+		return err
+	}
+	out["by"] = marketingBy(who)
+	auditDetail(r, "action="+what)
+	res, err := marketingDo(r, marketingClient, "POST", "/api/drafts/"+strconv.FormatInt(id, 10)+"/"+what, out)
+	if err != nil {
+		return err
+	}
+	return marketingJSON(w, res)
+}
+
+// adminMarketingSchedule은 예약 시각을 바꾼다. POST /admin/marketing/drafts/{id}/schedule {"at":"2027-01-05 12:30"} (데몬의 시간대, 한국 시각)
+func (s *Server) adminMarketingSchedule(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		At string `json:"at"`
+	}
+	return s.marketingPost(w, r, "schedule", &in, func() (map[string]any, error) {
+		if _, err := time.Parse("2006-01-02 15:04", in.At); err != nil {
+			return nil, apiError{400, "at_invalid", "시각을 다시 골라 주세요"}
+		}
+		return map[string]any{"at": in.At}, nil
+	})
+}
+
+// adminMarketingDone은 사람이 직접 올린 게시물의 주소를 남긴다. POST /admin/marketing/drafts/{id}/done {"url":"https://..."}
+func (s *Server) adminMarketingDone(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		URL string `json:"url"`
+	}
+	return s.marketingPost(w, r, "done", &in, func() (map[string]any, error) {
+		in.URL = strings.TrimSpace(in.URL)
+		if u, err := url.Parse(in.URL); err != nil || u.Scheme != "https" || u.Host == "" || len(in.URL) > 1000 {
+			return nil, apiError{400, "url_invalid", "https로 시작하는 게시 주소를 넣어 주세요"}
+		}
+		return map[string]any{"url": in.URL}, nil
+	})
+}
+
+// adminMarketingMetrics는 게시물의 성과를 넣는다. 다시 넣으면 덮어쓴다. POST /admin/marketing/drafts/{id}/metrics {"views":1200,"saves":35,"installs":4}
+func (s *Server) adminMarketingMetrics(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Views    int `json:"views"`
+		Saves    int `json:"saves"`
+		Installs int `json:"installs"`
+	}
+	return s.marketingPost(w, r, "metrics", &in, func() (map[string]any, error) {
+		if in.Views < 0 || in.Saves < 0 || in.Installs < 0 {
+			return nil, apiError{400, "metrics_invalid", "0 이상의 숫자를 넣어 주세요"}
+		}
+		return map[string]any{"views": in.Views, "saves": in.Saves, "installs": in.Installs}, nil
+	})
 }
 
 // adminMarketingClips는 배경 영상을 바깥 AI 비서에게 맡긴 쇼츠의 상태를 준다. GET /admin/marketing/clips
@@ -241,7 +319,7 @@ func (s *Server) adminMarketingClipRequest(w http.ResponseWriter, r *http.Reques
 	if len([]rune(in.About)) > 500 {
 		return apiError{400, "about_too_long", "500자까지 적을 수 있어요"}
 	}
-	res, err := marketingDo(r, marketingClient, "POST", "/api/clips/requests", map[string]string{"about": in.About, "by": clip(who, 40)})
+	res, err := marketingDo(r, marketingClient, "POST", "/api/clips/requests", map[string]string{"about": in.About, "by": marketingBy(who)})
 	if err != nil {
 		return err
 	}

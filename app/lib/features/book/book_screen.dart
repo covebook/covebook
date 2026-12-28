@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/layout.dart' show placementOf;
 import '../../domain/library.dart';
+import '../../store/bookcase_store.dart';
 import '../../store/library_model.dart';
 import '../../store/library_store.dart' show archivedYears;
 import '../../store/placement_store.dart';
@@ -33,7 +34,7 @@ import '../../domain/reading.dart' show bookPageCount, clock;
 import '../../store/reading_store.dart';
 import '../reading/reading_screen.dart' show ElapsedTicker;
 import '../reading/start_book.dart' show AgainPick, askAgain, startReadingBook;
-import '../record/essay_screens.dart' show EssayRow, openNewEssay;
+import '../record/essay_screens.dart' show EssayRow, openEssay, openNewEssay;
 import '../stats/chart_data.dart' show timeLabel, timeRange;
 import '../stats/session_edit_screen.dart' show openSessionAdd, openSessionEdit;
 import '../stats/stats_screen.dart';
@@ -50,13 +51,18 @@ import 'tag_sheet.dart' show showTagSheet;
 const _views = [('mine', '내 기록'), ('rate', '평가'), ('info', '책 정보')];
 
 /// 책 정보 화면 열기. [view]는 먼저 보일 칸('mine' 내 기록 · 'rate' 평가 · 'info' 책 정보)
-Future<void> openBook(BuildContext context, String id, {String view = 'mine'}) =>
-    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/book'), builder: (_) => BookScreen(id: id, view: view)));
+/// year: 지난 책장(그해 기록)에서 열면 그해 값만 보기 전용으로
+Future<void> openBook(BuildContext context, String id, {String view = 'mine', int? year}) =>
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/book'), builder: (_) => BookScreen(id: id, view: view, year: year)));
 
 /// 책 정보 화면
 class BookScreen extends StatefulWidget {
-  const BookScreen({super.key, required this.id, this.onRead, this.view = 'mine'});
+  const BookScreen({super.key, required this.id, this.onRead, this.view = 'mine', this.year});
   final String id, view;
+
+  /// 지난 책장에서 연 책 정보(2026-12-24 사용자 '2026 기준으로'): 그해 상태 · 쪽수 · 별점 · 한줄평 · 책 메모 · 태그와 그해까지의 기록만 보이고,
+  /// 고치는 단추(메뉴 · 공유 · 수정 · 추가 · 읽기 · 갈피 남기기 · 꾸미기)는 없다. null이면 지금 책
+  final int? year;
 
   /// '읽기 시작·이어서 읽기'를 대신할 동작(시험용). 없으면 그 책으로 독서를 시작하고 읽기 화면을 연다(start_book)
   final void Function(String id)? onRead;
@@ -87,6 +93,14 @@ class _BookScreenState extends State<BookScreen> {
   Edition? _lastEdition;
   BookReviewsState? _reviews; // 같은 판본(ISBN-13)의 공개 후기. 판본 ISBN을 고치면 새로 받는다
   String? _reviewsIsbn;
+
+  int? get _year => widget.year;
+
+  /// 지난 책장에서 연 책: 최근 5개만 보이다가 '전체 보기'를 누르면 그 자리에서 모두 편다
+  bool _allSessions = false, _allMarks = false;
+
+  /// 보일 서재: 지금 서재, 지난 책장에서 열었으면 그해 서재
+  Library get _lib => _year == null ? _model.lib : BookcaseStore.instance.view(_year!) ?? Library();
 
   /// 고른 탭 내용(책 정보·평가·내 기록) 자리
   final _paneKey = GlobalKey();
@@ -357,7 +371,7 @@ class _BookScreenState extends State<BookScreen> {
   // 2026-11-19 build(약 400줄)를 책 정보 · 평가 · 내 기록 칸과 그 안 구역, 아래 단추로 나눴다(화면은 그대로)
   @override
   Widget build(BuildContext context) {
-    final lib = _model.lib;
+    final lib = _lib, year = _year;
     final b0 = lib.books[id];
     final e0 = b0 == null ? null : lib.editions[b0.editionId];
     // 지우고 닫는 중이면 마지막으로 보던 책(_leaving)
@@ -379,16 +393,20 @@ class _BookScreenState extends State<BookScreen> {
     }
     final rounds = roundsOf(lib, id);
     final last = rounds.isEmpty ? null : rounds.last;
-    final reviews = _reviewsOf(e.isbn13);
+    // 다른 독자의 후기는 지금 것이라 지난 책장에서는 받지 않는다
+    final reviews = year == null ? _reviewsOf(e.isbn13) : null;
 
     return Screen(
+      title: year == null ? null : '$year년 기록',
       // 머리줄 아이콘은 공용 HeadIcon(회색, 2026-11-19 공통 규칙: 여기만 진한 색이었다), 나란한 아이콘은 IconRow
       // (가운데 사이 40, 2026-11-26 사용자 '아이콘 같은 라인에 있으면 사이 간격이 큰 거 같아': 52였다)
-      right: IconRow(children: [
-        IconBtn(label: '책 공유', onPress: _share, child: const HeadIcon('Share')),
-        IconBtn(label: '더 보기', onPress: _menu, child: const HeadIcon('MoreHorizontal')),
-      ]),
-      footer: _footer(b, last),
+      right: year != null
+          ? null
+          : IconRow(children: [
+              IconBtn(label: '책 공유', onPress: _share, child: const HeadIcon('Share')),
+              IconBtn(label: '더 보기', onPress: _menu, child: const HeadIcon('MoreHorizontal')),
+            ]),
+      footer: year != null ? null : _footer(b, last),
       footerYields: true,
       // 전환 칸은 위 줄 아래에 고정(스크롤하면 위 줄에 가려 잘렸다, 2026-11-18 사용자 '천장이 가리는 거 없애, 천장 고정')
       pinned: Padding(
@@ -411,13 +429,13 @@ class _BookScreenState extends State<BookScreen> {
               Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(authorLine(e.authors), textAlign: TextAlign.center, style: AppType.bookHeadAuthor)),
             // 숨긴 책이면 그렇다고 한 줄(메뉴에 '다시 보이기')
             if (b.hiddenAt != null) const NoticeText('숨긴 책이라 내 책 목록에는 보이지 않아요.', center: true),
-            ReaderRating(data: reviews.data),
+            if (reviews != null) ReaderRating(data: reviews.data),
           ]),
         ),
         Padding(
           key: _paneKey,
           padding: const EdgeInsets.only(top: Space.l),
-          child: switch (_tab) { 'rate' => _ratePane(lib, b, e, reviews), 'mine' => _minePane(lib, b, e, rounds), _ => _infoPane(lib, b, e) },
+          child: switch (_tab) { 'rate' => reviews == null ? _keptRatePane(lib, b) : _ratePane(lib, b, e, reviews), 'mine' => _minePane(lib, b, e, rounds), _ => _infoPane(lib, b, e) },
         ),
       ],
     );
@@ -638,6 +656,29 @@ class _BookScreenState extends State<BookScreen> {
     ]);
   }
 
+  /// 지난 책장에서 연 책의 평가 칸: 그해에 남긴 별점 · 한줄평 · 감상 · 책 메모만. 남긴 것이 없는 구역은 두지 않는다
+  Widget _keptRatePane(Library lib, MyBook b) {
+    final note = (b.note ?? '').trim(), memo = (b.memo ?? '').trim();
+    final essays = lib.essays.values.where((x) => x.myBookId == id).toList()..sort((a, c) => c.createdAt.compareTo(a.createdAt));
+    final blocks = <List<Widget>>[
+      if ((b.rating ?? 0) > 0) [Center(child: Stars(value: b.rating))],
+      if (note.isNotEmpty) [const SectionHead(title: '한줄평'), Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(note, style: AppType.review))],
+      if (essays.isNotEmpty)
+        [
+          SectionHead(title: '감상', count: '${essays.length}개'),
+          for (final (i, x) in essays.indexed) ...[
+            if (i > 0) const AppDivider(),
+            EssayRow(key: ValueKey(x.id), lib: lib, essay: x, showBook: false, compact: true, onOpen: () => openEssay(context, x.id, year: _year)),
+          ],
+        ],
+      if (memo.isNotEmpty) [const SectionHead(title: '책 메모'), Padding(padding: const EdgeInsets.only(top: Space.s), child: WordText(memo, style: AppType.review))],
+    ];
+    if (blocks.isEmpty) return EmptyLine('$_year년에 남긴 평가가 없어요');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (i, x) in blocks.indexed) ...[if (i > 0) const SizedBox(height: Space.block), ...x],
+    ]);
+  }
+
   /// 책 메모(2026-12-16 사용자 '평가 탭: 별점 · 한줄평 · 감상 · 책 메모 — 등장인물, 줄거리 정리, 궁금한 점 등 자유롭게 기록'): 책 하나에 글 하나.
   /// 한줄평과 같은 방식(글만 두고 '쓰기 · 수정'을 누르면 그 자리에서, 적는 대로 저장)이고, 줄바꿈을 넣을 수 있다.
   /// 문장에 대한 생각은 갈피 메모에 적는다(내 책 목록의 메모 단추가 둘을 나눠 보인다)
@@ -726,19 +767,22 @@ class _BookScreenState extends State<BookScreen> {
         const SizedBox(height: Space.block),
         ..._marks(lib),
         // 책 꾸미기는 내 기록 맨 아래(2026-11-26 사용자 '책 꾸미기는 내 기록 맨 밑에 넣어주고'. 전에는 책 정보 칸 줄)
-        const SizedBox(height: Space.block),
-        ListGroup(children: [ListItem(label: '책 꾸미기', chevron: true, onPress: () => openBindingEditor(context, id))]),
+        if (_year == null) ...[
+          const SizedBox(height: Space.block),
+          ListGroup(children: [ListItem(label: '책 꾸미기', chevron: true, onPress: () => openBindingEditor(context, id))]),
+        ],
       ]);
 
   /// 내 태그(2026-11-30 사용자 '태그 느낌으로 유저가 추가하고 필터에서 선택'): 진행 막대 아래 '#태그' 칩들과 '+ 태그 추가'.
   /// 어느 칩을 눌러도 태그 붙이기 시트(새 태그 · 내 태그 고르기)
   Widget _tagRow(MyBook b) {
-    void edit() => showTagSheet(context, id);
+    if (_year != null && b.tags.isEmpty) return const SizedBox.shrink();
+    final edit = _year != null ? null : () => showTagSheet(context, id);
     return Padding(
       padding: const EdgeInsets.only(top: Space.s),
       child: Wrap(spacing: Space.s, children: [
         for (final t in b.tags) TagChip(label: t, onPress: edit),
-        TagChip(label: b.tags.isEmpty ? '태그 추가' : '태그', add: true, onPress: edit),
+        if (edit != null) TagChip(label: b.tags.isEmpty ? '태그 추가' : '태그', add: true, onPress: edit),
       ]),
     );
   }
@@ -749,15 +793,16 @@ class _BookScreenState extends State<BookScreen> {
     // 쪽수를 적지 않고 완독으로 바꾼 책은 다 읽은 것으로 보인다(완독인데 '0 / 216쪽 · 0%'였다, 2026-12-17 QA)
     final cur = (b.currentPage ?? 0) == 0 && b.status == ReadStatus.read && pc != null ? pc : b.currentPage ?? 0;
     final pct = pc != null && pc > 0 ? ((cur / pc).clamp(0.0, 1.0) * 100).round() : null;
-    void pick() => _pickStatus(b, last);
-    void toggle() => _togglePage(b);
+    final kept = _year != null;
+    final pick = kept ? null : () => _pickStatus(b, last);
+    final toggle = kept ? null : () => _togglePage(b);
     // 지금 이 책을 재는 중이면 '읽기 전'이어도 '읽는 중'으로 보인다(기록을 저장하면 그대로 읽는 중이 된다. 시작만 하고 버리면 원래대로)
-    final shown = ReadingStore.instance.active?.myBookId == b.id && b.status == ReadStatus.want ? ReadStatus.reading : b.status;
+    final shown = !kept && ReadingStore.instance.active?.myBookId == b.id && b.status == ReadStatus.want ? ReadStatus.reading : b.status;
     return [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         Semantics(
-          button: true,
-          label: '읽기 상태 ${statusLabel[shown]}, 바꾸기',
+          button: !kept,
+          label: ['읽기 상태 ${statusLabel[shown]}', if (!kept) '바꾸기'].join(', '),
           onTap: pick,
           excludeSemantics: true,
           child: Pressable(
@@ -767,8 +812,10 @@ class _BookScreenState extends State<BookScreen> {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 // 읽기 상태는 모두 회색(2026-11-26 읽기 전 → 11-30 사용자 댓글 읽는 중 → 12-01 사용자 '완독 · 그만 읽음도 ㅇㅇ')
                 Text(statusLabel[shown]!, style: AppType.rowStrong.copyWith(color: AppColors.inkSoft)),
-                const SizedBox(width: Space.xs),
-                const LucideIcon('ChevronDown', size: 20, color: AppColors.icon, stroke: 2),
+                if (!kept) ...[
+                  const SizedBox(width: Space.xs),
+                  const LucideIcon('ChevronDown', size: 20, color: AppColors.icon, stroke: 2),
+                ],
               ]),
             ),
           ),
@@ -776,8 +823,8 @@ class _BookScreenState extends State<BookScreen> {
         const SizedBox(width: Space.m),
         Expanded(
           child: Semantics(
-            button: true,
-            label: '현재 쪽 $cur${pc != null ? ' / $pc쪽' : '쪽'}, 눌러서 수정',
+            button: !kept,
+            label: ['${kept ? '읽은' : '현재'} 쪽 $cur${pc != null ? ' / $pc쪽' : '쪽'}', if (!kept) '눌러서 수정'].join(', '),
             onTap: toggle,
             excludeSemantics: true,
             child: Pressable(
@@ -839,14 +886,17 @@ class _BookScreenState extends State<BookScreen> {
     final readMs = bookReadMs(lib, id);
     final done = completions(lib, id);
     // 지금 재는 독서(저장 전): 맨 위에 '지금 읽는 중 · 시작 시각부터' + 흐르는 시간. 누르면 읽기 장면으로(2026-11-19 사용자 '타이머 읽었는데 바로 기록이 안 돼')
-    final act = ReadingStore.instance.active;
+    final kept = _year != null;
+    final act = kept ? null : ReadingStore.instance.active;
     final live = act != null && act.myBookId == id ? act : null;
     // 횟수 · 총 시간 한 줄(2026-11-18 사용자 시안: '9회, 총 41분' — 쉼표는 사용자 예외). 기록이 없으면 그 자리에 빈 글
     final summary = recent.isNotEmpty || readMs > 0
         ? [if (recent.isNotEmpty) '${recent.length}회', '총 ${formatDuration(readMs)}', if (done > 0) '완독 $done회'].join(', ')
         : live != null
             ? '아직 저장한 기록이 없어요'
-            : '타이머로 읽으면 여기에 쌓여요';
+            : kept
+                ? '$_year년에 남긴 기록이 없어요'
+                : '타이머로 읽으면 여기에 쌓여요';
     void add() => openSessionAdd(context, bookId: id);
     // 횟수 줄 글 높이: '+'를 그 줄 가운데에 둔다(두 줄로 접히면 마지막 줄)
     final lineH = MediaQuery.textScalerOf(context).scale(AppType.sub.fontSize!) * (AppType.sub.height ?? 1);
@@ -858,17 +908,18 @@ class _BookScreenState extends State<BookScreen> {
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SectionHead(
             title: '독서 기록',
-            link: recent.isNotEmpty ? '전체 보기' : null,
-            chevron: true,
-            linkLabel: '독서 기록 전체 보기',
-            onLink: () => Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/stats/book'), builder: (_) => StatsScreen(tab: false, initialBook: id))),
+            // 지난 책장에서는 통계(지금 기록)로 가지 않고 그 자리에서 모두 편다
+            link: kept ? _moreLabel(recent.length, _allSessions) : recent.isNotEmpty ? '전체 보기' : null,
+            chevron: !kept,
+            linkLabel: kept ? null : '독서 기록 전체 보기',
+            onLink: kept ? () => setState(() => _allSessions = !_allSessions) : () => Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/stats/book'), builder: (_) => StatsScreen(tab: false, initialBook: id))),
           ),
           Padding(
-            padding: const EdgeInsets.only(top: Space.xs, bottom: Space.m, right: Space.hit),
+            padding: EdgeInsets.only(top: Space.xs, bottom: Space.m, right: kept ? 0 : Space.hit),
             child: WordText(summary, style: AppType.sub),
           ),
         ]),
-        Positioned(
+        if (!kept) Positioned(
           right: 0,
           bottom: 0,
           width: Space.hit,
@@ -913,7 +964,7 @@ class _BookScreenState extends State<BookScreen> {
       // 기록이 없을 때 글은 위 횟수 줄 자리에
       if (recent.isNotEmpty)
         // 같은 날짜는 묶고(날짜 한 줄 아래 시간대는 연하게, 읽은 시간은 오른쪽에 진하게), 구분선 없이 날짜 사이 여백으로(2026-11-17 시안). 최근 5개
-        for (final (gi, g) in _byDay(recent.take(5).toList()).indexed)
+        for (final (gi, g) in _byDay(_allSessions ? recent : recent.take(_few).toList()).indexed)
           Padding(
             // 머리–첫 날짜 8 → 12(2026-11-18 사용자 '줄 위치가 좀 더 밑으로': 시안은 머리와 첫 날짜 사이가 더 넓다).
             // 첫 날짜 위 12는 횟수 줄 아래(위 Stack 안)
@@ -921,14 +972,10 @@ class _BookScreenState extends State<BookScreen> {
             // 그날 기록이 하나면 날짜 · 시간대 두 줄을 한 줄로 누르고, 읽은 시간은 두 줄 세로 가운데(DESIGN 7장 '두 줄 줄의 오른쪽 값',
             // 2026-11-20 사용자 '20분 같은 시간은 11월 9일이랑 그 밑에 오후 라인 중앙'). 여럿이면 날짜 아래 시간대 줄마다 오른쪽에
             child: g.items.length == 1
-                ? Semantics(
-                    button: true,
-                    label: '${g.day}, ${timeRange(g.items.first.startedAt, g.items.first.endedAt)}, ${formatDuration(g.items.first.durationMs)}, 수정',
-                    excludeSemantics: true,
-                    onTap: () => openSessionEdit(context, g.items.first.id),
-                    child: Pressable(
-                      onPress: () => openSessionEdit(context, g.items.first.id),
-                      child: Row(children: [
+                ? _sessionTap(
+                    g.day,
+                    g.items.first,
+                    Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(g.day, style: AppType.recordDay),
@@ -940,19 +987,14 @@ class _BookScreenState extends State<BookScreen> {
                         ),
                         Text(formatDuration(g.items.first.durationMs), style: AppType.recordDuration),
                       ]),
-                    ),
                   )
                 : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Semantics(header: true, child: Text(g.day, style: AppType.recordDay)),
               for (final x in g.items)
-                Semantics(
-                  button: true,
-                  label: '${g.day}, ${timeRange(x.startedAt, x.endedAt)}, ${formatDuration(x.durationMs)}, 수정',
-                  excludeSemantics: true,
-                  onTap: () => openSessionEdit(context, x.id),
-                  child: Pressable(
-                    onPress: () => openSessionEdit(context, x.id),
-                    child: ConstrainedBox(
+                _sessionTap(
+                  g.day,
+                  x,
+                  ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: Space.dense),
                       child: Row(children: [
                         // 다른 화면 기록 줄과 같은 역할(시간대 recordRange 13 · 읽은 시간 recordDuration 15, 2026-11-24 구역 제목 17보다 한 단계 작게)
@@ -961,16 +1003,30 @@ class _BookScreenState extends State<BookScreen> {
                         Text(formatDuration(x.durationMs), style: AppType.recordDuration),
                       ]),
                     ),
-                  ),
                 ),
             ]),
           ),
     ];
   }
 
+  /// 독서 기록 한 줄: 누르면 고치기. 지난 책장에서는 보기만
+  Widget _sessionTap(String day, Session x, Widget child) {
+    final edit = _year != null ? null : () => openSessionEdit(context, x.id);
+    return Semantics(
+      button: edit != null,
+      label: [day, timeRange(x.startedAt, x.endedAt), formatDuration(x.durationMs), if (edit != null) '수정'].join(', '),
+      excludeSemantics: true,
+      onTap: edit,
+      child: edit == null ? child : Pressable(onPress: edit, child: child),
+    );
+  }
+
+  /// 지난 책장에서 연 책의 구역 머리 글자 단추: 최근 5개보다 많을 때만
+  String? _moreLabel(int n, bool all) => n <= _few ? null : all ? '접기' : '전체 보기';
+
   /// 읽은 기간(회차, 2026-11-17 사용자 시안): 테두리 카드에 'N회차'·상태, 시작일·완독일. 오른쪽 '수정'을 누르면 그 자리에서 날짜를 고른다
   List<Widget> _rounds(List<Round> rounds) => [
-        SectionHead(title: '읽은 기간', link: rounds.isEmpty ? null : (_roundEdit ? '완료' : '수정'), onLink: () => setState(() => _roundEdit = !_roundEdit)),
+        SectionHead(title: '읽은 기간', link: rounds.isEmpty || _year != null ? null : (_roundEdit ? '완료' : '수정'), onLink: () => setState(() => _roundEdit = !_roundEdit)),
         if (rounds.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: Space.s), child: Column(children: [
             for (final r in rounds)
@@ -980,32 +1036,36 @@ class _BookScreenState extends State<BookScreen> {
           ]))
         else
           // 재는 중이면 저장할 때 1회차가 생긴다고 알려 준다(시작만 하고 버리면 회차를 남기지 않는다). 빈 구역은 공용 EmptyLine
-          EmptyLine(ReadingStore.instance.active?.myBookId == id ? '지금 읽는 중이에요. 기록을 저장하면 1회차가 생겨요.' : '읽기 시작하면 회차가 생겨요'),
+          EmptyLine(_year != null
+              ? '$_year년에 읽은 기간이 없어요'
+              : ReadingStore.instance.active?.myBookId == id ? '지금 읽는 중이에요. 기록을 저장하면 1회차가 생겨요.' : '읽기 시작하면 회차가 생겨요'),
       ];
 
   /// 남긴 갈피: 제목 옆 작은 회색 개수(감상과 같은 모양: 0이면 개수 없이). 없으면 다른 빈 구역과 같은 왼쪽 한 줄(2026-11-19 공통 규칙: 가운데 · 위아래 40이었다).
   /// 전체는 '독서 기록'과 같은 구역 머리 링크 '전체 보기'(갈피 보드, 2026-11-19 공통 규칙: 아래 보조 단추였다)
   List<Widget> _marks(Library lib) {
     final marks = bookmarksOf(lib, id);
+    final kept = _year != null;
     return [
       SectionHead(
         title: '남긴 갈피',
         count: marks.isEmpty ? null : '${marks.length}개',
-        link: marks.isNotEmpty ? '전체 보기' : null,
-        chevron: true,
-        linkLabel: '남긴 갈피 전체 보기, 갈피 보드',
-        onLink: () => openBookmarkBoard(context, id),
+        // 지난 책장에서는 갈피 보드(지금 갈피)로 가지 않고 그 자리에서 모두 편다
+        link: kept ? _moreLabel(marks.length, _allMarks) : marks.isNotEmpty ? '전체 보기' : null,
+        chevron: !kept,
+        linkLabel: kept ? null : '남긴 갈피 전체 보기, 갈피 보드',
+        onLink: kept ? () => setState(() => _allMarks = !_allMarks) : () => openBookmarkBoard(context, id),
       ),
       if (marks.isNotEmpty) ...[
         ListGroup(children: [
-          for (final m in marks.take(5))
+          for (final m in _allMarks ? marks : marks.take(_few))
             Semantics(
               button: true,
               label: [m.text.trim().isNotEmpty ? m.text.trim() : '사진 갈피', if (m.page != null && m.page != 0) '${m.page}쪽', dateShort(m.createdAt)].join(', '),
               excludeSemantics: true,
-              onTap: () => openBookmark(context, m.id),
+              onTap: () => openBookmark(context, m.id, year: _year),
               child: Pressable(
-                onPress: () => openBookmark(context, m.id),
+                onPress: () => openBookmark(context, m.id, year: _year),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: Space.l),
                   // 글은 늘 왼쪽 끝에서 시작하고 사진은 오른쪽에, 한글은 낱말 단위로 줄을 바꾼다
@@ -1034,7 +1094,7 @@ class _BookScreenState extends State<BookScreen> {
             ),
         ]),
       ] else
-        const EmptyLine('아직 남긴 갈피가 없어요'),
+        EmptyLine(kept ? '$_year년에 남긴 갈피가 없어요' : '아직 남긴 갈피가 없어요'),
     ];
   }
 }
@@ -1127,6 +1187,9 @@ class _RoundCard extends StatelessWidget {
     );
   }
 }
+
+/// 내 기록 칸에 먼저 보이는 최근 독서 기록 · 갈피 수
+const _few = 5;
 
 /// 독서 기록을 날짜별로 묶는다(최근 날짜부터, 들어온 순서 그대로). 날짜는 목록 날짜 dateShort(올해가 아니면 연도까지, 2026-11-19 공통 규칙: 연도 없이 썼다)
 List<({String day, List<Session> items})> _byDay(List<Session> list) {

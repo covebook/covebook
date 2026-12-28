@@ -23,6 +23,7 @@ const overviewZoom = 0.46; // 모아 보기 배율: 두 해 책장이 한 화면
 const _slideMs = 300;
 const _overMargin = 8.0; // 모아 보기에서 맨 끝 쪽과 화면 가장자리 사이
 const _labelSize = 30.0;
+const _labelLift = 12.0; // 새긴 해를 머리글 띠 가운데보다 올려 책장과 띄우는 몫(2026-12-25 사용자 '연도가 밑에 하단이랑 너무 붙어 있어서 좀 띄워줘')
 
 double _clamp(double v, double lo, double hi) => math.max(lo, math.min(hi, v));
 
@@ -345,14 +346,14 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
           },
           child: Stack(children: [
             ...pages,
-            // 모아 보기: 책장 위 벽에 새긴 해 숫자(머리글이 있던 띠 가운데)
+            // 모아 보기: 책장 위 벽에 새긴 해 숫자(머리글이 있던 띠 가운데에서 [_labelLift]만큼 위)
             if (show > 0)
               for (var k = 0; k <= _count; k++)
                 Positioned(
                   key: ValueKey('label-$k'),
                   left: 0,
                   right: 0,
-                  top: h / 2 + (pad.top + homeHeaderHeight / 2 - h / 2) * _zoom - labelH / 2,
+                  top: h / 2 + (pad.top + homeHeaderHeight / 2 - h / 2) * _zoom - labelH / 2 - _labelLift,
                   child: IgnorePointer(
                     child: Opacity(
                       opacity: show,

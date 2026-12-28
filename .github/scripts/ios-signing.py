@@ -63,6 +63,9 @@ try:
         wprofile.unlink(missing_ok=True)
         profiles['app.covebook.ReadingWidget'] = winfo['Name']
         extra_env = f'IOS_WIDGET_PROFILE_NAME={winfo["Name"]}\nIOS_INSTALLED_WIDGET_PROFILE={wdest}\n'
+    # 푸시: 앱 프로비저닝에 푸시가 들어 있을 때만 붙인다(Fastfile)
+    if ent.get('aps-environment') == 'production':
+        extra_env += 'IOS_PUSH=1\n'
     options = dict(method='app-store-connect', teamID=team, signingStyle='manual',
                    provisioningProfiles=profiles, uploadSymbols=True,
                    manageAppVersionAndBuildNumber=False)

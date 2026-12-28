@@ -304,6 +304,51 @@ void main() {
     await _shot(t, '3-subscription-retry');
   });
 
+  // 로그인이 끊기거나 서버에 닿지 못하면 사본만 남는다(2026-12-24 QA: 지난 날짜로 '이용 중' · '다음 결제일')
+  testWidgets('구독 관리: 만료가 지난 사본이면 이용 중이라고 하지 않고 다시 시도와 해지를 둔다', (t) async {
+    void copy(String expires, {String? grace}) {
+      _reset();
+      EntitlementStore.instance
+        ..apply({
+          'entitlements': ['plus'],
+          'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': expires, 'graceUntil': ?grace},
+        }, save: false)
+        ..expireIfStale();
+    }
+
+    copy('2020-01-18T03:00:00Z');
+    IapService.instance.details = {'plus': _detail('plus', '책장한켠 플러스 (월)', '스토어 가격')};
+    await _pump(t, const SubscriptionScreen());
+    expect(find.text('이용 중'), findsNothing);
+    expect(find.text('다음 결제일'), findsNothing);
+    expect(find.text('스토어 가격'), findsNothing);
+    expect(find.text('확인하지 못했어요'), findsOneWidget);
+    expect(find.text('2020년 1월 18일'), findsOneWidget);
+    expect(find.text('다시 시도'), findsOneWidget);
+    expect(find.textContaining('에서 해지하기'), findsOneWidget);
+    // 이미 구독 중일 수 있어 요금제를 권하지 않는다
+    expect(find.text('요금제 보기'), findsNothing);
+    await _shot(t, '3-subscription-stale');
+
+    // 유예가 아직 남은 사본과 기한 안 사본은 그대로
+    copy('2020-01-18T03:00:00Z', grace: '2999-01-18T03:00:00Z');
+    await t.pumpAndSettle();
+    expect(find.text('확인하지 못했어요'), findsNothing);
+    expect(find.text('결제 확인 필요'), findsOneWidget);
+    copy('2999-01-18T03:00:00Z');
+    await t.pumpAndSettle();
+    expect(find.text('이용 중'), findsOneWidget);
+
+    // 서버가 이용 중이라고 하면 기기 시계로는 지난 날짜여도 믿는다
+    _reset();
+    EntitlementStore.instance.apply({
+      'entitlements': ['plus'],
+      'subscription': {'route': iapRoute, 'productId': 'plus', 'state': 'paid', 'active': true, 'autoRenew': true, 'expiresAt': '2020-01-18T03:00:00Z'},
+    }, save: false);
+    await t.pumpAndSettle();
+    expect(find.text('이용 중'), findsOneWidget);
+  });
+
   testWidgets('구독 관리: 월간을 쓰다 연간을 사면 다음 결제일부터 바뀐다고 알리고 금액은 연간 가격', (t) async {
     IapService.instance.plans = [
       IapPlan(details: _detail('plus.month', '플러스', '월 가격'), period: 'month'),

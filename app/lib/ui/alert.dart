@@ -50,7 +50,8 @@ Future<void> appAlert(BuildContext context, String title, [String? message, List
 /// action이 없으면 '확인' 하나, 있으면 왼쪽 '닫기' · 오른쪽 action. 바깥 누르기 · 뒤로 가기는 늘 닫기다(sub로 치지 않는다)
 /// left: 왼쪽 회색 단추를 운영자가 정한 것(2026-12-18). cancel 모양이면 이름만 바꾼 닫기, 아니면 어딘가 여는 단추라
 /// 맨 아래에 '닫기'를 따로 둔다(늘 닫을 수 있게, sub가 있으면 그 오른쪽 반에). action이 없으면 쓰지 않는다
-Future<void> appNotice(BuildContext context, {required String title, String? message, ImageProvider? image, AlertButton? action, AlertButton? left, AlertButton? sub}) async {
+/// picture: 그림 파일 대신 앱이 그리는 맨 위 그림(새해 책장 안내의 예시 책장)
+Future<void> appNotice(BuildContext context, {required String title, String? message, ImageProvider? image, Widget? picture, AlertButton? action, AlertButton? left, AlertButton? sub}) async {
   const close = AlertButton('닫기', style: AlertStyle.cancel);
   final goes = action != null && left != null && left.style != AlertStyle.cancel;
   final dismiss = action == null ? const AlertButton('확인') : goes ? close : left ?? close;
@@ -70,6 +71,7 @@ Future<void> appNotice(BuildContext context, {required String title, String? mes
       closable: true,
       stacked: false,
       image: image,
+      picture: picture,
       sub: sub,
       close: goes ? close : null,
     ),
@@ -78,7 +80,7 @@ Future<void> appNotice(BuildContext context, {required String title, String? mes
 }
 
 class _AlertPage extends StatefulWidget {
-  const _AlertPage({required this.title, required this.message, required this.list, required this.cancel, required this.dismissTo, required this.closable, required this.stacked, this.top, this.image, this.sub, this.close});
+  const _AlertPage({required this.title, required this.message, required this.list, required this.cancel, required this.dismissTo, required this.closable, required this.stacked, this.top, this.image, this.picture, this.sub, this.close});
   final String title;
   final String? message;
   final List<AlertButton> list;
@@ -88,6 +90,9 @@ class _AlertPage extends StatefulWidget {
 
   /// 맨 위 그림(판 폭 가득, 길면 잘라 [_imageMax]까지)
   final ImageProvider? image;
+
+  /// 맨 위 그림을 앱이 그릴 때(높이는 그림이 정한다)
+  final Widget? picture;
 
   /// 단추 아래 회색 글자 단추
   final AlertButton? sub;
@@ -214,6 +219,7 @@ class _AlertPageState extends State<_AlertPage> with SingleTickerProviderStateMi
                       child: Image(image: widget.image!, width: double.infinity, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
                     ),
                   ),
+                if (widget.picture != null) ExcludeSemantics(child: widget.picture),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Space.page, Space.page + 2, Space.page, 0),
                   child: Column(crossAxisAlignment: widget.top != null ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [

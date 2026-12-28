@@ -33,11 +33,20 @@ platform :ios do
       UI.user_error!("CFBundleDisplayName not found") if named == text
       File.write(plist, named)
     end
+    # 푸시: 프로비저닝에 푸시가 있고 Firebase 값이 다 있을 때만 권한(aps-environment)과 값을 넣는다. 하나라도 없으면 앱에 푸시 설정이 보이지 않는다
+    firebase = %w[FIREBASE_PROJECT_ID FIREBASE_SENDER_ID FIREBASE_IOS_APP_ID FIREBASE_IOS_API_KEY].to_h { |k| [k, ENV.fetch(k, "")] }
+    push = ENV["IOS_PUSH"] == "1" && firebase.values.none?(&:empty?)
+    UI.message("Push: #{push ? 'on' : 'off'}")
+    if push
+      file = File.join(root, "ios/Runner/Runner.entitlements")
+      sh("/usr/libexec/PlistBuddy", "-c", "Add :aps-environment string production", file)
+    end
+    defines = push ? firebase.map { |k, v| "--dart-define=#{k}=#{v}" } : []
     Dir.chdir(root) do
       sh("flutter", "build", "ipa", "--release", "--build-number=#{ENV.fetch('IOS_BUILD_NUMBER')}",
        "--dart-define=APP_ENV=#{dev ? 'dev' : 'prod'}",
        "--dart-define=SYNC_URL=#{server}", "--dart-define=API_URL=#{server}",
-       "--dart-define=IAP=#{ENV.fetch('IAP_ENABLED', 'false')}",
+       "--dart-define=IAP=#{ENV.fetch('IAP_ENABLED', 'false')}", *defines,
        "--export-options-plist=#{ENV.fetch('RUNNER_TEMP')}/ExportOptions.plist")
     end
     upload_to_testflight(

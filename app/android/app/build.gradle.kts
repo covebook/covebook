@@ -18,6 +18,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures { resValues = true }
+
     defaultConfig {
         // 지금 앱(Play 'app.covebook')과 같은 앱 id: 기존 설치 위에 업데이트로 깔려 같은 저장소(files/SQLite·files/images)를 그대로 읽는다.
         // 코드 패키지(namespace app.covebook.chaekjang)는 앱 id와 따로라 그대로 둔다
@@ -30,8 +32,12 @@ android {
         manifestPlaceholders["kakaoScheme"] = "kakao" + if (qaBuild) "c4bb117637fe6f725f697b033b775ec9" else "86ba9f3ec4b64b2b00d66ddd1aaa2058"
         // 개발용 빌드(--dart-define=APP_ENV=dev, lib/app/app_env.dart)는 앱 이름에 dev를 붙이고 기록을 files/dev에 둔다.
         // Flutter는 --dart-define을 base64로 바꿔 쉼표로 이어 dart-defines 속성으로 넘긴다
-        val devBuild = (project.findProperty("dart-defines") as String?).orEmpty().split(",")
-            .any { it.isNotEmpty() && String(Base64.getDecoder().decode(it)) == "APP_ENV=dev" }
+        val defines = (project.findProperty("dart-defines") as String?).orEmpty().split(",").filter { it.isNotEmpty() }
+            .map { String(Base64.getDecoder().decode(it)) }.associate { it.substringBefore("=") to it.substringAfter("=", "") }
+        val devBuild = defines["APP_ENV"] == "dev"
+        // 푸시(lib/services/push.dart): 앱이 꺼져 있을 때는 Dart가 돌지 않아 Firebase가 이 리소스를 읽는다. google-services.json을 저장소에 두지 않으려고 직접 넣는다
+        mapOf("google_app_id" to "FIREBASE_ANDROID_APP_ID", "gcm_defaultSenderId" to "FIREBASE_SENDER_ID", "google_api_key" to "FIREBASE_ANDROID_API_KEY", "project_id" to "FIREBASE_PROJECT_ID")
+            .forEach { (name, key) -> defines[key]?.takeIf { it.isNotEmpty() }?.let { resValue("string", name, it) } }
         manifestPlaceholders["appLabel"] = if (devBuild) "책장한켠 dev" else "책장한켠"
         manifestPlaceholders["appHome"] = if (devBuild) "dev" else ""
         // You can update the following values to match your application needs.

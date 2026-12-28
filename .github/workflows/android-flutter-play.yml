@@ -114,6 +114,7 @@ jobs:
             -alias "${{ secrets.KEY_ALIAS }}" > /dev/null
           echo "✅ 키스토어 복원 확인"
 
+      # 푸시 값(FIREBASE_*): 스토어에 낼 앱에는 운영 서버에 푸시 열쇠를 넣고 저장소 변수 PROD_PUSH를 true로 한 뒤에만 넣는다(docs/guides/iap-store-setup.md 13장)
       - name: Build release AAB
         env:
           IAP_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_iap == true }}
@@ -127,7 +128,11 @@ jobs:
             --dart-define=APP_ENV="$APP_ENV" \
             --dart-define=SYNC_URL="$SERVER_URL" \
             --dart-define=API_URL="$SERVER_URL" \
-            --dart-define=IAP="$IAP_ENABLED"
+            --dart-define=IAP="$IAP_ENABLED" \
+            --dart-define=FIREBASE_PROJECT_ID="${{ (github.ref != 'refs/heads/main' || vars.PROD_PUSH == 'true') && vars.FIREBASE_PROJECT_ID || '' }}" \
+            --dart-define=FIREBASE_SENDER_ID="${{ (github.ref != 'refs/heads/main' || vars.PROD_PUSH == 'true') && vars.FIREBASE_SENDER_ID || '' }}" \
+            --dart-define=FIREBASE_ANDROID_APP_ID="${{ (github.ref != 'refs/heads/main' || vars.PROD_PUSH == 'true') && vars.FIREBASE_ANDROID_APP_ID || '' }}" \
+            --dart-define=FIREBASE_ANDROID_API_KEY="${{ (github.ref != 'refs/heads/main' || vars.PROD_PUSH == 'true') && vars.FIREBASE_ANDROID_API_KEY || '' }}"
 
       - name: Upload AAB artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

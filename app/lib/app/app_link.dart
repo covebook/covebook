@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../features/iap/notices_screen.dart' show openNotices;
 import '../features/iap/store_screen.dart' show openStore;
 import '../features/settings/inquiry_screen.dart' show openInquiry;
 import '../ui/feedback.dart' show openExternal;
@@ -12,7 +13,7 @@ import 'app_nav.dart';
 const _tabs = {'books': AppTab.books, 'read': AppTab.read, 'records': AppTab.records, 'stats': AppTab.stats};
 
 /// 이 앱이 아는 곳인가. 모르는 이름이면(새 서버 · 옛 앱) 단추를 두지 않는다
-bool appLinkKnown(String link) => _tabs.containsKey(link) || link == 'store' || link == 'inquiry' || link.startsWith('https://');
+bool appLinkKnown(String link) => _tabs.containsKey(link) || link == 'store' || link == 'inquiry' || link == 'notices' || link.startsWith('https://');
 
 void openAppLink(BuildContext context, String link) {
   final tab = _tabs[link];
@@ -23,6 +24,8 @@ void openAppLink(BuildContext context, String link) {
     openStore(context);
   } else if (link == 'inquiry') {
     openInquiry(context);
+  } else if (link == 'notices') {
+    openNotices(context);
   } else if (link.startsWith('https://')) {
     openExternal(context, link);
   }

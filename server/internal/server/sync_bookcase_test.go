@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -117,6 +118,69 @@ func TestBookcaseSync(t *testing.T) {
 	other := map[string]any{"id": "other-2026", "year": 2026, "createdAt": "2027-01-02T00:00:00Z", "updatedAt": "2027-01-02T00:00:00Z", "shelves": []any{}, "books": []any{}}
 	if status, out := request("POST", "/sync/push", token, map[string]any{"bookcases": []any{again, other}}); status != 200 || out["applied"] != float64(0) || !reflect.DeepEqual(out["skipped"], []any{"bookcases:bc-2026", "bookcases:other-2026"}) {
 		t.Fatalf("second bookcase %d %+v", status, out)
+	}
+
+	// 책 메모 · 태그(V50): 옛 앱이 남긴 책장의 빈 칸은 나중에 채우고(기간과 상관없이), 이미 있는 값은 바꾸지 않는다
+	notes := func(since int) (int, map[string]map[string]any) {
+		t.Helper()
+		_, out := request("GET", fmt.Sprintf("/sync/pull?since=%d", since), token, nil)
+		got := map[string]map[string]any{}
+		for _, c := range out["bookcases"].([]any) {
+			for _, b := range c.(map[string]any)["books"].([]any) {
+				got[b.(map[string]any)["bookId"].(string)] = b.(map[string]any)
+			}
+		}
+		return int(out["rev"].(float64)), got
+	}
+	withNotes := func(updated string, b1, b2 map[string]any) map[string]any {
+		c := map[string]any{}
+		for k, v := range bookcase {
+			c[k] = v
+		}
+		b1["bookId"], b1["status"], b2["bookId"], b2["status"] = "b1", "read", "b2", "reading"
+		c["id"], c["year"], c["createdAt"], c["updatedAt"], c["books"] = "bc-2024", 2024, "2025-01-01T00:00:05Z", updated, []any{b1, b2}
+		return c
+	}
+	push := func(c map[string]any, applied float64) {
+		t.Helper()
+		if status, out := request("POST", "/sync/push", token, map[string]any{"bookcases": []any{c}}); status != 200 || out["applied"] != applied {
+			t.Fatalf("notes push %d %+v", status, out)
+		}
+	}
+	// 2024년 책장으로 시험한다: 2027년 1월은 아직 오지 않은 때라 고친 시각이 지금으로 당겨진다(notFuture)
+	first := "2025-01-01T00:00:05Z"
+	push(withNotes(first, map[string]any{"note": "한 줄 감상"}, map[string]any{}), 1)
+	rev, noted := notes(rev)
+	if _, ok := noted["b1"]["memo"]; ok || noted["b1"]["note"] != "한 줄 감상" {
+		t.Fatalf("notes not sent must stay unknown %+v", noted["b1"])
+	}
+	push(withNotes(first, map[string]any{"memo": "그해 메모", "tags": []any{"소설", "청소년"}}, map[string]any{"memo": "", "tags": []any{}}), 1)
+	rev, noted = notes(rev)
+	if b := noted["b1"]; b["memo"] != "그해 메모" || !reflect.DeepEqual(b["tags"], []any{"소설", "청소년"}) || b["note"] != "한 줄 감상" {
+		t.Fatalf("filled b1 %+v", b)
+	}
+	if b := noted["b2"]; b["memo"] != "" || !reflect.DeepEqual(b["tags"], []any{}) {
+		t.Fatalf("filled b2 %+v", b)
+	}
+	push(withNotes(first, map[string]any{"memo": "나중 메모", "tags": []any{"바꿈"}}, map[string]any{"memo": "나중"}), 0)
+	if next, again := notes(rev); len(again) != 0 {
+		t.Fatalf("kept notes changed %d %+v", next, again)
+	}
+	// 고칠 수 있는 기간에 이 칸을 모르는 옛 앱이 통째로 고쳐 보내도 메모 · 태그는 남는다
+	push(withNotes("2025-01-03T09:00:00Z", map[string]any{"rating": 3}, map[string]any{}), 1)
+	rev, noted = notes(rev)
+	if b := noted["b1"]; b["rating"] != float64(3) || b["memo"] != "그해 메모" || !reflect.DeepEqual(b["tags"], []any{"소설", "청소년"}) {
+		t.Fatalf("old app edit lost notes %+v", b)
+	}
+	if b := noted["b2"]; b["memo"] != "" || !reflect.DeepEqual(b["tags"], []any{}) {
+		t.Fatalf("old app edit lost empty notes %+v", b)
+	}
+	// 너무 긴 메모 · 빈 태그는 받지 않는다
+	for name, b1 := range map[string]map[string]any{"memo": {"memo": strings.Repeat("가", 10001)}, "tags": {"tags": []any{" "}}} {
+		c := withNotes("2025-01-04T09:00:00Z", b1, map[string]any{})
+		if status, out := request("POST", "/sync/push", token, map[string]any{"partial": true, "bookcases": []any{c}}); status != 200 || out["applied"] != float64(0) || !reflect.DeepEqual(rejectedIDs(out), []string{"bookcases:bc-2024"}) {
+			t.Fatalf("%s: want rejected, got %d %+v", name, status, out)
+		}
 	}
 
 	// 서버에 없는 책·장정을 가리키면 missing_reference(앱이 서재 전체를 다시 올린다). 아무것도 남지 않는다

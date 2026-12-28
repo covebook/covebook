@@ -1,9 +1,13 @@
 // 책장에서 고친 책 크기 · 두께(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정')
 import 'package:chaekjang/db/library_write.dart';
+import 'package:chaekjang/domain/cover_url.dart' show rememberSpineRatio;
 import 'package:chaekjang/domain/geometry.dart';
 import 'package:chaekjang/domain/library.dart';
 import 'package:chaekjang/domain/sync.dart';
+import 'package:chaekjang/domain/types.dart';
+import 'package:chaekjang/scene_config/spine_look.dart' show SpineLook;
 import 'package:chaekjang/store/library_read.dart';
+import 'package:chaekjang/store/library_store.dart' show autoThickMm, baseDimsOf;
 import 'package:flutter_test/flutter_test.dart';
 
 const t0 = '2026-12-02T00:00:00.000Z';
@@ -28,9 +32,40 @@ void main() {
     test('범위 밖 값은 책장 범위로', () {
       final d = shelfDims(base, heightMm: 999, thickMm: 1);
       expect(d.height, closeTo(mm(shelfHeightRange.hi), 1e-9));
-      expect(d.thickness, closeTo(mm(shelfThickRange.lo), 1e-9));
-      expect(d.thickness, greaterThanOrEqualTo(bookMinT));
+      expect(d.thickness, closeTo(mm(20), 1e-9)); // 직접 줄이면 20mm까지(2026-12-28)
       expect(shelfDims(base, thickMm: 999).thickness, lessThanOrEqualTo(bookMaxT));
+    });
+  });
+
+  // 2026-12-28 사용자 '기본값은 37mm로 하되 실물책등으로 바꾸면 20mm이하는 20mm로 하고 단색으로 하면 그냥 맞게'
+  group('저절로 정하는 두께', () {
+    const cover = 'https://image.yes24.com/goods/900000001/L';
+    Book book({String? art = cover, int pages = 216}) =>
+        Book(id: 'b', title: '책', coverUri: cover, coverArtUri: art, physical: Physical(widthMm: 128, heightMm: 188, pages: pages));
+    void ratio(double thickMm) => rememberSpineRatio(cover, thickMm / 188);
+
+    test('단색 · 겹무늬는 제목이 들어가는 37mm부터', () {
+      ratio(26);
+      expect(autoThickMm(book(), SpineLook.color), isNull);
+      expect(autoThickMm(book(), SpineLook.stripe), isNull);
+      expect(baseDimsOf(book()).thickness, bookMinT);
+      expect((bookMinT / duPerMm).round(), 37);
+    });
+    test('실물은 책등 사진대로, 20mm보다 얇으면 20mm', () {
+      ratio(26);
+      expect(autoThickMm(book(), SpineLook.photo), 26);
+      ratio(12);
+      expect(autoThickMm(book(), SpineLook.photo), 20);
+    });
+    test('원래 37mm보다 두꺼운 책, 책등 사진이 없는 책, 다른 표지 그림을 고른 책은 그대로', () {
+      ratio(48);
+      expect(autoThickMm(book(), SpineLook.photo), isNull);
+      expect(baseDimsOf(book()).thickness, closeTo(mm(48), 1e-6));
+      rememberSpineRatio(cover, 0);
+      expect(autoThickMm(book(), SpineLook.photo), isNull);
+      ratio(26);
+      expect(autoThickMm(book(art: null), SpineLook.photo), isNull);
+      expect(autoThickMm(book(art: 'file:///my.jpg'), SpineLook.photo), isNull);
     });
   });
 

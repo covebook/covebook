@@ -21,6 +21,9 @@ const defaultSettings = <String, Object?>{
   'readList': <String>[],
   // 글씨체: 'app' 책장한켠 글꼴 | 'system' 휴대폰 기본 글꼴 | 'device' · 'file' 글꼴 파일(fontPath · fontName, app/font_choice.dart)
   'font': 'app',
+  // 독서 알림(store/reading_reminder.dart): 켰는지와 시각('HH:MM')
+  'reminderOn': false,
+  'reminderTime': '21:00',
 };
 
 /// 예전에 있던 장면('room' 등)이 남아 있으면 빗소리로
@@ -47,6 +50,12 @@ class SettingsStore extends ChangeNotifier {
   String get font => switch (_s['font']) { 'system' => 'system', 'device' => 'device', 'file' => 'file', _ => 'app' };
   String? get fontPath => _s['fontPath'] as String?;
   String? get fontName => _s['fontName'] as String?;
+
+  bool get reminderOn => _s['reminderOn'] == true;
+  String get reminderTime => switch (_s['reminderTime']) {
+        final String t when RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(t) => t,
+        _ => '21:00',
+      };
 
   /// '책 없이 읽기' 그림의 파일 이름(store/no_book_photo.dart)
   String? get noBookPhoto => _s['noBookPhoto'] as String?;

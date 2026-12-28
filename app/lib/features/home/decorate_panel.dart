@@ -323,7 +323,7 @@ class DecoratePanel extends StatefulWidget {
   /// 크기는 표지 세로 mm(value)와 가로/세로 비(aspect): 앞뒤 표지가 가로 · 세로 함께 커지고 작아진다('높이가 왜 필요해 … 좌우 상하가 표지쪽이랑 뒷면이 커져야지').
   /// 없으면 그 줄을 그리지 않는다
   final ({double value, bool custom, double aspect})? size;
-  final ({double value, bool custom})? thick;
+  final ({double value, bool custom, double auto})? thick;
   final ValueChanged<double>? onSize, onThick;
 
   /// 크기 · 두께를 판형 · 쪽수대로(원래 크기로)
@@ -452,7 +452,7 @@ class _DecoratePanelState extends State<DecoratePanel> {
         _Row(
           label: '두께',
           width: labelW,
-          child: _MmSlider(key: ValueKey(('t2', w.bookKey)), label: '두께', lo: shelfThickRange.lo, hi: shelfThickRange.hi, value: w.thick!.value, onChange: w.onThick!),
+          child: _MmSlider(key: ValueKey(('t2', w.bookKey)), label: '두께', lo: shelfThickRange.lo, hi: shelfThickRange.hi, value: w.thick!.value, mark: w.thick!.auto, onChange: w.onThick!),
         ),
       if (((w.size?.custom ?? false) || (w.thick?.custom ?? false)) && w.onSizeReset != null)
         Align(alignment: Alignment.centerRight, child: TextLink(label: '원래 크기로', onPress: w.onSizeReset!, soft: true, end: true)),
@@ -829,9 +829,12 @@ class _DepthSliderState extends State<_DepthSlider> {
 /// mm 막대(크기 · 두께, 2026-12-02): 왼쪽 lo ~ 오른쪽 hi, 손잡이까지 채움. 끄는 동안은 값 글자만 바뀌고 놓으면 onChange(1mm 단위).
 /// 빈 트랙을 누르면 그 자리 값. 화면 읽기는 위아래로 5mm씩
 class _MmSlider extends StatefulWidget {
-  const _MmSlider({super.key, required this.label, required this.lo, required this.hi, required this.value, required this.onChange, this.text, this.spoken});
+  const _MmSlider({super.key, required this.label, required this.lo, required this.hi, required this.value, required this.onChange, this.mark, this.text, this.spoken});
   final String label;
   final double lo, hi, value;
+
+  /// 기본값 자리의 눈금 '|'(2026-12-28 사용자 '기본값인 37mm에 | 같은 중간 표시'). 그 옆 1mm에서는 눈금에 붙는다
+  final double? mark;
   final ValueChanged<double> onChange;
 
   /// 값 글자(없으면 'N mm')와 화면 읽기 글(없으면 'N밀리미터'): 크기는 '가로 × 세로 mm'
@@ -855,7 +858,12 @@ class _MmSliderState extends State<_MmSlider> {
         child: LayoutBuilder(builder: (context, box) {
           final w = math.max(1.0, box.maxWidth - _inset * 2);
           double xOf(double v) => (v - w0.lo) / math.max(1, w0.hi - w0.lo) * w;
-          double toV(double dx) => _clamp(w0.lo + (dx - _inset) / w * (w0.hi - w0.lo));
+          final mark = w0.mark == null ? null : _clamp(w0.mark!);
+          double toV(double dx) {
+            final v = _clamp(w0.lo + (dx - _inset) / w * (w0.hi - w0.lo));
+            return mark != null && (v - mark).abs() <= 1 ? mark : v;
+          }
+
           void end() {
             final v = _live;
             setState(() => _live = null);
@@ -882,7 +890,7 @@ class _MmSliderState extends State<_MmSlider> {
               onHorizontalDragCancel: () => setState(() => _live = null),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: _inset),
-                child: SizedBox(height: Space.hit, child: CustomPaint(painter: _BarPainter(band: (0, w), fill: (0, xOf(shown)), thumb: xOf(shown)))),
+                child: SizedBox(height: Space.hit, child: CustomPaint(painter: _BarPainter(band: (0, w), fill: (0, xOf(shown)), thumb: xOf(shown), tick: mark == null ? null : xOf(mark)))),
               ),
             ),
           );
