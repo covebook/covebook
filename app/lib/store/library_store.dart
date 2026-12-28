@@ -19,6 +19,7 @@ import '../domain/layout.dart';
 import '../domain/layout_engine.dart' show BookMap, checkSpace, fitOverflow, frontsToLine;
 import '../domain/shelf_scene.dart' show resolveLeans;
 import '../domain/types.dart';
+import '../scene_config/spine_look.dart' show SpineLook;
 import 'files.dart' show localImage, rememberImageBase;
 import 'library_read.dart' show tagsOfColumn;
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -72,6 +73,16 @@ BookDims baseDimsOf(Book b) => realDimensions(
       b.physical?.pages ?? 250,
       spineRatioOf(b.coverUri),
     );
+
+/// 이 옆면 모양일 때 저절로 정하는 두께(mm). 실물은 책등 사진 비율대로인 실제 두께(20mm보다 얇으면 20mm): 제목이 사진 안에 있어 얇아도 된다.
+/// null이면 [baseDimsOf]대로(단색 · 겹무늬 · 책등 사진이 없는 책 · 37mm보다 두꺼운 책): 앱이 쓰는 제목이 들어가게 37mm부터
+/// (2026-12-28 사용자 '실물책등으로 바꾸면 20mm이하는 20mm로 하고 단색으로 하면 그냥 맞게')
+num? autoThickMm(Book b, SpineLook look) {
+  final ratio = look == SpineLook.photo ? spineRatioOf(b.coverArtUri) : null;
+  if (ratio == null || ratio == 0) return null;
+  final t = realDimensions(b.physical?.widthMm ?? 128, b.physical?.heightMm ?? 188, b.physical?.pages ?? 250, ratio, mm(shelfThickRange.lo)).thickness;
+  return t < bookMinT ? (t / duPerMm).roundToDouble() : null;
+}
 
 /// 서재 줄 → 책장 책(지금 앱 toShelfBook). 지금 책장과 연도 책장이 같이 쓴다
 Book _bookOf(Map<String, Object?> r) => Book(

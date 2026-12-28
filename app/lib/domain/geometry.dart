@@ -164,9 +164,10 @@ bool _saneSize(double w, double h) => w >= 70 && h >= 90 && w / h >= 0.45 && w /
 double bookSizeFactor(double w, double h) => math.min(
     bookSizeMm.maxH / h, math.min(bookSizeMm.maxW / w, math.max(1.0, math.max(bookSizeMm.minH / h, bookSizeMm.minW / w))));
 
-/// 책장에서 고칠 수 있는 크기(mm, 책장 축척): 높이는 책 크기 범위, 두께는 책등 제목이 들어가는 값 ~ 가장 두꺼운 책
+/// 책장에서 고칠 수 있는 크기(mm, 책장 축척): 높이는 책 크기 범위, 두께는 20 ~ 가장 두꺼운 책. 저절로 정하는 두께는 책등 제목이 들어가는
+/// [bookMinT](약 37mm)부터지만 직접 줄이거나 실물 책등을 고르면 20mm까지(2026-12-28 사용자 '20mm까지 줄일 수 있게 바꾸고 … 기본값은 37mm로')
 final shelfHeightRange = (lo: bookSizeMm.minH, hi: bookSizeMm.maxH);
-final shelfThickRange = (lo: (bookMinT / duPerMm).ceilToDouble(), hi: (bookMaxT / duPerMm).floorToDouble());
+final shelfThickRange = (lo: 20.0, hi: (bookMaxT / duPerMm).floorToDouble());
 
 /// 책장에서 고친 크기를 얹은 크기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기'): 높이를 바꾸면 폭도 같은 비율로, 두께는 따로.
 /// 둘 다 없으면 base 그대로

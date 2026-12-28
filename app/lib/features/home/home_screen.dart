@@ -47,6 +47,7 @@ import '../../app/startup.dart' show shelfReady, startStep;
 import '../../domain/geometry.dart' show maxFrontSpin, maxSpin;
 import '../../domain/layout.dart' show ShelfLayout, placementOf, shelfItems, sortedShelves;
 import '../../domain/book3_physics.dart' show fromPlaced;
+import '../../domain/cover_url.dart' show needsSpineRatio;
 import '../../domain/geometry.dart' show bookThickness, duPerMm, shelfDims, shelfUsableWidth;
 import '../../domain/layout_engine.dart';
 import '../../domain/types.dart' show Book, Pose, tiltToward;
@@ -1855,8 +1856,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     switch (last) {
       case SkinChoice prev:
         _applySkin(prev);
-      case (String id, SpineLook prev):
+      case (String id, SpineLook prev, num? t):
         _applySpine(id, prev);
+        await _spineJob;
+        if (LibraryModel.instance.lib.books[id] case final b? when b.shelfThickMm != t) await _setShelfSize(id, b.shelfHeightMm, t);
       case (String id, num? h, num? t):
         // 안 들어가서 못 되돌렸으면 까닭 글을 남기고 차례도 그대로 둔다
         if (!await _setShelfSize(id, h, t)) {
@@ -1928,8 +1931,26 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   void _pickSpine(String id, SpineLook next) {
     final prev = spineLooks.of(id);
     if (next == prev) return;
+    _decoUndo.add((id, prev, LibraryModel.instance.lib.books[id]?.shelfThickMm));
     _applySpine(id, next);
-    _decoUndo.add((id, prev));
+    _spineJob = _spineJob.then((_) => _followSpine(id, prev, next));
+  }
+
+  /// 옆면 모양을 따라 두께를 바꾸는 일. 빨리 번갈아 골라도 차례대로
+  Future<void> _spineJob = Future.value();
+
+  /// 옆면 모양을 바꾸면 두께도 그 모양의 기본값으로(autoThickMm: 실물은 실제 두께, 단색 · 겹무늬는 제목이 들어가는 두께). 직접 맞춘 두께는 그대로
+  /// 두고, 다시 두꺼워질 자리가 없으면 얇은 채로 두고 알린다(2026-12-28 사용자 '실물책등으로 바꾸면 20mm이하는 20mm로 하고 단색으로 하면 그냥 맞게')
+  Future<void> _followSpine(String id, SpineLook prev, SpineLook next) async {
+    final b = _placement.books[id];
+    if (b == null) return;
+    // 막 들인 책은 책등 사진을 아직 재지 않았다
+    if (b.coverArtUri case final u? when next == SpineLook.photo && needsSpineRatio(u)) await measureCover(u);
+    final mine = LibraryModel.instance.lib.books[id];
+    if (!mounted || mine == null || spineLooks.of(id) != next) return;
+    final was = mine.shelfThickMm, to = autoThickMm(b, next);
+    if (was == to || (was != null && was != autoThickMm(b, prev))) return;
+    await _setShelfSize(id, mine.shelfHeightMm, to, tight: '자리가 좁아 두께는 그대로 두었어요. 옆 책을 옮기고 크기에서 늘려 주세요.');
   }
 
   void _applySpine(String id, SpineLook v) {
@@ -2015,35 +2036,38 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     return (value: d.height / duPerMm, custom: mine.shelfHeightMm != null, aspect: d.coverWidth / d.height);
   }
 
-  /// 고른 책의 두께 mm와 고쳐 둔 값인지
-  ({double value, bool custom})? _shelfThickNow(String? id) {
-    final d = id == null ? null : _placement.books[id]?.dims;
+  /// 고른 책의 두께 mm · 고쳐 둔 값인지 · 지금 옆면 모양의 기본값 mm(막대의 눈금)
+  ({double value, bool custom, double auto})? _shelfThickNow(String? id) {
+    final b = id == null ? null : _placement.books[id], d = b?.dims;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
-    if (d == null || mine == null) return null;
-    return (value: d.thickness / duPerMm, custom: mine.shelfThickMm != null);
+    if (b == null || d == null || mine == null) return null;
+    final auto = autoThickMm(b, spineLooks.of(b.id));
+    return (value: d.thickness / duPerMm, custom: mine.shelfThickMm != auto, auto: auto?.toDouble() ?? baseDimsOf(b).thickness / duPerMm);
   }
 
   /// 책장에서 크기 · 두께 고치기(2026-12-02 사용자 '책장에서 책 조정할 때 측면이랑 크기 조정'): 새 크기로도 지금 자리에 들어가는지 먼저 보고
-  /// (안 들어가면 그대로 두고 까닭을 조작부에), 들어가면 내 책에 남기고(동기화) 책장을 다시 읽는다. reset이면 판형 · 쪽수대로
+  /// (안 들어가면 그대로 두고 까닭을 조작부에), 들어가면 내 책에 남기고(동기화) 책장을 다시 읽는다. reset이면 판형 · 쪽수대로(두께는 지금 옆면 모양의 기본값, 눈금에 맞춰도 같다)
   Future<void> _editShelfSize({double? heightMm, double? thickMm, bool reset = false}) async {
     final s = _placement, l = s.layout, id = _editId;
     final mine = id == null ? null : LibraryModel.instance.lib.books[id];
     final b = id == null ? null : s.books[id];
     if (l == null || id == null || mine == null || b == null) return;
     final prev = (mine.shelfHeightMm, mine.shelfThickMm);
-    final next = reset ? (null, null) : (heightMm ?? prev.$1, thickMm ?? prev.$2);
+    final auto = autoThickMm(b, spineLooks.of(id));
+    final onMark = thickMm != null && thickMm == (_shelfThickNow(id)?.auto.roundToDouble());
+    final next = reset ? (null, auto) : (heightMm ?? prev.$1, onMark ? auto : thickMm ?? prev.$2);
     if (next == prev) return;
     if (!await _setShelfSize(id, next.$1, next.$2)) return;
     if (_decorating) _decoUndo.add((id, prev.$1, prev.$2));
   }
 
-  /// 크기를 바꾼다(들어가는지 먼저 본다). 바꿨으면 true
-  Future<bool> _setShelfSize(String id, num? h, num? t) async {
+  /// 크기를 바꾼다(들어가는지 먼저 본다). 바꿨으면 true. tight: 안 들어갈 때 보일 글
+  Future<bool> _setShelfSize(String id, num? h, num? t, {String tight = '이 크기로는 칸에 들어가지 않아요. 옆 책을 옮기거나 더 작게 해 주세요.'}) async {
     final s = _placement, l = s.layout, b = s.books[id];
     if (l == null || b == null) return false;
     final books = {...s.books, id: b.withDims(shelfDims(baseDimsOf(b), heightMm: h, thickMm: t))};
     if (fitToShelf(keepGaps(l, s.books, books), books).moved.isNotEmpty) {
-      setState(() => _editMsg = '이 크기로는 칸에 들어가지 않아요. 옆 책을 옮기거나 더 작게 해 주세요.');
+      setState(() => _editMsg = tight);
       _computePanel();
       return false;
     }
