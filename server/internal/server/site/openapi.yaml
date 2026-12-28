@@ -1166,7 +1166,7 @@ paths:
       tags: [홈 팝업]
       operationId: listPopups
       summary: 알림에 남은 안내
-      description: 앱 '알림' 목록에 남는 안내(최근에 올린 것부터 100개). 지금 보이는 팝업과 이미 받은 팝업이고, 끄거나 기간이 끝나도 받은 사람에게는 남는다. 구매 권유(스토어로 보내는 팝업)는 없다.
+      description: 앱 '알림' 목록에 남는 안내(최근에 올린 것부터 100개). 지금 보이는 팝업과 이미 받은 팝업이고, 끄거나 기간이 끝나도 받은 사람에게는 남는다. 받은 소식 푸시도 같은 모양으로 섞여 있다(번호는 2^40을 더한 값, 90일 동안). 구매 권유(스토어로 보내는 팝업)는 없다.
       parameters:
         - { name: platform, in: query, required: true, schema: { type: string, enum: [android, ios] } }
         - { name: v, in: query, description: '앱 버전(0.2.5). 관리자 화면이 업데이트를 권할 기기를 센다', schema: { type: string } }

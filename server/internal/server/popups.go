@@ -9,6 +9,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -299,8 +301,35 @@ func (p *popupPage) fill() {
 
 func (s *Server) popupUnread(ctx context.Context, user int64, platform, plus string) (int64, error) {
 	var n int64
-	err := s.DB.QueryRow(ctx, "SELECT count(*) FROM "+popupFrom+" WHERE u.id=$1 AND v.read_at IS NULL AND "+popupInboxSQL(plus), user, platform).Scan(&n)
+	err := s.DB.QueryRow(ctx, "SELECT (SELECT count(*) FROM "+popupFrom+" WHERE u.id=$1 AND v.read_at IS NULL AND "+popupInboxSQL(plus)+") + (SELECT count(*) FROM ("+pushInboxSQL+") p WHERE p.unread)", user, platform).Scan(&n)
 	return n, err
+}
+
+// 받은 소식 푸시도 앱 '알림'에 남는다(V54, 2026-12-28). 팝업과 같은 모양으로 섞어 주어 이미 깔린 앱에도 보인다.
+// 번호는 팝업과 겹치지 않게 pushInboxBase를 더한다. 실제로 보낸 것만이고, 푸시 글이 지워지면(90일) 함께 사라진다
+const (
+	pushInboxBase = int64(1) << 40
+	popupInboxMax = 100
+	pushInboxSQL  = `SELECT m.id, m.title, m.body, m.link, min(p.sent_at) AS at, bool_and(p.read_at IS NULL) AS unread
+		FROM push_deliveries p JOIN push_messages m ON m.id=p.message_id WHERE p.user_id=$1 AND p.status='sent' AND m.kind IN ('news','test') GROUP BY m.id`
+)
+
+func (s *Server) pushInbox(ctx context.Context, user int64) ([]popupPage, error) {
+	rows, err := s.DB.Query(ctx, pushInboxSQL+" ORDER BY at DESC, m.id DESC LIMIT "+strconv.Itoa(popupInboxMax), user)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p popupPage, err error) {
+		var link string
+		err = row.Scan(&p.ID, &p.Title, &p.Body, &link, &p.At, &p.Unread)
+		p.ID += pushInboxBase
+		p.fill()
+		// 알림 화면에서 다시 알림 화면을 여는 단추는 두지 않는다
+		if link != "" && link != "notices" {
+			p.Page.Button, p.Page.Link = "바로 가기", link
+		}
+		return p, err
+	})
 }
 
 // popupInbox는 앱 '알림'에 남은 안내를 올린 지 얼마 안 된 것부터 준다. GET /popups?platform=android|ios → {"items": [...], "unread": n}
@@ -318,7 +347,7 @@ func (s *Server) popupInbox(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.DB.Query(r.Context(), "SELECT "+popupPageCols+" FROM "+popupFrom+" WHERE u.id=$1 AND "+popupInboxSQL(plus)+" ORDER BY at DESC, q.id DESC LIMIT 100", user, platform)
+	rows, err := s.DB.Query(r.Context(), "SELECT "+popupPageCols+" FROM "+popupFrom+" WHERE u.id=$1 AND "+popupInboxSQL(plus)+" ORDER BY at DESC, q.id DESC LIMIT "+strconv.Itoa(popupInboxMax), user, platform)
 	if err != nil {
 		return err
 	}
@@ -330,6 +359,13 @@ func (s *Server) popupInbox(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	news, err := s.pushInbox(r.Context(), user)
+	if err != nil {
+		return err
+	}
+	items = append(items, news...)
+	slices.SortStableFunc(items, func(a, b popupPage) int { return b.At.Compare(a.At) })
+	items = items[:min(len(items), popupInboxMax)]
 	if items == nil {
 		items = []popupPage{}
 	}
@@ -369,6 +405,17 @@ func (s *Server) popupEvent(w http.ResponseWriter, r *http.Request) error {
 	}[in.Event]
 	if set == "" {
 		return bad
+	}
+	if id > pushInboxBase { // 받은 소식 푸시: 팝업으로 뜨지 않으므로 읽은 것만 적는다
+		tag, err := s.DB.Exec(r.Context(), "UPDATE push_deliveries SET read_at=COALESCE(read_at, now()) WHERE message_id=$1 AND user_id=$2", id-pushInboxBase, user)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return notFound
+		}
+		w.WriteHeader(204)
+		return nil
 	}
 	// 없는(그사이 지운) 팝업이면 아무것도 적지 않는다
 	tag, err := s.DB.Exec(r.Context(), `INSERT INTO popup_views(popup_id, user_id, shown, last_at, clicked_at, left_at, hidden_at, read_at)

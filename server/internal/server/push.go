@@ -347,7 +347,7 @@ func (s *Server) pushExpand(ctx context.Context) (bool, error) {
 		}
 	}
 	if live {
-		if _, err = tx.Exec(ctx, "INSERT INTO push_deliveries(message_id, device_id) SELECT m.id, d.id "+pushTargetSQL(plus)+" AND m.id=$1 ON CONFLICT DO NOTHING", id); err != nil {
+		if _, err = tx.Exec(ctx, "INSERT INTO push_deliveries(message_id, device_id, user_id) SELECT m.id, d.id, u.id "+pushTargetSQL(plus)+" AND m.id=$1 ON CONFLICT DO NOTHING", id); err != nil {
 			return false, err
 		}
 	}
@@ -496,7 +496,7 @@ func (s *Server) pushOpened(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	token, _ := bearer(r.Header.Get("Authorization"))
-	if _, err := s.DB.Exec(r.Context(), `UPDATE push_deliveries p SET opened_at=now() FROM push_devices d
+	if _, err := s.DB.Exec(r.Context(), `UPDATE push_deliveries p SET opened_at=now(), read_at=COALESCE(p.read_at, now()) FROM push_devices d
 		WHERE d.id=p.device_id AND d.token_hash=$2 AND p.message_id=$1 AND p.opened_at IS NULL`, in.ID, hash(token)); err != nil {
 		return err
 	}
