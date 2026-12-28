@@ -2728,7 +2728,7 @@ function pushForm() {
       facts: [['제목', o.title], ['내용', o.body || '없음'], ['누르면', pushLinkNames[o.link]], ['받는 사람', popupAudiences[o.audience] + ', ' + popupPlatforms[o.platform]], ['지금 대상', last ? num(last.people) + '명, 기기 ' + num(last.devices) + '대' : '모름'], ['보내는 때', later ? when(o.scheduledAt) : '지금']]
     }).then(function (yes) { if (yes) post(o, send, function () { toast(later ? '예약했어요.' : '보내기 시작했어요.'); pushView(); }); });
   }, 'main');
-  return panel('소식 보내기', '점검이나 바뀐 기능처럼 앱을 쓰는 데 필요한 안내만 보내요. 할인 · 구독 권유 · 이벤트는 광고라서 보낼 수 없어요.', [
+  return panel('소식 보내기', '점검이나 바뀐 기능처럼 앱을 쓰는 데 필요한 안내만 보내요. 할인 · 구독 권유 · 이벤트는 광고라서 보낼 수 없어요. 받은 사람의 앱 알림에도 90일 동안 남아요.', [
     el('div', { cls: 'formgrid' }, [
       el('div', { cls: 'wide' }, [field('제목', title, '60자까지')]), el('div', { cls: 'wide' }, [field('내용', body, '200자까지. 휴대폰에서는 두세 줄만 보여요')]),
       field('받는 사람', aud), field('기기', plat), field('누르면 여는 곳', link), field('보내는 때', at, '비우면 지금 보내요')
