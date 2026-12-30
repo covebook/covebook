@@ -93,7 +93,7 @@ C3 openTabLoss(Book3 b) {
 /// rise(0 → 1): 책 속에서 올라오는 중인 탭(첫 갈피를 꽂은 순간). 1이면 제자리
 void drawRibbons(ui.Canvas canvas, ShaderSlots slots, Cam c, Affine px, List<double> env, Book3 b, BookLook look, C3? loss, {double rise = 1}) {
   if (look.ribbons <= 0 || loss == null) return;
-  final tabs = tabsOf(b.id, look.ribbons, look.ribbon, look.tone);
+  final tabs = tabsOf(b, look.ribbons, look.ribbon, look.tone);
   final out = tabs.map((t) => t.out).reduce(math.max);
   final s = px.s;
   final axes = tabAxes(b);
