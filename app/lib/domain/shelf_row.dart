@@ -177,7 +177,7 @@ RowCase rowFromBooks(List<Book3> books, List<Book> meta, double space, {bool top
   for (var i = 0; i < books.length; i++) {
     final l = looks[i];
     if (l.ribbons <= 0) continue;
-    final tabs = tabsOf(books[i].id, l.ribbons, l.ribbon, l.tone);
+    final tabs = tabsOf(books[i], l.ribbons, l.ribbon, l.tone);
     final out = tabs.map((t) => t.out).reduce(math.max);
     final at = tabRoot(books[i], out).center;
     final ax = tabAxes(books[i]);

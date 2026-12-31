@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'book3.dart';
 import 'color.dart';
+import 'geometry.dart' show bookMinT;
 import 'vec3.dart';
 
 /// 갈피가 머리에서 나오는 자리(책 좌표): 두께 0.55T, 책등에서 깊이 0.3W 뒤
@@ -56,9 +57,27 @@ List<({double x, double width, double out})> ribbonDesign(String id, int count) 
   ];
 }
 
-/// 책 한 권의 갈피 탭들: 색은 갈피 색(없으면 무채색이 아닌 책 재질 색), 장마다 조금씩 기운다
-List<Tab> tabsOf(String id, int count, String? ribbon, String tone) {
-  final design = ribbonDesign(id, count);
+/// 책등을 똑바로 볼 때의 갈피 폭 비율(표지를 볼 때 1)
+const ribbonSide = 0.8;
+
+/// 이 책의 갈피 폭 배율(표지를 보는 두꺼운 책이 1). 둘을 곱한다:
+/// - 책등 쪽으로 돌아설수록 [ribbonSide]까지 좁게: 책 사이에 낀 종이는 옆에서 볼수록 좁아 보인다(2026-12-30 사용자
+///   '갈피 넓이 그거 측면으로 갈수록 좀 더 줄어드는 거 어때')
+/// - 책이 [bookMinT](기본 두께 37mm)보다 좁게 보이면 그만큼 좁게: 폭이 늘 같아서 20mm 책은 갈피 두 장이 책등보다 넓어 옆으로
+///   삐져나왔다(같은 날 사용자 '측면 두께 최소로 줄이면 갈피도 좀 줄여줘 … 지금 측면에서 갈피들 막 튀어 나오고')
+double ribbonFit(Book3 b) {
+  final x = _screenX(rot(b.roll, b.yaw, const Vec3(0, 1, 0), b.spin, b.pitch));
+  final t = rot(b.roll, b.yaw, const Vec3(1, 0, 0), b.spin, b.pitch).dot(x).abs();
+  final w = rot(b.roll, b.yaw, const Vec3(0, 0, 1), b.spin, b.pitch).dot(x).abs();
+  return math.min(1.0, (b.dims.t * t + b.dims.w * w) / bookMinT) * (1 - (1 - ribbonSide) * math.min(1.0, t));
+}
+
+/// 책 한 권의 갈피 탭들: 색은 갈피 색(없으면 무채색이 아닌 책 재질 색), 장마다 조금씩 기운다.
+/// 얇은 책은 폭을 배율([ribbonFit])만큼, 길이는 그 제곱근만큼 줄인다(길이까지 같은 비율이면 너무 짧아 갈피로 안 보인다)
+List<Tab> tabsOf(Book3 b, int count, String? ribbon, String tone) {
+  final id = b.id;
+  final fit = ribbonFit(b), len = math.sqrt(fit);
+  final design = [for (final t in ribbonDesign(id, count)) (x: t.x * fit, width: t.width * fit, out: t.out * len)];
   final (c1, c2) = tabColors(ribbon ?? (isNeutralColor(tone) ? null : tone), id);
   final tall = design.map((t) => t.out).reduce((a, b) => a > b ? a : b);
   final seed = _seedOf(id);
@@ -72,12 +91,17 @@ List<Tab> tabsOf(String id, int count, String? ribbon, String tone) {
   ];
 }
 
+/// 화면(xy)에서 [up]에 수직인 가로 방향
+Vec3 _screenX(Vec3 up) {
+  var len = math.sqrt(up.x * up.x + up.y * up.y);
+  if (len == 0) len = 1;
+  return Vec3(up.y / len, -up.x / len, 0);
+}
+
 /// 갈피의 축: 가로(ax)·머리 방향(up)·보는 쪽 법선(n). 책을 돌린 만큼 같이 돌되 40°까지, 눕힌 책은 돌리지 않는다(지금 앱 tabAxes)
 ({Vec3 ax, Vec3 up, Vec3 n}) tabAxes(Book3 b) {
   final up = rot(b.roll, b.yaw, const Vec3(0, 1, 0), b.spin, b.pitch);
-  var len = math.sqrt(up.x * up.x + up.y * up.y);
-  if (len == 0) len = 1;
-  final x0 = Vec3(up.y / len, -up.x / len, 0);
+  final x0 = _screenX(up);
   final w0 = x0.cross(up);
   final deg = up.y.abs() > 0.5 ? math.max(-_tabMaxSpin, math.min(_tabMaxSpin, b.spin)) : 0.0;
   final c = math.cos(deg * math.pi / 180), s = math.sin(deg * math.pi / 180);

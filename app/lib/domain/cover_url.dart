@@ -4,6 +4,10 @@ library;
 
 final _yes24 = RegExp(r'^(https://image\.yes24\.com/goods/\d+)/(?:S|M|L|XL)$');
 
+/// 상품 번호까지: 크기를 '480x0'처럼 숫자로 적은 주소도 같은 상품이다. 전에는 그런 표지의 책은 '실물'을 골라도 책등 사진을 찾지 못해
+/// 단색으로 남았다(2026-12-30 사용자가 『아몬드』에서 찾음)
+final _yes24Goods = RegExp(r'^(https://image\.yes24\.com/goods/\d+)/(?:S|M|L|XL|\d+x\d+)$');
+
 String? coverAtSize(String? uri, String size) {
   if (uri == null) return null;
   final m = _yes24.firstMatch(uri);
@@ -11,14 +15,14 @@ String? coverAtSize(String? uri, String size) {
 }
 
 String? spineOfCover(String? uri, String size) {
-  final m = uri == null ? null : _yes24.firstMatch(uri);
+  final m = uri == null ? null : _yes24Goods.firstMatch(uri);
   return m != null ? '${m.group(1)}/SIDE/$size' : null;
 }
 
 /// 책등 그림 판별: 진짜 책등은 좁고 길다. 책등이 없는 책은 '이미지 준비중' 대체 그림(넓은 그림)이 온다
 bool isSpineImage(int width, int height) => height > 0 && width / height < 0.3;
 
-String? _goodsOf(String? uri) => uri == null ? null : _yes24.firstMatch(uri)?.group(1);
+String? _goodsOf(String? uri) => uri == null ? null : _yes24Goods.firstMatch(uri)?.group(1);
 
 /// 책등 사진 비율(폭/높이)을 재 둔 값: 실제 두께만 읽는다. 0 = 책등 사진이 없음, 없음 = 아직 못 쟀다(둘 다 쪽수 두께)
 final _spineRatios = <String, double>{};

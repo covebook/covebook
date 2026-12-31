@@ -58,6 +58,7 @@ import '../ui/tab_icons.dart';
 import '../ui/kit.dart' show Pressable, ToastAvoid;
 import '../ui/theme.dart';
 import '../services/app_update.dart' show AppUpdate, UpdateLevel;
+import '../services/popup.dart' show fetchNews;
 import '../services/push.dart' show Push, PushTap;
 import 'app_link.dart';
 import 'app_nav.dart';
@@ -206,7 +207,10 @@ class _AppShellState extends State<AppShell> {
         books.watch();
         YearNotices.instance.start();
         syncReadingReminder();
-        Push.instance.start(open: _openPush, arrived: () => IapService.instance.refresh().ignore());
+        Push.instance.start(open: _openPush, arrived: () {
+          IapService.instance.refresh().ignore();
+          _refreshNews();
+        }).whenComplete(_refreshNews);
         // 서버 동기화(서버 주소가 있는 빌드만): 연도 책장 확인 뒤에 시작한다(받는 도중의 서재로 한 해를 남기지 않게)
         SyncService.instance.start();
         // 결제를 켠 빌드: 스토어가 주는 거래를 듣기 시작한다(끝내지 않은 거래가 여기서 다시 온다)
@@ -246,8 +250,15 @@ class _AppShellState extends State<AppShell> {
         _popups.back();
         YearNotices.instance.refresh().whenComplete(_offerPopup);
         _refreshIap();
+        _refreshNews();
       },
     );
+  }
+
+  /// 소식 푸시를 켠 사람: 푸시를 누르지 않고 앱을 열어도 종에 바로 빨간 점이 보이게 안 읽은 수를 다시 받는다(2026-12-28 QA).
+  /// 홈 팝업이 묻는 때(켰을 때 · 30분 넘게 떠나 있다 돌아왔을 때 · 책이 있을 때)만으로는 늦다
+  void _refreshNews() {
+    if (mounted && Push.instance.news) fetchNews().ignore();
   }
 
   /// 앞으로 돌아왔을 때 결제 상태를 다시 읽는다. 켜 둔 동안 끝난 구독 · 환불이 껐다 켤 때까지 남지 않게(2026-12-18 시뮬레이터 QA).

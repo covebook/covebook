@@ -232,7 +232,43 @@ func TestPush(t *testing.T) {
 	if count("SELECT count(*) FROM push_devices WHERE fid='fid-dddddddd'") != 0 || count("SELECT count(*) FROM push_messages WHERE id=$1 AND status='done'", id) != 1 || len(got["fid-aaaaaaaa"]) != 1 {
 		t.Fatal("지운 앱 처리")
 	}
+	// 받은 소식은 앱 '알림'에 남는다: 보낸 사람에게만. 누르거나 알림에서 보면 읽은 것이 된다
+	inbox := func(token string) (mine []map[string]any, unread float64) {
+		t.Helper()
+		out := want(200, "GET", "/popups?platform=ios", token, "", nil)
+		for _, v := range out["items"].([]any) {
+			if m := v.(map[string]any); m["id"].(float64) > float64(pushInboxBase) {
+				mine = append(mine, m)
+			}
+		}
+		return mine, out["unread"].(float64)
+	}
+	inA, newA := inbox(a)
+	if len(inA) != 1 || inA[0]["title"] != "점검 안내" || inA[0]["unread"] != true || inA[0]["id"] != float64(pushInboxBase+id) || inA[0]["page"].(map[string]any)["button"] != "" {
+		t.Fatalf("알림에 남은 소식 %v", inA)
+	}
+	if next := want(200, "GET", "/popups/next?platform=ios", a, "", nil); next["unread"] != newA {
+		t.Fatalf("안 읽은 수 %v, want %v", next["unread"], newA)
+	}
+	for _, token := range []string{b, c} { // 소식을 끈 사람, 보내지 못한 사람
+		if m, _ := inbox(token); len(m) != 0 {
+			t.Fatalf("받지 않은 소식이 남았다 %v", m)
+		}
+	}
+	event := "/popups/" + strconv.FormatInt(pushInboxBase+id, 10) + "/events"
+	want(404, "POST", event, b, "", map[string]any{"event": "read"})
+	want(204, "POST", event, a, "", map[string]any{"event": "read"})
+	if m, n := inbox(a); len(m) != 1 || m[0]["unread"] != false || n != newA-1 {
+		t.Fatalf("읽은 뒤 %v %v", m, n)
+	}
+	if count("SELECT count(*) FROM push_deliveries WHERE opened_at IS NOT NULL") != 0 {
+		t.Fatal("알림에서 읽은 것을 푸시를 누른 것으로 셌다")
+	}
+	exec("UPDATE push_deliveries SET read_at=NULL")
 	want(204, "POST", "/push/opened", a, "", map[string]any{"id": id})
+	if _, n := inbox(a); n != newA-1 {
+		t.Fatal("푸시를 눌렀는데 안 읽은 것으로 남았다")
+	}
 	want(204, "POST", "/push/opened", b, "", map[string]any{"id": id}) // 받지 않은 사람은 세지 않는다
 	list := want(200, "GET", "/admin/push", "", admin, nil)
 	row := list["items"].([]any)[0].(map[string]any)
@@ -272,6 +308,13 @@ func TestPush(t *testing.T) {
 	round()
 	if len(got["fid-aaaaaaaa"]) != 2 {
 		t.Fatal("읽은 답변이나 로그아웃한 폰에 보냈다")
+	}
+	// 로그아웃해 기기가 지워져도 받은 소식은 그 사람 것으로 남는다. 단추는 여는 곳이 있을 때만
+	exec("DELETE FROM push_devices")
+	exec("UPDATE push_messages SET link='stats' WHERE id=$1", id)
+	items, err := s.pushInbox(ctx, ua)
+	if err != nil || len(items) != 1 || items[0].Page.Link != "stats" || items[0].Page.Button == "" {
+		t.Fatalf("로그아웃 뒤 알림 %+v %v", items, err)
 	}
 	want(400, "POST", "/admin/push", "", admin, map[string]any{"title": "시험", "test": true}) // 이름 · 비밀번호로 들어온 운영자에게는 앱이 없다
 }
