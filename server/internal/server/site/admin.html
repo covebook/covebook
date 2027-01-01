@@ -588,6 +588,7 @@ div.wrow{cursor:default}
 .topbar .ibtn{width:36px}
 .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tile{padding:13px 14px 12px}
+.tile:last-child:nth-child(odd){grid-column:1/-1}
 .tile .v{font-size:22px;line-height:30px}
 .tile .sp{width:56px;height:24px}
 .panel{padding:16px}
@@ -1774,6 +1775,9 @@ var errorKinds = { flutter: '화면을 그리다', dart: '화면 밖 작업', pl
 function mine(line) { return line.indexOf('(package:chaekjang/') >= 0 || line.indexOf('(package:iap_kit/') >= 0; }
 var errorStatus = { open: ['warn', '미해결'], resolved: ['good', '해결함'], ignored: ['mute', '무시'] };
 var errorViews = [['todo', '처리할 것'], ['open', '미해결'], ['regressed', '다시 나타남'], ['resolved', '해결함'], ['ignored', '무시'], ['', '모두']];
+// 보이는 오류 이름과 글: Dart의 Exception('')은 종류가 '_Exception', 글이 'Exception: '뿐이라 그대로 이으면 '_Exception: Exception:'이 된다. CSV와 복사는 받은 그대로 둔다
+function errorName(g) { return g.type === '_Exception' ? 'Exception' : g.type; }
+function errorText(g) { return String(g.message || '').replace(/^Exception:\s*/, '').trim() || '메시지 없음'; }
 function errorShow(g) { var s = g.state || {}; return s.regressed ? 'regressed' : (s.status || 'open'); }
 function errorTag(s) { s = s || {}; if (s.regressed) return tag('bad', '다시 나타남'); var t = errorStatus[s.status] || errorStatus.open; return tag(t[0], t[1]); }
 function errors(days, f) {
@@ -1818,7 +1822,7 @@ function errors(days, f) {
       var todo = el('div', { cls: 'todo' }, alerts.map(function (g) {
         var s = g.state || {};
         var why = s.regressed ? s.resolvedVersion + '에서 해결함으로 뒀는데 ' + s.regressedVersion + '에서 다시 났어요' : g.new ? '이 기간에 처음 나타났어요' : '최근 24시간에 겪은 사람이 많아요';
-        return el('div', {}, [errorTag(s), el('div', {}, [el('b', { text: g.type + ': ' + (g.message || '메시지 없음').slice(0, 80) }), el('small', { text: why + '. 24시간 ' + num(g.users24h) + '명 · ' + num(g.count24h) + '건, 기간 ' + num(g.users) + '명' })]), btn('열기', function () { errorDetail(g, days, again); }, 'small')]);
+        return el('div', {}, [errorTag(s), el('div', {}, [el('b', { text: errorName(g) + ': ' + errorText(g).slice(0, 80) }), el('small', { text: why + '. 24시간 ' + num(g.users24h) + '명 · ' + num(g.count24h) + '건, 기간 ' + num(g.users) + '명' })]), btn('열기', function () { errorDetail(g, days, again); }, 'small')]);
       }));
       v.appendChild(panel('지금 볼 오류', '다시 나타난 것, 새로 나타난 것, 최근 24시간에 3명 이상 겪은 미해결 오류예요. 많아도 5가지만 보여요.', [todo]));
     }
@@ -1848,7 +1852,7 @@ function errors(days, f) {
       open: function (g) { errorDetail(g, days, again); },
       empty: groups.length ? empty('조건에 맞는 오류가 없어요', f.status === 'todo' ? '처리할 오류가 없어요. 해결함이나 무시로 둔 것은 상태를 바꿔 보면 보여요.' : '위의 조건을 바꿔 보세요.') : empty('이 기간에 받은 오류가 없어요', '앱이 켜지기도 전에 죽는 경우는 여기 오지 않아요. 그건 Play Console과 App Store Connect의 비정상 종료 보고서에서 봐요.'),
       cols: [
-        { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [el('button', { type: 'button', cls: 'link', text: g.type, click: function () { errorDetail(g, days, again); } }), g.new ? el('span', {}, [' ', tag('bad', '새로 나타남')]) : null, g.state && g.state.note ? el('span', {}, [' ', tag('info plain', '메모')]) : null, el('span', { cls: 'sub', text: g.message || '메시지 없음' })]); }, csv: function (g) { return g.type + ': ' + g.message; } },
+        { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [el('button', { type: 'button', cls: 'link', text: errorName(g), click: function () { errorDetail(g, days, again); } }), g.new ? el('span', {}, [' ', tag('bad', '새로 나타남')]) : null, g.state && g.state.note ? el('span', {}, [' ', tag('info plain', '메모')]) : null, el('span', { cls: 'sub', text: errorText(g) })]); }, csv: function (g) { return g.type + ': ' + g.message; } },
         { k: 'show', name: '상태', val: errorShow, node: function (g) { return errorTag(g.state); }, csv: function (g) { return label({ open: '미해결', regressed: '다시 나타남', resolved: '해결함', ignored: '무시' }, errorShow(g)); } },
         { k: 'users', name: '겪은 사람', num: true }, { k: 'count', name: '건수', num: true }, { k: 'users24h', name: '24시간 사람', num: true },
         { k: 'last', name: '마지막', desc: true, node: function (g) { return agoEl(g.last); }, csv: function (g) { return when(g.last); } },
@@ -1906,7 +1910,7 @@ function errorState(g, after) {
   return box;
 }
 function errorDetail(g, days, after) {
-  var dr = drawer(g.type, g.message || '');
+  var dr = drawer(errorName(g), errorText(g));
   var lines2 = (g.stack || '').split('\n').filter(Boolean);
   var where = (lines2.filter(mine)[0] || lines2[0] || '').replace(/^#\d+\s+/, '');
   dr.body.appendChild(errorState(g, after));
@@ -3680,7 +3684,7 @@ function member(id) {
       { k: 'kind', name: '종류', text: function (c) { return label(supportKinds, c.kind); } }, { k: 'summary', name: '내용', wrap: true },
       { k: 'receivedAt', name: '받은 때', desc: true, text: function (c) { return when(c.receivedAt); } }] }));
     v.appendChild(grid({ title: '겪은 오류(최근 30일)', rows: d.errors || [], sort: { k: 'last', asc: false }, empty: empty('겪은 오류가 없어요'), cols: [
-      { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [g.type, el('span', { cls: 'sub', text: g.message || '메시지 없음' })]); } },
+      { k: 'type', name: '오류', wrap: true, node: function (g) { return el('div', {}, [errorName(g), el('span', { cls: 'sub', text: errorText(g) })]); } },
       { k: 'count', name: '건수', num: true }, { k: 'appVersion', name: '앱 버전' }, { k: 'os', name: 'OS' },
       { k: 'last', name: '마지막', desc: true, text: function (g) { return when(g.last); } }] }));
     if ((d.screens || []).length) v.appendChild(panel('자주 연 화면(최근 30일)', '', [rank(d.screens.map(function (s) { return { name: screenNames[s.name] || s.name, title: s.name, value: s.views, text: num(s.views) + '번', sub: '마지막 ' + ago(s.last) }; }))]));
@@ -5115,7 +5119,7 @@ var homeDraw = {
       }, none),
       get('/admin/errors?days=1').then(function (d) {
         return (d.groups || []).filter(function (g) { return g.new || (g.state && g.state.regressed); }).map(function (g) {
-          return { at: g.new ? g.first : g.last, k: 'err', ic: 'alert', t: (g.new ? '새 오류 · ' : '다시 나타난 오류 · ') + g.type, s: g.message || '메시지 없음', go: function () { errorDetail(g, 1); } };
+          return { at: g.new ? g.first : g.last, k: 'err', ic: 'alert', t: (g.new ? '새 오류 · ' : '다시 나타난 오류 · ') + errorName(g), s: errorText(g), go: function () { errorDetail(g, 1); } };
         });
       }, none),
       get('/admin/audit?limit=100').then(function (d) {
@@ -5176,7 +5180,7 @@ var homeDraw = {
         el('p', { cls: 'bigsub', text: '받은 오류 ' + num(d.total) + '건 · ' + num(groups.length) + '가지' + (fresh ? ' · 새로 나타난 것 ' + fresh + '가지' : '') }),
         el('div', { cls: 'wrows' }, top.map(function (g, i) {
           return el('button', { type: 'button', cls: 'wrow', click: function () { errorDetail(g, 1); } }, [
-            el('span', { cls: 'rk', text: String(i + 1) }), el('div', {}, [el('span', { cls: 't', text: g.type }), el('span', { cls: 's', text: g.message || '메시지 없음' })]),
+            el('span', { cls: 'rk', text: String(i + 1) }), el('div', {}, [el('span', { cls: 't', text: errorName(g) }), el('span', { cls: 's', text: errorText(g) })]),
             g.new ? tag('bad', '새로') : errorTag(g.state), el('span', { cls: 'r', text: num(g.users24h || g.users) + '명' })]);
         })));
     }).catch(function (e) { wFail(b, e); });
