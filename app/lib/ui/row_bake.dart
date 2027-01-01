@@ -7,10 +7,12 @@ import 'dart:ui' as ui;
 
 import '../domain/received3.dart';
 import '../domain/shelf_row.dart';
+import '../services/qa_probe.dart' show qaFrames;
 import 'bake.dart';
 import 'bake_cache.dart';
 import 'book_key.dart';
 import 'plane_key.dart';
+import 'read_pixels.dart';
 import 'ribbons.dart';
 
 /// 그림자 지도 배율(책 면·벽·판)
@@ -28,7 +30,7 @@ class BakedRow {
   final bool cached;
 }
 
-/// 한 줄을 굽는다(r.tabLoss도 채운다). probe: 값 확인용 줄(그림자 열쇠는 만들지 않는다). stamp: 구운 그림의 자국을 로그에(지금 앱과 화소 견주기)
+/// 한 줄을 굽는다(r.tabLoss도 채운다). probe: 값 확인용 줄(그림자 열쇠는 만들지 않는다). stamp: 구운 그림의 자국을 로그에(지금 앱과 화소 견주기. 재기용 빌드에서만)
 /// persist: 굽기 캐시(기기 파일)에도 담는다(끄는 동안의 미리 보기처럼 잠깐 쓰는 그림은 담지 않는다).
 /// 굽기는 한 번에 하나씩(GPU를 나눠 쓰면 서로 느려진다). wanted: 차례가 왔을 때 아직 필요한지(아니면 굽지 않고 null)
 Future<BakedRow?> bakeRow(ShaderSlots gridSlots, ShaderSlots bakeSlots, BakeCase c, RowCase r,
@@ -66,8 +68,9 @@ Future<BakedRow> _bake(ShaderSlots gridSlots, ShaderSlots bakeSlots, BakeCase c,
       ? '[flbake]$tag ${r.items.length} items ${image.width}x${image.height} cached'
       : '[flbake]$tag ${r.items.length} items ${image.width}x${image.height} ms ${gridMs + bakeMs} grid $gridMs bake $bakeMs');
   // 구운 값이 맞는지 보는 자국: 평균과 고른 칸 몇 개. 같은 값을 지금 앱 셰이더(CanvasKit)로도 구워 견준다(tool/pixcheck.test.ts)
+  // 출시된 앱에서는 읽지 않는다: 구울 때마다 그림을 통째로 읽어 느렸고, 읽기가 안 되는 기기에서는 책장이 아예 뜨지 않았다(2026-12-31)
   // ignore: avoid_print
-  if (stamp && hit == null) print('[flpix]$tag ${image.width}x${image.height} ${await _stamp(image)}');
+  if (qaFrames && stamp && hit == null) print('[flpix]$tag ${image.width}x${image.height} ${await _stamp(image)}');
   r.tabLoss = await readTabLosses(r, image, at);
   if (probe) return BakedRow(image, at, (wall: PlaneKey.none, floor: PlaneKey.none), const {}, gridMs, bakeMs, hit != null);
   // 책 면이 받는 창빛 그림자(다른 책이 가리는 몫): 책마다(위 판이 막는 부분은 뺀 가리개)
@@ -81,7 +84,7 @@ Future<BakedRow> _bake(ShaderSlots gridSlots, ShaderSlots bakeSlots, BakeCase c,
 
 /// 구운 그림의 자국: 평균 R,G,B와 고른 칸 여덟
 Future<String> _stamp(ui.Image img) async {
-  final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final data = await readPixels(img, format: ui.ImageByteFormat.rawRgba);
   if (data == null) return 'null';
   final b = data.buffer.asUint8List();
   var sr = 0, sg = 0, sb = 0;

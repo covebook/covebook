@@ -17,6 +17,7 @@ import '../../store/settings_store.dart' show SettingsStore;
 import '../../ui/engraved_year.dart';
 import '../../ui/scene.dart' show shelfWallColor;
 import 'home_screen.dart' show homeHeaderHeight;
+import 'overview_scroll.dart';
 import 'year_shelf.dart';
 
 const overviewZoom = 0.46; // 모아 보기 배율: 두 해 책장이 한 화면에 나란히
@@ -28,7 +29,7 @@ const _labelLift = 12.0; // 새긴 해를 머리글 띠 가운데보다 올려 �
 double _clamp(double v, double lo, double hi) => math.max(lo, math.min(hi, v));
 
 class YearPager extends StatefulWidget {
-  const YearPager({super.key, required this.bookcases, required this.current, required this.blocked, required this.onPinch, this.paused, this.liveYear, this.onEdit, this.onBaked, @visibleForTesting this.page});
+  const YearPager({super.key, required this.bookcases, required this.current, required this.blocked, required this.onPinch, this.scroll, this.paused, this.liveYear, this.onEdit, this.onBaked, @visibleForTesting this.page});
 
   /// 남긴 연도 책장(오래된 해부터)
   final List<Bookcase> bookcases;
@@ -36,6 +37,9 @@ class YearPager extends StatefulWidget {
   /// 지금 책장 쪽(머리글 불투명도)
   final Widget Function(double headerOpacity) current;
   final bool blocked;
+
+  /// 지금 책장의 스크롤(모아 보기로 줄이면 맨 위로 올린다, overview_scroll)
+  final ScrollController? scroll;
 
   /// 지난 책장을 다시 굽지 않는 동안(꾸미는 중). 없으면 [blocked]와 같다
   final bool? paused;
@@ -66,6 +70,19 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
   Timer? _engageTimer;
   late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: _slideMs));
   double _w = 1;
+
+  /// 모아 보기로 간 정도(0 = 한 쪽 보기, 1 = 모아 보기): 지난 책장들도 이 값을 따라 맨 위로 올라간다
+  final _out = ValueNotifier<double>(0);
+  OverviewScroll? _current;
+
+  /// 배율이 바뀔 때마다: 모든 책장이 줄어드는 만큼 맨 위로
+  void _followZoom() {
+    _out.value = _clamp((1 - _zoom) / (1 - overviewZoom), 0, 1);
+    final s = widget.scroll;
+    if (s == null) return;
+    if (_current?.scroll != s) _current = OverviewScroll(s);
+    _current!.follow(_out.value);
+  }
 
   // 끌기·줄이기 시작 값
   double _startAt = 0, _startZ = 1, _dragDx = 0, _u = 0, _d0 = 1;
@@ -114,6 +131,7 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
   void dispose() {
     _engageTimer?.cancel();
     _anim.dispose();
+    _out.dispose();
     super.dispose();
   }
 
@@ -133,6 +151,7 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
         _at = at;
         _zoom = zoom;
       });
+      _followZoom();
       return true;
     }
     void tick() {
@@ -141,6 +160,7 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
         _at = a0 + (at - a0) * t;
         _zoom = z0 + (zoom - z0) * t;
       });
+      _followZoom();
     }
 
     _anim.addListener(tick);
@@ -274,6 +294,7 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
       _zoom = z;
       _at = _clamp((fx / z - _u) / _w, -0.3, _count + 0.3);
     });
+    _followZoom();
   }
 
   void _up(PointerEvent e) {
@@ -313,7 +334,7 @@ class YearPagerState extends State<YearPager> with SingleTickerProviderStateMixi
         final live = c?.year == widget.liveYear;
         final child = Stack(fit: StackFit.expand, children: [
           if (c != null)
-            widget.page?.call(c) ?? YearShelf(key: ValueKey(c.id), bookcase: c, active: active && !live, paused: widget.paused ?? widget.blocked, headerOpacity: headerOpacity, onEdit: widget.onEdit, onBaked: widget.onBaked),
+            widget.page?.call(c) ?? YearShelf(key: ValueKey(c.id), bookcase: c, active: active && !live, paused: widget.paused ?? widget.blocked, headerOpacity: headerOpacity, overview: _out, onEdit: widget.onEdit, onBaked: widget.onBaked),
           if (live) widget.current(headerOpacity),
         ]);
         pages.add(Positioned.fill(
