@@ -101,7 +101,10 @@ class ErrorLog with WidgetsBindingObserver {
       var message = error.toString();
       if (message.runes.length > 300) message = String.fromCharCodes(message.runes.take(300));
       if (!errorWorthSending(type, message)) return;
-      final lines = (stack?.toString() ?? '').split('\n').where((l) => l.startsWith('#')).take(30).toList();
+      List<String> at(StackTrace? s) => (s?.toString() ?? '').split('\n').where((l) => l.startsWith('#')).take(30).toList();
+      var lines = at(stack);
+      // 엔진이 나중에 알려 주는 오류(그림 읽기 등)는 코드 위치가 비어 온다: 받은 곳이라도 적는다(2026-12-31 어디서 났는지 알 수 없었다)
+      if (lines.isEmpty) lines = [for (final l in at(StackTrace.current)) if (!l.contains('error_log.dart')) l];
       final key = '$kind|$type|${lines.isEmpty ? '' : lines.first}';
       final n = (_seen[key] ?? 0) + 1;
       _seen[key] = n;

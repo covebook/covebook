@@ -14,6 +14,7 @@ import '../db/library_write.dart' show nowIso;
 import '../domain/cover_url.dart';
 import '../domain/rebinding.dart';
 import '../store/library_model.dart';
+import '../ui/read_pixels.dart';
 import 'cover_cache.dart';
 
 const _accentKey = 'cover-accents-v2';
@@ -39,7 +40,7 @@ Future<List<int>?> _pixels(ui.Image img, ui.Rect src, int w, int h) async {
   final pic = rec.endRecording();
   final out = await pic.toImage(w, h);
   pic.dispose();
-  final data = await out.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+  final data = await readPixels(out);
   out.dispose();
   return data == null ? null : Uint8List.view(data.buffer);
 }

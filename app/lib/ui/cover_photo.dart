@@ -13,6 +13,7 @@ import '../domain/cover_url.dart' show isSpineImage, spineOfCover;
 import '../domain/types.dart' show Book;
 import '../scene_config/spine_look.dart';
 import '../services/cover_cache.dart' show loadCover, rawImageInLine;
+import 'read_pixels.dart';
 
 /// 표지 그림 둘레 흰 여백(변마다 잘라 낼 비율)
 class CoverMat {
@@ -154,7 +155,7 @@ class CoverPhoto {
   final bool spineAsked;
 
   static Future<CoverPhoto> of(ui.Image image, {ui.Image? spine, bool spineMissed = false, bool spineAsked = false}) async {
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+    final data = await readPixels(image);
     final rgba = data?.buffer.asUint8List();
     final mat = (rgba == null ? null : whiteMat(image.width, image.height, rgba) ?? frameLine(image.width, image.height, rgba)) ?? CoverMat.none;
     SpineStripe? stripe;

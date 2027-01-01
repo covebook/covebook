@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -34,6 +35,7 @@ import '../../ui/row_bake.dart';
 import '../../ui/scene.dart';
 import '../../ui/theme.dart';
 import 'book_sheet.dart';
+import 'overview_scroll.dart';
 import 'home_screen.dart' show GlowPainter, HeaderIcons, ShelfPainter, headerLastCenter, homeHeaderHeight, navigationShelfReserve;
 
 const _yearSize = 34.0; // 시안: 숫자 높이 약 24dp
@@ -41,7 +43,7 @@ const _yearSize = 34.0; // 시안: 숫자 높이 약 24dp
 ShaderSlots? _gridSlots, _bakeSlots;
 
 class YearShelf extends StatefulWidget {
-  const YearShelf({super.key, required this.bookcase, required this.active, this.paused = false, this.headerOpacity = 1, this.onEdit, this.onBaked});
+  const YearShelf({super.key, required this.bookcase, required this.active, this.paused = false, this.headerOpacity = 1, this.onEdit, this.onBaked, this.overview});
   final Bookcase bookcase;
 
   /// 고치기(꾸미기 · 책장에 꽂기): 고칠 수 있는 동안만 아이콘이 보인다. 세로 밀기를 넘겨 보던 자리에서 잇는다
@@ -58,6 +60,9 @@ class YearShelf extends StatefulWidget {
 
   /// 줄이면 머리글이 사라진다(모아 보기)
   final double headerOpacity;
+
+  /// 모아 보기로 간 정도(0~1). 줄이는 만큼 맨 위로 올라간다(overview_scroll)
+  final ValueListenable<double>? overview;
 
   @override
   State<YearShelf> createState() => _YearShelfState();
@@ -78,12 +83,15 @@ class _YearShelfState extends State<YearShelf> {
   bool _shooting = false;
   final _shot = GlobalKey();
   final _scroll = ScrollController();
+  late final _toTop = OverviewScroll(_scroll);
+  void _overviewMoved() => _toTop.follow(widget.overview?.value ?? 0);
   ({ShelfMetrics m, List<RowGeom> geo, double top})? _geom;
 
   @override
   void initState() {
     super.initState();
     spineLooks.addListener(_loadPhotos);
+    widget.overview?.addListener(_overviewMoved);
     _load();
   }
 
@@ -106,6 +114,7 @@ class _YearShelfState extends State<YearShelf> {
   void dispose() {
     _reload?.cancel();
     spineLooks.removeListener(_loadPhotos);
+    widget.overview?.removeListener(_overviewMoved);
     for (final i in _atlases) {
       i.dispose();
     }

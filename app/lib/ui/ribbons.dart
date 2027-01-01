@@ -19,6 +19,7 @@ import '../gen/scene_uniforms.g.dart';
 import 'bake.dart';
 import 'blend_clip.dart';
 import 'outline.dart';
+import 'read_pixels.dart';
 import 'scene.dart';
 
 /// 탭 위 모서리 반지름(지금 앱 TAB_R)
@@ -59,8 +60,12 @@ ui.Path _tabPath(Tab t, double s) {
 Future<Map<String, C3>> readTabLosses(RowCase row, ui.Image atlas, List<Spot> spots) async {
   final items = [for (final it in row.items) if (it.key.endsWith(':tab')) it];
   if (items.isEmpty) return const {};
-  final data = await atlas.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-  if (data == null) return const {};
+  final data = await readPixels(atlas);
+  if (data == null) {
+    // 못 읽는 기기: 가림 없는 빛으로 둔다(빛이 조금 밝을 뿐 갈피는 그대로 보인다. 비워 두면 갈피가 사라진다)
+    final ids = {for (final it in items) it.key.substring(0, it.key.length - 4)};
+    return {for (final b in row.books) if (ids.contains(b.id)) b.id: openTabLoss(b)};
+  }
   final out = <String, C3>{};
   for (final it in items) {
     final i = row.indexOf(it.key);
