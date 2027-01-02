@@ -242,7 +242,7 @@ func TestSearchSettings(t *testing.T) {
 			t.Fatalf("%s is hidden from search", u)
 		}
 	}
-	for _, path := range []string{"/", "/story"} {
+	for _, path := range []string{"/"} {
 		body := get(path).Body.String()
 		if !strings.Contains(body, `<link rel="canonical" href="`+base+path+`">`) || !strings.Contains(body, `<meta property="og:url" content="`+base+path+`">`) {
 			t.Fatalf("%s has no canonical address", path)
@@ -314,22 +314,11 @@ func TestSitePages(t *testing.T) {
 			t.Fatalf("%s %d %s", path, w.Code, w.Header().Get("Content-Type"))
 		}
 	}
-	// 스크롤 소개 페이지(/story)가 부르는 그림·영상·글꼴도 모두 있어야 한다
+	// 없앤 소개 페이지(/story)는 홈으로 보낸다
 	story := httptest.NewRecorder()
 	h.ServeHTTP(story, httptest.NewRequest("GET", "/story", nil))
-	if story.Code != 200 || !strings.Contains(story.Body.String(), "나만의 책장") {
-		t.Fatalf("/story %d", story.Code)
-	}
-	files := regexp.MustCompile(`/(?:img|media|admin/font)/[a-z0-9.-]+`).FindAllString(story.Body.String(), -1)
-	if len(files) < 20 {
-		t.Fatalf("story uses %d files", len(files))
-	}
-	for _, path := range files {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		if w.Code != 200 {
-			t.Fatalf("story %s %d", path, w.Code)
-		}
+	if story.Code != http.StatusMovedPermanently || story.Header().Get("Location") != "/" {
+		t.Fatalf("/story %d %q", story.Code, story.Header().Get("Location"))
 	}
 	for _, path := range []string{"/img/nope.png", "/img/index.html", "/img/..%2Findex.html"} {
 		w := httptest.NewRecorder()
