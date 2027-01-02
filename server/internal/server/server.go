@@ -296,10 +296,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /llms.txt", page("llms.txt", "text/plain; charset=utf-8"))
 	m.HandleFunc("GET /img/{name}", siteImage)
 	m.HandleFunc("GET /media/shelf-demo.mp4", siteMedia("shelf-demo.mp4"))
-	// 스크롤로 보여 주는 소개 페이지
-	m.HandleFunc("GET /story", page("story.html", "text/html; charset=utf-8"))
-	m.HandleFunc("GET /media/story-shelf.mp4", siteMedia("story-shelf.mp4"))
-	m.HandleFunc("GET /media/story-rain.mp4", siteMedia("story-rain.mp4"))
+	// 없앤 소개 페이지(2027-01-02). 이미 퍼진 링크와 검색 결과는 홈으로 보낸다
+	m.HandleFunc("GET /story", http.RedirectHandler("/", http.StatusMovedPermanently).ServeHTTP)
 	// API 문서(docs.go): Swagger UI와 OpenAPI 명세
 	m.HandleFunc("GET /docs", docsPage("docs.html", "text/html; charset=utf-8"))
 	m.HandleFunc("GET /docs.js", docsPage("docs.js", "text/javascript; charset=utf-8"))

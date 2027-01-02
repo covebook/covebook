@@ -22,7 +22,7 @@ import (
 // 홈의 '자주 묻는 질문'을 고치면 머리말의 구조화 데이터(FAQPage)도 같이 고친다(TestSearchSettings가 본다).
 // 실제 /robots.txt에는 Cloudflare가 AI 학습 로봇을 막는 줄을 앞에 덧붙인다. 개발 서버는 검색에 잡히지 않게 한다(guard.go의 secure)
 //
-//go:embed site/index.html site/story.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/robots.txt site/sitemap.xml site/llms.txt site/img site/font site/media
+//go:embed site/index.html site/privacy.html site/delete-account.html site/admin.html site/icon.png site/docs.html site/docs.js site/openapi.yaml site/robots.txt site/sitemap.xml site/llms.txt site/img site/font site/media
 var site embed.FS
 
 func page(name, contentType string) http.HandlerFunc {
@@ -56,7 +56,7 @@ func adminFont(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// 홈페이지 그림(site/img/). 앱이 쓰는 그림을 그대로 옮긴 것: 로그인 화면 책장, 갈피 보드 하늘, 분위기 장면, 머리 아이콘.
+// 홈페이지 그림(site/img/). 앱이 쓰는 그림을 그대로 옮긴 것: 로그인 화면 책장, 분위기 장면, 머리 아이콘.
 // 앱 쪽 그림을 바꾸면 여기도 다시 복사한다
 var siteImageTypes = map[string]string{".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}
 
@@ -77,8 +77,8 @@ func siteImage(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// 홈페이지 영상(site/media/, 소리 없는 H.264 · faststart). shelf-demo는 홈의 '책장 꾸미기' 시연, story-*는 /story가 쓴다
-// (story-shelf는 스크롤로 앞뒤로 돌려 보여 주느라 키프레임이 6장마다 있다). 아이폰 Safari는 Range 요청(206)을 받아야 영상을 튼다.
+// 홈페이지 영상(site/media/, 소리 없는 H.264 · faststart). shelf-demo는 홈의 '책장 꾸미기' 시연이다.
+// 아이폰 Safari는 Range 요청(206)을 받아야 영상을 튼다.
 // 주소가 고정이라 하루만 저장하게 하고, 바뀌었는지는 ETag로 확인한다
 func siteMedia(name string) http.HandlerFunc {
 	// 한 번만 읽어 둔다(Safari는 영상 하나에 Range 요청을 여러 번 보낸다)

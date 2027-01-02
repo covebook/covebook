@@ -20,7 +20,6 @@
 ## 링크
 
 - [홈페이지](https://covebook.kodeploy.com/): 기능 소개와 자주 묻는 질문
-- [앱 이야기](https://covebook.kodeploy.com/story): 화면으로 보는 소개
 - [App Store](https://apps.apple.com/kr/app/id6835054912): iPhone 앱 받기
 - [Google Play](https://play.google.com/store/apps/details?id=app.covebook): Android 앱 받기
 - [이용약관](https://covebook.kodeploy.com/terms)
